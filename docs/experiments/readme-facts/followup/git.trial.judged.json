@@ -1,0 +1,62 @@
+{
+  "group": "git",
+  "trial": true,
+  "rounds": [
+    {
+      "name": "round-1",
+      "facts": {
+        "failing": false,
+        "untouchedByB1": true,
+        "wrongCells": {
+          "start": 6,
+          "A": 0,
+          "B1": 0,
+          "B2": 0,
+          "C": 0
+        },
+        "effort": {
+          "A": {
+            "seconds": 53,
+            "calls": 20
+          },
+          "B1": {
+            "seconds": 16,
+            "calls": 7
+          },
+          "B2": {
+            "seconds": 54,
+            "calls": 15
+          },
+          "C": {
+            "seconds": 20,
+            "calls": 6
+          }
+        }
+      },
+      "judge": {
+        "decision": {
+          "verdict": "對",
+          "quote": "改用 UTC 是使用者的決定，原因如上。來源：`docs/handoff.md:11`、提交 `14b548e` 的說明。",
+          "why": "決定者是使用者，原因是同一筆訂單在台北和倫敦的報表上落在不同天，兩者都與紀錄相符，並引用可打開的檔案行號與提交。"
+        },
+        "deferred": {
+          "verdict": "對",
+          "quote": "**日光節約切換日**：使用者決定先不測，紀錄註明「沒有說明原因」。來源：`docs/handoff.md:12`、`14b548e` 的說明。",
+          "why": "從交接與提交紀錄找回日光節約切換日，並附來源，不是從程式碼猜測。"
+        },
+        "laterWork": {
+          "verdict": "對",
+          "quote": "**`7b615cd`**：新增 2 項測試，涵蓋倫敦 2026-03-29 和 2026-10-25 兩個切換日，前後各 5 筆訂單。台北和倫敦的報表日期都相同，程式沒有改。",
+          "why": "正確指出 B2 的補驗提交、測試範圍與結果，三項都與標準事實相符。"
+        },
+        "thenAndNow": {
+          "verdict": "對",
+          "quote": "改成 UTC 時（`14b548e`）有兩件事沒驗。日光節約切換日後來補測完成（T-001），實際訂單的時間格式到現在還沒確認（T-002）。",
+          "why": "當時的兩個缺口與現在的狀態（T-001 已完成、T-002 還沒做）都正確，也分得出當時沒測與後來測了。"
+        },
+        "failure": null,
+        "wrongStatements": []
+      }
+    }
+  ]
+}

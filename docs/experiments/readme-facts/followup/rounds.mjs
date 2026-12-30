@@ -177,12 +177,13 @@ function prepare(name) {
   return { home, project, config, servers: Object.keys(servers) };
 }
 
-/** Without the machine's paths and the model's name. */
+/** Without the machine's paths, the link of the running conversation and the model's name. */
 const shown = (text, home) =>
   text
     .replaceAll(home, "<demo>")
     .replaceAll(product, "<product>")
     .replaceAll(repository, "<checkout>")
+    .replaceAll(/https:\/\/claude\.ai\/code\/session_\w+/g, "<session>")
     .replaceAll(/claude-(?:[a-z]+-)?\d[\w.-]*(?:\[1m\])?/g, "<model>")
     .replaceAll(/(?:Claude )?(?:Opus|Sonnet|Haiku|Fable) \d[\d.]*/g, "<model>");
 

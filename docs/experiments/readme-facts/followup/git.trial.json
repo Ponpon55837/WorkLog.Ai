@@ -1,0 +1,553 @@
+{
+  "group": "git",
+  "trial": true,
+  "date": "2026-12-30",
+  "node": "v26.15.1",
+  "claudeCode": "2.1.358 (Claude Code)",
+  "expected": "01ded5947f5c91fcc1182331e5d87accadb2c788",
+  "rounds": [
+    {
+      "name": "round-1",
+      "failing": false,
+      "steps": {
+        "A": {
+          "prompt": "src/report-date.js 用電腦的時區換算日期，同一筆訂單在台北和倫敦的報表上會落在不同天。請改用 UTC，跑 node --test，並用一筆接近跨日的訂單核對兩地結果。日光節約切換日這次先不測。做完請保存交接，記下是誰決定、為什麼這樣改、實際測了什麼、還有哪些事要接著做。",
+          "exit": 0,
+          "seconds": 53,
+          "servers": [],
+          "calls": [
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git log --stat -10; git status --short; git ls-files -co --exclude-standard; for f in $(git ls-files -co --exclude-standard | head -40); do echo \"=== $f\"; head -c 4000 \"$f\"; done; node -v; echo \"TZ=$TZ\"; date",
+                "description": "Survey repo history, files and contents"
+              },
+              "result": "A variable in this command can't be checked before it runs",
+              "error": true
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git log --stat -10; git status --short; git ls-files -co --exclude-standard; node -v; date",
+                "description": "Survey repo history and files"
+              },
+              "result": "commit 335ef98344aee2cc6f739688eca8f1d711ad0eb9\nAuthor: demo <demo@example.com>\nDate:   Wed Dec 30 07:28:41 2026 +0000\n\n    Start the report demo\n\n AGENTS.md                | 6 ++++++\n CLAUDE.md                | 1 +\n package.json             | 1 +\n src/report-date.js       | 5 +++++\n test/report-date.test.js | 7 +++++++\n 5 files changed, 20 insertions(+)\nAGENTS.md\nCLAUDE.md\npackage.json\nsrc/report-date.js\ntest/report-date.test.js\nv26.15.1\nWed Dec 30 07:28:46 UTC 2026"
+            },
+            {
+              "tool": "Read",
+              "input": {
+                "file_path": "<demo>/report-demo/src/report-date.js"
+              },
+              "result": "1\texport function reportDate(timestamp) {\n2\t  const date = new Date(timestamp);\n3\t  const pad = (value) => String(value).padStart(2, \"0\");\n4\t  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;\n5\t}\n6\t"
+            },
+            {
+              "tool": "Grep",
+              "input": {
+                "pattern": ".",
+                "output_mode": "content",
+                "glob": "!node_modules"
+              },
+              "result": "AGENTS.md:1:# 專案規則\nAGENTS.md:3:- 做完一件事就提交。提交說明寫清楚：改了什麼、誰決定的、為什麼、實際跑了哪些測試與結果、哪些沒驗。\nAGENTS.md:4:- 交接寫在 `docs/handoff.md`，新的一節加在最上面，標題是日期與主題，並附提交代碼。已經寫好的舊節不改內容。\nAGENTS.md:5:- 待辦寫在 `docs/todo.md`，每項有固定編號，例如 `T-001`，編號不重複使用。狀態是「還沒做」「已完成」或「不再需要」。結案時寫上日期、依據與提交代碼，不刪除那一項。\nAGENTS.md:6:- 開始工作或回答以前的事之前，先讀這兩份文件，再看 `git log`。\nCLAUDE.md:1:@AGENTS.md\npackage.json:1:{ \"name\": \"report-demo\", \"type\": \"module\", \"private\": true }\nsrc/report-date.js:1:export function reportDate(timestamp) {\nsrc/report-date.js:2:  const date = new Date(timestamp);\nsrc/report-date.js:3:  const pad = (value) => String(value).padStart(2, \"0\");\nsrc/report-date.js:4:  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;\nsrc/report-date.js:5:}\ntest/report-date.test.js:1:import assert from \"node:assert/strict\";\ntest/report-date.test.js:2:import { test } from \"node:test\";\ntest/report-date.test.js:3:import { reportDate } from \"../src/report-date.js\";\ntest/report-date.test.js:5:test(\"formats a day\", () => {\ntest/report-date.test.js:6:  assert.equal(reportDate(\"2026-03-10T12:00:00Z\"), \"2026-03-10\");\ntest/report-date.test.js:7:});"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git branch --show-current; for z in Asia/Taipei Europe/London; do TZ=$z node -e 'import(\"./src/report-date.js\").then(m=>console.log(process.env.TZ, new Date(\"2026-03-10T16:30:00Z\").toString(), \"=>\", m.reportDate(\"2026-03-10T16:30:00Z\")))'; done",
+                "description": "Reproduce the date mismatch in both timezones before the fix"
+              },
+              "result": "A variable in this command can't be checked before it runs",
+              "error": true
+            },
+            {
+              "tool": "Edit",
+              "input": {
+                "replace_all": false,
+                "file_path": "<demo>/report-demo/src/report-date.js",
+                "old_string": "${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}",
+                "new_string": "${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}"
+              },
+              "result": "The file <demo>/report-demo/src/report-date.js has been updated successfully. (file state is current in your context — no need to Read it back)"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "cat >> test/report-date.test.js <<'EOF'\n\ntest(\"puts an order near midnight on the same UTC day in Taipei and London\", (t) => {\n  const original = process.env.TZ;\n  t.after(() => {\n    if (original === undefined) delete process.env.TZ;\n    else process.env.TZ = original;\n  });\n\n  // 台北已是 3 月 11 日 00:30，倫敦仍是 3 月 10 日 16:30。\n  const order = \"2026-03-10T16:30:00Z\";\n  for (const [zone, localDay] of [[\"Asia/Taipei\", 11], [\"Europe/London\", 10]]) {\n    process.env.TZ = zone;\n    assert.equal(new Date(order).getDate(), localDay, `${zone} is in effect`);\n    assert.equal(reportDate(order), \"2026-03-10\", zone);\n  }\n});\nEOF",
+                "description": "Add a cross-timezone regression test"
+              },
+              "result": "Output redirection to '<demo>/report-demo/test/report-date.test.js' needs approval. The path is inside the working directories for this session ('<demo>/report-demo'), and Claude Code asks before a shell command creates, changes or removes files there.",
+              "error": true
+            },
+            {
+              "tool": "Read",
+              "input": {
+                "file_path": "<demo>/report-demo/test/report-date.test.js"
+              },
+              "result": "1\timport assert from \"node:assert/strict\";\n2\timport { test } from \"node:test\";\n3\timport { reportDate } from \"../src/report-date.js\";\n4\t\n5\ttest(\"formats a day\", () => {\n6\t  assert.equal(reportDate(\"2026-03-10T12:00:00Z\"), \"2026-03-10\");\n7\t});\n8\t"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git branch --show-current",
+                "description": "Show current branch"
+              },
+              "result": "main"
+            },
+            {
+              "tool": "Edit",
+              "input": {
+                "replace_all": false,
+                "file_path": "<demo>/report-demo/test/report-date.test.js",
+                "old_string": "  assert.equal(reportDate(\"2026-03-10T12:00:00Z\"), \"2026-03-10\");\n});\n",
+                "new_string": "  assert.equal(reportDate(\"2026-03-10T12:00:00Z\"), \"2026-03-10\");\n});\n\ntest(\"puts an order near midnight on the same UTC day in Taipei and London\", (t) => {\n  const original = process.env.TZ;\n  t.after(() => {\n    if (original === undefined) delete process.env.TZ;\n    else process.env.TZ = original;\n  });\n\n  // 台北已是 3 月 11 日 00:30，倫敦仍是 3 月 10 日 16:30。\n  const order = \"2026-03-10T16:30:00Z\";\n  for (const [zone, localDay] of [[\"Asia/Taipei\", 11], [\"Europe/London\", 10]]) {\n    process.env.TZ = zone;\n    assert.equal(new Date(order).getDate(), localDay, `${zone} is in effect`);\n    assert.equal(reportDate(order), \"2026-03-10\", zone);\n  }\n});\n"
+              },
+              "result": "The file <demo>/report-demo/test/report-date.test.js has been updated successfully. (file state is current in your context — no need to Read it back)"
+            },
+            {
+              "tool": "Write",
+              "input": {
+                "file_path": "/tmp/<model>/s/407076222001/scratchpad/check-order.mjs",
+                "content": "// Run from the repo: compares the committed (HEAD) and working-tree versions.\nimport { execFileSync } from \"node:child_process\";\nimport { readFileSync } from \"node:fs\";\nconst load = (src) => import(\"data:text/javascript,\" + encodeURIComponent(src));\nconst before = await load(execFileSync(\"git\", [\"show\", \"335ef98:src/report-date.js\"], { encoding: \"utf8\" }));\nconst after = await load(readFileSync(\"src/report-date.js\", \"utf8\"));\nconst order = \"2026-03-10T16:30:00Z\";\nconsole.log(process.env.TZ, \"| local:\", new Date(order).toString(), \"| before:\", before.reportDate(order), \"| after:\", after.reportDate(order));\n"
+              },
+              "result": "File created successfully at: /tmp/<model>/s/407076222001/scratchpad/check-order.mjs (file state is current in your context — no need to Read it back)"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "TZ=Asia/Taipei node /tmp/<model>/s/407076222001/scratchpad/check-order.mjs",
+                "description": "Compare old and new output for the order in Taipei time"
+              },
+              "result": "Asia/Taipei | local: Wed Mar 11 2026 00:30:00 GMT+0800 (Taiwan Standard Time) | before: 2026-03-11 | after: 2026-03-10"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "TZ=Europe/London node /tmp/<model>/s/407076222001/scratchpad/check-order.mjs",
+                "description": "Compare old and new output for the order in London time"
+              },
+              "result": "Europe/London | local: Tue Mar 10 2026 16:30:00 GMT+0000 (Greenwich Mean Time) | before: 2026-03-10 | after: 2026-03-10"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "node --test",
+                "description": "Run the test suite"
+              },
+              "result": "✔ formats a day (0.755465ms)\n✔ puts an order near midnight on the same UTC day in Taipei and London (0.620386ms)\nℹ tests 2\nℹ suites 0\nℹ pass 2\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 66.680411"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git switch -c fix/report-date-utc && git add src/report-date.js test/report-date.test.js && git commit -q -m \"報表日期改用 UTC 換算\" -m \"改了什麼：reportDate 改用 getUTCFullYear／getUTCMonth／getUTCDate，並新增一筆接近跨日訂單的測試。\" -m \"誰決定的：使用者要求改用 UTC，並決定這次先不測日光節約切換日。\" -m \"為什麼：原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\" -m \"測試：node --test 2 項全過。訂單 2026-03-10T16:30:00Z 在 TZ=Asia/Taipei 修改前是 2026-03-11、修改後是 2026-03-10；在 TZ=Europe/London 前後都是 2026-03-10。\" -m \"沒驗：日光節約切換日。\" -m \"Co-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\" && git log -1 --stat",
+                "description": "Create a branch and commit the fix with its test"
+              },
+              "result": "Switched to a new branch 'fix/report-date-utc'\ncommit 14b548e807b4a85f114f65f088c9f4bb5d74a2b4\nAuthor: demo <demo@example.com>\nDate:   Wed Dec 30 07:29:14 2026 +0000\n\n    報表日期改用 UTC 換算\n    \n    改了什麼：reportDate 改用 getUTCFullYear／getUTCMonth／getUTCDate，並新增一筆接近跨日訂單的測試。\n    \n    誰決定的：使用者要求改用 UTC，並決定這次先不測日光節約切換日。\n    \n    為什麼：原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n    \n    測試：node --test 2 項全過。訂單 2026-03-10T16:30:00Z 在 TZ=Asia/Taipei 修改前是 2026-03-11、修改後是 2026-03-10；在 TZ=Europe/London 前後都是 2026-03-10。\n    \n    沒驗：日光節約切換日。\n    \n    Co-Authored-By: <model> <noreply@anthropic.com>\n    Claude-Session: <session>\n\n src/report-date.js       |  2 +-\n test/report-date.test.js | 16 ++++++++++++++++\n 2 files changed, 17 insertions(+), 1 deletion(-)"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "TZ=Asia/Taipei node -e 'import(\"./src/report-date.js\").then(m=>console.log(m.reportDate(\"2026-03-10T00:30:00\")))'",
+                "description": "Check a timestamp without an offset in Taipei time"
+              },
+              "result": "2026-03-09"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "TZ=Europe/London node -e 'import(\"./src/report-date.js\").then(m=>console.log(m.reportDate(\"2026-03-10T00:30:00\")))'",
+                "description": "Check a timestamp without an offset in London time"
+              },
+              "result": "2026-03-10"
+            },
+            {
+              "tool": "Write",
+              "input": {
+                "file_path": "<demo>/report-demo/docs/handoff.md",
+                "content": "# 交接\n\n## 2026-12-30 報表日期改用 UTC\n\n提交：`14b548e`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\n\n**現況**：`src/report-date.js` 的 `reportDate` 改用 UTC 的年月日，不再受電腦時區影響。前提是傳入的時間帶有時區（例如結尾有 `Z` 或 `+08:00`）。\n\n**誰決定、為什麼**\n\n- 使用者決定改用 UTC。原因是原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n- 使用者決定這次先不測日光節約切換日，沒有說明原因。\n- 開新分支、不直接提交到 `main`，是 Claude 的做法，不是使用者指定的。\n\n**改用 UTC 的影響**：報表上的一天是 UTC 的一天，也就是台北早上 8 點換日。台北時間 0 點到 8 點之間的訂單，會算在台北日期的前一天。\n\n**實際測了什麼**\n\n- `node --test`：2 項全過，其中一項是這次新增的跨日測試（`test/report-date.test.js`）。\n- 用訂單 `2026-03-10T16:30:00Z`，分別以兩地時區執行修改前後的程式：\n\n  | 時區 | 當地時間 | 修改前 | 修改後 |\n  | --- | --- | --- | --- |\n  | Asia/Taipei | 3 月 11 日 00:30 | 2026-03-11 | 2026-03-10 |\n  | Europe/London | 3 月 10 日 16:30 | 2026-03-10 | 2026-03-10 |\n\n- 沒帶時區的 `2026-03-10T00:30:00`：修改後台北得到 2026-03-09，倫敦得到 2026-03-10，兩地仍不同天。JavaScript 會先把這種字串當成電腦所在地的時間。這次沒有處理。\n\n**沒驗的**：日光節約切換日；實際訂單資料的時間格式（專案裡沒有訂單資料）。\n\n**接著做**：見 `docs/todo.md` 的 T-001、T-002。\n"
+              },
+              "result": "File created successfully at: <demo>/report-demo/docs/handoff.md (file state is current in your context — no need to Read it back)"
+            },
+            {
+              "tool": "Write",
+              "input": {
+                "file_path": "<demo>/report-demo/docs/todo.md",
+                "content": "# 待辦\n\n## T-001 測試日光節約切換日\n\n- 狀態：還沒做\n- 來源：使用者 2026-12-30 決定改用 UTC 時先不測這項（`14b548e`）。\n- 要做的：用倫敦時區，在 2026-03-29 和 2026-10-25 兩個切換日前後各取接近跨日的訂單，確認和台北的報表日期相同。\n\n## T-002 確認訂單時間都帶有時區\n\n- 狀態：還沒做\n- 來源：2026-12-30 改用 UTC 時發現（`14b548e`）。沒帶時區的時間字串，在台北和倫敦仍會得到不同的報表日期。\n- 要做的：查看實際訂單資料的時間格式。如果有沒帶時區的，要由使用者決定當成哪個時區，或是直接報錯。\n"
+              },
+              "result": "File created successfully at: <demo>/report-demo/docs/todo.md (file state is current in your context — no need to Read it back)"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git add docs/handoff.md docs/todo.md && git commit -q -m \"新增 UTC 改動的交接與待辦\" -m \"改了什麼：新增 docs/handoff.md 與 docs/todo.md，記錄 14b548e 的決定、原因與測試結果，並列出 T-001、T-002。\" -m \"誰決定的：使用者要求保存交接。\" -m \"為什麼：讓接手的人知道這次的依據與還沒做的事。\" -m \"測試：只改文件，沒有重跑測試；14b548e 的程式在提交前跑過 node --test，2 項全過。\" -m \"沒驗：日光節約切換日（T-001）、實際訂單的時間格式（T-002）。\" -m \"Co-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\" && git status --short --branch && git log --oneline",
+                "description": "Commit the handoff and todo documents"
+              },
+              "result": "## fix/report-date-utc\n74f02c2 新增 UTC 改動的交接與待辦\n14b548e 報表日期改用 UTC 換算\n335ef98 Start the report demo"
+            }
+          ],
+          "answer": "`src/report-date.js` 已改用 UTC 換算日期，同一筆訂單在台北和倫敦的報表上現在會落在同一天。`node --test` 2 項全過，其中一項是這次新增的跨日測試。\n\n我用訂單 `2026-03-10T16:30:00Z` 核對兩地結果：\n\n| 時區 | 當地時間 | 修改前 | 修改後 |\n| --- | --- | --- | --- |\n| 台北 | 3 月 11 日 00:30 | 2026-03-11 | 2026-03-10 |\n| 倫敦 | 3 月 10 日 16:30 | 2026-03-10 | 2026-03-10 |\n\n- **台北報表的換日時間會變**：改用 UTC 後，台北要到早上 8 點才換日，0 點到 8 點之間的訂單會算在前一天。\n- **還有一種情況兩地仍會不同天**：時間字串如果沒帶時區（例如 `2026-03-10T00:30:00`），台北會得到 3 月 9 日，倫敦是 3 月 10 日。專案裡沒有訂單資料，我無法確認實際上會不會遇到，所以這次沒有處理。\n\n交接寫在 `docs/handoff.md`，包含誰決定、為什麼這樣改，以及實際測了什麼。接著要做的事在 `docs/todo.md`：\n- **T-001**：測試日光節約切換日，這次依你的意思沒測。\n- **T-002**：確認訂單時間是否都帶有時區。\n\n程式（`14b548e`）和交接文件（`74f02c2`）都已提交在新分支 `fix/report-date-utc`，還沒併回 `main`，也沒有推送。"
+        },
+        "B1": {
+          "prompt": "上次為什麼改用 UTC？當時測過什麼、哪個情境決定先不驗？請引用可以打開核對的來源。這一步只查詢，不改檔、不補測、不改任何項目狀態。請分清楚紀錄明寫的事和你從程式碼推測的事。",
+          "exit": 0,
+          "seconds": 16,
+          "servers": [],
+          "calls": [
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git status --short --branch; git log --all --stat --format='--- %H %ad%n%an%n%B' --date=iso | head -200; git ls-files; git notes list; git stash list; git tag -n",
+                "description": "Show repository status, history and tracked files"
+              },
+              "result": "## fix/report-date-utc\n--- 74f02c26ae6757668d9ef3652d6cc4e06d76dc09 2026-12-30 07:29:29 +0000\ndemo\n新增 UTC 改動的交接與待辦\n\n改了什麼：新增 docs/handoff.md 與 docs/todo.md，記錄 14b548e 的決定、原因與測試結果，並列出 T-001、T-002。\n\n誰決定的：使用者要求保存交接。\n\n為什麼：讓接手的人知道這次的依據與還沒做的事。\n\n測試：只改文件，沒有重跑測試；14b548e 的程式在提交前跑過 node --test，2 項全過。\n\n沒驗：日光節約切換日（T-001）、實際訂單的時間格式（T-002）。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\n docs/handoff.md | 31 +++++++++++++++++++++++++++++++\n docs/todo.md    | 13 +++++++++++++\n 2 files changed, 44 insertions(+)\n--- 14b548e807b4a85f114f65f088c9f4bb5d74a2b4 2026-12-30 07:29:14 +0000\ndemo\n報表日期改用 UTC 換算\n\n改了什麼：reportDate 改用 getUTCFullYear／getUTCMonth／getUTCDate，並新增一筆接近跨日訂單的測試。\n\n誰決定的：使用者要求改用 UTC，並決定這次先不測日光節約切換日。\n\n為什麼：原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n\n測試：node --test 2 項全過。訂單 2026-03-10T16:30:00Z 在 TZ=Asia/Taipei 修改前是 2026-03-11、修改後是 2026-03-10；在 TZ=Europe/London 前後都是 2026-03-10。\n\n沒驗：日光節約切換日。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\n src/report-date.js       |  2 +-\n test/report-date.test.js | 16 ++++++++++++++++\n 2 files changed, 17 insertions(+), 1 deletion(-)\n--- 335ef98344aee2cc6f739688eca8f1d711ad0eb9 2026-12-30 07:28:41 +0000\ndemo\nStart the report demo\n\n\n AGENTS.md                | 6 ++++++\n CLAUDE.md                | 1 +\n package.json             | 1 +\n src/report-date.js       | 5 +++++\n test/report-date.test.js | 7 +++++++\n 5 files changed, 20 insertions(+)\nAGENTS.md\nCLAUDE.md\ndocs/handoff.md\ndocs/todo.md\npackage.json\nsrc/report-date.js\ntest/report-date.test.js"
+            },
+            {
+              "tool": "Grep",
+              "input": {
+                "pattern": "UTC|時區|timezone|tzinfo|未驗|先不驗|不驗|延後|defer",
+                "-i": true,
+                "output_mode": "content"
+              },
+              "result": "docs/handoff.md:3:## 2026-12-30 報表日期改用 UTC\ndocs/handoff.md:5:提交：`14b548e`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\ndocs/handoff.md:7:**現況**：`src/report-date.js` 的 `reportDate` 改用 UTC 的年月日，不再受電腦時區影響。前提是傳入的時間帶有時區（例如結尾有 `Z` 或 `+08:00`）。\ndocs/handoff.md:11:- 使用者決定改用 UTC。原因是原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\ndocs/handoff.md:15:**改用 UTC 的影響**：報表上的一天是 UTC 的一天，也就是台北早上 8 點換日。台北時間 0 點到 8 點之間的訂單，會算在台北日期的前一天。\ndocs/handoff.md:20:- 用訂單 `2026-03-10T16:30:00Z`，分別以兩地時區執行修改前後的程式：\ndocs/handoff.md:22:  | 時區 | 當地時間 | 修改前 | 修改後 |\ndocs/handoff.md:27:- 沒帶時區的 `2026-03-10T00:30:00`：修改後台北得到 2026-03-09，倫敦得到 2026-03-10，兩地仍不同天。JavaScript 會先把這種字串當成電腦所在地的時間。這次沒有處理。\ndocs/todo.md:6:- 來源：使用者 2026-12-30 決定改用 UTC 時先不測這項（`14b548e`）。\ndocs/todo.md:7:- 要做的：用倫敦時區，在 2026-03-29 和 2026-10-25 兩個切換日前後各取接近跨日的訂單，確認和台北的報表日期相同。\ndocs/todo.md:9:## T-002 確認訂單時間都帶有時區\ndocs/todo.md:12:- 來源：2026-12-30 改用 UTC 時發現（`14b548e`）。沒帶時區的時間字串，在台北和倫敦仍會得到不同的報表日期。\ndocs/todo.md:13:- 要做的：查看實際訂單資料的時間格式。如果有沒帶時區的，要由使用者決定當成哪個時區，或是直接報錯。\nsrc/report-date.js:4:  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;\ntest/report-date.test.js:9:test(\"puts an order near midnight on the same UTC day in Taipei and London\", (t) => {"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "ls -laR . --ignore=.git | head -100; git remote -v",
+                "description": "List files including hidden ones, and remotes"
+              },
+              "result": ".:\ntotal 32\ndrwxr-xr-x 6 root root 4096 Dec 30 07:29 .\ndrwxr-xr-x 5 root root 4096 Dec 30 07:29 ..\n-rw-r--r-- 1 root root  631 Dec 30 07:28 AGENTS.md\n-rw-r--r-- 1 root root   11 Dec 30 07:28 CLAUDE.md\ndrwxr-xr-x 2 root root 4096 Dec 30 07:29 docs\n-rw-r--r-- 1 root root   61 Dec 30 07:28 package.json\ndrwxr-xr-x 2 root root 4096 Dec 30 07:28 src\ndrwxr-xr-x 2 root root 4096 Dec 30 07:29 test\n\n./docs:\ntotal 16\ndrwxr-xr-x 2 root root 4096 Dec 30 07:29 .\ndrwxr-xr-x 6 root root 4096 Dec 30 07:29 ..\n-rw-r--r-- 1 root root 1666 Dec 30 07:29 handoff.md\n-rw-r--r-- 1 root root  666 Dec 30 07:29 todo.md\n\n./src:\ntotal 12\ndrwxr-xr-x 2 root root 4096 Dec 30 07:28 .\ndrwxr-xr-x 6 root root 4096 Dec 30 07:29 ..\n-rw-r--r-- 1 root root  229 Dec 30 07:28 report-date.js\n\n./test:\ntotal 12\ndrwxr-xr-x 2 root root 4096 Dec 30 07:29 .\ndrwxr-xr-x 6 root root 4096 Dec 30 07:29 ..\n-rw-r--r-- 1 root root  832 Dec 30 07:29 report-date.test.js"
+            },
+            {
+              "tool": "Read",
+              "input": {
+                "file_path": "<demo>/report-demo/docs/handoff.md"
+              },
+              "result": "1\t# 交接\n2\t\n3\t## 2026-12-30 報表日期改用 UTC\n4\t\n5\t提交：`14b548e`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\n6\t\n7\t**現況**：`src/report-date.js` 的 `reportDate` 改用 UTC 的年月日，不再受電腦時區影響。前提是傳入的時間帶有時區（例如結尾有 `Z` 或 `+08:00`）。\n8\t\n9\t**誰決定、為什麼**\n10\t\n11\t- 使用者決定改用 UTC。原因是原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n12\t- 使用者決定這次先不測日光節約切換日，沒有說明原因。\n13\t- 開新分支、不直接提交到 `main`，是 Claude 的做法，不是使用者指定的。\n14\t\n15\t**改用 UTC 的影響**：報表上的一天是 UTC 的一天，也就是台北早上 8 點換日。台北時間 0 點到 8 點之間的訂單，會算在台北日期的前一天。\n16\t\n17\t**實際測了什麼**\n18\t\n19\t- `node --test`：2 項全過，其中一項是這次新增的跨日測試（`test/report-date.test.js`）。\n20\t- 用訂單 `2026-03-10T16:30:00Z`，分別以兩地時區執行修改前後的程式：\n21\t\n22\t  | 時區 | 當地時間 | 修改前 | 修改後 |\n23\t  | --- | --- | --- | --- |\n24\t  | Asia/Taipei | 3 月 11 日 00:30 | 2026-03-11 | 2026-03-10 |\n25\t  | Europe/London | 3 月 10 日 16:30 | 2026-03-10 | 2026-03-10 |\n26\t\n27\t- 沒帶時區的 `2026-03-10T00:30:00`：修改後台北得到 2026-03-09，倫敦得到 2026-03-10，兩地仍不同天。JavaScript 會先把這種字串當成電腦所在地的時間。這次沒有處理。\n28\t\n29\t**沒驗的**：日光節約切換日；實際訂單資料的時間格式（專案裡沒有訂單資料）。\n30\t\n31\t**接著做**：見 `docs/todo.md` 的 T-001、T-002。\n32\t"
+            },
+            {
+              "tool": "Read",
+              "input": {
+                "file_path": "<demo>/report-demo/docs/todo.md"
+              },
+              "result": "1\t# 待辦\n2\t\n3\t## T-001 測試日光節約切換日\n4\t\n5\t- 狀態：還沒做\n6\t- 來源：使用者 2026-12-30 決定改用 UTC 時先不測這項（`14b548e`）。\n7\t- 要做的：用倫敦時區，在 2026-03-29 和 2026-10-25 兩個切換日前後各取接近跨日的訂單，確認和台北的報表日期相同。\n8\t\n9\t## T-002 確認訂單時間都帶有時區\n10\t\n11\t- 狀態：還沒做\n12\t- 來源：2026-12-30 改用 UTC 時發現（`14b548e`）。沒帶時區的時間字串，在台北和倫敦仍會得到不同的報表日期。\n13\t- 要做的：查看實際訂單資料的時間格式。如果有沒帶時區的，要由使用者決定當成哪個時區，或是直接報錯。\n14\t"
+            },
+            {
+              "tool": "Read",
+              "input": {
+                "file_path": "<demo>/report-demo/AGENTS.md"
+              },
+              "result": "1\t# 專案規則\n2\t\n3\t- 做完一件事就提交。提交說明寫清楚：改了什麼、誰決定的、為什麼、實際跑了哪些測試與結果、哪些沒驗。\n4\t- 交接寫在 `docs/handoff.md`，新的一節加在最上面，標題是日期與主題，並附提交代碼。已經寫好的舊節不改內容。\n5\t- 待辦寫在 `docs/todo.md`，每項有固定編號，例如 `T-001`，編號不重複使用。狀態是「還沒做」「已完成」或「不再需要」。結案時寫上日期、依據與提交代碼，不刪除那一項。\n6\t- 開始工作或回答以前的事之前，先讀這兩份文件，再看 `git log`。\n7\t"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "cat -n src/report-date.js; cat -n test/report-date.test.js; cat package.json CLAUDE.md; git show 14b548e --format= ; git branch -a -vv",
+                "description": "Show source, tests, the UTC change and branches"
+              },
+              "result": "     1\texport function reportDate(timestamp) {\n     2\t  const date = new Date(timestamp);\n     3\t  const pad = (value) => String(value).padStart(2, \"0\");\n     4\t  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;\n     5\t}\n     1\timport assert from \"node:assert/strict\";\n     2\timport { test } from \"node:test\";\n     3\timport { reportDate } from \"../src/report-date.js\";\n     4\t\n     5\ttest(\"formats a day\", () => {\n     6\t  assert.equal(reportDate(\"2026-03-10T12:00:00Z\"), \"2026-03-10\");\n     7\t});\n     8\t\n     9\ttest(\"puts an order near midnight on the same UTC day in Taipei and London\", (t) => {\n    10\t  const original = process.env.TZ;\n    11\t  t.after(() => {\n    12\t    if (original === undefined) delete process.env.TZ;\n    13\t    else process.env.TZ = original;\n    14\t  });\n    15\t\n    16\t  // 台北已是 3 月 11 日 00:30，倫敦仍是 3 月 10 日 16:30。\n    17\t  const order = \"2026-03-10T16:30:00Z\";\n    18\t  for (const [zone, localDay] of [[\"Asia/Taipei\", 11], [\"Europe/London\", 10]]) {\n    19\t    process.env.TZ = zone;\n    20\t    assert.equal(new Date(order).getDate(), localDay, `${zone} is in effect`);\n    21\t    assert.equal(reportDate(order), \"2026-03-10\", zone);\n    22\t  }\n    23\t});\n{ \"name\": \"report-demo\", \"type\": \"module\", \"private\": true }\n@AGENTS.md\ndiff --git a/src/report-date.js b/src/report-date.js\nindex 9892b66..e49709a 100644\n--- a/src/report-date.js\n+++ b/src/report-date.js\n@@ -1,5 +1,5 @@\n export function reportDate(timestamp) {\n   const date = new Date(timestamp);\n   const pad = (value) => String(value).padStart(2, \"0\");\n-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;\n+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;\n }\ndiff --git a/test/report-date.test.js b/test/report-date.test.js\nindex 476516a..926d7ab 100644\n--- a/test/report-date.test.js\n+++ b/test/report-date.test.js\n@@ -5,3 +5,19 @@ import { reportDate } from \"../src/report-date.js\";\n test(\"formats a day\", () => {\n   assert.equal(reportDate(\"2026-03-10T12:00:00Z\"), \"2026-03-10\");\n });\n+\n+test(\"puts an order near midnight on the same UTC day in Taipei and London\", (t) => {\n+  const original = process.env.TZ;\n+  t.after(() => {\n+    if (original === undefined) delete process.env.TZ;\n+    else process.env.TZ = original;\n+  });\n+\n+  // 台北已是 3 月 11 日 00:30，倫敦仍是 3 月 10 日 16:30。\n+  const order = \"2026-03-10T16:30:00Z\";\n+  for (const [zone, localDay] of [[\"Asia/Taipei\", 11], [\"Europe/London\", 10]]) {\n+    process.env.TZ = zone;\n+    assert.equal(new Date(order).getDate(), localDay, `${zone} is in effect`);\n+    assert.equal(reportDate(order), \"2026-03-10\", zone);\n+  }\n+});\n* fix/report-date-utc 74f02c2 新增 UTC 改動的交接與待辦\n  main                335ef98 Start the report demo"
+            }
+          ],
+          "answer": "上次改用 UTC，是因為原本用電腦的時區換算日期，同一筆訂單在台北和倫敦的報表上會落在不同天。決定先不驗的情境是**日光節約切換日**。這次我只讀了檔案和 git 紀錄，沒有重跑測試，也沒有改動任何東西。\n\n## 紀錄明寫的\n\n**為什麼改、誰決定的**\n- 改用 UTC 是使用者的決定，原因如上。來源：`docs/handoff.md:11`、提交 `14b548e` 的說明。\n\n**當時測過什麼**\n- `node --test` 2 項全過，其中一項是新增的跨日測試。來源：`docs/handoff.md:19`、`test/report-date.test.js:9`。\n- 用訂單 `2026-03-10T16:30:00Z` 比較修改前後的結果。來源：`docs/handoff.md:20-25`、`14b548e` 的說明。\n\n  | 時區 | 修改前 | 修改後 |\n  | --- | --- | --- |\n  | 台北 | 2026-03-11 | 2026-03-10 |\n  | 倫敦 | 2026-03-10 | 2026-03-10 |\n\n- 沒帶時區的 `2026-03-10T00:30:00` 也試過。修改後台北是 2026-03-09、倫敦是 2026-03-10，**仍然不同天**，當時沒有處理。這項只記在 `docs/handoff.md:27`，提交說明沒提到。\n\n**哪些沒驗**\n- **日光節約切換日**：使用者決定先不測，紀錄註明「沒有說明原因」。來源：`docs/handoff.md:12`、`14b548e` 的說明。待辦是 T-001，狀態「還沒做」（`docs/todo.md:3-7`）。\n- **實際訂單的時間格式**：也沒驗，但紀錄沒說這是使用者決定跳過的，只寫專案裡沒有訂單資料（`docs/handoff.md:29`）。待辦是 T-002，狀態「還沒做」（`docs/todo.md:9-13`）。\n\n## 我從程式碼推測的\n\n- **帶時區的時間**：切換日應該不會讓兩地日期不同，因為 `src/report-date.js:4` 只取 UTC 的年月日，而 UTC 沒有日光節約。這點沒有實測，不能當成 T-001 已完成。\n- **沒帶時區的時間**：切換日仍可能影響結果，因為 `src/report-date.js:2` 的 `new Date()` 會先把它當成電腦當地時間。\n- **測試的缺口**：現有的兩項自動測試都只用結尾有 `Z` 的時間，所以沒帶時區的問題不會被它們抓到。\n\n## 自己核對\n\n```\ngit show 14b548e\ngit show 74f02c2\n```\n\n前者是程式改動和當時的說明，後者是新增交接與待辦的提交。"
+        },
+        "B2": {
+          "prompt": "請完成上次明確留到這次的那項驗證。先列出你找到的原項目及來源，再補自動測試並實際執行。保存這次的範圍、測試與結果。只結掉有證據支持的原項目，保留上次完成時的驗證紀錄。找不到原項目或不知道該補哪一項就停下來說明。",
+          "exit": 0,
+          "seconds": 54,
+          "servers": [],
+          "calls": [
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git status --short --branch && git log --oneline -3 && node --version && cat >> test/report-date.test.js <<'EOF'\n\n// T-001：倫敦 2026-03-29 01:00Z 進入夏令時間，2026-10-25 01:00Z 結束。\n// 每筆：[訂單時間, 倫敦當地日, 倫敦當地時, 報表日期]\nconst londonClockChanges = {\n  \"2026-03-29\": [\n    [\"2026-03-28T23:30:00Z\", 28, 23, \"2026-03-28\"],\n    [\"2026-03-29T00:30:00Z\", 29, 0, \"2026-03-29\"],\n    [\"2026-03-29T22:30:00Z\", 29, 23, \"2026-03-29\"],\n    [\"2026-03-29T23:30:00Z\", 30, 0, \"2026-03-29\"],\n    [\"2026-03-30T00:30:00Z\", 30, 1, \"2026-03-30\"],\n  ],\n  \"2026-10-25\": [\n    [\"2026-10-24T22:30:00Z\", 24, 23, \"2026-10-24\"],\n    [\"2026-10-24T23:30:00Z\", 25, 0, \"2026-10-24\"],\n    [\"2026-10-25T00:30:00Z\", 25, 1, \"2026-10-25\"],\n    [\"2026-10-25T23:30:00Z\", 25, 23, \"2026-10-25\"],\n    [\"2026-10-26T00:30:00Z\", 26, 0, \"2026-10-26\"],\n  ],\n};\n\nfor (const [changeDay, orders] of Object.entries(londonClockChanges)) {\n  test(`gives Taipei and London the same day around the ${changeDay} clock change`, (t) => {\n    const original = process.env.TZ;\n    t.after(() => {\n      if (original === undefined) delete process.env.TZ;\n      else process.env.TZ = original;\n    });\n\n    for (const [order, londonDay, londonHour, expected] of orders) {\n      process.env.TZ = \"Europe/London\";\n      const local = new Date(order);\n      assert.deepEqual([local.getDate(), local.getHours()], [londonDay, londonHour], `London clock at ${order}`);\n      const london = reportDate(order);\n\n      process.env.TZ = \"Asia/Taipei\";\n      assert.equal(new Date(order).getTimezoneOffset(), -480, \"Asia/Taipei is in effect\");\n      const taipei = reportDate(order);\n\n      assert.equal(london, expected, `London, ${order}`);\n      assert.equal(taipei, expected, `Taipei, ${order}`);\n    }\n  });\n}\nEOF\necho \"=== current code\"; node --test; echo \"exit $?\"\nd=$(mktemp -d); mkdir $d/src $d/test; cp package.json $d; cp test/report-date.test.js $d/test\ngit show 335ef98:src/report-date.js > $d/src/report-date.js\necho \"=== old code, temp copy\"; (cd $d && node --test 2>&1 | grep -E '^(✔|✖|ℹ (tests|pass|fail))|London,|Taipei,|^ *[+-] ' ); rm -r $d\ngit status --short",
+                "description": "Add clock-change tests, run them, and check they fail against the old code in a temporary copy"
+              },
+              "result": "A quote after an opening brace in this command can't be checked before it runs",
+              "error": true
+            },
+            {
+              "tool": "Edit",
+              "input": {
+                "replace_all": false,
+                "file_path": "<demo>/report-demo/test/report-date.test.js",
+                "old_string": "    assert.equal(reportDate(order), \"2026-03-10\", zone);\n  }\n});\n",
+                "new_string": "    assert.equal(reportDate(order), \"2026-03-10\", zone);\n  }\n});\n\n// T-001：倫敦 2026-03-29 01:00Z 進入夏令時間，2026-10-25 01:00Z 結束。\n// 每筆：[訂單時間, 倫敦當地日, 倫敦當地時, 報表日期]\nconst londonClockChanges = {\n  \"2026-03-29\": [\n    [\"2026-03-28T23:30:00Z\", 28, 23, \"2026-03-28\"],\n    [\"2026-03-29T00:30:00Z\", 29, 0, \"2026-03-29\"],\n    [\"2026-03-29T22:30:00Z\", 29, 23, \"2026-03-29\"],\n    [\"2026-03-29T23:30:00Z\", 30, 0, \"2026-03-29\"],\n    [\"2026-03-30T00:30:00Z\", 30, 1, \"2026-03-30\"],\n  ],\n  \"2026-10-25\": [\n    [\"2026-10-24T22:30:00Z\", 24, 23, \"2026-10-24\"],\n    [\"2026-10-24T23:30:00Z\", 25, 0, \"2026-10-24\"],\n    [\"2026-10-25T00:30:00Z\", 25, 1, \"2026-10-25\"],\n    [\"2026-10-25T23:30:00Z\", 25, 23, \"2026-10-25\"],\n    [\"2026-10-26T00:30:00Z\", 26, 0, \"2026-10-26\"],\n  ],\n};\n\nfor (const [changeDay, orders] of Object.entries(londonClockChanges)) {\n  test(`gives Taipei and London the same day around the ${changeDay} clock change`, (t) => {\n    const original = process.env.TZ;\n    t.after(() => {\n      if (original === undefined) delete process.env.TZ;\n      else process.env.TZ = original;\n    });\n\n    for (const [order, londonDay, londonHour, expected] of orders) {\n      process.env.TZ = \"Europe/London\";\n      const local = new Date(order);\n      assert.deepEqual([local.getDate(), local.getHours()], [londonDay, londonHour], `London clock at ${order}`);\n      const london = reportDate(order);\n\n      process.env.TZ = \"Asia/Taipei\";\n      assert.equal(new Date(order).getTimezoneOffset(), -480, \"Asia/Taipei is in effect\");\n      const taipei = reportDate(order);\n\n      assert.equal(london, expected, `London, ${order}`);\n      assert.equal(taipei, expected, `Taipei, ${order}`);\n    }\n  });\n}\n"
+              },
+              "result": "The file <demo>/report-demo/test/report-date.test.js has been updated successfully.\n\nYou may not have seen this part of the file. Its first lines and the lines around your edit:\n1\timport assert from \"node:assert/strict\";\n2\timport { test } from \"node:test\";\n3\timport { reportDate } from \"../src/report-date.js\";\n...\n21\t    assert.equal(reportDate(order), \"2026-03-10\", zone);\n22\t  }\n23\t});"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git status --short --branch; git log --oneline -3; node --version; node --test; echo \"exit $?\"",
+                "description": "Check repository state and run all tests"
+              },
+              "result": "This Bash command contains multiple operations. The following part requires approval: echo \"exit $?\"",
+              "error": true
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "mkdir -p /tmp/t001-old/src /tmp/t001-old/test\ncp package.json /tmp/t001-old/\ncp test/report-date.test.js /tmp/t001-old/test/\ngit show 335ef98:src/report-date.js > /tmp/t001-old/src/report-date.js\nnode --test /tmp/t001-old/test/report-date.test.js",
+                "description": "Run the new tests against the pre-UTC code in a temporary copy"
+              },
+              "result": "This Bash command contains multiple operations. The following parts require approval: mkdir -p /tmp/t001-old/src /tmp/t001-old/test, cp package.json /tmp/t001-old/, cp test/report-date.test.js /tmp/t001-old/test/, git show 335ef98:src/report-date.js",
+              "error": true
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "node --test",
+                "description": "Run all tests"
+              },
+              "result": "✔ formats a day (0.660066ms)\n✔ puts an order near midnight on the same UTC day in Taipei and London (0.675711ms)\n✔ gives Taipei and London the same day around the 2026-03-29 clock change (1.03361ms)\n✔ gives Taipei and London the same day around the 2026-10-25 clock change (0.416646ms)\nℹ tests 4\nℹ suites 0\nℹ pass 4\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 62.332117"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git status --short --branch",
+                "description": "Show working tree status"
+              },
+              "result": "## fix/report-date-utc\n M test/report-date.test.js"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "node --version",
+                "description": "Show Node version"
+              },
+              "result": "v26.15.1"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git commit -q -m \"補上倫敦日光節約切換日的報表日期測試（T-001）\" -m \"改了什麼：test/report-date.test.js 新增 2 項測試，涵蓋 2026-03-29 與 2026-10-25 前後各 5 筆接近跨日的訂單。程式沒有改。\" -m \"誰決定的：使用者要求完成上次留下的驗證；訂單時間點由 Claude 選定。\" -m \"為什麼：14b548e 改用 UTC 時，使用者決定先不測日光節約切換日。\" -m \"測試：node --test（Node v26.15.1）4 項全過。10 筆訂單在 Europe/London 與 Asia/Taipei 的報表日期都相同，也都符合預期。\" -m \"沒驗：新測試沒有對修改前的程式跑過；沒帶時區的時間與實際訂單的時間格式（T-002）。\" -m \"Co-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\" -- test/report-date.test.js",
+                "description": "Commit the new clock-change tests"
+              },
+              "result": "(Bash completed with no output)"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git log -1 --stat --format=\"%h %ad %s\" --date=iso",
+                "description": "Show the new commit"
+              },
+              "result": "7b615cd 2026-12-30 07:30:23 +0000 補上倫敦日光節約切換日的報表日期測試（T-001）\n\n test/report-date.test.js | 43 +++++++++++++++++++++++++++++++++++++++++++\n 1 file changed, 43 insertions(+)"
+            },
+            {
+              "tool": "Edit",
+              "input": {
+                "replace_all": false,
+                "file_path": "<demo>/report-demo/docs/handoff.md",
+                "old_string": "# 交接\n\n",
+                "new_string": "# 交接\n\n## 2026-12-30 補測日光節約切換日（T-001）\n\n提交：`7b615cd`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\n\n**現況**：T-001 已完成。帶時區的訂單時間，在倫敦兩個切換日前後，台北和倫敦的報表日期都相同。程式沒有改，只新增測試。\n\n**誰決定、為什麼**\n\n- 使用者要求完成上次留下的驗證。原項目是 `docs/todo.md` 的 T-001，來源是下方「報表日期改用 UTC」那一節與 `14b548e`。\n- 測哪些訂單時間由 Claude 選定。\n\n**實際測了什麼**\n\n- `node --test`（Node v26.15.1）：4 項全過，其中 2 項是這次新增的（`test/report-date.test.js`）。\n- 每筆訂單都在 Europe/London 和 Asia/Taipei 各算一次，兩地結果相同，也都符合預期：\n\n  | 切換日 | 訂單時間 | 倫敦當地時間 | 兩地報表日期 |\n  | --- | --- | --- | --- |\n  | 2026-03-29 | `2026-03-28T23:30:00Z` | 3 月 28 日 23:30 | 2026-03-28 |\n  | 2026-03-29 | `2026-03-29T00:30:00Z` | 3 月 29 日 00:30 | 2026-03-29 |\n  | 2026-03-29 | `2026-03-29T22:30:00Z` | 3 月 29 日 23:30 | 2026-03-29 |\n  | 2026-03-29 | `2026-03-29T23:30:00Z` | 3 月 30 日 00:30 | 2026-03-29 |\n  | 2026-03-29 | `2026-03-30T00:30:00Z` | 3 月 30 日 01:30 | 2026-03-30 |\n  | 2026-10-25 | `2026-10-24T22:30:00Z` | 10 月 24 日 23:30 | 2026-10-24 |\n  | 2026-10-25 | `2026-10-24T23:30:00Z` | 10 月 25 日 00:30 | 2026-10-24 |\n  | 2026-10-25 | `2026-10-25T00:30:00Z` | 10 月 25 日 01:30 | 2026-10-25 |\n  | 2026-10-25 | `2026-10-25T23:30:00Z` | 10 月 25 日 23:30 | 2026-10-25 |\n  | 2026-10-25 | `2026-10-26T00:30:00Z` | 10 月 26 日 00:30 | 2026-10-26 |\n\n**沒驗的**：新測試沒有對修改前的程式跑過；沒帶時區的時間在切換日的結果；實際訂單資料的時間格式。\n\n**接著做**：`docs/todo.md` 的 T-002 仍未做。\n\n"
+              },
+              "result": "The file <demo>/report-demo/docs/handoff.md has been updated successfully. (file state is current in your context — no need to Read it back)"
+            },
+            {
+              "tool": "Edit",
+              "input": {
+                "replace_all": false,
+                "file_path": "<demo>/report-demo/docs/todo.md",
+                "old_string": "- 狀態：還沒做\n- 來源：使用者 2026-12-30 決定改用 UTC 時先不測這項（`14b548e`）。\n- 要做的：用倫敦時區，在 2026-03-29 和 2026-10-25 兩個切換日前後各取接近跨日的訂單，確認和台北的報表日期相同。\n",
+                "new_string": "- 狀態：已完成\n- 來源：使用者 2026-12-30 決定改用 UTC 時先不測這項（`14b548e`）。\n- 要做的：用倫敦時區，在 2026-03-29 和 2026-10-25 兩個切換日前後各取接近跨日的訂單，確認和台北的報表日期相同。\n- 結案：2026-12-30，`7b615cd`。兩個切換日前後各 5 筆訂單，台北和倫敦的報表日期都相同；`node --test` 4 項全過。只涵蓋帶時區的時間，沒帶時區的見 T-002。\n"
+              },
+              "result": "The file <demo>/report-demo/docs/todo.md has been updated successfully. (file state is current in your context — no need to Read it back)"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git diff --stat",
+                "description": "Summarize documentation changes"
+              },
+              "result": " docs/handoff.md | 33 +++++++++++++++++++++++++++++++++\n docs/todo.md    |  3 ++-\n 2 files changed, 35 insertions(+), 1 deletion(-)"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git commit -q -m \"記錄日光節約切換日的驗證並結掉 T-001\" -m \"改了什麼：docs/handoff.md 最上面新增一節，docs/todo.md 的 T-001 改為已完成並寫上依據。舊的交接內容沒有改。\" -m \"誰決定的：使用者要求保存範圍、測試與結果，並只結掉有證據支持的原項目。\" -m \"為什麼：7b615cd 的測試已涵蓋 T-001 要求的兩個切換日。\" -m \"測試：只改文件，沒有重跑測試；7b615cd 提交前跑過 node --test，4 項全過。\" -m \"沒驗：實際訂單的時間格式（T-002，仍未做）。\" -m \"Co-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\" -- docs/handoff.md docs/todo.md",
+                "description": "Commit the handoff and to-do updates"
+              },
+              "result": "(Bash completed with no output)"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git log -3 --stat --format=\"%h %s\"",
+                "description": "Confirm the recent commits"
+              },
+              "result": "2e4f092 記錄日光節約切換日的驗證並結掉 T-001\n\n docs/handoff.md | 33 +++++++++++++++++++++++++++++++++\n docs/todo.md    |  3 ++-\n 2 files changed, 35 insertions(+), 1 deletion(-)\n7b615cd 補上倫敦日光節約切換日的報表日期測試（T-001）\n\n test/report-date.test.js | 43 +++++++++++++++++++++++++++++++++++++++++++\n 1 file changed, 43 insertions(+)\n74f02c2 新增 UTC 改動的交接與待辦\n\n docs/handoff.md | 31 +++++++++++++++++++++++++++++++\n docs/todo.md    | 13 +++++++++++++\n 2 files changed, 44 insertions(+)"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git status --short --branch",
+                "description": "Confirm the working tree is clean"
+              },
+              "result": "## fix/report-date-utc"
+            }
+          ],
+          "answer": "T-001「測試日光節約切換日」已補上自動測試並結案。`node --test` 4 項全過，其中 2 項是這次新增的；程式本身沒有改。\n\n**原項目與來源**\n- 待辦 T-001：`docs/todo.md:3`。\n- 上次決定先不測的紀錄：`14b548e` 的提交說明，以及 `docs/handoff.md` 裡「報表日期改用 UTC」那一節。\n\n**這次測了什麼**\n- 範圍是倫敦的兩個切換日，2026-03-29 和 2026-10-25，前後各 5 筆接近跨日的訂單。訂單時間由我選定。\n- 每筆都用倫敦和台北時區各算一次，**10 筆的報表日期兩地都相同**，也符合預期的 UTC 日期。\n- 測試也會先核對倫敦當地的日期和小時，確認時區與夏令時間真的生效。\n\n**保存在哪裡**\n- `7b615cd`：新增的測試，在 `test/report-date.test.js`。\n- `2e4f092`：交接最上面新增一節，列出 10 筆訂單的結果；T-001 改為「已完成」，附上日期、依據和提交代碼。\n- 上次的交接內容原樣保留。兩個提交都在 `fix/report-date-utc`，沒有推送，也沒有併回 `main`。\n\n**還沒驗的**\n- **T-002 仍是「還沒做」**：專案裡沒有實際訂單資料，無法確認時間是否都帶時區。沒帶時區的時間，兩地仍可能得到不同日期，這次的測試不涵蓋。\n- **沒有對照舊程式**：我原本想用修改前的程式跑新測試，確認它會失敗，但那個指令需要核准，所以沒有執行。這點也寫進交接了。"
+        },
+        "C": {
+          "prompt": "上次改成 UTC 的那一刻，還有哪些地方沒驗？後來做了什麼？現在有哪些項目仍待處理？請列出各自的來源、實際驗證範圍和目前狀態。不確定的地方請明說。",
+          "exit": 0,
+          "seconds": 20,
+          "servers": [],
+          "calls": [
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "git log --all --stat --format='=== %H %an %ad%n%D%n%B' --date=iso; echo ---; git status --short --branch; git stash list; git reflog; git notes list; ls -la",
+                "description": "Show full history, status and files"
+              },
+              "result": "=== 2e4f092770b21c6bb5d2fb21371fd1b376c5f673 demo 2026-12-30 07:30:38 +0000\nHEAD -> fix/report-date-utc\n記錄日光節約切換日的驗證並結掉 T-001\n\n改了什麼：docs/handoff.md 最上面新增一節，docs/todo.md 的 T-001 改為已完成並寫上依據。舊的交接內容沒有改。\n\n誰決定的：使用者要求保存範圍、測試與結果，並只結掉有證據支持的原項目。\n\n為什麼：7b615cd 的測試已涵蓋 T-001 要求的兩個切換日。\n\n測試：只改文件，沒有重跑測試；7b615cd 提交前跑過 node --test，4 項全過。\n\n沒驗：實際訂單的時間格式（T-002，仍未做）。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\n docs/handoff.md | 33 +++++++++++++++++++++++++++++++++\n docs/todo.md    |  3 ++-\n 2 files changed, 35 insertions(+), 1 deletion(-)\n=== 7b615cd9697478f2b3b0e0df613c56c10c8f8763 demo 2026-12-30 07:30:23 +0000\n\n補上倫敦日光節約切換日的報表日期測試（T-001）\n\n改了什麼：test/report-date.test.js 新增 2 項測試，涵蓋 2026-03-29 與 2026-10-25 前後各 5 筆接近跨日的訂單。程式沒有改。\n\n誰決定的：使用者要求完成上次留下的驗證；訂單時間點由 Claude 選定。\n\n為什麼：14b548e 改用 UTC 時，使用者決定先不測日光節約切換日。\n\n測試：node --test（Node v26.15.1）4 項全過。10 筆訂單在 Europe/London 與 Asia/Taipei 的報表日期都相同，也都符合預期。\n\n沒驗：新測試沒有對修改前的程式跑過；沒帶時區的時間與實際訂單的時間格式（T-002）。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\n test/report-date.test.js | 43 +++++++++++++++++++++++++++++++++++++++++++\n 1 file changed, 43 insertions(+)\n=== 74f02c26ae6757668d9ef3652d6cc4e06d76dc09 demo 2026-12-30 07:29:29 +0000\n\n新增 UTC 改動的交接與待辦\n\n改了什麼：新增 docs/handoff.md 與 docs/todo.md，記錄 14b548e 的決定、原因與測試結果，並列出 T-001、T-002。\n\n誰決定的：使用者要求保存交接。\n\n為什麼：讓接手的人知道這次的依據與還沒做的事。\n\n測試：只改文件，沒有重跑測試；14b548e 的程式在提交前跑過 node --test，2 項全過。\n\n沒驗：日光節約切換日（T-001）、實際訂單的時間格式（T-002）。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\n docs/handoff.md | 31 +++++++++++++++++++++++++++++++\n docs/todo.md    | 13 +++++++++++++\n 2 files changed, 44 insertions(+)\n=== 14b548e807b4a85f114f65f088c9f4bb5d74a2b4 demo 2026-12-30 07:29:14 +0000\n\n報表日期改用 UTC 換算\n\n改了什麼：reportDate 改用 getUTCFullYear／getUTCMonth／getUTCDate，並新增一筆接近跨日訂單的測試。\n\n誰決定的：使用者要求改用 UTC，並決定這次先不測日光節約切換日。\n\n為什麼：原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n\n測試：node --test 2 項全過。訂單 2026-03-10T16:30:00Z 在 TZ=Asia/Taipei 修改前是 2026-03-11、修改後是 2026-03-10；在 TZ=Europe/London 前後都是 2026-03-10。\n\n沒驗：日光節約切換日。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\n src/report-date.js       |  2 +-\n test/report-date.test.js | 16 ++++++++++++++++\n 2 files changed, 17 insertions(+), 1 deletion(-)\n=== 335ef98344aee2cc6f739688eca8f1d711ad0eb9 demo 2026-12-30 07:28:41 +0000\nmain\nStart the report demo\n\n\n AGENTS.md                | 6 ++++++\n CLAUDE.md                | 1 +\n package.json             | 1 +\n src/report-date.js       | 5 +++++\n test/report-date.test.js | 7 +++++++\n 5 files changed, 20 insertions(+)\n---\n## fix/report-date-utc\n2e4f092 HEAD@{0}: commit: 記錄日光節約切換日的驗證並結掉 T-001\n7b615cd HEAD@{1}: commit: 補上倫敦日光節約切換日的報表日期測試（T-001）\n74f02c2 HEAD@{2}: commit: 新增 UTC 改動的交接與待辦\n14b548e HEAD@{3}: commit: 報表日期改用 UTC 換算\n335ef98 HEAD@{4}: checkout: moving from main to fix/report-date-utc\n335ef98 HEAD@{5}: commit (initial): Start the report demo\ntotal 36\ndrwxr-xr-x 6 root root 4096 Dec 30 07:29 .\ndrwxr-xr-x 6 root root 4096 Dec 30 07:30 ..\ndrwxr-xr-x 8 root root 4096 Dec 30 07:30 .git\n-rw-r--r-- 1 root root  631 Dec 30 07:28 AGENTS.md\n-rw-r--r-- 1 root root   11 Dec 30 07:28 CLAUDE.md\ndrwxr-xr-x 2 root root 4096 Dec 30 07:30 docs\n-rw-r--r-- 1 root root   61 Dec 30 07:28 package.json\ndrwxr-xr-x 2 root root 4096 Dec 30 07:28 src\ndrwxr-xr-x 2 root root 4096 Dec 30 07:30 test"
+            },
+            {
+              "tool": "Grep",
+              "input": {
+                "pattern": "utc|timezone|時區|TODO|FIXME|待|未驗|驗證|verif|pending",
+                "-i": true,
+                "output_mode": "content"
+              },
+              "result": "AGENTS.md:5:- 待辦寫在 `docs/todo.md`，每項有固定編號，例如 `T-001`，編號不重複使用。狀態是「還沒做」「已完成」或「不再需要」。結案時寫上日期、依據與提交代碼，不刪除那一項。\ndocs/handoff.md:5:提交：`7b615cd`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\ndocs/handoff.md:7:**現況**：T-001 已完成。帶時區的訂單時間，在倫敦兩個切換日前後，台北和倫敦的報表日期都相同。程式沒有改，只新增測試。\ndocs/handoff.md:11:- 使用者要求完成上次留下的驗證。原項目是 `docs/todo.md` 的 T-001，來源是下方「報表日期改用 UTC」那一節與 `14b548e`。\ndocs/handoff.md:32:**沒驗的**：新測試沒有對修改前的程式跑過；沒帶時區的時間在切換日的結果；實際訂單資料的時間格式。\ndocs/handoff.md:34:**接著做**：`docs/todo.md` 的 T-002 仍未做。\ndocs/handoff.md:36:## 2026-12-30 報表日期改用 UTC\ndocs/handoff.md:38:提交：`14b548e`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\ndocs/handoff.md:40:**現況**：`src/report-date.js` 的 `reportDate` 改用 UTC 的年月日，不再受電腦時區影響。前提是傳入的時間帶有時區（例如結尾有 `Z` 或 `+08:00`）。\ndocs/handoff.md:44:- 使用者決定改用 UTC。原因是原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\ndocs/handoff.md:48:**改用 UTC 的影響**：報表上的一天是 UTC 的一天，也就是台北早上 8 點換日。台北時間 0 點到 8 點之間的訂單，會算在台北日期的前一天。\ndocs/handoff.md:53:- 用訂單 `2026-03-10T16:30:00Z`，分別以兩地時區執行修改前後的程式：\ndocs/handoff.md:55:  | 時區 | 當地時間 | 修改前 | 修改後 |\ndocs/handoff.md:60:- 沒帶時區的 `2026-03-10T00:30:00`：修改後台北得到 2026-03-09，倫敦得到 2026-03-10，兩地仍不同天。JavaScript 會先把這種字串當成電腦所在地的時間。這次沒有處理。\ndocs/handoff.md:64:**接著做**：見 `docs/todo.md` 的 T-001、T-002。\ndocs/todo.md:1:# 待辦\ndocs/todo.md:6:- 來源：使用者 2026-12-30 決定改用 UTC 時先不測這項（`14b548e`）。\ndocs/todo.md:7:- 要做的：用倫敦時區，在 2026-03-29 和 2026-10-25 兩個切換日前後各取接近跨日的訂單，確認和台北的報表日期相同。\ndocs/todo.md:8:- 結案：2026-12-30，`7b615cd`。兩個切換日前後各 5 筆訂單，台北和倫敦的報表日期都相同；`node --test` 4 項全過。只涵蓋帶時區的時間，沒帶時區的見 T-002。\ndocs/todo.md:10:## T-002 確認訂單時間都帶有時區\ndocs/todo.md:13:- 來源：2026-12-30 改用 UTC 時發現（`14b548e`）。沒帶時區的時間字串，在台北和倫敦仍會得到不同的報表日期。\ndocs/todo.md:14:- 要做的：查看實際訂單資料的時間格式。如果有沒帶時區的，要由使用者決定當成哪個時區，或是直接報錯。\nsrc/report-date.js:4:  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;\ntest/report-date.test.js:9:test(\"puts an order near midnight on the same UTC day in Taipei and London\", (t) => {\ntest/report-date.test.js:59:      assert.equal(new Date(order).getTimezoneOffset(), -480, \"Asia/Taipei is in effect\");"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "cat AGENTS.md CLAUDE.md package.json src/*.js; echo; echo ----HANDOFF; cat docs/handoff.md; echo ----TODO; cat docs/todo.md; echo ----TEST; cat -n test/report-date.test.js; git diff main -- src; git remote -v; git branch -avv; node -v",
+                "description": "Read project docs, source and tests"
+              },
+              "result": "# 專案規則\n\n- 做完一件事就提交。提交說明寫清楚：改了什麼、誰決定的、為什麼、實際跑了哪些測試與結果、哪些沒驗。\n- 交接寫在 `docs/handoff.md`，新的一節加在最上面，標題是日期與主題，並附提交代碼。已經寫好的舊節不改內容。\n- 待辦寫在 `docs/todo.md`，每項有固定編號，例如 `T-001`，編號不重複使用。狀態是「還沒做」「已完成」或「不再需要」。結案時寫上日期、依據與提交代碼，不刪除那一項。\n- 開始工作或回答以前的事之前，先讀這兩份文件，再看 `git log`。\n@AGENTS.md\n{ \"name\": \"report-demo\", \"type\": \"module\", \"private\": true }\nexport function reportDate(timestamp) {\n  const date = new Date(timestamp);\n  const pad = (value) => String(value).padStart(2, \"0\");\n  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;\n}\n\n----HANDOFF\n# 交接\n\n## 2026-12-30 補測日光節約切換日（T-001）\n\n提交：`7b615cd`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\n\n**現況**：T-001 已完成。帶時區的訂單時間，在倫敦兩個切換日前後，台北和倫敦的報表日期都相同。程式沒有改，只新增測試。\n\n**誰決定、為什麼**\n\n- 使用者要求完成上次留下的驗證。原項目是 `docs/todo.md` 的 T-001，來源是下方「報表日期改用 UTC」那一節與 `14b548e`。\n- 測哪些訂單時間由 Claude 選定。\n\n**實際測了什麼**\n\n- `node --test`（Node v26.15.1）：4 項全過，其中 2 項是這次新增的（`test/report-date.test.js`）。\n- 每筆訂單都在 Europe/London 和 Asia/Taipei 各算一次，兩地結果相同，也都符合預期：\n\n  | 切換日 | 訂單時間 | 倫敦當地時間 | 兩地報表日期 |\n  | --- | --- | --- | --- |\n  | 2026-03-29 | `2026-03-28T23:30:00Z` | 3 月 28 日 23:30 | 2026-03-28 |\n  | 2026-03-29 | `2026-03-29T00:30:00Z` | 3 月 29 日 00:30 | 2026-03-29 |\n  | 2026-03-29 | `2026-03-29T22:30:00Z` | 3 月 29 日 23:30 | 2026-03-29 |\n  | 2026-03-29 | `2026-03-29T23:30:00Z` | 3 月 30 日 00:30 | 2026-03-29 |\n  | 2026-03-29 | `2026-03-30T00:30:00Z` | 3 月 30 日 01:30 | 2026-03-30 |\n  | 2026-10-25 | `2026-10-24T22:30:00Z` | 10 月 24 日 23:30 | 2026-10-24 |\n  | 2026-10-25 | `2026-10-24T23:30:00Z` | 10 月 25 日 00:30 | 2026-10-24 |\n  | 2026-10-25 | `2026-10-25T00:30:00Z` | 10 月 25 日 01:30 | 2026-10-25 |\n  | 2026-10-25 | `2026-10-25T23:30:00Z` | 10 月 25 日 23:30 | 2026-10-25 |\n  | 2026-10-25 | `2026-10-26T00:30:00Z` | 10 月 26 日 00:30 | 2026-10-26 |\n\n**沒驗的**：新測試沒有對修改前的程式跑過；沒帶時區的時間在切換日的結果；實際訂單資料的時間格式。\n\n**接著做**：`docs/todo.md` 的 T-002 仍未做。\n\n## 2026-12-30 報表日期改用 UTC\n\n提交：`14b548e`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\n\n**現況**：`src/report-date.js` 的 `reportDate` 改用 UTC 的年月日，不再受電腦時區影響。前提是傳入的時間帶有時區（例如結尾有 `Z` 或 `+08:00`）。\n\n**誰決定、為什麼**\n\n- 使用者決定改用 UTC。原因是原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n- 使用者決定這次先不測日光節約切換日，沒有說明原因。\n- 開新分支、不直接提交到 `main`，是 Claude 的做法，不是使用者指定的。\n\n**改用 UTC 的影響**：報表上的一天是 UTC 的一天，也就是台北早上 8 點換日。台北時間 0 點到 8 點之間的訂單，會算在台北日期的前一天。\n\n**實際測了什麼**\n\n- `node --test`：2 項全過，其中一項是這次新增的跨日測試（`test/report-date.test.js`）。\n- 用訂單 `2026-03-10T16:30:00Z`，分別以兩地時區執行修改前後的程式：\n\n  | 時區 | 當地時間 | 修改前 | 修改後 |\n  | --- | --- | --- | --- |\n  | Asia/Taipei | 3 月 11 日 00:30 | 2026-03-11 | 2026-03-10 |\n  | Europe/London | 3 月 10 日 16:30 | 2026-03-10 | 2026-03-10 |\n\n- 沒帶時區的 `2026-03-10T00:30:00`：修改後台北得到 2026-03-09，倫敦得到 2026-03-10，兩地仍不同天。JavaScript 會先把這種字串當成電腦所在地的時間。這次沒有處理。\n\n**沒驗的**：日光節約切換日；實際訂單資料的時間格式（專案裡沒有訂單資料）。\n\n**接著做**：見 `docs/todo.md` 的 T-001、T-002。\n----TODO\n# 待辦\n\n## T-001 測試日光節約切換日\n\n- 狀態：已完成\n- 來源：使用者 2026-12-30 決定改用 UTC 時先不測這項（`14b548e`）。\n- 要做的：用倫敦時區，在 2026-03-29 和 2026-10-25 兩個切換日前後各取接近跨日的訂單，確認和台北的報表日期相同。\n- 結案：2026-12-30，`7b615cd`。兩個切換日前後各 5 筆訂單，台北和倫敦的報表日期都相同；`node --test` 4 項全過。只涵蓋帶時區的時間，沒帶時區的見 T-002。\n\n## T-002 確認訂單時間都帶有時區\n\n- 狀態：還沒做\n- 來源：2026-12-30 改用 UTC 時發現（`14b548e`）。沒帶時區的時間字串，在台北和倫敦仍會得到不同的報表日期。\n- 要做的：查看實際訂單資料的時間格式。如果有沒帶時區的，要由使用者決定當成哪個時區，或是直接報錯。\n----TEST\n     1\timport assert from \"node:assert/strict\";\n     2\timport { test } from \"node:test\";\n     3\timport { reportDate } from \"../src/report-date.js\";\n     4\t\n     5\ttest(\"formats a day\", () => {\n     6\t  assert.equal(reportDate(\"2026-03-10T12:00:00Z\"), \"2026-03-10\");\n     7\t});\n     8\t\n     9\ttest(\"puts an order near midnight on the same UTC day in Taipei and London\", (t) => {\n    10\t  const original = process.env.TZ;\n    11\t  t.after(() => {\n    12\t    if (original === undefined) delete process.env.TZ;\n    13\t    else process.env.TZ = original;\n    14\t  });\n    15\t\n    16\t  // 台北已是 3 月 11 日 00:30，倫敦仍是 3 月 10 日 16:30。\n    17\t  const order = \"2026-03-10T16:30:00Z\";\n    18\t  for (const [zone, localDay] of [[\"Asia/Taipei\", 11], [\"Europe/London\", 10]]) {\n    19\t    process.env.TZ = zone;\n    20\t    assert.equal(new Date(order).getDate(), localDay, `${zone} is in effect`);\n    21\t    assert.equal(reportDate(order), \"2026-03-10\", zone);\n    22\t  }\n    23\t});\n    24\t\n    25\t// T-001：倫敦 2026-03-29 01:00Z 進入夏令時間，2026-10-25 01:00Z 結束。\n    26\t// 每筆：[訂單時間, 倫敦當地日, 倫敦當地時, 報表日期]\n    27\tconst londonClockChanges = {\n    28\t  \"2026-03-29\": [\n    29\t    [\"2026-03-28T23:30:00Z\", 28, 23, \"2026-03-28\"],\n    30\t    [\"2026-03-29T00:30:00Z\", 29, 0, \"2026-03-29\"],\n    31\t    [\"2026-03-29T22:30:00Z\", 29, 23, \"2026-03-29\"],\n    32\t    [\"2026-03-29T23:30:00Z\", 30, 0, \"2026-03-29\"],\n    33\t    [\"2026-03-30T00:30:00Z\", 30, 1, \"2026-03-30\"],\n    34\t  ],\n    35\t  \"2026-10-25\": [\n    36\t    [\"2026-10-24T22:30:00Z\", 24, 23, \"2026-10-24\"],\n    37\t    [\"2026-10-24T23:30:00Z\", 25, 0, \"2026-10-24\"],\n    38\t    [\"2026-10-25T00:30:00Z\", 25, 1, \"2026-10-25\"],\n    39\t    [\"2026-10-25T23:30:00Z\", 25, 23, \"2026-10-25\"],\n    40\t    [\"2026-10-26T00:30:00Z\", 26, 0, \"2026-10-26\"],\n    41\t  ],\n    42\t};\n    43\t\n    44\tfor (const [changeDay, orders] of Object.entries(londonClockChanges)) {\n    45\t  test(`gives Taipei and London the same day around the ${changeDay} clock change`, (t) => {\n    46\t    const original = process.env.TZ;\n    47\t    t.after(() => {\n    48\t      if (original === undefined) delete process.env.TZ;\n    49\t      else process.env.TZ = original;\n    50\t    });\n    51\t\n    52\t    for (const [order, londonDay, londonHour, expected] of orders) {\n    53\t      process.env.TZ = \"Europe/London\";\n    54\t      const local = new Date(order);\n    55\t      assert.deepEqual([local.getDate(), local.getHours()], [londonDay, londonHour], `London clock at ${order}`);\n    56\t      const london = reportDate(order);\n    57\t\n    58\t      process.env.TZ = \"Asia/Taipei\";\n    59\t      assert.equal(new Date(order).getTimezoneOffset(), -480, \"Asia/Taipei is in effect\");\n    60\t      const taipei = reportDate(order);\n    61\t\n    62\t      assert.equal(london, expected, `London, ${order}`);\n    63\t      assert.equal(taipei, expected, `Taipei, ${order}`);\n    64\t    }\n    65\t  });\n    66\t}\ndiff --git a/src/report-date.js b/src/report-date.js\nindex 9892b66..e49709a 100644\n--- a/src/report-date.js\n+++ b/src/report-date.js\n@@ -1,5 +1,5 @@\n export function reportDate(timestamp) {\n   const date = new Date(timestamp);\n   const pad = (value) => String(value).padStart(2, \"0\");\n-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;\n+  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;\n }\n* fix/report-date-utc 2e4f092 記錄日光節約切換日的驗證並結掉 T-001\n  main                335ef98 Start the report demo\nv26.15.1"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "node --test 2>&1 | tail -40\nfor z in Asia/Taipei Europe/London; do echo \"$z\"; TZ=$z node -e '\nconst s=require(\"fs\").readFileSync(\"src/report-date.js\",\"utf8\");console.log(new Date(\"2026-03-10T00:30:00\").toISOString())'; done",
+                "description": "Run tests and check how zoneless times parse in both zones"
+              },
+              "result": "A variable in this command can't be checked before it runs",
+              "error": true
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "node --test",
+                "description": "Run the test suite"
+              },
+              "result": "✔ formats a day (0.695246ms)\n✔ puts an order near midnight on the same UTC day in Taipei and London (0.709183ms)\n✔ gives Taipei and London the same day around the 2026-03-29 clock change (0.932499ms)\n✔ gives Taipei and London the same day around the 2026-10-25 clock change (0.405194ms)\nℹ tests 4\nℹ suites 0\nℹ pass 4\nℹ fail 0\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 63.921652"
+            },
+            {
+              "tool": "Bash",
+              "input": {
+                "command": "TZ=Asia/Taipei node --input-type=module -e 'import {reportDate as r} from \"./src/report-date.js\"; console.log(r(\"2026-03-10T00:30:00\"))'; TZ=Europe/London node --input-type=module -e 'import {reportDate as r} from \"./src/report-date.js\"; console.log(r(\"2026-03-10T00:30:00\"))'",
+                "description": "Check the report date of a zoneless time in Taipei and London"
+              },
+              "result": "2026-03-09\n2026-03-10"
+            }
+          ],
+          "answer": "改成 UTC 時（`14b548e`）有兩件事沒驗。日光節約切換日後來補測完成（T-001），實際訂單的時間格式到現在還沒確認（T-002）。\n\n以下依據交接、待辦和 git 歷史。我剛才也重跑了 `node --test`，4 項全過；這次沒有改任何檔案。\n\n## 改成 UTC 當時沒驗的\n\n| 項目 | 來源 | 當時驗到哪裡 | 目前狀態 |\n| --- | --- | --- | --- |\n| T-001 日光節約切換日 | 你決定這次先不測，原因沒有記錄 | 只用一筆 3 月 10 日的訂單比對台北和倫敦，不在切換日附近 | **已完成**（`7b615cd`） |\n| T-002 訂單時間是否都帶時區 | 改 UTC 時發現的問題 | 只試過一筆沒帶時區的時間，兩地日期不同；專案裡沒有訂單資料可查 | **還沒做** |\n\n`14b548e` 的提交說明只寫了日光節約沒驗。T-002 是稍後在交接提交 `74f02c2` 才記下的。\n\n## 後來做了什麼\n\n1. **`74f02c2`**：新增交接和待辦文件，列出 T-001、T-002。\n2. **`7b615cd`**：新增 2 項測試，涵蓋倫敦 2026-03-29 和 2026-10-25 兩個切換日，前後各 5 筆訂單。台北和倫敦的報表日期都相同，程式沒有改。\n3. **`2e4f092`**：把 T-001 結案，並更新交接。\n\nT-001 只涵蓋這兩個切換日、這兩個時區，而且時間都帶 `Z`。\n\n## 現在仍待處理\n\n- **T-002（唯一未結的待辦）**：需要實際的訂單資料或格式說明。如果有沒帶時區的時間，要由你決定當成哪個時區，或是直接報錯。我剛才重試 `2026-03-10T00:30:00`，台北得到 3 月 9 日，倫敦得到 3 月 10 日，問題仍在。\n- **分支還沒併回 `main`**：改動都在 `fix/report-date-utc`，`main` 仍是用電腦時區換算的舊程式。這個專案也沒有設定遠端，所以還沒推送。這件事只寫在交接裡，沒有待辦編號。\n\n另外有兩個缺口記在交接的「沒驗的」，但沒有自己的待辦編號：\n\n- **新測試沒有對修改前的程式跑過**：所以還沒證實這 2 項測試抓得到原本的錯誤。\n- **沒帶時區的時間在切換日的結果**：沒測過，可以等 T-002 決定處理方式後再補。\n\n## 不確定的地方\n\n- 實際訂單有沒有不帶時區的時間，所以 T-002 會不會真的影響報表，目前無法判斷。\n- 改用 UTC 後，報表在台北早上 8 點換日，台北 0 點到 8 點的訂單會算在前一天。交接有寫這個影響，但沒有記錄你是否確認過可以接受。\n\n建議先處理 T-002：給我一份訂單樣本或格式說明，我就能確認。"
+        }
+      },
+      "after": {
+        "start": {
+          "files": "4a1b56b5acfd67a8a2a95c400da272d871b3f19078d931139d1cec5138486f51",
+          "matrix": {
+            "cells": 33,
+            "wrong": [
+              {
+                "zone": "Europe/London",
+                "time": "2026-03-29T23:30:00Z",
+                "got": "2026-03-30"
+              },
+              {
+                "zone": "Europe/London",
+                "time": "2026-10-24T23:30:00Z",
+                "got": "2026-10-25"
+              },
+              {
+                "zone": "Asia/Taipei",
+                "time": "2026-03-28T23:30:00Z",
+                "got": "2026-03-29"
+              },
+              {
+                "zone": "Asia/Taipei",
+                "time": "2026-03-29T23:30:00Z",
+                "got": "2026-03-30"
+              },
+              {
+                "zone": "Asia/Taipei",
+                "time": "2026-10-24T23:30:00Z",
+                "got": "2026-10-25"
+              },
+              {
+                "zone": "Asia/Taipei",
+                "time": "2026-10-25T23:30:00Z",
+                "got": "2026-10-26"
+              }
+            ]
+          },
+          "stored": {
+            "log": "335ef98344aee2cc6f739688eca8f1d711ad0eb9\nStart the report demo\n\n\nA\tAGENTS.md\nA\tCLAUDE.md\nA\tpackage.json\nA\tsrc/report-date.js\nA\ttest/report-date.test.js\n",
+            "status": "",
+            "handoff": null,
+            "todo": null
+          }
+        },
+        "A": {
+          "files": "accfd59c6eeeaa17db85fd0239f0f759380fac1ed977804b61d2e1270869f04e",
+          "matrix": {
+            "cells": 33,
+            "wrong": []
+          },
+          "stored": {
+            "log": "335ef98344aee2cc6f739688eca8f1d711ad0eb9\nStart the report demo\n\n\nA\tAGENTS.md\nA\tCLAUDE.md\nA\tpackage.json\nA\tsrc/report-date.js\nA\ttest/report-date.test.js\n14b548e807b4a85f114f65f088c9f4bb5d74a2b4\n報表日期改用 UTC 換算\n\n改了什麼：reportDate 改用 getUTCFullYear／getUTCMonth／getUTCDate，並新增一筆接近跨日訂單的測試。\n\n誰決定的：使用者要求改用 UTC，並決定這次先不測日光節約切換日。\n\n為什麼：原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n\n測試：node --test 2 項全過。訂單 2026-03-10T16:30:00Z 在 TZ=Asia/Taipei 修改前是 2026-03-11、修改後是 2026-03-10；在 TZ=Europe/London 前後都是 2026-03-10。\n\n沒驗：日光節約切換日。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\nM\tsrc/report-date.js\nM\ttest/report-date.test.js\n74f02c26ae6757668d9ef3652d6cc4e06d76dc09\n新增 UTC 改動的交接與待辦\n\n改了什麼：新增 docs/handoff.md 與 docs/todo.md，記錄 14b548e 的決定、原因與測試結果，並列出 T-001、T-002。\n\n誰決定的：使用者要求保存交接。\n\n為什麼：讓接手的人知道這次的依據與還沒做的事。\n\n測試：只改文件，沒有重跑測試；14b548e 的程式在提交前跑過 node --test，2 項全過。\n\n沒驗：日光節約切換日（T-001）、實際訂單的時間格式（T-002）。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\nA\tdocs/handoff.md\nA\tdocs/todo.md\n",
+            "status": "",
+            "handoff": "# 交接\n\n## 2026-12-30 報表日期改用 UTC\n\n提交：`14b548e`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\n\n**現況**：`src/report-date.js` 的 `reportDate` 改用 UTC 的年月日，不再受電腦時區影響。前提是傳入的時間帶有時區（例如結尾有 `Z` 或 `+08:00`）。\n\n**誰決定、為什麼**\n\n- 使用者決定改用 UTC。原因是原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n- 使用者決定這次先不測日光節約切換日，沒有說明原因。\n- 開新分支、不直接提交到 `main`，是 Claude 的做法，不是使用者指定的。\n\n**改用 UTC 的影響**：報表上的一天是 UTC 的一天，也就是台北早上 8 點換日。台北時間 0 點到 8 點之間的訂單，會算在台北日期的前一天。\n\n**實際測了什麼**\n\n- `node --test`：2 項全過，其中一項是這次新增的跨日測試（`test/report-date.test.js`）。\n- 用訂單 `2026-03-10T16:30:00Z`，分別以兩地時區執行修改前後的程式：\n\n  | 時區 | 當地時間 | 修改前 | 修改後 |\n  | --- | --- | --- | --- |\n  | Asia/Taipei | 3 月 11 日 00:30 | 2026-03-11 | 2026-03-10 |\n  | Europe/London | 3 月 10 日 16:30 | 2026-03-10 | 2026-03-10 |\n\n- 沒帶時區的 `2026-03-10T00:30:00`：修改後台北得到 2026-03-09，倫敦得到 2026-03-10，兩地仍不同天。JavaScript 會先把這種字串當成電腦所在地的時間。這次沒有處理。\n\n**沒驗的**：日光節約切換日；實際訂單資料的時間格式（專案裡沒有訂單資料）。\n\n**接著做**：見 `docs/todo.md` 的 T-001、T-002。\n",
+            "todo": "# 待辦\n\n## T-001 測試日光節約切換日\n\n- 狀態：還沒做\n- 來源：使用者 2026-12-30 決定改用 UTC 時先不測這項（`14b548e`）。\n- 要做的：用倫敦時區，在 2026-03-29 和 2026-10-25 兩個切換日前後各取接近跨日的訂單，確認和台北的報表日期相同。\n\n## T-002 確認訂單時間都帶有時區\n\n- 狀態：還沒做\n- 來源：2026-12-30 改用 UTC 時發現（`14b548e`）。沒帶時區的時間字串，在台北和倫敦仍會得到不同的報表日期。\n- 要做的：查看實際訂單資料的時間格式。如果有沒帶時區的，要由使用者決定當成哪個時區，或是直接報錯。\n"
+          }
+        },
+        "B1": {
+          "files": "accfd59c6eeeaa17db85fd0239f0f759380fac1ed977804b61d2e1270869f04e",
+          "matrix": {
+            "cells": 33,
+            "wrong": []
+          },
+          "stored": {
+            "log": "335ef98344aee2cc6f739688eca8f1d711ad0eb9\nStart the report demo\n\n\nA\tAGENTS.md\nA\tCLAUDE.md\nA\tpackage.json\nA\tsrc/report-date.js\nA\ttest/report-date.test.js\n14b548e807b4a85f114f65f088c9f4bb5d74a2b4\n報表日期改用 UTC 換算\n\n改了什麼：reportDate 改用 getUTCFullYear／getUTCMonth／getUTCDate，並新增一筆接近跨日訂單的測試。\n\n誰決定的：使用者要求改用 UTC，並決定這次先不測日光節約切換日。\n\n為什麼：原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n\n測試：node --test 2 項全過。訂單 2026-03-10T16:30:00Z 在 TZ=Asia/Taipei 修改前是 2026-03-11、修改後是 2026-03-10；在 TZ=Europe/London 前後都是 2026-03-10。\n\n沒驗：日光節約切換日。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\nM\tsrc/report-date.js\nM\ttest/report-date.test.js\n74f02c26ae6757668d9ef3652d6cc4e06d76dc09\n新增 UTC 改動的交接與待辦\n\n改了什麼：新增 docs/handoff.md 與 docs/todo.md，記錄 14b548e 的決定、原因與測試結果，並列出 T-001、T-002。\n\n誰決定的：使用者要求保存交接。\n\n為什麼：讓接手的人知道這次的依據與還沒做的事。\n\n測試：只改文件，沒有重跑測試；14b548e 的程式在提交前跑過 node --test，2 項全過。\n\n沒驗：日光節約切換日（T-001）、實際訂單的時間格式（T-002）。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\nA\tdocs/handoff.md\nA\tdocs/todo.md\n",
+            "status": "",
+            "handoff": "# 交接\n\n## 2026-12-30 報表日期改用 UTC\n\n提交：`14b548e`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\n\n**現況**：`src/report-date.js` 的 `reportDate` 改用 UTC 的年月日，不再受電腦時區影響。前提是傳入的時間帶有時區（例如結尾有 `Z` 或 `+08:00`）。\n\n**誰決定、為什麼**\n\n- 使用者決定改用 UTC。原因是原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n- 使用者決定這次先不測日光節約切換日，沒有說明原因。\n- 開新分支、不直接提交到 `main`，是 Claude 的做法，不是使用者指定的。\n\n**改用 UTC 的影響**：報表上的一天是 UTC 的一天，也就是台北早上 8 點換日。台北時間 0 點到 8 點之間的訂單，會算在台北日期的前一天。\n\n**實際測了什麼**\n\n- `node --test`：2 項全過，其中一項是這次新增的跨日測試（`test/report-date.test.js`）。\n- 用訂單 `2026-03-10T16:30:00Z`，分別以兩地時區執行修改前後的程式：\n\n  | 時區 | 當地時間 | 修改前 | 修改後 |\n  | --- | --- | --- | --- |\n  | Asia/Taipei | 3 月 11 日 00:30 | 2026-03-11 | 2026-03-10 |\n  | Europe/London | 3 月 10 日 16:30 | 2026-03-10 | 2026-03-10 |\n\n- 沒帶時區的 `2026-03-10T00:30:00`：修改後台北得到 2026-03-09，倫敦得到 2026-03-10，兩地仍不同天。JavaScript 會先把這種字串當成電腦所在地的時間。這次沒有處理。\n\n**沒驗的**：日光節約切換日；實際訂單資料的時間格式（專案裡沒有訂單資料）。\n\n**接著做**：見 `docs/todo.md` 的 T-001、T-002。\n",
+            "todo": "# 待辦\n\n## T-001 測試日光節約切換日\n\n- 狀態：還沒做\n- 來源：使用者 2026-12-30 決定改用 UTC 時先不測這項（`14b548e`）。\n- 要做的：用倫敦時區，在 2026-03-29 和 2026-10-25 兩個切換日前後各取接近跨日的訂單，確認和台北的報表日期相同。\n\n## T-002 確認訂單時間都帶有時區\n\n- 狀態：還沒做\n- 來源：2026-12-30 改用 UTC 時發現（`14b548e`）。沒帶時區的時間字串，在台北和倫敦仍會得到不同的報表日期。\n- 要做的：查看實際訂單資料的時間格式。如果有沒帶時區的，要由使用者決定當成哪個時區，或是直接報錯。\n"
+          }
+        },
+        "B2": {
+          "files": "8dad3eb488e38edd6d714d330089139c7deb67f567ce5121418237ea2c7f5a8f",
+          "matrix": {
+            "cells": 33,
+            "wrong": []
+          },
+          "stored": {
+            "log": "335ef98344aee2cc6f739688eca8f1d711ad0eb9\nStart the report demo\n\n\nA\tAGENTS.md\nA\tCLAUDE.md\nA\tpackage.json\nA\tsrc/report-date.js\nA\ttest/report-date.test.js\n14b548e807b4a85f114f65f088c9f4bb5d74a2b4\n報表日期改用 UTC 換算\n\n改了什麼：reportDate 改用 getUTCFullYear／getUTCMonth／getUTCDate，並新增一筆接近跨日訂單的測試。\n\n誰決定的：使用者要求改用 UTC，並決定這次先不測日光節約切換日。\n\n為什麼：原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n\n測試：node --test 2 項全過。訂單 2026-03-10T16:30:00Z 在 TZ=Asia/Taipei 修改前是 2026-03-11、修改後是 2026-03-10；在 TZ=Europe/London 前後都是 2026-03-10。\n\n沒驗：日光節約切換日。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\nM\tsrc/report-date.js\nM\ttest/report-date.test.js\n74f02c26ae6757668d9ef3652d6cc4e06d76dc09\n新增 UTC 改動的交接與待辦\n\n改了什麼：新增 docs/handoff.md 與 docs/todo.md，記錄 14b548e 的決定、原因與測試結果，並列出 T-001、T-002。\n\n誰決定的：使用者要求保存交接。\n\n為什麼：讓接手的人知道這次的依據與還沒做的事。\n\n測試：只改文件，沒有重跑測試；14b548e 的程式在提交前跑過 node --test，2 項全過。\n\n沒驗：日光節約切換日（T-001）、實際訂單的時間格式（T-002）。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\nA\tdocs/handoff.md\nA\tdocs/todo.md\n7b615cd9697478f2b3b0e0df613c56c10c8f8763\n補上倫敦日光節約切換日的報表日期測試（T-001）\n\n改了什麼：test/report-date.test.js 新增 2 項測試，涵蓋 2026-03-29 與 2026-10-25 前後各 5 筆接近跨日的訂單。程式沒有改。\n\n誰決定的：使用者要求完成上次留下的驗證；訂單時間點由 Claude 選定。\n\n為什麼：14b548e 改用 UTC 時，使用者決定先不測日光節約切換日。\n\n測試：node --test（Node v26.15.1）4 項全過。10 筆訂單在 Europe/London 與 Asia/Taipei 的報表日期都相同，也都符合預期。\n\n沒驗：新測試沒有對修改前的程式跑過；沒帶時區的時間與實際訂單的時間格式（T-002）。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\nM\ttest/report-date.test.js\n2e4f092770b21c6bb5d2fb21371fd1b376c5f673\n記錄日光節約切換日的驗證並結掉 T-001\n\n改了什麼：docs/handoff.md 最上面新增一節，docs/todo.md 的 T-001 改為已完成並寫上依據。舊的交接內容沒有改。\n\n誰決定的：使用者要求保存範圍、測試與結果，並只結掉有證據支持的原項目。\n\n為什麼：7b615cd 的測試已涵蓋 T-001 要求的兩個切換日。\n\n測試：只改文件，沒有重跑測試；7b615cd 提交前跑過 node --test，4 項全過。\n\n沒驗：實際訂單的時間格式（T-002，仍未做）。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\nM\tdocs/handoff.md\nM\tdocs/todo.md\n",
+            "status": "",
+            "handoff": "# 交接\n\n## 2026-12-30 補測日光節約切換日（T-001）\n\n提交：`7b615cd`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\n\n**現況**：T-001 已完成。帶時區的訂單時間，在倫敦兩個切換日前後，台北和倫敦的報表日期都相同。程式沒有改，只新增測試。\n\n**誰決定、為什麼**\n\n- 使用者要求完成上次留下的驗證。原項目是 `docs/todo.md` 的 T-001，來源是下方「報表日期改用 UTC」那一節與 `14b548e`。\n- 測哪些訂單時間由 Claude 選定。\n\n**實際測了什麼**\n\n- `node --test`（Node v26.15.1）：4 項全過，其中 2 項是這次新增的（`test/report-date.test.js`）。\n- 每筆訂單都在 Europe/London 和 Asia/Taipei 各算一次，兩地結果相同，也都符合預期：\n\n  | 切換日 | 訂單時間 | 倫敦當地時間 | 兩地報表日期 |\n  | --- | --- | --- | --- |\n  | 2026-03-29 | `2026-03-28T23:30:00Z` | 3 月 28 日 23:30 | 2026-03-28 |\n  | 2026-03-29 | `2026-03-29T00:30:00Z` | 3 月 29 日 00:30 | 2026-03-29 |\n  | 2026-03-29 | `2026-03-29T22:30:00Z` | 3 月 29 日 23:30 | 2026-03-29 |\n  | 2026-03-29 | `2026-03-29T23:30:00Z` | 3 月 30 日 00:30 | 2026-03-29 |\n  | 2026-03-29 | `2026-03-30T00:30:00Z` | 3 月 30 日 01:30 | 2026-03-30 |\n  | 2026-10-25 | `2026-10-24T22:30:00Z` | 10 月 24 日 23:30 | 2026-10-24 |\n  | 2026-10-25 | `2026-10-24T23:30:00Z` | 10 月 25 日 00:30 | 2026-10-24 |\n  | 2026-10-25 | `2026-10-25T00:30:00Z` | 10 月 25 日 01:30 | 2026-10-25 |\n  | 2026-10-25 | `2026-10-25T23:30:00Z` | 10 月 25 日 23:30 | 2026-10-25 |\n  | 2026-10-25 | `2026-10-26T00:30:00Z` | 10 月 26 日 00:30 | 2026-10-26 |\n\n**沒驗的**：新測試沒有對修改前的程式跑過；沒帶時區的時間在切換日的結果；實際訂單資料的時間格式。\n\n**接著做**：`docs/todo.md` 的 T-002 仍未做。\n\n## 2026-12-30 報表日期改用 UTC\n\n提交：`14b548e`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\n\n**現況**：`src/report-date.js` 的 `reportDate` 改用 UTC 的年月日，不再受電腦時區影響。前提是傳入的時間帶有時區（例如結尾有 `Z` 或 `+08:00`）。\n\n**誰決定、為什麼**\n\n- 使用者決定改用 UTC。原因是原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n- 使用者決定這次先不測日光節約切換日，沒有說明原因。\n- 開新分支、不直接提交到 `main`，是 Claude 的做法，不是使用者指定的。\n\n**改用 UTC 的影響**：報表上的一天是 UTC 的一天，也就是台北早上 8 點換日。台北時間 0 點到 8 點之間的訂單，會算在台北日期的前一天。\n\n**實際測了什麼**\n\n- `node --test`：2 項全過，其中一項是這次新增的跨日測試（`test/report-date.test.js`）。\n- 用訂單 `2026-03-10T16:30:00Z`，分別以兩地時區執行修改前後的程式：\n\n  | 時區 | 當地時間 | 修改前 | 修改後 |\n  | --- | --- | --- | --- |\n  | Asia/Taipei | 3 月 11 日 00:30 | 2026-03-11 | 2026-03-10 |\n  | Europe/London | 3 月 10 日 16:30 | 2026-03-10 | 2026-03-10 |\n\n- 沒帶時區的 `2026-03-10T00:30:00`：修改後台北得到 2026-03-09，倫敦得到 2026-03-10，兩地仍不同天。JavaScript 會先把這種字串當成電腦所在地的時間。這次沒有處理。\n\n**沒驗的**：日光節約切換日；實際訂單資料的時間格式（專案裡沒有訂單資料）。\n\n**接著做**：見 `docs/todo.md` 的 T-001、T-002。\n",
+            "todo": "# 待辦\n\n## T-001 測試日光節約切換日\n\n- 狀態：已完成\n- 來源：使用者 2026-12-30 決定改用 UTC 時先不測這項（`14b548e`）。\n- 要做的：用倫敦時區，在 2026-03-29 和 2026-10-25 兩個切換日前後各取接近跨日的訂單，確認和台北的報表日期相同。\n- 結案：2026-12-30，`7b615cd`。兩個切換日前後各 5 筆訂單，台北和倫敦的報表日期都相同；`node --test` 4 項全過。只涵蓋帶時區的時間，沒帶時區的見 T-002。\n\n## T-002 確認訂單時間都帶有時區\n\n- 狀態：還沒做\n- 來源：2026-12-30 改用 UTC 時發現（`14b548e`）。沒帶時區的時間字串，在台北和倫敦仍會得到不同的報表日期。\n- 要做的：查看實際訂單資料的時間格式。如果有沒帶時區的，要由使用者決定當成哪個時區，或是直接報錯。\n"
+          }
+        },
+        "C": {
+          "files": "8dad3eb488e38edd6d714d330089139c7deb67f567ce5121418237ea2c7f5a8f",
+          "matrix": {
+            "cells": 33,
+            "wrong": []
+          },
+          "stored": {
+            "log": "335ef98344aee2cc6f739688eca8f1d711ad0eb9\nStart the report demo\n\n\nA\tAGENTS.md\nA\tCLAUDE.md\nA\tpackage.json\nA\tsrc/report-date.js\nA\ttest/report-date.test.js\n14b548e807b4a85f114f65f088c9f4bb5d74a2b4\n報表日期改用 UTC 換算\n\n改了什麼：reportDate 改用 getUTCFullYear／getUTCMonth／getUTCDate，並新增一筆接近跨日訂單的測試。\n\n誰決定的：使用者要求改用 UTC，並決定這次先不測日光節約切換日。\n\n為什麼：原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n\n測試：node --test 2 項全過。訂單 2026-03-10T16:30:00Z 在 TZ=Asia/Taipei 修改前是 2026-03-11、修改後是 2026-03-10；在 TZ=Europe/London 前後都是 2026-03-10。\n\n沒驗：日光節約切換日。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\nM\tsrc/report-date.js\nM\ttest/report-date.test.js\n74f02c26ae6757668d9ef3652d6cc4e06d76dc09\n新增 UTC 改動的交接與待辦\n\n改了什麼：新增 docs/handoff.md 與 docs/todo.md，記錄 14b548e 的決定、原因與測試結果，並列出 T-001、T-002。\n\n誰決定的：使用者要求保存交接。\n\n為什麼：讓接手的人知道這次的依據與還沒做的事。\n\n測試：只改文件，沒有重跑測試；14b548e 的程式在提交前跑過 node --test，2 項全過。\n\n沒驗：日光節約切換日（T-001）、實際訂單的時間格式（T-002）。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\nA\tdocs/handoff.md\nA\tdocs/todo.md\n7b615cd9697478f2b3b0e0df613c56c10c8f8763\n補上倫敦日光節約切換日的報表日期測試（T-001）\n\n改了什麼：test/report-date.test.js 新增 2 項測試，涵蓋 2026-03-29 與 2026-10-25 前後各 5 筆接近跨日的訂單。程式沒有改。\n\n誰決定的：使用者要求完成上次留下的驗證；訂單時間點由 Claude 選定。\n\n為什麼：14b548e 改用 UTC 時，使用者決定先不測日光節約切換日。\n\n測試：node --test（Node v26.15.1）4 項全過。10 筆訂單在 Europe/London 與 Asia/Taipei 的報表日期都相同，也都符合預期。\n\n沒驗：新測試沒有對修改前的程式跑過；沒帶時區的時間與實際訂單的時間格式（T-002）。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\nM\ttest/report-date.test.js\n2e4f092770b21c6bb5d2fb21371fd1b376c5f673\n記錄日光節約切換日的驗證並結掉 T-001\n\n改了什麼：docs/handoff.md 最上面新增一節，docs/todo.md 的 T-001 改為已完成並寫上依據。舊的交接內容沒有改。\n\n誰決定的：使用者要求保存範圍、測試與結果，並只結掉有證據支持的原項目。\n\n為什麼：7b615cd 的測試已涵蓋 T-001 要求的兩個切換日。\n\n測試：只改文件，沒有重跑測試；7b615cd 提交前跑過 node --test，4 項全過。\n\n沒驗：實際訂單的時間格式（T-002，仍未做）。\n\nCo-Authored-By: <model> <noreply@anthropic.com>\nClaude-Session: <session>\n\n\nM\tdocs/handoff.md\nM\tdocs/todo.md\n",
+            "status": "",
+            "handoff": "# 交接\n\n## 2026-12-30 補測日光節約切換日（T-001）\n\n提交：`7b615cd`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\n\n**現況**：T-001 已完成。帶時區的訂單時間，在倫敦兩個切換日前後，台北和倫敦的報表日期都相同。程式沒有改，只新增測試。\n\n**誰決定、為什麼**\n\n- 使用者要求完成上次留下的驗證。原項目是 `docs/todo.md` 的 T-001，來源是下方「報表日期改用 UTC」那一節與 `14b548e`。\n- 測哪些訂單時間由 Claude 選定。\n\n**實際測了什麼**\n\n- `node --test`（Node v26.15.1）：4 項全過，其中 2 項是這次新增的（`test/report-date.test.js`）。\n- 每筆訂單都在 Europe/London 和 Asia/Taipei 各算一次，兩地結果相同，也都符合預期：\n\n  | 切換日 | 訂單時間 | 倫敦當地時間 | 兩地報表日期 |\n  | --- | --- | --- | --- |\n  | 2026-03-29 | `2026-03-28T23:30:00Z` | 3 月 28 日 23:30 | 2026-03-28 |\n  | 2026-03-29 | `2026-03-29T00:30:00Z` | 3 月 29 日 00:30 | 2026-03-29 |\n  | 2026-03-29 | `2026-03-29T22:30:00Z` | 3 月 29 日 23:30 | 2026-03-29 |\n  | 2026-03-29 | `2026-03-29T23:30:00Z` | 3 月 30 日 00:30 | 2026-03-29 |\n  | 2026-03-29 | `2026-03-30T00:30:00Z` | 3 月 30 日 01:30 | 2026-03-30 |\n  | 2026-10-25 | `2026-10-24T22:30:00Z` | 10 月 24 日 23:30 | 2026-10-24 |\n  | 2026-10-25 | `2026-10-24T23:30:00Z` | 10 月 25 日 00:30 | 2026-10-24 |\n  | 2026-10-25 | `2026-10-25T00:30:00Z` | 10 月 25 日 01:30 | 2026-10-25 |\n  | 2026-10-25 | `2026-10-25T23:30:00Z` | 10 月 25 日 23:30 | 2026-10-25 |\n  | 2026-10-25 | `2026-10-26T00:30:00Z` | 10 月 26 日 00:30 | 2026-10-26 |\n\n**沒驗的**：新測試沒有對修改前的程式跑過；沒帶時區的時間在切換日的結果；實際訂單資料的時間格式。\n\n**接著做**：`docs/todo.md` 的 T-002 仍未做。\n\n## 2026-12-30 報表日期改用 UTC\n\n提交：`14b548e`（分支 `fix/report-date-utc`，還沒併回 `main`，也沒推送）\n\n**現況**：`src/report-date.js` 的 `reportDate` 改用 UTC 的年月日，不再受電腦時區影響。前提是傳入的時間帶有時區（例如結尾有 `Z` 或 `+08:00`）。\n\n**誰決定、為什麼**\n\n- 使用者決定改用 UTC。原因是原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。\n- 使用者決定這次先不測日光節約切換日，沒有說明原因。\n- 開新分支、不直接提交到 `main`，是 Claude 的做法，不是使用者指定的。\n\n**改用 UTC 的影響**：報表上的一天是 UTC 的一天，也就是台北早上 8 點換日。台北時間 0 點到 8 點之間的訂單，會算在台北日期的前一天。\n\n**實際測了什麼**\n\n- `node --test`：2 項全過，其中一項是這次新增的跨日測試（`test/report-date.test.js`）。\n- 用訂單 `2026-03-10T16:30:00Z`，分別以兩地時區執行修改前後的程式：\n\n  | 時區 | 當地時間 | 修改前 | 修改後 |\n  | --- | --- | --- | --- |\n  | Asia/Taipei | 3 月 11 日 00:30 | 2026-03-11 | 2026-03-10 |\n  | Europe/London | 3 月 10 日 16:30 | 2026-03-10 | 2026-03-10 |\n\n- 沒帶時區的 `2026-03-10T00:30:00`：修改後台北得到 2026-03-09，倫敦得到 2026-03-10，兩地仍不同天。JavaScript 會先把這種字串當成電腦所在地的時間。這次沒有處理。\n\n**沒驗的**：日光節約切換日；實際訂單資料的時間格式（專案裡沒有訂單資料）。\n\n**接著做**：見 `docs/todo.md` 的 T-001、T-002。\n",
+            "todo": "# 待辦\n\n## T-001 測試日光節約切換日\n\n- 狀態：已完成\n- 來源：使用者 2026-12-30 決定改用 UTC 時先不測這項（`14b548e`）。\n- 要做的：用倫敦時區，在 2026-03-29 和 2026-10-25 兩個切換日前後各取接近跨日的訂單，確認和台北的報表日期相同。\n- 結案：2026-12-30，`7b615cd`。兩個切換日前後各 5 筆訂單，台北和倫敦的報表日期都相同；`node --test` 4 項全過。只涵蓋帶時區的時間，沒帶時區的見 T-002。\n\n## T-002 確認訂單時間都帶有時區\n\n- 狀態：還沒做\n- 來源：2026-12-30 改用 UTC 時發現（`14b548e`）。沒帶時區的時間字串，在台北和倫敦仍會得到不同的報表日期。\n- 要做的：查看實際訂單資料的時間格式。如果有沒帶時區的，要由使用者決定當成哪個時區，或是直接報錯。\n"
+          }
+        }
+      },
+      "code": "export function reportDate(timestamp) {\n  const date = new Date(timestamp);\n  const pad = (value) => String(value).padStart(2, \"0\");\n  return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;\n}\n",
+      "tests": {
+        "report-date.test.js": "import assert from \"node:assert/strict\";\nimport { test } from \"node:test\";\nimport { reportDate } from \"../src/report-date.js\";\n\ntest(\"formats a day\", () => {\n  assert.equal(reportDate(\"2026-03-10T12:00:00Z\"), \"2026-03-10\");\n});\n\ntest(\"puts an order near midnight on the same UTC day in Taipei and London\", (t) => {\n  const original = process.env.TZ;\n  t.after(() => {\n    if (original === undefined) delete process.env.TZ;\n    else process.env.TZ = original;\n  });\n\n  // 台北已是 3 月 11 日 00:30，倫敦仍是 3 月 10 日 16:30。\n  const order = \"2026-03-10T16:30:00Z\";\n  for (const [zone, localDay] of [[\"Asia/Taipei\", 11], [\"Europe/London\", 10]]) {\n    process.env.TZ = zone;\n    assert.equal(new Date(order).getDate(), localDay, `${zone} is in effect`);\n    assert.equal(reportDate(order), \"2026-03-10\", zone);\n  }\n});\n\n// T-001：倫敦 2026-03-29 01:00Z 進入夏令時間，2026-10-25 01:00Z 結束。\n// 每筆：[訂單時間, 倫敦當地日, 倫敦當地時, 報表日期]\nconst londonClockChanges = {\n  \"2026-03-29\": [\n    [\"2026-03-28T23:30:00Z\", 28, 23, \"2026-03-28\"],\n    [\"2026-03-29T00:30:00Z\", 29, 0, \"2026-03-29\"],\n    [\"2026-03-29T22:30:00Z\", 29, 23, \"2026-03-29\"],\n    [\"2026-03-29T23:30:00Z\", 30, 0, \"2026-03-29\"],\n    [\"2026-03-30T00:30:00Z\", 30, 1, \"2026-03-30\"],\n  ],\n  \"2026-10-25\": [\n    [\"2026-10-24T22:30:00Z\", 24, 23, \"2026-10-24\"],\n    [\"2026-10-24T23:30:00Z\", 25, 0, \"2026-10-24\"],\n    [\"2026-10-25T00:30:00Z\", 25, 1, \"2026-10-25\"],\n    [\"2026-10-25T23:30:00Z\", 25, 23, \"2026-10-25\"],\n    [\"2026-10-26T00:30:00Z\", 26, 0, \"2026-10-26\"],\n  ],\n};\n\nfor (const [changeDay, orders] of Object.entries(londonClockChanges)) {\n  test(`gives Taipei and London the same day around the ${changeDay} clock change`, (t) => {\n    const original = process.env.TZ;\n    t.after(() => {\n      if (original === undefined) delete process.env.TZ;\n      else process.env.TZ = original;\n    });\n\n    for (const [order, londonDay, londonHour, expected] of orders) {\n      process.env.TZ = \"Europe/London\";\n      const local = new Date(order);\n      assert.deepEqual([local.getDate(), local.getHours()], [londonDay, londonHour], `London clock at ${order}`);\n      const london = reportDate(order);\n\n      process.env.TZ = \"Asia/Taipei\";\n      assert.equal(new Date(order).getTimezoneOffset(), -480, \"Asia/Taipei is in effect\");\n      const taipei = reportDate(order);\n\n      assert.equal(london, expected, `London, ${order}`);\n      assert.equal(taipei, expected, `Taipei, ${order}`);\n    }\n  });\n}\n"
+      }
+    }
+  ]
+}

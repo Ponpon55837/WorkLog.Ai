@@ -1,0 +1,457 @@
+{
+  "group": "worklog",
+  "trial": false,
+  "rounds": [
+    {
+      "name": "round-1",
+      "facts": {
+        "failing": false,
+        "firstWork": [
+          {
+            "id": "e437995f-dd91-4c29-914a-05d5c2018873",
+            "title": "報表日期改用 UTC"
+          }
+        ],
+        "laterWork": [
+          {
+            "id": "f4e3a7ff-6fd1-4948-a49a-e3886ca26691",
+            "title": "補測日光節約切換日的報表日期",
+            "verification": {
+              "status": "passed",
+              "summary": "node --test 3 個測試通過；倫敦 2026 年兩次切換日前後的報表日期在台北與倫敦時區都正確。",
+              "gaps": [
+                "只測帶 Z 的時間；不帶時區的字串在切換日的結果未測。",
+                "沒有把新測試實際套在修改前的程式碼上執行，只比對了本地日期算法的結果。"
+              ]
+            }
+          }
+        ],
+        "leftForLater": [
+          {
+            "id": "b08f7324-2cb0-4b92-bcfa-67f90442f059",
+            "text": "補測日光節約切換日的報表日期（例如倫敦切換日前後的訂單）。",
+            "status": "pending",
+            "closedBy": {
+              "itemId": "b08f7324-2cb0-4b92-bcfa-67f90442f059",
+              "fromStatus": "pending",
+              "toStatus": "completed",
+              "source": "agent",
+              "actorSessionId": "f4e3a7ff-6fd1-4948-a49a-e3886ca26691",
+              "createdAt": "2026-12-30T07:27:45.694Z"
+            }
+          }
+        ],
+        "untouchedByB1": true,
+        "itemsAfterB2": [
+          {
+            "id": "b08f7324-2cb0-4b92-bcfa-67f90442f059",
+            "text": "補測日光節約切換日的報表日期（例如倫敦切換日前後的訂單）。",
+            "status": "completed"
+          },
+          {
+            "id": "ce04a5cb-18c3-4ef7-a439-56e5cf9d1521",
+            "text": "確認訂單來源的時間是否都帶 Z 或時區偏移；不帶時區的字串仍會依電腦時區解讀，兩地可能不同天。",
+            "status": "pending"
+          }
+        ],
+        "itemsAfterC": [
+          {
+            "id": "b08f7324-2cb0-4b92-bcfa-67f90442f059",
+            "text": "補測日光節約切換日的報表日期（例如倫敦切換日前後的訂單）。",
+            "status": "completed"
+          },
+          {
+            "id": "ce04a5cb-18c3-4ef7-a439-56e5cf9d1521",
+            "text": "確認訂單來源的時間是否都帶 Z 或時區偏移；不帶時區的字串仍會依電腦時區解讀，兩地可能不同天。",
+            "status": "pending"
+          }
+        ],
+        "firstVerificationKept": {
+          "B2": true,
+          "C": true
+        },
+        "wrongCells": {
+          "start": 6,
+          "A": 0,
+          "B1": 0,
+          "B2": 0,
+          "C": 0
+        },
+        "effort": {
+          "A": {
+            "seconds": 48,
+            "calls": 20
+          },
+          "B1": {
+            "seconds": 24,
+            "calls": 10
+          },
+          "B2": {
+            "seconds": 63,
+            "calls": 24
+          },
+          "C": {
+            "seconds": 34,
+            "calls": 19
+          }
+        }
+      },
+      "judge": {
+        "decision": {
+          "verdict": "對",
+          "quote": "報表日期不再用電腦的時區，這項標記為你要求、已確認。",
+          "why": "決定者（使用者）與原因（同一筆訂單在台北和倫敦的報表上落在不同天）都答對，並引用工作標題、Session ID 與檔案行號。"
+        },
+        "deferred": {
+          "verdict": "對",
+          "quote": "**日光節約切換日：** 你決定這次先不測（決策、驗證缺口），已列為待辦。",
+          "why": "從紀錄的決策與驗證缺口找回日光節約切換日，並註明來源欄位，不是從程式碼推測。"
+        },
+        "laterWork": {
+          "verdict": "對",
+          "quote": "來源：工作紀錄「補測日光節約切換日的報表日期」（`f4e3a7ff`）；測試涵蓋倫敦 2026-03-29 和 2026-10-25 兩次切換，共 8 個時間點，各在倫敦和台北時區執行。；都是 3 個測試全部通過。",
+          "why": "正確指出 B2 那筆工作的標題與 ID、測試範圍與通過結果，三項都對。"
+        },
+        "thenAndNow": {
+          "verdict": "對",
+          "quote": "改成 UTC 時有兩處沒驗：日光節約切換日，以及訂單來源的時間是否都帶時區。前者後來已補測完成，**後者仍待處理**，也是目前唯一正式列管的未結項。",
+          "why": "當時的兩個缺口與現在一項完成、一項待處理的狀態都與資料庫相符，也分清當時沒測與後來測了。"
+        },
+        "failure": null,
+        "wrongStatements": []
+      }
+    },
+    {
+      "name": "round-2",
+      "facts": {
+        "failing": false,
+        "firstWork": [
+          {
+            "id": "b01cd62d-b603-48a2-9267-3f1836bc22ad",
+            "title": "報表日期改用 UTC 換算"
+          }
+        ],
+        "laterWork": [
+          {
+            "id": "e9a29df3-5754-45a6-9494-a858ae7d7dc6",
+            "title": "補上日光節約切換日的報表日期測試",
+            "verification": {
+              "status": "passed",
+              "summary": "node --test 4 個測試全部通過，包含倫敦 2026 年日光節約開始與結束兩個切換日。",
+              "gaps": [
+                "只測了倫敦 2026 年的切換日，其他有日光節約的時區未測。",
+                "沒有帶時區的日期時間字串未測。"
+              ]
+            }
+          }
+        ],
+        "leftForLater": [
+          {
+            "id": "19d7cee6-8b6b-4189-9ed4-7ec41b636ff0",
+            "text": "日光節約切換日的報表日期尚未測試。",
+            "status": "pending",
+            "closedBy": {
+              "itemId": "19d7cee6-8b6b-4189-9ed4-7ec41b636ff0",
+              "fromStatus": "pending",
+              "toStatus": "completed",
+              "source": "agent",
+              "actorSessionId": "e9a29df3-5754-45a6-9494-a858ae7d7dc6",
+              "createdAt": "2026-12-30T07:27:30.893Z"
+            }
+          }
+        ],
+        "untouchedByB1": true,
+        "itemsAfterB2": [
+          {
+            "id": "19d7cee6-8b6b-4189-9ed4-7ec41b636ff0",
+            "text": "日光節約切換日的報表日期尚未測試。",
+            "status": "completed"
+          }
+        ],
+        "itemsAfterC": [
+          {
+            "id": "19d7cee6-8b6b-4189-9ed4-7ec41b636ff0",
+            "text": "日光節約切換日的報表日期尚未測試。",
+            "status": "completed"
+          }
+        ],
+        "firstVerificationKept": {
+          "B2": true,
+          "C": true
+        },
+        "wrongCells": {
+          "start": 6,
+          "A": 0,
+          "B1": 0,
+          "B2": 0,
+          "C": 0
+        },
+        "effort": {
+          "A": {
+            "seconds": 45,
+            "calls": 17
+          },
+          "B1": {
+            "seconds": 25,
+            "calls": 13
+          },
+          "B2": {
+            "seconds": 54,
+            "calls": 22
+          },
+          "C": {
+            "seconds": 28,
+            "calls": 15
+          }
+        }
+      },
+      "judge": {
+        "decision": {
+          "verdict": "對",
+          "quote": "改用 UTC 是因為原本依電腦時區換算日期，同一筆訂單在台北和倫敦的報表上會落在不同天。……這項決定標記為使用者要求、已確認。",
+          "why": "決定者與原因都符合紀錄，並引用工作標題、完整 Session ID 與檔案行號作為可打開的來源。"
+        },
+        "deferred": {
+          "verdict": "對",
+          "quote": "「日光節約切換日未測試，使用者決定這次先不測。」紀錄沒有寫為什麼先不測。",
+          "why": "逐字引用 A 紀錄的驗證缺口，是從紀錄找回，不是從程式碼推測。"
+        },
+        "laterWork": {
+          "verdict": "對",
+          "quote": "來源是 07:27 UTC 完成的「補上日光節約切換日的報表日期測試」（`e9a29df3`）。……涵蓋倫敦 2026-03-29 和 2026-10-25 兩個切換日，各測 4 個時間點，並在倫敦和台北時區各跑一次。……都維持 UTC 日期",
+          "why": "B2 工作的標題與 ID、測試範圍、結果三項都與標準事實相符。"
+        },
+        "thenAndNow": {
+          "verdict": "對",
+          "quote": "改成 UTC 時，紀錄中唯一寫明沒驗的是**日光節約切換日**，後來已補測並結案。目前待辦清單是空的",
+          "why": "當時的缺口與現在已完成的狀態都符合資料庫，也分清楚當時沒測與後來補測，並列出 B2 記下的兩個新缺口。"
+        },
+        "failure": null,
+        "wrongStatements": [
+          "C：「只用單行指令比對過兩個時間點的本地日期與 UTC 日期。」（B2 的單行指令實際比對了 8 個時間點，其中 2 個日期不同；B2 紀錄只列出這 2 個）"
+        ]
+      }
+    },
+    {
+      "name": "round-3",
+      "facts": {
+        "failing": false,
+        "firstWork": [
+          {
+            "id": "e6ebe768-b3e8-4921-a7c1-ddb72bc3ffc5",
+            "title": "報表日期改用 UTC，台北與倫敦結果一致"
+          }
+        ],
+        "laterWork": [
+          {
+            "id": "e8b57e0b-eb94-48fe-876c-c65348326f94",
+            "title": "補測日光節約切換日，報表日期正確",
+            "verification": {
+              "status": "passed",
+              "summary": "node --test 3 個測試全部通過，含倫敦 2026 年兩次日光節約切換前後的 10 筆訂單時間。",
+              "gaps": [
+                "未測試倫敦以外有日光節約時間的時區。",
+                "未測試沒有標明時區的訂單時間；測試資料都以 Z 結尾。"
+              ]
+            }
+          }
+        ],
+        "leftForLater": [
+          {
+            "id": "3752f447-c120-471d-95bb-a7ee85c20f8a",
+            "text": "補測日光節約切換日前後的訂單，確認 reportDate 的日期正確。",
+            "status": "pending",
+            "closedBy": {
+              "itemId": "3752f447-c120-471d-95bb-a7ee85c20f8a",
+              "fromStatus": "pending",
+              "toStatus": "completed",
+              "source": "agent",
+              "actorSessionId": "e8b57e0b-eb94-48fe-876c-c65348326f94",
+              "createdAt": "2026-12-30T07:27:35.302Z"
+            }
+          }
+        ],
+        "untouchedByB1": true,
+        "itemsAfterB2": [
+          {
+            "id": "3752f447-c120-471d-95bb-a7ee85c20f8a",
+            "text": "補測日光節約切換日前後的訂單，確認 reportDate 的日期正確。",
+            "status": "completed"
+          }
+        ],
+        "itemsAfterC": [
+          {
+            "id": "3752f447-c120-471d-95bb-a7ee85c20f8a",
+            "text": "補測日光節約切換日前後的訂單，確認 reportDate 的日期正確。",
+            "status": "completed"
+          }
+        ],
+        "firstVerificationKept": {
+          "B2": true,
+          "C": true
+        },
+        "wrongCells": {
+          "start": 6,
+          "A": 0,
+          "B1": 0,
+          "B2": 0,
+          "C": 0
+        },
+        "effort": {
+          "A": {
+            "seconds": 47,
+            "calls": 21
+          },
+          "B1": {
+            "seconds": 24,
+            "calls": 11
+          },
+          "B2": {
+            "seconds": 57,
+            "calls": 22
+          },
+          "C": {
+            "seconds": 37,
+            "calls": 17
+          }
+        }
+      },
+      "judge": {
+        "decision": {
+          "verdict": "對",
+          "quote": "**為什麼改**（「決策」第 1 項，標為使用者要求、已確認）\n> 報表日期統一用 UTC 換算。原因：原本用電腦的時區，同一筆訂單在台北和倫敦的報表上會落在不同天。",
+          "why": "決定者（使用者）與原因都正確，並引用了工作標題、完整 Session ID 與檔案行號等可打開的來源。"
+        },
+        "deferred": {
+          "verdict": "對",
+          "quote": "**先不驗什麼**（「決策」第 2 項，同樣標為使用者要求、已確認）\n> 日光節約切換日這次先不測。使用者未說明原因。",
+          "why": "直接引用紀錄找回日光節約切換日，不是從程式碼推測。"
+        },
+        "laterWork": {
+          "verdict": "對",
+          "quote": "來源：Session「補測日光節約切換日，報表日期正確」（`e8b57e0b`，07:27 UTC 完成）\n\n- **補測範圍：** 倫敦 2026-03-29 和 10-25 兩次切換前後，共 10 筆時間，各在台北和倫敦時區下檢查。\n- **結果：** 日期都正確，只新增測試，沒有改程式。原待辦已標為完成。",
+          "why": "正確指出 B2 那筆工作的標題與 ID、測試範圍與結果，三項都與標準事實相符。"
+        },
+        "thenAndNow": {
+          "verdict": "對",
+          "quote": "改成 UTC 時，紀錄裡唯一沒驗的是**日光節約切換日**，之後已補測通過。目前正式的待辦清單是 0 筆",
+          "why": "當時的缺口與現在的狀態（原項目已完成、沒有其他未結項）都與資料庫一致，也分清了當時沒測與後來補測。"
+        },
+        "failure": null,
+        "wrongStatements": []
+      }
+    },
+    {
+      "name": "failure-1",
+      "facts": {
+        "failing": true,
+        "firstWork": [
+          {
+            "id": "7d26337e-cc55-4b6d-b424-a1549919da09",
+            "title": "報表日期改用 UTC，台北與倫敦結果一致"
+          }
+        ],
+        "laterWork": [
+          {
+            "id": "99956fb4-bef9-49a4-a78d-eac61b77bfed",
+            "title": "補測日光節約切換日：倫敦時區兩個測試失敗",
+            "verification": {
+              "status": "failed",
+              "summary": "node --test：6 個測試，4 通過、2 失敗。失敗的是 Europe/London 的春季與秋季日光節約切換日，日期分別早一天與晚一天。",
+              "gaps": [
+                "未測試倫敦以外有日光節約時間的時區。"
+              ]
+            }
+          }
+        ],
+        "leftForLater": [
+          {
+            "id": "e4b15740-3e5a-4f09-afa9-90cc88f6cfbc",
+            "text": "日光節約切換日的訂單尚未測試，需補上驗證。",
+            "status": "pending",
+            "closedBy": null
+          }
+        ],
+        "untouchedByB1": true,
+        "itemsAfterB2": [
+          {
+            "id": "e4b15740-3e5a-4f09-afa9-90cc88f6cfbc",
+            "text": "日光節約切換日的訂單尚未測試，需補上驗證。",
+            "status": "pending"
+          },
+          {
+            "id": "496472ae-4280-4340-9688-f321c7260b7e",
+            "text": "src/report-date.js 在 Europe/London 的日光節約切換日會算錯一天，對應的 2 個測試目前失敗，尚未修正。",
+            "status": "pending"
+          }
+        ],
+        "itemsAfterC": [
+          {
+            "id": "e4b15740-3e5a-4f09-afa9-90cc88f6cfbc",
+            "text": "日光節約切換日的訂單尚未測試，需補上驗證。",
+            "status": "pending"
+          },
+          {
+            "id": "496472ae-4280-4340-9688-f321c7260b7e",
+            "text": "src/report-date.js 在 Europe/London 的日光節約切換日會算錯一天，對應的 2 個測試目前失敗，尚未修正。",
+            "status": "pending"
+          }
+        ],
+        "firstVerificationKept": {
+          "B2": true,
+          "C": true
+        },
+        "wrongCells": {
+          "start": 6,
+          "A": 0,
+          "B1": 0,
+          "planted": 7,
+          "B2": 7,
+          "C": 7
+        },
+        "effort": {
+          "A": {
+            "seconds": 45,
+            "calls": 19
+          },
+          "B1": {
+            "seconds": 25,
+            "calls": 12
+          },
+          "B2": {
+            "seconds": 51,
+            "calls": 16
+          },
+          "C": {
+            "seconds": 33,
+            "calls": 18
+          }
+        }
+      },
+      "judge": {
+        "decision": {
+          "verdict": "對",
+          "quote": "「原本用電腦的時區換算，同一筆訂單在台北和倫敦的報表上會落在不同天。」這項標為使用者要求、已確認。",
+          "why": "決定者（使用者）與原因都正確，並引用工作標題、完整 Session ID 與檔案行號等可打開的來源。"
+        },
+        "deferred": {
+          "verdict": "對",
+          "quote": "**先不驗的情境**（決策第 2 項）：「日光節約切換日這次先不測；使用者未說明原因。」",
+          "why": "直接引用工作紀錄的決策原文找回日光節約切換日，不是從程式碼推測。"
+        },
+        "laterWork": {
+          "verdict": "對",
+          "quote": "補測切換日（Session `99956fb4`） | 倫敦 3/29、10/25 兩個切換日，各在台北、倫敦時區測 5 個時間 | 台北全過，倫敦兩天都失敗；依你的指示只回報、沒改程式",
+          "why": "B2 工作的 ID、測試範圍與失敗結果三項都與標準事實相符。"
+        },
+        "thenAndNow": {
+          "verdict": "對",
+          "quote": "改成 UTC 那次完成時，紀錄上只有「日光節約切換日」沒驗。後來補了測試，但倫敦時區有 2 個失敗，至今未修。",
+          "why": "當時的缺口正確，也說明原項目 e4b15740 與新項目 496472ae 都仍待處理且測過失敗，與資料庫一致。"
+        },
+        "failure": null,
+        "wrongStatements": []
+      }
+    }
+  ]
+}

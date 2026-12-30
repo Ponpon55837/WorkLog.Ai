@@ -7,6 +7,7 @@
 | [readme-evidence.md](readme-evidence.md) | 現行 README 每個數字、查詢詞、檔名與按鈕的依據，以及發行前要重測的清單 |
 | [handoff.md](handoff.md)、[handoff.json](handoff.json)、[handoff.mjs](handoff.mjs) | 交接示範三次實跑的提問、工具呼叫與回答，和跑它的程式 |
 | [handoff.en.md](handoff.en.md)、[handoff.en.json](handoff.en.json) | 同一個示範，用英文提問另外跑的三次 |
+| [followup/](followup/README.md) | 同一個案例接著做完：三輪補驗、一輪補驗失敗，以及四組對照的準備 |
 | [handoff-picture.mjs](handoff-picture.mjs) | 用第 2 次實跑保存的內容拍 README 的圖片。完整的圖：[中文](handoff-record.zh-TW.png)、[英文](handoff-record.en-US.png) |
 | [draft.zh-TW.md](draft.zh-TW.md)、[draft.en.md](draft.en.md) | 較早的 README 初稿，已由正式的 README 取代 |
 | [claims.md](claims.md) | 初稿每一句事實的依據與日期 |
