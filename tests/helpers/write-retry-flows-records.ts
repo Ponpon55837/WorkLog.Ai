@@ -264,4 +264,41 @@ export const RECORD_FLOWS: readonly Flow[] = [
       };
     },
   },
+  {
+    name: "keep both sides of a Knowledge fork",
+    prepare: (world) => {
+      const replaced = recorded(world, "replaced");
+      const ruleIds = ["first", "second"].map(
+        (key) =>
+          expectOutcome(world.store.recordKnowledge(rule(world, key, { supersedesId: replaced })), "knowledge_recorded")
+            .knowledge.id,
+      );
+      const input = { projectRoot: world.root, knowledgeId: replaced, ruleIds };
+      return {
+        send: (store) => store.keepKnowledgeFork(input),
+        stored: { outcome: "knowledge_fork_kept", duplicate: false },
+        again: { outcome: "knowledge_fork_kept", duplicate: true },
+      };
+    },
+  },
+  {
+    name: "answer Knowledge page update requests",
+    prepare: (world) => {
+      recorded(world, "kept");
+      const { page } = expectOutcome(
+        world.store.requestKnowledgePageUpdate({ projectRoot: world.root, slug: "architecture" }),
+        "knowledge_page_update_requested",
+      );
+      const input = {
+        pageId: page.id,
+        answer: "cancelled" as const,
+        requestIds: page.updateRequests!.map(({ id }) => id),
+      };
+      return {
+        send: (store) => store.answerKnowledgePageRequests(input),
+        stored: { outcome: "knowledge_page_requests_answered", answered: 1 },
+        again: { outcome: "knowledge_page_requests_answered", answered: 0 },
+      };
+    },
+  },
 ];
