@@ -13,7 +13,7 @@ import { differingFields } from "../../../packages/storage/src/project-data-diff
 import { hydrateRow } from "../../../packages/storage/src/project-data-spill.js";
 import { listedDecisions, listedTexts } from "../../../packages/storage/src/session-content.js";
 import { choicesOf, previewWithDifferences } from "../../helpers/import-choices.js";
-import { OPS, random, read, type Found } from "./fuzz.js";
+import { OPS, proposed, random, read, type Found } from "./fuzz.js";
 import { union, within } from "./model.js";
 import { DIAGRAM, fileOf, first, twin, type Pc } from "./world.js";
 
@@ -261,16 +261,7 @@ export function started(ops: readonly string[], r: (n: number) => number): Pc {
       },
       "web",
     );
-  if (ops.includes("candidate")) {
-    const asked = a.store.requestKnowledgeCandidates(a.root);
-    if (asked.outcome === "knowledge_candidate_request")
-      a.store.submitKnowledgeCandidates({
-        requestId: asked.request.id,
-        candidates: [
-          { sourceSessionId: session, kind: "gotcha", title: "C", body: "C", appliesTo: [], rationale: "r" },
-        ],
-      });
-  }
+  if (ops.includes("candidate")) proposed(a);
   return a;
 }
 

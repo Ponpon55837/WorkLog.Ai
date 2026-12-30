@@ -88,12 +88,46 @@ interface Judging {
 }
 
 /**
+ * A Session and its decisions that another maker is told of on each side are settled together: where one of them is
+ * left open, none may count what the file says, and an answer that was given to one alone is not taken.
+ */
+function splitGroups({ before, file, after }: Copies, sideOf: (table: string, key: string) => Side): string[] {
+  const read = (bundle: ProjectDataExport) =>
+    [copiesOf(bundle, "sessions"), copiesOf(bundle, "session_decisions")] as const;
+  const [ours, mine] = read(before);
+  const [theirs, sent] = read(file);
+  const [kept, left] = read(after);
+  return [...ours].flatMap(([id, here]) => {
+    const there = theirs.get(id);
+    if (!there || sideOf("sessions", id) !== "undecided") return [];
+    const order = standingOf(there.vv, here.vv);
+    const now = kept.get(id)!;
+    if (["same", "older"].includes(order) || (order === "newer" && apart("sessions", now, there).length === 0))
+      return [];
+    const remade = [...mine].filter(
+      ([key, row]) => row.session_id === id && sent.has(key) && sent.get(key)!.origin !== row.origin,
+    );
+    const answered = (key: string) => sideOf("session_decisions", key) !== "undecided";
+    const alike = apart("sessions", here, there).length === 0;
+    if (remade.length === 0 || (alike && remade.every(([key]) => answered(key)))) return [];
+    return [
+      ...(saysMore(now.vv, here.vv) ? ["the Session counts more, and who made a decision of it is open"] : []),
+      ...remade.flatMap(([key, row]) => {
+        const stays = left.get(key);
+        if (stays && !saysMore(stays.vv, row.vv) && apart("session_decisions", stays, row).length === 0) return [];
+        return [`a decision ${answered(key) ? "takes its answer" : "changes"}, and the group of its Session is open`];
+      }),
+    ];
+  });
+}
+
+/**
  * The rows whose counts an import made larger, though the two copies did not say the same as they were stored, nobody
  * chose between them or between their Sessions, and no order of theirs was told and followed.
  */
 export function wronglyJoined({ before, file, after }: Copies, sideOf: (table: string, key: string) => Side): string[] {
   const sessions = { before: copiesOf(before, "sessions"), file: copiesOf(file, "sessions") };
-  return VERSIONED_TABLES.flatMap((table) => {
+  const rows = VERSIONED_TABLES.flatMap((table) => {
     const [held, sent] = [copiesOf(before, table), copiesOf(file, table)];
     return [...copiesOf(after, table)].flatMap(([key, now]) => {
       const [was, theirs] = [held.get(key), sent.get(key)];
@@ -116,6 +150,7 @@ export function wronglyJoined({ before, file, after }: Copies, sideOf: (table: s
       return [`${table} joined ${standing}${told}: apart in ${differ.join()}, still in ${left.join() || "nothing"}`];
     });
   });
+  return [...rows, ...splitGroups({ before, file, after }, sideOf)];
 }
 
 type Op = (typeof CHOSEN_OPS)[string];
@@ -150,6 +185,8 @@ export function playJoined(seed: number, computers: number, steps: number, names
   // The operations a history has are few, so that they meet.
   const ops = Array.from({ length: 5 }, () => names[r(names.length)]!);
   if (r(2)) ops.push("relist", "relist", "review", "again");
+  // A candidate is decided once on a computer, so it is among them more often than by chance.
+  else ops.push("candidate");
   for (let step = 1; step <= steps; step += 1) {
     const at = r(computers);
     const pc = pcs[at]!;

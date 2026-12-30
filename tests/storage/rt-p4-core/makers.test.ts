@@ -224,6 +224,50 @@ describe("a decision that both let go, after a file was looked at and no side wa
   });
 });
 
+describe("a Session and the decisions of it that another maker is told of on each side", () => {
+  const counts = (pc: Pc) => [versionOf(pc), row(pc, "session_decisions", "text = 'Oil it.'")];
+
+  // The Sessions are alike, so theirs would be counted, and one title later it would pass for the newer one.
+  it.fails("count nothing of the file's while the question of a decision is open", () => {
+    const seen = inBothOrders(() => {
+      const [a, b] = bothDropped("A");
+      const held = counts(a);
+      const { rows, result } = importAnswered(a, fileOf(b), "newer-wins", () => "undecided");
+      const open = [rows.map(({ table }) => table), result.taken, JSON.stringify(counts(a)) === JSON.stringify(held)];
+      retitle(a);
+      const asked = importAnswered(b, fileOf(a), "newer-wins", () => "undecided").rows.length > 0;
+      return [...open, asked, makerOf(b)];
+    });
+    const taken = { file: 0, local: 0, undecided: 1 };
+    expect(seen).toEqual(both([["session_decisions"], taken, true, true, "user_requested"]));
+  });
+
+  // Only the review was answered, but its row then counts what the file says of the maker too.
+  it.fails.each(["file", "local"] as const)(
+    "take no answer that was given to a decision alone while the Session is open, answered %s",
+    (side) => {
+      const seen = inBothOrders(() => {
+        const a = first("A");
+        list(a, "agent_autonomous");
+        const b = twin(a, "B");
+        list(b, "user_requested");
+        review(a, "confirmed");
+        review(b, "rejected");
+        retitle(a);
+        const held = counts(a);
+        const answer = () =>
+          importAnswered(a, fileOf(b), "newer-wins", ({ table }) => (table === "sessions" ? "undecided" : side));
+        const { rows, result } = answer();
+        const asked = rows.map(({ table }) => table);
+        const same = JSON.stringify(counts(a)) === JSON.stringify(held);
+        return [asked, result.taken, same, answer().rows.map(({ table }) => table)];
+      });
+      const tables = ["sessions", "session_decisions"];
+      expect(seen).toEqual(both([tables, { file: 0, local: 0, undecided: 2 }, true, tables]));
+    },
+  );
+});
+
 const CHANGES: ReadonlyArray<readonly [string, (pc: Pc) => void]> = [
   ["drop", (pc) => list(pc)],
   ["drop", (pc) => list(pc)],
