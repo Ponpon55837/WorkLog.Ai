@@ -10,7 +10,7 @@ Developer Work Intelligence，適用於 Codex 和 Claude Code。WorkLog.Ai 在�
 
 ## 下載與安裝
 
-建議安裝 Work Intelligence 桌面 App：它支援 Windows 11（x64）與 macOS，設定 Agent、更新、備份與還原都在 App 裡完成。請到 [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest) 下載對應的檔案。
+Work Intelligence 桌面 App 支援 Windows 11（x64）與 macOS。請到 [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest) 下載對應的檔案。
 
 | 你的電腦 | 檔名結尾 |
 | --- | --- |
@@ -140,15 +140,6 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 </details>
 
 <details>
-<summary>關聯 · 查看工作脈絡與常改的檔案</summary>
-
-在「脈絡」選一條，看接續起來的工作、還欠幾件與做過的決定；切到「常改的檔案」，看哪些檔案被最多工作修改過。
-
-![查看工作脈絡，再看常改的檔案](docs/images/zh-TW/walkthroughs/graph.gif)
-
-</details>
-
-<details>
 <summary>管理 · 查看記錄狀態與備份</summary>
 
 選一個專案查看記錄狀態，再開啟「備份與還原」找到備份、匯出與匯入。
@@ -193,7 +184,7 @@ Codex 修正報表後，記下 UTC 測試已通過，日光節約時間的案例
 
 ![Dashboard、MCP 伺服器與 SQLite 工作紀錄都在本機。Agent host 可能把工具結果傳給遠端模型。](docs/images/zh-TW/local-privacy.svg)
 
-Agent host 可能依自身政策將工具結果傳給遠端模型。備份與匯出檔案**沒有加密**，請留意保存位置與分享對象。[安全設計與漏洞通報](SECURITY.md) · [備份與還原](docs/user-guide.md#備份與還原)
+Agent host 可能依自身政策將工具結果傳給遠端模型。備份與匯出檔案**沒有加密**，請留意保存位置與分享對象。[安全設計與漏洞通報](SECURITY.md) · [備份與還原](docs/user-guide.md#換電腦與還原)
 
 | 想做的事 | 做法 |
 | --- | --- |
@@ -245,8 +236,6 @@ Work Intelligence 把紀錄存在本機的 SQLite 資料庫，服務只監聽 `1
 遇到問題時，請看[疑難排解](docs/troubleshooting.md)。
 
 ## 給開發者與 CLI 使用者
-
-一般使用請用[桌面 App](#下載與安裝)。以下方式給開發者，以及沒有安裝檔的系統（例如 Linux，見[獨立套件](docs/standalone.md)）。
 
 從原始碼啟動：在專案目錄執行 `pnpm bootstrap`，完成後以 `pnpm start` 啟動本機 Dashboard。環境需求與測試指令見 [CONTRIBUTING.md](CONTRIBUTING.md)。
 
