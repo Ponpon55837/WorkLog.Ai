@@ -101,6 +101,13 @@ describe("AttentionReader", () => {
     expect(hidden).not.toContain(`aria-label="${t("attention.snooze")}"`);
   });
 
+  it("says that some records could not be told to be about a hidden reminder", async () => {
+    const hidden = { ...decision, preference: { revision: 1, state: "hidden" as const } };
+    const suppressed = (item: AttentionItem) => render({ view: "suppressed", item });
+    expect(await suppressed({ ...hidden, undetermined: 2 })).toContain(t("attention.relatedUndetermined"));
+    expect(await suppressed(hidden)).not.toContain(t("attention.relatedLabel"));
+  });
+
   it("says so when the pointer it shows is no longer listed", async () => {
     expect(await render({ position: 0 })).toContain(t("attention.leftTheList"));
     expect(await render({})).not.toContain(t("attention.leftTheList"));

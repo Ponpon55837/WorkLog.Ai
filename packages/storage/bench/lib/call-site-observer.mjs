@@ -50,9 +50,16 @@ function sourcePositions(/** @type {string} */ root) {
   };
 }
 
+/** `prototype` and those it inherits from: a store's methods are split over its classes. @param {object} prototype */
+function classesOf(prototype) {
+  const classes = /** @type {Array<Record<string, any>>} */ ([]);
+  for (let each = prototype; each !== Object.prototype; each = Object.getPrototypeOf(each)) classes.push(each);
+  return classes;
+}
+
 /**
  * Watches the runs between `attach` and its `detach`. A request is one outermost call of a method of `entries`, the
- * store's class. SQL run outside one belongs to the exported function the bench called, all calls of it in one run
+ * store's class, or of one it inherits. SQL run outside one belongs to the exported function the bench called, all calls of it in one run
  * together: nothing marks where such a call ends.
  * @param {{ scan: Pick<import("./call-sites.mjs").Scan, "sites" | "passages">, entries: { prototype: object }, root?: string }} options
  */
@@ -198,11 +205,12 @@ export function observeCallSites({ scan: { sites, passages }, entries, root = re
       if (/^\s*BEGIN\b/i.test(sql)) stateOf(this).transactions += 1;
       return result;
     };
-    const methods = /** @type {Record<string, any>} */ (entries.prototype);
-    const originals = Object.entries(Object.getOwnPropertyDescriptors(methods)).filter(
-      ([name, { value }]) => name !== "constructor" && typeof value === "function",
+    const originals = classesOf(entries.prototype).flatMap((methods) =>
+      Object.entries(Object.getOwnPropertyDescriptors(methods))
+        .filter(([name, { value }]) => name !== "constructor" && typeof value === "function")
+        .map(([name, { value }]) => ({ methods, name, value })),
     );
-    for (const [name, { value }] of originals)
+    for (const { methods, name, value } of originals)
       methods[name] = function (/** @type {unknown[]} */ ...values) {
         return asRequest(name, () => value.apply(this, values));
       };
@@ -217,7 +225,7 @@ export function observeCallSites({ scan: { sites, passages }, entries, root = re
           value: prepare,
         });
         target.exec = exec;
-        for (const [name, { value }] of originals) methods[name] = value;
+        for (const { methods, name, value } of originals) methods[name] = value;
         attached = false;
         for (const request of loose.values()) settle(request);
         loose.clear();

@@ -377,6 +377,19 @@ export function continuationsAmong(db: DatabaseSync, sessionIds: string): Array<
   ).all(sessionIds, sessionIds) as Array<{ later: string; earlier: string }>;
 }
 
+/** Whether a live `continues` link is made by or to one of the Sessions of the JSON list `sessionIds`. */
+export function anyContinuation(db: DatabaseSync, sessionIds: string): boolean {
+  const found = (index: "idx_session_links_from_walk" | "idx_session_links_to_walk", own: string) =>
+    `EXISTS (SELECT 1 FROM ${byIdList(index, "l")} ON l.${own} = ids.value AND l.relation = 'continues'
+      WHERE ${LIVE_LINK_SQL("l")})`;
+  const { linked } = prepared(
+    db,
+    `SELECT ${found("idx_session_links_from_walk", "session_id")}
+       OR ${found("idx_session_links_to_walk", "related_session_id")} AS linked`,
+  ).get(sessionIds, sessionIds) as { linked: number };
+  return linked === 1;
+}
+
 export interface ReportWorkEdge {
   parent: string;
   /** NULL for a continuation this report may not show: that it exists is all that is said of it. */

@@ -16,6 +16,7 @@ const template = join(base, "template.sqlite");
 new WorkIntelligenceStore(template).close();
 export const DIAGRAM = (label: string) => JSON.stringify({ version: 1, nodes: [{ id: "valve", label }], edges: [] });
 let made = 0;
+const opened: WorkIntelligenceStore[] = [];
 export interface Pc {
   name: string;
   store: WorkIntelligenceStore;
@@ -27,6 +28,7 @@ export interface Pc {
 
 export function openPc(name: string, path: string, projectId: string): Pc {
   const store = new WorkIntelligenceStore(path);
+  opened.push(store);
   return { name, store, db: store.databaseHandle, root: join(base, "root"), path, projectId };
 }
 export function blank(name: string): Pc {
@@ -37,7 +39,11 @@ export function blank(name: string): Pc {
   pc.db.prepare("UPDATE change_revisions SET author = ?").run(newVersionAuthor());
   return pc;
 }
-export const cleanup = () => rmSync(base, { recursive: true, force: true });
+/** Windows removes no open file. */
+export function cleanup(): void {
+  for (const store of opened.splice(0)) if (store.databaseHandle.isOpen) store.close();
+  rmSync(base, { recursive: true, force: true });
+}
 
 export function finalize(pc: Pc, over: Record<string, unknown> = {}): string {
   const result = pc.store.finalizeSession({

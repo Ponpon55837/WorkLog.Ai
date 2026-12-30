@@ -1,5 +1,13 @@
 import { computed, nextTick, onBeforeUnmount, shallowRef, triggerRef, watch, type Ref } from "vue";
-import { heldScrollTop, rowAt, rowKeys, rowLayout, type RowKey, type RowLayout } from "../utils/row-layout";
+import {
+  heldScrollTop,
+  rowAt,
+  rowKeys,
+  rowLayout,
+  spacerShift,
+  type RowKey,
+  type RowLayout,
+} from "../utils/row-layout";
 
 /** A browser may keep a scroll position in whole pixels, so a smaller difference is rounding, not a scroll. */
 const SCROLL_ROUNDING = 1;
@@ -115,11 +123,16 @@ export function useRowWindow<T>(options: RowWindowOptions<T>) {
     readScrollTop();
   }
 
-  /** Leaves the element's own position alone during a scroll, unless a spacer could not take up the difference. */
+  /** Leaves the element's own position alone during a scroll; what the spacers cannot take up moves the rows. */
   function updateShift(): void {
-    shift.value = scrollEnd === undefined ? 0 : scrollTop.value - (viewport.value?.scrollTop ?? 0);
-    const drawsAnEnd = startIndex.value === 0 || endIndex.value === items().length;
-    if (drawsAnEnd || topSpacerHeight.value < 0 || bottomSpacerHeight.value < 0) shift.value = 0;
+    const element = viewport.value;
+    if (scrollEnd === undefined || !element) {
+      shift.value = 0;
+      return;
+    }
+    const place = { top: element.scrollTop, height: viewportHeight.value, overscan: options.overscan() };
+    shift.value = spacerShift(layout.value, place, scrollTop.value - place.top);
+    scrollTop.value = place.top + shift.value;
   }
 
   function endScroll(): void {

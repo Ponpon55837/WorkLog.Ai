@@ -91,6 +91,20 @@ describe("a file with kinds an import leaves out", () => {
   });
 });
 
+describe("a file whose replacements meet others on this computer", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    [2, true],
+    [undefined, false],
+  ])("says how many items the user is then asked about: %o", async (knowledgeForks, shown) => {
+    const html = await renderPreview({ additions: { knowledge: 2 }, ...(knowledgeForks ? { knowledgeForks } : {}) });
+    expect(html.includes(t("projects.knowledgeForksOnImport", { count: 2 }))).toBe(shown);
+  });
+});
+
 describe("a file with records deleted on this computer", () => {
   afterEach(() => {
     vi.unstubAllGlobals();

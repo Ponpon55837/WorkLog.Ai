@@ -102,3 +102,29 @@ describe("useRowWindow, when another list is named while the items are still the
     expect(viewport.scrollTop).toBe(2_050);
   });
 });
+
+describe("useRowWindow, while the browser is still scrolling", () => {
+  it.each([
+    ["near the top", 200, "row 1"],
+    ["near the end", 9_500, "row 94"],
+    ["in the middle", 3_000, "row 28"],
+  ])("leaves the element's position alone %s when a row turns out higher", async (_, top, row) => {
+    const { viewport, rows, measure } = openList();
+    viewport.scrollTop = top;
+    rows.handleScroll();
+    await measure(row, 150);
+    expect(viewport.scrollTop).toBe(top);
+    expect(rows.topSpacerHeight.value).toBeGreaterThanOrEqual(0);
+    expect(rows.bottomSpacerHeight.value).toBeGreaterThanOrEqual(0);
+  });
+
+  it("puts the held row in place once the scroll is over", async () => {
+    const { viewport, rows, measure } = openList();
+    viewport.scrollTop = 3_000;
+    rows.handleScroll();
+    await measure("row 28", 150);
+    vi.advanceTimersByTime(1_000);
+    await nextTick();
+    expect(viewport.scrollTop).toBe(3_050);
+  });
+});

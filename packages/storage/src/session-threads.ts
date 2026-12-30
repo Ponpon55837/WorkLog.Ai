@@ -34,7 +34,7 @@ import {
   type ThreadMemberFacts,
   type ThreadSessionRow,
 } from "./query/thread-reads.js";
-import { linkedSessionsByCompleted, linkedSessions, readThreadStarts } from "./query/thread-starts.js";
+import { hasFewLinks, linkedSessionsByCompleted, linkedSessions, readThreadStarts } from "./query/thread-starts.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 /** A thread of at most 2k-1 members is shown whole; a longer one shows k-2 besides its first and latest. */
@@ -522,8 +522,8 @@ function isListed({ visible }: OpenThread, { projectId, q }: ThreadQuery): boole
 }
 
 /** The links tell a thread by its start; the threads they can tell wrong are walked, and counted as they are. */
-function countThreads(db: DatabaseSync, projectId: string | undefined): number {
-  const { count, doubted } = readThreadStarts(db, projectId);
+function countThreads(db: DatabaseSync, fewLinks: boolean, projectId: string | undefined): number {
+  const { count, doubted } = readThreadStarts(db, fewLinks, projectId);
   const nodes = trackedNodes(db, doubted);
   const links = linksAround(db, nodes);
   return threadsOf(links, nodes).reduce((total, thread) => {
@@ -545,11 +545,12 @@ function placed(thread: OpenThread): ListedThread {
 function* threadsByLatest(
   db: DatabaseSync,
   plan: KeysetPlan,
+  fewLinks: boolean,
   projectId: string | undefined,
 ): Generator<ListedThread, void, undefined> {
   const links = linksAsAsked(db);
   const passed = new Set<string>();
-  for (const { id } of linkedSessionsByCompleted(db, plan, projectId)) {
+  for (const { id } of linkedSessionsByCompleted(db, plan, fewLinks, projectId)) {
     if (passed.has(id)) continue;
     const explored = explore(links, trackedNodes(db, [id])[0]!);
     for (const member of explored.members.keys()) passed.add(member);
@@ -584,10 +585,11 @@ export function readThreads(
     const { projectId, q, ...paging } = request;
     const filter: KeysetFilter = { ...(projectId === undefined ? {} : { projectId }), ...(q ? { q } : {}) };
     const named = q ? threadsNamed(db, { projectId, q }) : undefined;
+    const fewLinks = !named && hasFewLinks(db);
     const page = runKeysetRows<SessionKeyRow>(db, THREADS_BY_LATEST, { ...paging, filter }, (plan) =>
       named
         ? after(named, plan.from, THREADS_BY_LATEST.columns, (row) => [row.completed_at, row.walk_seq])
-        : threadsByLatest(db, plan, projectId),
+        : threadsByLatest(db, plan, fewLinks, projectId),
     );
     if ("outcome" in page) return page;
     const items = (page.items as ListedThread[]).map(({ explored, visible }) => {
@@ -596,7 +598,7 @@ export function readThreads(
     });
     return {
       outcome: "threads_page",
-      total: named?.length ?? totals.get(projectId ?? "", () => countThreads(db, projectId)),
+      total: named?.length ?? totals.get(projectId ?? "", () => countThreads(db, fewLinks, projectId)),
       items,
       completeness: page.completeness,
     };

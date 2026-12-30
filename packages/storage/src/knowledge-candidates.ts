@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import type { RecordOrigin } from "./knowledge-service.js";
 import type { DatabaseSync } from "node:sqlite";
 import type {
   CancelKnowledgeCandidateRequestResult,
@@ -135,8 +136,8 @@ interface RequestInfo {
 interface Dependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
   checkProjectById(projectId: string): PolicyDecision;
-  /** `decision` is that of the input's folder in the caller's transaction. */
-  recordKnowledge(input: RecordKnowledgeInput, decision: PolicyDecision): RecordKnowledgeResult;
+  /** `origin.decision` is that of the input's folder in the caller's transaction. */
+  recordKnowledge(input: RecordKnowledgeInput, origin: RecordOrigin): RecordKnowledgeResult;
 }
 
 type ContextRefusal = Exclude<KnowledgeCandidateContextResult, { outcome: "knowledge_candidate_context" }>;
@@ -972,7 +973,7 @@ export class KnowledgeCandidateService {
         references: edits.references ?? candidate.references,
         appliesTo: edits.appliesTo ?? candidate.appliesTo,
       },
-      decision,
+      { decision, sourceIsLive: true },
     );
     // Anyone can record under this key, so Knowledge of other content may already hold it: the candidate stays open.
     if (recorded.outcome === "idempotency_conflict") {
