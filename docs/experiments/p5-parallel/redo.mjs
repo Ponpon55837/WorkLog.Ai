@@ -118,6 +118,12 @@ async function check() {
     (async () => {
       await run("boundaries", trees.moved, boundaries, "boundaries.txt");
       await run("cards", trees.moved, kitScript("cards.mjs", trees.moved), "cards.md");
+      await run(
+        "first wave",
+        trees.moved,
+        kitScript("first-wave.mjs", trees.moved, join(logs, "cards.md")),
+        "first-wave.md",
+      );
       await run("unused exports", trees.moved, ["pnpm", "check:unused-exports"]);
       await run("format check", trees.moved, ["pnpm", "format:check"]);
     })(),
@@ -136,34 +142,55 @@ const failures = (name) =>
     },
   );
 
+const SUITES = {
+  storage: "packages/storage/vitest.config.ts",
+  mcp: "apps/mcp/vitest.config.ts",
+  server: "apps/server/vitest.config.ts",
+  scripts: "tests/scripts/vitest.config.ts",
+};
+const present = (files) => files.filter((file) => existsSync(join(trees.base, file)));
+const fileOf = (failure) => failure.split(" ")[0];
+/** One run of a suite; answers its failing tests. */
+async function failing(suite, tree, workers, files, again = "") {
+  const name = `tests-${suite}-${tree}${again}`;
+  const report = ["--reporter=json", `--outputFile.json=${join(logs, `${name}.json`)}`];
+  await run(name, trees[tree], vitest(SUITES[suite], `--maxWorkers=${workers}`, ...report, ...files));
+  return failures(name);
+}
+
 async function compareTests() {
-  const listed = readFileSync(join(kit, "layout-tests.txt"), "utf8").trim().split("\n");
-  const storage = (name, tree, workers, files) =>
-    run(
-      name,
-      tree,
-      vitest(
-        "packages/storage/vitest.config.ts",
-        `--maxWorkers=${workers}`,
-        "--reporter=json",
-        `--outputFile.json=${join(logs, `${name}.json`)}`,
-        ...files,
-      ),
-    );
-  const present = (files) => files.filter((file) => existsSync(join(trees.base, file)));
-  if (values["all-tests"]) {
-    await storage("tests-moved", trees.moved, 4, []);
-    const files = [...new Set(failures("tests-moved").map((failure) => failure.split(" ")[0]))];
-    if (files.length === 0) return;
-    await storage("tests-base", trees.base, 4, present(files));
-  } else
-    await Promise.all(Object.entries(trees).map(([name, tree]) => storage(`tests-${name}`, tree, 2, present(listed))));
-  const before = new Set(failures("tests-base"));
-  const now = failures("tests-moved");
-  const caused = now.filter((failure) => !before.has(failure));
-  writeFileSync(join(logs, "tests-caused.txt"), caused.map((failure) => `${failure}\n`).join(""));
-  console.log(`tests red on both: ${now.length - caused.length}; red only after the move: ${caused.length}`);
-  for (const failure of caused) console.log(`LOOK ${failure}`);
+  const both = [];
+  const caused = [];
+  const passes = [];
+  const compare = async (suite, now, before) => {
+    both.push(...now.filter((failure) => before.includes(failure)));
+    const only = now.filter((failure) => !before.includes(failure));
+    if (only.length === 0) return;
+    // A test that waits can fail beside others: it counts when it is red alone as well.
+    const alone = await failing(suite, "moved", 1, [...new Set(only.map(fileOf))], "-alone");
+    for (const failure of only) (alone.includes(failure) ? caused : passes).push(failure);
+  };
+  if (values["all-tests"])
+    for (const suite of Object.keys(SUITES)) {
+      const now = await failing(suite, "moved", 4, []);
+      const files = present([...new Set(now.map(fileOf))]);
+      await compare(suite, now, files.length > 0 ? await failing(suite, "base", 4, files) : []);
+    }
+  else {
+    const listed = present(readFileSync(join(kit, "layout-tests.txt"), "utf8").trim().split("\n"));
+    const [now, before] = await Promise.all(["moved", "base"].map((tree) => failing("storage", tree, 2, listed)));
+    await compare("storage", now, before);
+  }
+  const answer = [
+    `## red only after the move: ${caused.length}`,
+    ...caused.map((failure) => `LOOK ${failure}`),
+    `## red once after the move, green when run alone: ${passes.length}`,
+    ...passes,
+    `## red on both: ${both.length}`,
+    ...both,
+  ].join("\n");
+  writeFileSync(join(logs, "tests.txt"), `${answer}\n`);
+  console.log(answer);
 }
 
 const from = Date.now();
@@ -172,7 +199,7 @@ try {
   await move();
   await check();
   if (values.tests || values["all-tests"]) await compareTests();
-  cpSync(join(logs, "cards.md"), join(into, "cards.md"));
+  for (const name of ["cards.md", "first-wave.md"]) cpSync(join(logs, name), join(into, name));
   console.log(
     `done in ${Math.round((Date.now() - from) / 1000)} s: ${trees.moved} (not pushed), logs and cards in ${into}`,
   );
