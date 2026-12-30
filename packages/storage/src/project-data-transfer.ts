@@ -103,6 +103,7 @@ import {
   uncomparedColumns,
   verdictOf,
   joinedAlike,
+  isSameRow,
   type RowVerdict,
 } from "./project-data-row-verdict.js";
 import {
@@ -254,11 +255,6 @@ export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly str
   knowledge: ["convention_confirmed_at", "convention_withdrawal_json"],
   ...REQUEST_DERIVED_FIELDS,
 };
-
-/** Whether two copies hold the same value in every column a file carries. */
-function isSameRow(table: ProjectDataTable, local: ProjectDataRow, file: ProjectDataRow): boolean {
-  return projectDataExportTableColumns[table].every((column) => (local[column] ?? null) === (file[column] ?? null));
-}
 
 /** What an update leaves as this machine has it. A Session's derived columns describe its text; see planExistingRow. */
 function keptLocalFields(table: ProjectDataTable): readonly string[] {
