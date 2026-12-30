@@ -127,13 +127,14 @@ const walkthroughs = (t, say) => {
       await frame(page, shoot);
     };
   return {
+    // Centred: the row is the last of a list, which would otherwise cut its second line.
     // The catalog text holds a count, so only the words around it are matched.
-    overview: route(
-      "/dashboard",
-      click((page) =>
+    overview: route("/dashboard", {
+      ...click((page) =>
         page.getByText(new RegExp(say("attention.outstanding.more").replaceAll("{count}", "\\d+"))).first(),
       ),
-    ),
+      block: "center",
+    }),
     history: route(
       "/sessions",
       click((page) => button(page, "sessions.moreFilters")),
