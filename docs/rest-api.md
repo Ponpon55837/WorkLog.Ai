@@ -355,8 +355,8 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ## 備份與匯出
 
-- REST：GET /api/backups 列出備份（檔名、種類、時間、大小，及手動／自動各自的保留份數）；POST /api/backups（body `{}`）建立手動備份。
-- 自動備份以 server 的本機日曆日為單位每天最多建立一份，預設保留最近 3 份；手動備份另有獨立的 3 份保留額度，不會影響自動備份排程或刪除自動備份。
+- REST：GET /api/backups 列出備份（檔名、種類、時間、大小，及手動／自動的保留份數 `keep`／`automaticKeep`）；POST /api/backups（body `{}`）建立手動備份。
+- 自動備份以 server 的本機日曆日為單位每天最多建立一份，預設保留最近 3 份；手動備份另有獨立的 3 份保留額度，不會影響自動備份排程或刪除自動備份。每種備份各自計算份數，互不擠掉：整理前（種類 `maintenance`）、還原前（`restore`，檔名 `pre-restore-` 開頭）與刪除專案前（`deletion`）的份數同手動備份（`keep`），匯入前（`import`）同自動備份（`automaticKeep`），刪除 Session 前固定 3 份，升級前固定 2 份。
 - REST：POST /api/export（body `{}`）即時產生整份資料的 SQLite 快照，以 `application/vnd.sqlite3` 下載，暫存檔在傳送後刪除。可攜式 JSON 使用 `{"projectIds":["<id>", …]}`，1 到 5,000 個專案合成一個檔案，要全部就列出全部的 id；空清單回 400 `invalid_input`，不會變成整份匯出。重複的 id 算一次，檔頭的 `scope.projectIds` 依 id 排序；有任何一個 id 不存在就回 404 `project_not_found` 並列出每一個找不到的 id。1.8.0 起不再接受 `scope` 與 `projectId`（1.7 匯出的檔案仍可匯入）。檔案上限為 256 MiB，超過回 413。匯出在背景子行程直接寫成暫存檔再串流下載，記憶體不隨檔案大小增加。
 - REST：可攜式 JSON 匯出超過匯入端的上限時回 413 `payload_too_large`，不傳回任何檔案：所有資料表合計超過 200,000 筆，檔案超過 256 MiB，或有一個值超過 2,000,000 個字元。`error` 依 `x-work-intelligence-locale`（`zh-TW`／`en-US`）說明是哪一項與可行的做法；只選一個專案時不會建議分成幾次匯出。
 - 可攜式 JSON 帶 29 種資料。以下六種留在原本的電腦：報告的請求、摘要、改寫與版面、取代紀錄，metadata 回補請求，提醒的顯示偏好；整份 SQLite 快照會保留它們。1.7 匯出的檔案可能有這六種列，匯入時略過，預覽與結果以 `notCarried` 回報各資料表筆數（沒有時省略）。工作關聯要兩端的 Session 都在所選專案裡才會寫進檔案。
@@ -415,7 +415,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 ## 永久刪除專案
 
 - REST：DELETE `/api/projects/:id` 接受 JSON body `{ "confirmationName": "<專案名稱>" }`。名稱必須與 registry 中的專案名稱完全相同；輸入錯誤回 409，不存在回 404，輸入格式錯誤回 400。
-- 刪除前會建立並檢查整份 SQLite 快照，回應 `backupFileName`；檔案歸類為手動備份，遵循手動備份保留額度。備份失敗回 503 並保留專案；交易失敗回 500 並保留已建立的備份。in-memory database 無法建立必要備份，因此會拒絕刪除。
+- 刪除前會建立並檢查整份 SQLite 快照，回應 `backupFileName`；這類快照獨立保留，份數與手動備份相同（預設 3 份），不佔用手動備份的額度。備份失敗回 503 並保留專案；交易失敗回 500 並保留已建立的備份。in-memory database 無法建立必要備份，因此會拒絕刪除。
 - 一個 SQLite transaction 會刪除專案、Sessions、events、handoff、Evidence、Knowledge、候選與請求、稽核記錄、verification／summary 修改紀錄、search index，以及任何一端連到目標 Session 的 Session 關聯。共享報告與回補請求只要引用目標 Sessions，也會整筆移除，避免留下相關內容或 ID；刪除筆數會回傳在 `deletedCounts`。
 - `project_deletion_audit` 只留下時間、被刪除的 project id 與各類筆數，不保存專案名稱、路徑或被刪資料內容。專案 workspace 資料夾及原始檔案不會被 REST 操作觸及。
 - 刪除提交後會重寫資料庫檔（`DELETE /api/sessions/:id` 與 `DELETE /api/knowledge-pages/:id` 相同），三者的成功回應都帶 `fileRewritten`；`false` 表示刪除已提交但檔案沒有重寫完成。刪除前的備份仍含原內容，由使用者自行刪除。範圍與限制見 [使用手冊](user-guide.md#刪除與遮蔽之後資料庫檔裡不留舊內容)。

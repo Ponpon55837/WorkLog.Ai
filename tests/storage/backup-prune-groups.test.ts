@@ -457,6 +457,27 @@ describe("a backup that has its name is made, whatever its prune could remove (K
     expect(names(target)).toEqual([next.created.fileName]);
   });
 
+  it("a restore whose ranked-out safety backup cannot be removed succeeds, and the next restore removes it", () => {
+    const target = place();
+    const source = backupDatabase(open(target), target.databasePath, { ...keepOne(target), now: at(1) }).created;
+    for (const close of closers.splice(0)) close();
+    const restore = (): string =>
+      restoreDatabase({
+        source: join(target.directory, source.fileName),
+        databasePath: target.databasePath,
+        upgradeAllowedAt: databaseName(target.databasePath),
+        backup: keepOne(target),
+        initializeStaging: (db) => initializeWorkIntelligenceDatabase(db, ":memory:"),
+      }).safetyBackup!;
+    const old = restore();
+    stuck.add(old);
+    const made = restore();
+    expect(names(target, "restore")).toEqual([old, made].sort());
+    stuck.clear();
+    const next = restore();
+    expect(names(target)).toEqual([source.fileName, next].sort());
+  });
+
   it("a pending backup's prune does the same, and removes the rest of what it ranked out", () => {
     const target = place();
     const db = open(target);

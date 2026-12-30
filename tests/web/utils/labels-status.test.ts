@@ -67,6 +67,7 @@ describe("status and label maps", () => {
     });
     expect(knowledgeStatusLabels).toEqual({ active: t("status.active"), archived: t("status.archived") });
     expect(databaseBackupKindLabels.maintenance).toBe(t("labels.beforeDataMaintenance"));
+    expect(databaseBackupKindLabels.restore).toBe(t("labels.beforeRestore"));
     expect(Object.keys(projectDeletionCountLabels)).toContain("sessionWorkSummaryUpdates");
     expect(projectDeletionCountLabels.sessionDecisions).toBe(t("labels.sessionDecisions"));
     expect(sessionLinkDirectionLabels).toMatchObject({

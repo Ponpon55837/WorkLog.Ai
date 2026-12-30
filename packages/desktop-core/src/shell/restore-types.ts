@@ -1,11 +1,11 @@
 import type { DatabaseInitializationErrorCode } from "@work-intelligence/schema";
+import type { BackupNameKind } from "@work-intelligence/shared/backup-name";
 import type { OperationKind } from "../operations/journal-record.js";
 
 export const BACKUP_PROBLEMS = ["newer-schema", "not-database", "corrupt", "unreadable", "missing"] as const;
 export type BackupProblem = (typeof BACKUP_PROBLEMS)[number];
 
-export type RestoreBackupLabel =
-  "automatic" | "manual" | "migration" | "deletion" | "session_deletion" | "maintenance" | "import" | "picked";
+export type RestoreBackupLabel = BackupNameKind | "picked";
 
 export interface RestoreBackupView {
   readonly backupId?: string;

@@ -824,13 +824,13 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 
 路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
 ## cli backups -> 0
-備份清單（自動保留 3 份、其他備份保留 3 份）：
+備份清單（每種各自計算份數：每日自動與專案資料匯入前各最多 3 份，手動、資料維護前、還原前與專案刪除前各最多 3 份，其他種類份數固定）：
 目前沒有備份。
 總計 0 份，<SIZE>。
 ## cli backup -> 0
 已備份：cli-manual-<STAMP>.sqlite（手動保留 3 份、自動保留 3 份）
 ## cli backups -> 0
-備份清單（自動保留 3 份、其他備份保留 3 份）：
+備份清單（每種各自計算份數：每日自動與專案資料匯入前各最多 3 份，手動、資料維護前、還原前與專案刪除前各最多 3 份，其他種類份數固定）：
 手動 | <TIME> | <SIZE> | cli-manual-<STAMP>.sqlite
 總計 1 份，<SIZE>。
 ## cli backups --delete missing.sqlite -> 1
@@ -960,7 +960,7 @@ An older backup cannot be restored over a database in a synced folder, on a netw
 路徑若以 - 開頭，請寫成 ./-name；選項的值若以 - 開頭，請寫成 --選項=-值。
 ## cli backups --delete cli-manual-<STAMP>.sqlite -> 0
 已刪除：cli-manual-<STAMP>.sqlite（手動）。
-備份清單（自動保留 3 份、其他備份保留 3 份）：
+備份清單（每種各自計算份數：每日自動與專案資料匯入前各最多 3 份，手動、資料維護前、還原前與專案刪除前各最多 3 份，其他種類份數固定）：
 目前沒有備份。
 總計 0 份，<SIZE>。
 ## cli export -> 1

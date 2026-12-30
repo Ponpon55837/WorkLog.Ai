@@ -10,6 +10,7 @@ const BACKUP_KINDS: Record<DisplayLanguage, Record<DatabaseBackupKind, string>> 
     deletion: "專案刪除前",
     session_deletion: "Session 刪除前",
     maintenance: "資料維護前",
+    restore: "還原前",
     import: "專案資料匯入前",
   },
   "en-US": {
@@ -19,6 +20,7 @@ const BACKUP_KINDS: Record<DisplayLanguage, Record<DatabaseBackupKind, string>> 
     deletion: "Before project deletion",
     session_deletion: "Before Session deletion",
     maintenance: "Before data maintenance",
+    restore: "Before a restore",
     import: "Before project data import",
   },
 };
@@ -167,9 +169,9 @@ An older backup cannot be restored over a database in a synced folder, on a netw
   },
   backupListHeading: {
     "zh-TW": (automaticKeep: number, keep: number) =>
-      `備份清單（自動保留 ${automaticKeep} 份、其他備份保留 ${keep} 份）：`,
+      `備份清單（每種各自計算份數：每日自動與專案資料匯入前各最多 ${automaticKeep} 份，手動、資料維護前、還原前與專案刪除前各最多 ${keep} 份，其他種類份數固定）：`,
     "en-US": (automaticKeep: number, keep: number) =>
-      `Backups (keeping ${automaticKeep} automatic and ${keep} other backups):`,
+      `Backups (each kind is counted on its own: up to ${automaticKeep} each of daily automatic and before project data import, up to ${keep} each of manual, before data maintenance, before a restore and before project deletion, a fixed number of the others):`,
   },
   noBackups: { "zh-TW": () => "目前沒有備份。", "en-US": () => "There are no backups yet." },
   backupTotal: {

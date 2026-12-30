@@ -1,7 +1,7 @@
 import { posix, win32 } from "node:path";
 
 export type BackupNameKind =
-  "automatic" | "manual" | "migration" | "deletion" | "session_deletion" | "maintenance" | "import";
+  "automatic" | "manual" | "migration" | "deletion" | "session_deletion" | "maintenance" | "restore" | "import";
 
 export interface ParsedBackupName {
   readonly kind: BackupNameKind;
@@ -24,6 +24,7 @@ const NAME_PREFIXES: ReadonlyArray<readonly [RegExp, BackupNameKind]> = [
   [/^manual-/, "manual"],
   [/^pre-migration-v(\d+)-/, "migration"],
   [/^pre-maintenance-/, "maintenance"],
+  [/^pre-restore-/, "restore"],
   [/^pre-delete-/, "deletion"],
   [/^pre-session-delete-/, "session_deletion"],
   [/^pre-import-/, "import"],

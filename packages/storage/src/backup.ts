@@ -64,10 +64,7 @@ export const DEFAULT_BACKUP_KEEP = 3;
 const DEFAULT_AUTOMATIC_BACKUP_KEEP = 3;
 /** @internal test-only */
 export const SESSION_DELETION_BACKUP_KEEP = 3;
-/**
- * @internal test-only. Pre-migration backups keep their own two, so upgrades never push the user's manual, pre-delete or
- * pre-maintenance backups out (#667).
- */
+/** @internal test-only */
 export const MIGRATION_BACKUP_KEEP = 2;
 
 /**
@@ -83,12 +80,14 @@ export const MIGRATION_BACKUP_KEEP = 2;
  *   one in exclusive locking mode), and prunes after that write committed. Write locks exclude each other, so the
  *   group's backups take their names one writer at a time, and one in use when `D(b)` goes took its name after `b`'s
  *   writer let the lock go: it is not in `D(b)`, whatever the names sort as.
- * - Standalone groups (manual, automatic): a backup prunes as soon as it has its name. One of them that a write does
- *   follow is taken under a lock that keeps every other backup of this database from being made until that write ends:
- *   the backup before maintenance under the maintenance lock (exclusive, shown to be held: no other connection reads the
- *   file), and a restore's safety backup under the name lock's X (every connection that could back the database up
- *   needs its S). Manual and automatic backups are followed by nothing.
- * A new kind of backup must fit one of these; the types below only keep a pending backup out of a standalone group.
+ * - Standalone groups (manual, automatic, before maintenance, before a restore): a backup prunes as soon as it has its
+ *   name. One that a write does follow is taken under a lock that keeps every other backup of this database from being
+ *   made until that write ends: the backup before maintenance under the maintenance lock (exclusive, shown to be held:
+ *   no other connection reads the file), and a restore's safety backup under the name lock's X (every connection that
+ *   could back the database up needs its S). Manual and automatic backups are followed by nothing.
+ * A group is a purpose: group(b) = kind(b), read from the file name, so only a newer backup made for the same purpose
+ * pushes one out (#659). A new kind of backup does not compile until it is put in one of the two lists below; that a
+ * standalone one followed by a write is under such a lock is not something the types can tell.
  * Splitting a group keeps every backup the old grouping kept: each group is ranked in the one order of
  * `listDatabaseBackups` and keeps its first K, and a backup's rank among a subset is at most its rank among the whole
  * (`rank_new(b) ≤ rank_old(b)`), so `D_new(b) ⊆ D_old(b)` for one backup; for a run of them this holds while no clock is
@@ -98,9 +97,23 @@ export const MIGRATION_BACKUP_KEEP = 2;
  * database made outside the product (`cp`), or one made by restoring its backup elsewhere, has the same lineage, so with
  * the same name and folder the two share a set.
  */
-type StandaloneBucket = "automatic" | "manual";
-type PendingBucket = "project_deletion" | "session_deletion" | "import" | "migration";
+type StandaloneBucket = "automatic" | "manual" | "maintenance" | "restore";
+type PendingBucket = "deletion" | "session_deletion" | "import" | "migration";
 type RetentionBucket = StandaloneBucket | PendingBucket;
+
+/** How many backups a group keeps: the number the caller's setting of that name gives, or a fixed one. */
+type GroupKeep = "keep" | "automaticKeep" | number;
+
+const GROUP_KEEP: Record<RetentionBucket, GroupKeep> = {
+  automatic: "automaticKeep",
+  manual: "keep",
+  maintenance: "keep",
+  restore: "keep",
+  deletion: "keep",
+  session_deletion: SESSION_DELETION_BACKUP_KEEP,
+  import: "automaticKeep",
+  migration: MIGRATION_BACKUP_KEEP,
+};
 
 export interface BackupRetentionOptions {
   directory?: string;
@@ -121,7 +134,7 @@ export interface BackupWriteOptions extends BackupRetentionOptions {
 }
 
 /** A backup made for a restore carries the file it restores from, which that backup's prune never removes. */
-interface BackupFileOptions extends BackupWriteOptions {
+interface BackupFileOptions extends Omit<BackupWriteOptions, "kind"> {
   spared?: string;
   /** A copy already made in the backup folder (`stageBackup`): it takes the name instead of a new one. */
   staged?: StagedSnapshot;
@@ -141,16 +154,11 @@ function timestamp(date: Date): string {
 type Equal<Left, Right> = (<T>() => T extends Left ? 1 : 2) extends <T>() => T extends Right ? 1 : 2 ? true : false;
 type Assert<T extends true> = T;
 
-/** Compile-time only: the build fails if the shared file-name kinds and the core API kinds drift apart. */
+/** Compile-time only: the build fails if the file-name kinds, the core API kinds and the retention groups drift apart. */
 const kindsAgree: Assert<Equal<BackupNameKind, DatabaseBackupKind>> = true;
 void kindsAgree;
-
-function retentionBucket(kind: DatabaseBackupKind): RetentionBucket {
-  if (kind === "deletion") return "project_deletion";
-  return kind === "automatic" || kind === "session_deletion" || kind === "import" || kind === "migration"
-    ? kind
-    : "manual";
-}
+const everyKindIsAGroup: Assert<Equal<RetentionBucket, DatabaseBackupKind>> = true;
+void everyKindIsAGroup;
 
 /** The file at the database's name, links followed. A file system that gives no index (0) has no two names for a file. */
 function liveFile(databasePath: string): { dev: bigint; ino: bigint } | undefined {
@@ -606,10 +614,8 @@ interface WrittenBackup<Bucket extends RetentionBucket = RetentionBucket> {
   readonly bucket: Bucket;
   readonly directory: string;
   readonly target: string;
-  readonly kind: "manual" | "automatic";
   readonly keep: number;
   readonly automaticKeep: number;
-  readonly kindKeep: number;
   readonly bytes: number;
   /** `D(b)`: what this backup ranks out of its group, held until it is removed or let go (`removeHeld`, `letGo`). */
   readonly doomed: HeldBackup[];
@@ -709,7 +715,7 @@ function holdStale(
 ): HeldBackup[] {
   if (lineage === null) return [];
   const group = listDatabaseBackups(databasePath, directory).filter(
-    (backup) => retentionBucket(backup.kind) === bucket && backup.fileName !== reused,
+    (backup) => backup.kind === bucket && backup.fileName !== reused,
   );
   if (group.length <= room) return [];
   const source = spared === undefined ? undefined : statSync(spared, { bigint: true, throwIfNoEntry: false });
@@ -780,17 +786,10 @@ function writeBackupFile<Bucket extends RetentionBucket>(
   expectedSchemaVersion?: number,
 ): WrittenBackup<Bucket> {
   const directory = options.directory ?? defaultBackupDirectory(databasePath);
-  const kind = options.kind ?? "manual";
   const keep = Math.max(1, Math.trunc(options.keep ?? DEFAULT_BACKUP_KEEP));
   const automaticKeep = Math.max(1, Math.trunc(options.automaticKeep ?? DEFAULT_AUTOMATIC_BACKUP_KEEP));
-  const kindKeep =
-    bucket === "automatic" || bucket === "import"
-      ? automaticKeep
-      : bucket === "session_deletion"
-        ? SESSION_DELETION_BACKUP_KEEP
-        : bucket === "migration"
-          ? MIGRATION_BACKUP_KEEP
-          : keep;
+  const setting: GroupKeep = GROUP_KEEP[bucket];
+  const groupKeep = typeof setting === "number" ? setting : { keep, automaticKeep }[setting];
   const staged = options.staged ?? stageBackup(db, databasePath, options, expectedSchemaVersion);
 
   const base = `${backupPrefix(databasePath)}${filePrefix}${timestamp(options.now ?? new Date())}`;
@@ -805,13 +804,13 @@ function writeBackupFile<Bucket extends RetentionBucket>(
     }
     return join(directory, sequence === 1 ? `${base}.sqlite` : `${base}-${sequence}.sqlite`);
   };
-  // The new backup takes one of the kept places; the newest kindKeep − 1 of the others keep the rest, whatever its name
+  // The new backup takes one of the kept places; the newest groupKeep − 1 of the others keep the rest, whatever its name
   // sorts as (a clock set back), so it is not ranked itself.
   let doomed: HeldBackup[] = [];
   try {
-    doomed = holdStale(databasePath, directory, bucket, kindKeep - 1, lineageOf(db), options.spared);
+    doomed = holdStale(databasePath, directory, bucket, groupKeep - 1, lineageOf(db), options.spared);
     const target = publishSnapshot(staged, nextTarget(), nextTarget);
-    return { bucket, directory, target, kind, keep, automaticKeep, kindKeep, bytes: staged.bytes, doomed };
+    return { bucket, directory, target, keep, automaticKeep, bytes: staged.bytes, doomed };
   } catch (error) {
     letGo(doomed);
     discardStaged(staged);
@@ -830,11 +829,11 @@ function settle(databasePath: string, written: WrittenBackup): DatabaseBackupCre
 }
 
 function createdResult(databasePath: string, written: WrittenBackup): DatabaseBackupCreated {
-  const { directory, target, kind, keep, automaticKeep, bytes } = written;
+  const { bucket, directory, target, keep, automaticKeep, bytes } = written;
   const fileName = basename(target);
   const kept = listDatabaseBackups(databasePath, directory);
   const created = kept.find((backup) => backup.fileName === fileName) ?? {
-    kind,
+    kind: bucket,
     fileName,
     createdAt: new Date().toISOString(),
     bytes,
@@ -1072,7 +1071,7 @@ export function backupDatabaseBeforeMigration(
   const upgrade = { databasePath, directory, schemaVersion, lineage };
   if (same !== undefined) return reusedMigrationBackup(upgrade, same, options);
   const prefix = migrationFilePrefix(schemaVersion);
-  const written = writeBackupFile(db, databasePath, { ...options, kind: "manual", staged }, prefix, "migration");
+  const written = writeBackupFile(db, databasePath, { ...options, staged }, prefix, "migration");
   return {
     ...pendingBackup(databasePath, written),
     isSpare: () => hasEnoughOthers(upgrade, basename(written.target)),
@@ -1091,10 +1090,8 @@ function reusedMigrationBackup(
     bucket: "migration",
     directory,
     target,
-    kind: "manual",
     keep: Math.max(1, Math.trunc(options.keep ?? DEFAULT_BACKUP_KEEP)),
     automaticKeep: Math.max(1, Math.trunc(options.automaticKeep ?? DEFAULT_AUTOMATIC_BACKUP_KEEP)),
-    kindKeep: MIGRATION_BACKUP_KEEP,
     bytes: statSync(target).size,
     doomed: holdStale(databasePath, directory, "migration", room, lineage, undefined, fileName),
   };
@@ -1105,7 +1102,7 @@ function reusedMigrationBackup(
 export type PreWriteBackupKind = "project_deletion" | "session_deletion" | "import";
 
 const PRE_WRITE_BACKUPS: Record<PreWriteBackupKind, readonly [string, PendingBucket]> = {
-  project_deletion: ["pre-delete-", "project_deletion"],
+  project_deletion: ["pre-delete-", "deletion"],
   session_deletion: ["pre-session-delete-", "session_deletion"],
   import: ["pre-import-", "import"],
 };
@@ -1123,7 +1120,7 @@ export function backupBeforeWrite(
   options: BackupRetentionOptions & { readonly staged?: StagedSnapshot } = {},
 ): PendingBackup {
   const [filePrefix, bucket] = PRE_WRITE_BACKUPS[kind];
-  const written = writeBackupFile(db, databasePath, { ...options, kind: "manual" }, filePrefix, bucket);
+  const written = writeBackupFile(db, databasePath, options, filePrefix, bucket);
   return pendingBackup(databasePath, written);
 }
 
@@ -1132,7 +1129,7 @@ export function backupDatabaseBeforeMaintenance(
   databasePath: string,
   options: BackupRetentionOptions = {},
 ): DatabaseBackupCreated {
-  const written = writeBackupFile(db, databasePath, { ...options, kind: "manual" }, "pre-maintenance-", "manual");
+  const written = writeBackupFile(db, databasePath, options, "pre-maintenance-", "maintenance");
   return settleStandalone(databasePath, written);
 }
 
@@ -1142,8 +1139,7 @@ export function backupDatabase(
   options: BackupWriteOptions = {},
 ): DatabaseBackupCreated {
   const kind = options.kind ?? "manual";
-  const bucket = kind === "automatic" ? "automatic" : "manual";
-  const written = writeBackupFile(db, databasePath, options, `${kind}-`, bucket, options.expectedSchemaVersion);
+  const written = writeBackupFile(db, databasePath, options, `${kind}-`, kind, options.expectedSchemaVersion);
   return settleStandalone(databasePath, written);
 }
 
@@ -1666,8 +1662,8 @@ function holdKept(
     return { revisions: noRevisionsOrStop(error) };
   }
   try {
-    const options = { ...backup, kind: "manual" as const, spared: source };
-    const written = writeBackupFile(holder, databasePath, options, "manual-", "manual");
+    const options = { ...backup, spared: source };
+    const written = writeBackupFile(holder, databasePath, options, "pre-restore-", "restore");
     const safetyBackup = settleStandalone(databasePath, written).created.fileName;
     return { revisions, safetyBackup, holder };
   } catch {
