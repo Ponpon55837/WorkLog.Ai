@@ -315,6 +315,7 @@ export function applyDecisionSets(db: DatabaseSync, plan: DecisionSetPlan, sameW
     );
   }
   for (const local of plan.local) applyMembership(db, "session_decisions", local, plan.place);
-  const decide = db.prepare("UPDATE session_decisions SET origin = ?, review_status = ? WHERE id = ?");
-  for (const { id, origin, review_status: status } of sameWords.remade()) decide.run(origin!, status!, id!);
+  const decide = db.prepare("UPDATE session_decisions SET origin = ?, review_status = ?, left_json = ? WHERE id = ?");
+  for (const { id, origin, review_status: status, left_json: left } of sameWords.remade())
+    decide.run(origin!, status!, left!, id!);
 }

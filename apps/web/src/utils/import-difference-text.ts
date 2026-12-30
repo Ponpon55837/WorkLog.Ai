@@ -32,6 +32,11 @@ const diagramKindLabels = translatedRecord({
   mermaid: "importDifferences.diagramMermaid",
   architecture: "importDifferences.diagramArchitecture",
 });
+const leftLabels = translatedRecord({
+  unsaid: "importDifferences.leftUnsaid",
+  nothing_left: "importDifferences.leftNothing",
+  rule: "importDifferences.leftRule",
+});
 const goneLabels = translatedRecord({ voided: "session.voidedLabel", removed: "importDifferences.linkRemoved" });
 
 const inWords =
@@ -69,7 +74,7 @@ const FIELD_READERS: Partial<Record<ImportDifferenceField, Reader>> = {
 const TABLE_READERS: Partial<Record<ImportDifferenceRow["table"], Partial<Record<ImportDifferenceField, Reader>>>> = {
   sessions: {
     status: () => executionStatusVisual.label,
-    decisions: trailing(decisionOrigins, decisionReviewLabels, reviewerLabels),
+    decisions: trailing(decisionOrigins, decisionReviewLabels, reviewerLabels, leftLabels),
     open_items: trailing(outstandingItemStatusLabels),
     diagrams: trailing(goneLabels),
   },
@@ -84,6 +89,7 @@ const TABLE_READERS: Partial<Record<ImportDifferenceRow["table"], Partial<Record
   session_decisions: {
     kind: decisionOriginLabel,
     review: leading(inWords(decisionReviewLabels), inWords(reviewerLabels)),
+    open_items: trailing(leftLabels),
   },
   session_diagrams: { kind: inWords(diagramKindLabels) },
   outstanding_items: { status: inWords(outstandingItemStatusLabels) },

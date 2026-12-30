@@ -2881,6 +2881,9 @@
     "diagramMermaid": "Mermaid",
     "diagramArchitecture": "架構圖",
     "linkRemoved": "已移除",
+    "leftUnsaid": "沒交代還剩什麼",
+    "leftNothing": "沒有剩下的",
+    "leftRule": "以後的工作也照做",
     "willUse": "會用這份",
     "field": {
       "title": "標題",

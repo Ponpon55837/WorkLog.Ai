@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { WorkSummaryDecisionInput } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
+import { parseJson } from "./stored-json.js";
 
 /** What a write says is left of a decision: the places in its `nextSteps` of what is still to do. */
 export interface LeftSaid {
@@ -17,6 +18,16 @@ export interface LeftSaid {
 interface DecisionLeft {
   items: Array<string | null>;
   rule?: true;
+}
+
+/** A stored value, whose shape is checked where a file brings one. */
+export const storedLeft = (json: unknown): DecisionLeft | null =>
+  parseJson<DecisionLeft | null>(typeof json === "string" ? json : null, null);
+
+/** The value with a part nobody spoke for, as `storeDecisionsLeft` adds one. */
+export function withUnsaidPart<Value>(json: Value): Value | string {
+  const left = storedLeft(json);
+  return !left || left.items.includes(null) ? json : JSON.stringify({ ...left, items: [...left.items, null] });
 }
 
 /** The answer of one sent decision. A rule beside no list of places, or an empty list alone, does not say what is left. */

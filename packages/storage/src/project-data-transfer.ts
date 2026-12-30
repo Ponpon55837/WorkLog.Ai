@@ -313,7 +313,7 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   sessions: ["completed_at"],
   knowledge_page_versions: ["created_at"],
   knowledge_page_update_requests: ["requested_at", "answered_by"],
-  session_decisions: ["origin", "retired_at", "reviewed_at"],
+  session_decisions: ["origin", "left_json", "retired_at", "reviewed_at"],
   knowledge_candidates: ["decided_at"],
   outstanding_items: ["retired_at"],
   knowledge_feedback: ["reversed_at"],
@@ -2119,7 +2119,7 @@ class ImportPlanner {
         verdictOf(row, here, { masked: this.file.isMasked("session_decisions", row), strategy: this.strategy }),
     });
     this.drawings = new DiagramSets(db, this.file.rows.sessions, this.file.rows.session_diagrams, {
-      partsOf: filePartsOf(input.bundle.tables),
+      partsOf: filePartsOf(input.bundle.tables, (decisions) => this.sameWords.withLeft(decisions)),
       originsOf: (sessionId) => this.sameWords.originsHere(sessionId),
       asImported: (row) => importedForm("session_diagrams", row).row,
     });
@@ -2489,11 +2489,13 @@ class ImportPlanner {
     keepKeyHere(row, stored);
     // Both sides of an item take its place; each copy that left keeps the time it left (`settleShared`).
     const current = stored && this.asMade(table, here ? placedRow(stored, here) : stored);
-    // A local decision that stays listed and moves, or has another maker, is written even where the copies now agree.
+    // A local decision that stays listed and moves, or of which the Session that stays says something else, is written
+    // even where the copies now agree.
     const moved =
       table === "session_decisions" &&
       stored !== undefined &&
       (stored.origin !== current?.origin ||
+        stored.left_json !== current?.left_json ||
         (here?.retiredAt === null &&
           (stored.position !== here.position || stored.retired_at !== null || stored.text !== here.text)));
     const writeOnce = writeOnceColumns(table);
@@ -2630,9 +2632,12 @@ class ImportPlanner {
       local,
       file: row,
       side,
-      // Its Session says who made a decision, so that is no part of this question.
+      // Its Session says who made a decision and what is left of it, so that is no part of this question.
       ...(table === "session_decisions" && {
-        beside: () => ({ origin: { local: String(local.origin), file: String(row.origin) } }),
+        beside: () => ({
+          origin: { local: String(local.origin), file: String(row.origin) },
+          left: this.sameWords.leftTexts(local, row),
+        }),
       }),
       ...(table === "sessions" && {
         beside: () => ({ drawings: this.drawings.differing(id), ...this.sameWords.differing(id) }),

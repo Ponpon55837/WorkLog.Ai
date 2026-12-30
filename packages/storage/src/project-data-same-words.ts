@@ -18,12 +18,13 @@ import {
   withLeavingTimes,
   type PlacedRow,
 } from "./outstanding-item-membership.js";
+import { storedLeft, withUnsaidPart } from "./decision-left.js";
 import { differenceKey, type CopiesText, type RowSide } from "./project-data-differences.js";
 import { rowsBy } from "./project-data-file-versions.js";
 import type { RowVerdict } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { importedForm, type SessionLists } from "./project-data-stored-lists.js";
-import { listedOrigins } from "./session-content.js";
+import { listedDecisions, listedOrigins } from "./session-content.js";
 import { defaultReviewStatus, rowCarriesVerdict } from "./session-decision-service.js";
 import { parseWorkSummarySections } from "./stored-json.js";
 
@@ -62,6 +63,12 @@ interface OpenMakers {
   decisions: readonly string[];
 }
 
+/** What the Session that stays says of a decision beside its words. */
+interface Said {
+  origin: SessionDecisionRecord["origin"];
+  left: ProjectDataRow[string] | undefined;
+}
+
 const refusedAs = ({ category, reason }: Partial<Refusal>): Refusal | undefined =>
   category && reason ? { category, reason } : undefined;
 
@@ -84,8 +91,8 @@ const KINDS = {
     owner: "session_id",
     section: "decisions",
     told: "makers",
-    read: `SELECT id, session_id, position, text, origin, retired_at, vv, review_status, reviewed_by, review_reason,
-                  reviewed_at, knowledge_id FROM session_decisions
+    read: `SELECT id, session_id, position, text, origin, left_json, retired_at, vv, review_status, reviewed_by,
+                  review_reason, reviewed_at, knowledge_id FROM session_decisions
             WHERE session_id IN (SELECT value FROM json_each(?))`,
     stateOf: (row: ProjectDataRow) => JSON.stringify(reviewOf(row)),
   },
@@ -117,8 +124,8 @@ function stateLine({ table, local, file }: Pair, row: ProjectDataRow): string {
 
 /**
  * The decisions and outstanding items the Sessions of a file list, here and there. Rows of one ID are merged by their
- * own counts. Which words are listed, in what order and who made each decision, one that left the list included, is the
- * Session's, and so is the choice between two rows of the same words that say another state: no order is told between
+ * own counts. Which words are listed, in what order, who made each decision and what is left of it, one that left the
+ * list included, is the Session's, and so is the choice between two rows of the same words that say another state: no order is told between
  * them, so a person is asked.
  */
 export class SameWords {
@@ -130,7 +137,9 @@ export class SameWords {
   private readonly answers = new Map<string, RowSide>();
   /** The rows that stay for an answer: each counts it as a change made here. */
   private readonly chosen = new Map<string, ImportSide>();
-  private readonly makers = new Map<string, SessionDecisionRecord["origin"]>();
+  private readonly makers = new Map<string, Said>();
+  /** The item that stands for another of the same words: the file's for the one here, until the one that stays is told. */
+  private readonly itemFor = new Map<string, string>();
   private readonly openMakers = new Map<string, OpenMakers>();
   /** Every decision of an open group, also one whose own order would settle it. */
   private readonly openDecisions = new Set<string>();
@@ -165,10 +174,27 @@ export class SameWords {
     };
   }
 
-  /** Who made each decision a Session here lists. */
+  /** Who made each decision a Session here lists, and what is left of it. */
   public originsHere(sessionId: string): unknown[] {
     const session = this.rules.stored.get(sessionId);
-    return session ? listedOrigins(session, this.here.session_decisions.get(sessionId) ?? []) : [];
+    return session ? listedOrigins(session, this.withLeft(this.here.session_decisions.get(sessionId) ?? [])) : [];
+  }
+
+  /**
+   * The decisions with what is left of each in the items that stand for the ones it names, so that two copies that name
+   * one item by two IDs say the same. A copy from before a decision could say it says what the one here does.
+   */
+  public withLeft(decisions: readonly ProjectDataRow[]): ProjectDataRow[] {
+    return decisions.map((row) => {
+      const left = this.leftOf(row);
+      return left === row.left_json ? row : { ...row, left_json: left! };
+    });
+  }
+
+  /** What the two copies of a decision say is left of it, as a person is shown it. */
+  public leftTexts(local: ProjectDataRow, file: ProjectDataRow): Record<ImportSide, string> {
+    const lines = (row: ProjectDataRow) => this.leftLines(row).join("\n");
+    return { local: lines(local), file: lines(file) };
   }
 
   /** Whether the Session is a question for what it lists in the same words. */
@@ -217,14 +243,17 @@ export class SameWords {
   }
 
   /**
-   * A decision as the list that stays has it: decided by whom that list says. One nobody reviewed can be stored as
+   * A decision as the list that stays has it: decided by whom that list says, with what it says is left. One nobody reviewed can be stored as
    * waiting or as confirmed where its maker asks for no review, which is one state, so both copies are read as one.
    */
   public withMaker(row: ProjectDataRow): ProjectDataRow {
-    const origin = this.makers.get(idOf(row));
-    if (origin === undefined) return row;
+    const said = this.makers.get(idOf(row));
+    if (said === undefined) return this.withLeft([row])[0]!;
+    const { origin, left } = said;
     const status = carriesVerdict(row) ? row.review_status! : defaultReviewStatus(origin);
-    return origin === row.origin && status === row.review_status ? row : { ...row, origin, review_status: status };
+    return origin === row.origin && status === row.review_status && left === row.left_json
+      ? row
+      : { ...row, origin, review_status: status, left_json: left ?? null };
   }
 
   /**
@@ -257,11 +286,11 @@ export class SameWords {
     });
   }
 
-  /** The decisions here that another maker is written on. */
+  /** The decisions here that another maker, or something else that is left, is written on. */
   public remade(): ProjectDataRow[] {
     return [...this.here.session_decisions.values()].flat().flatMap((row) => {
       const next = this.withMaker(row);
-      return next.origin === row.origin ? [] : [next];
+      return next.origin === row.origin && next.left_json === row.left_json ? [] : [next];
     });
   }
 
@@ -274,8 +303,8 @@ export class SameWords {
     const { row, disposition, asked } = session;
     const id = idOf(row);
     const decisions = (side: ImportSide) => (side === "file" ? this.file : this.here).session_decisions.get(id) ?? [];
-    const settle = (decision: string, { origin }: ProjectDataRow) => {
-      if (!this.makers.has(decision)) this.makers.set(decision, origin as SessionDecisionRecord["origin"]);
+    const settle = (decision: string, listed: ProjectDataRow) => {
+      if (!this.makers.has(decision)) this.makers.set(decision, this.saidBy(listed, winner));
     };
     for (const listed of decisions(winner).filter(isListed))
       settle(this.swaps.get(idOf(listed)) ?? idOf(listed), listed);
@@ -285,7 +314,7 @@ export class SameWords {
     const [side, other] = byOrder ? this.winnersOf(id) : [winner];
     if (side && !other) for (const left of decisions(side)) settle(idOf(left), left);
     const theirs = new Map(decisions("file").map((decision) => [idOf(decision), decision]));
-    const apart = decisions("local").filter((mine) => (theirs.get(idOf(mine)) ?? mine).origin !== mine.origin);
+    const apart = decisions("local").filter((mine) => !this.saysAlike(mine, theirs.get(idOf(mine)) ?? mine));
     const sessionStays = !["update", "skip", "keep"].includes(disposition);
     // Alike, with no order told: the Session is no question, and each decision settles its own maker.
     const alone = other ? apart.filter((mine) => !this.isSettledAlone(mine, theirs.get(idOf(mine))!)) : [];
@@ -296,6 +325,56 @@ export class SameWords {
       this.openDecisions.add(idOf(mine));
       if (refusal) this.refusals.set(idOf(mine), refusal);
     }
+  }
+
+  private saysAlike(here: ProjectDataRow, file: ProjectDataRow): boolean {
+    return here.origin === file.origin && this.leftOf(here) === this.leftOf(file);
+  }
+
+  /**
+   * What a side says of its decision. A file from before a decision could say what is left is a write that says nothing
+   * of it: an item it brings may belong to the decision, as with any such write (`storeDecisionsLeft`).
+   */
+  private saidBy(row: ProjectDataRow, side: ImportSide): Said {
+    const left = this.leftOf(row);
+    const silent = side === "file" && row.left_json === undefined && this.bringsItems(String(row.session_id));
+    return { origin: row.origin as Said["origin"], left: silent ? withUnsaidPart(left) : left };
+  }
+
+  /** Whether the file lists an item that is not here under any ID. */
+  private bringsItems(sessionId: string): boolean {
+    const [here, file] = [this.here, this.file].map((side) => side.outstanding_items.get(sessionId) ?? []);
+    const known = new Set([...here!, ...this.pairsOf(sessionId).map((pair) => pair.file)].map(idOf));
+    return file!.some((row) => isListed(row) && !known.has(idOf(row)));
+  }
+
+  /** What a copy of a decision says is left, with each item under the ID that stands for it. */
+  private leftOf(row: ProjectDataRow): ProjectDataRow[string] | undefined {
+    const sessionId = String(row.session_id);
+    if (!this.rules.stored.has(sessionId)) return row.left_json;
+    const pairs = this.pairsOf(sessionId);
+    if (row.left_json === undefined) {
+      const same =
+        this.copyOf(this.here, "session_decisions", row) ?? pairs.find(({ file }) => file.id === row.id)?.local;
+      return same && this.leftOf(same);
+    }
+    const left = storedLeft(row.left_json);
+    if (!left?.items.some((id) => id !== null && this.itemFor.has(id))) return row.left_json;
+    return JSON.stringify({
+      ...left,
+      items: left.items.map((id) => (id === null ? id : (this.itemFor.get(id) ?? id))),
+    });
+  }
+
+  /** Whether it is a rule, then each item that is left; the codes the page has words for stand after a tab. */
+  private leftLines(row: ProjectDataRow): string[] {
+    const left = storedLeft(row.left_json);
+    if (!left) return ["\tunsaid"];
+    const sessionId = String(row.session_id);
+    const items = [this.here, this.file].flatMap((side) => side.outstanding_items.get(sessionId) ?? []);
+    const texts = new Map(items.map((item) => [idOf(item), `  ${String(item.text)}`]));
+    const lines = [...(left.rule ? ["\trule"] : []), ...left.items.map((id) => texts.get(String(id)) ?? "\tunsaid")];
+    return lines.length > 0 ? lines : ["\tnothing_left"];
   }
 
   /** Why the group is left out where the newer copy of one of its decisions is. */
@@ -323,6 +402,10 @@ export class SameWords {
     const stays = apart ? (taken ?? "local") : this.stillSaid(pair, winner);
     if (apart && taken) this.chosen.set(differenceKey(table, idOf(pair[taken])), taken);
     if (stays !== winner) this.swaps.set(idOf(pair[winner]), idOf(pair[stays]));
+    if (table === "outstanding_items" && stays === "file") {
+      this.itemFor.delete(idOf(file));
+      this.itemFor.set(idOf(local), idOf(file));
+    }
     if (table === "session_decisions" && stays === "file") this.followed.push({ from: idOf(local), to: idOf(file) });
   }
 
@@ -342,6 +425,8 @@ export class SameWords {
     if (!pairs) {
       pairs = LISTED.flatMap((table) => this.pairsIn(table, sessionId));
       this.pairs.set(sessionId, pairs);
+      for (const { table, local, file } of pairs)
+        if (table === "outstanding_items") this.itemFor.set(idOf(file), idOf(local));
     }
     return pairs;
   }
@@ -435,23 +520,30 @@ export class SameWords {
     return listItems(parseWorkSummarySections(typeof summary === "string" ? summary : null)?.[KINDS[table].section]);
   }
 
-  /** Each line a side lists, with who made it where only that differs and the state where that does. */
+  /** Each line a side lists, with who made it and what is left where only that differs, and the state where that does. */
   private linesOf(table: ListedTable, sessionId: string): Record<ImportSide, string | null> | undefined {
     const [ours, theirs] = [this.rules.stored.get(sessionId)!, this.fileSessions.get(sessionId)!];
     const pairs = this.pairsOf(sessionId).filter((pair) => pair.table === table && pair.apart);
     const texts = { local: this.textsOf(table, ours), file: this.textsOf(table, theirs) };
-    const inFile = this.file[table].get(sessionId) ?? [];
-    const remade =
-      table === "session_decisions" &&
-      JSON.stringify(texts.local) === JSON.stringify(texts.file) &&
-      JSON.stringify(this.originsHere(sessionId)) !== JSON.stringify(listedOrigins(theirs, inFile));
-    if (pairs.length === 0 && !remade) return undefined;
+    const listed = {
+      local: this.withLeft(this.here[table].get(sessionId) ?? []),
+      file: this.withLeft(this.file[table].get(sessionId) ?? []),
+    };
+    const sameList = table === "session_decisions" && JSON.stringify(texts.local) === JSON.stringify(texts.file);
+    const differs = (column: "origin" | "left_json") => {
+      const says = (session: ProjectDataRow, side: ImportSide) =>
+        JSON.stringify(listedDecisions(session, listed[side]).map((row) => row[column] ?? null));
+      return sameList && says(ours, "local") !== says(theirs, "file");
+    };
+    const [remade, leftApart] = [differs("origin"), differs("left_json")];
+    if (pairs.length === 0 && !remade && !leftApart) return undefined;
     const lines = (side: ImportSide) => {
-      const rows = (side === "file" ? inFile : (this.here[table].get(sessionId) ?? [])).filter(isListed);
+      const rows = listed[side].filter(isListed);
       const line = (text: string, place: number) => {
         const row = rows.find(({ position }) => Number(position) === place);
         const pair = row && pairs.find((each) => each[side].id === row.id);
-        return `${text}${remade && row ? `\t${String(row.origin)}` : ""}${pair ? stateLine(pair, hydrateRow(row)) : ""}`;
+        const told = `${text}${remade && row ? `\t${String(row.origin)}` : ""}${pair ? stateLine(pair, hydrateRow(row)) : ""}`;
+        return [told, ...(leftApart && row ? this.leftLines(row) : [])].join("\n");
       };
       return texts[side].map(line).join("\n");
     };
