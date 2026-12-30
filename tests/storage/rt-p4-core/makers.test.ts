@@ -1,6 +1,7 @@
 // Who made a decision is what its Session says, also of a decision that has left the list: nobody is asked it of the
 // decision itself. One that a person reviewed stays when it leaves, so its row can still tell two makers apart.
 import { afterAll, describe, expect, it, vi } from "vitest";
+import { standingOf } from "../../../packages/core/src/index.js";
 import { importAnswered } from "./chosen.js";
 import { both, inBothOrders, listing } from "./ids.js";
 import { mulberry32 } from "../../helpers/graph-world.js";
@@ -12,6 +13,7 @@ afterAll(cleanup, 300_000);
 const SEEDS = Number(process.env.RT_SEEDS ?? 20);
 const FROM = Number(process.env.RT_FROM ?? 1);
 type Side = "file" | "local";
+type Row = Record<"id" | "origin", string>;
 type Maker = "agent_autonomous" | "user_requested";
 const LISTED = "text = 'Oil it.' AND retired_at IS NULL";
 let sent = 0;
@@ -37,19 +39,32 @@ const retitle = (pc: Pc) =>
 /** Marking the project tracked, which `importAnswered` does each time, is a write of its own. */
 const whole = (pc: Pc) => JSON.stringify({ ...fileOf(pc).tables, projects: [] });
 
+const makers = (pc: Pc) =>
+  new Map(
+    (pc.db.prepare("SELECT id, origin FROM session_decisions WHERE text = 'Oil it.'").all() as Row[]).map((each) => [
+      each.id,
+      each.origin,
+    ]),
+  );
+
+const versionOf = (pc: Pc) => String(row(pc, "sessions", "title GLOB 'Title*'").vv);
+
 /** What a person is asked, and what is wrong with it or with the same file again. */
 function take(to: Pc, from: Pc, side: Side): { asked: string[]; faults: string[] } {
   const file = fileOf(from);
+  const [here, there] = [to, from].map(versionOf);
   const { rows } = importAnswered(to, file, "newer-wins", () => side);
   const held = whole(to);
   const again = importAnswered(to, file, "newer-wins", () => side).rows;
+  // The Session gives the maker where its own order is told, or somebody was asked of it.
+  const decided = standingOf(there!, here!) !== "diverged" || rows.some(({ table }) => table === "sessions");
   const onlyMaker = [...rows, ...again].some(
     ({ table, fields }) => table === "session_decisions" && fields.every(({ field }) => field === "kind"),
   );
   return {
     asked: rows.map(({ table }) => table),
     faults: [
-      ...(onlyMaker ? [`${to.name} is asked who made a decision`] : []),
+      ...(decided && onlyMaker ? [`${to.name} is asked who made a decision`] : []),
       ...(again.length > 0 ? [`${to.name} is asked again`] : whole(to) === held ? [] : [`${to.name} writes again`]),
     ],
   };
@@ -66,8 +81,21 @@ function dropped(): [Pc, Pc] {
   return [a, b];
 }
 
+/** Both Sessions then list the same, and neither has seen the other's. */
+function bothDropped(last: string): [Pc, Pc] {
+  const a = first("A");
+  list(a, "agent_autonomous");
+  const b = twin(a, "B");
+  for (const pc of [a, b]) review(pc, "rejected");
+  if (last === "B") list(a);
+  list(b, "user_requested");
+  list(b);
+  if (last === "A") list(a);
+  return [a, b];
+}
+
 describe("who made a decision that has left the list", () => {
-  it.fails("M: comes with the newer Session, and nobody is asked", () => {
+  it("comes with the newer Session, and nobody is asked", () => {
     const seen = inBothOrders(() => {
       const [a, b] = dropped();
       const taken = take(a, b, "file");
@@ -77,7 +105,7 @@ describe("who made a decision that has left the list", () => {
     expect(seen).toEqual(both([quiet, "user_requested", quiet]));
   });
 
-  it.fails("M: comes with the Session that was chosen, and is not asked with the same file again", () => {
+  it("comes with the Session that was chosen, and is not asked with the same file again", () => {
     const seen = inBothOrders(() => {
       const [a, b] = dropped();
       retitle(a);
@@ -87,7 +115,76 @@ describe("who made a decision that has left the list", () => {
   });
 });
 
+const STEPS: Readonly<Record<string, readonly Maker[]>> = {
+  drop: [],
+  agent: ["agent_autonomous"],
+  user: ["user_requested"],
+};
+/** How many changes come before the imports; three take some minutes. */
+const LENGTH = Number(process.env.RT_LENGTH ?? 2);
+const histories = (length: number): string[][] =>
+  length === 0
+    ? [[]]
+    : histories(length - 1).flatMap((head) =>
+        ["A", "B"].flatMap((name) => Object.keys(STEPS).map((change) => [...head, `${name} ${change}`])),
+      );
+const makerOf = (pc: Pc) => [...makers(pc).values()].join();
+
+/** What is wrong where one of the two imports the other after this history, and then the other imports it. */
+function afterwards(history: readonly string[], importer: "A" | "B", side: Side): string[] {
+  const a = first("A");
+  list(a, "agent_autonomous");
+  const pcs = { A: a, B: twin(a, "B") } as const;
+  for (const pc of Object.values(pcs)) review(pc, "rejected");
+  const said = { A: false, B: false };
+  for (const step of history) {
+    const [name, change] = step.split(" ") as ["A" | "B", string];
+    const was = makerOf(pcs[name]);
+    list(pcs[name], ...STEPS[change]!);
+    said[name] ||= makerOf(pcs[name]) !== was;
+  }
+  const other = importer === "A" ? "B" : "A";
+  const [to, from] = [pcs[importer], pcs[other]];
+  const [was, theirs, order] = [makerOf(to), makerOf(from), standingOf(versionOf(from), versionOf(to))];
+  const { asked, faults } = take(to, from, side);
+  const now = makerOf(to);
+  if (asked.length === 0 && order !== "newer" && said[importer] && now !== was) faults.push("its maker is lost");
+  if (asked.length === 0 && order === "diverged" && said[other] && now !== theirs) faults.push("it is not told");
+  const back = take(from, to, "file");
+  faults.push(...back.faults);
+  if (makerOf(from) !== makerOf(to)) faults.push("the two end apart");
+  for (const pc of [to, from]) pc.store.close();
+  return faults.map((fault) => `${history.join(", ")}, ${importer} imports: ${fault}`);
+}
+
+describe("a decision both have rejected, over every short history", () => {
+  // The one that both let go after a person was said to have made it takes three.
+  const all = [...histories(LENGTH), ...(LENGTH < 3 ? [["B user", "B drop", "A drop"]] : [])];
+  it.each(["file", "local"] as const)(
+    "keeps who made it unless somebody is asked or the file is newer, answered %s",
+    (side) =>
+      void expect(all.flatMap((each) => [...afterwards(each, "A", side), ...afterwards(each, "B", side)])).toEqual([]),
+    3_000_000,
+  );
+});
+
+describe("a decision that both let go, of which one says that a person made it", () => {
+  it.each(["file", "local"] as const)("is asked once by itself, whichever imports first, answered %s", (side) => {
+    for (const order of ["A first", "B first"])
+      for (const last of ["A", "B"]) {
+        const [a, b] = bothDropped(last);
+        const [to, from] = order === "A first" ? [a, b] : [b, a];
+        const [was, theirs] = [to, from].map((pc) => [...makers(pc).values()].join());
+        expect(take(to, from, side), `${order}, ${last} last`).toEqual({ asked: ["session_decisions"], faults: [] });
+        expect([...makers(to).values()].join()).toBe(side === "file" ? theirs : was);
+        expect(take(from, to, side)).toEqual({ asked: [], faults: [] });
+        expect(makers(from)).toEqual(makers(to));
+      }
+  });
+});
+
 const CHANGES: ReadonlyArray<readonly [string, (pc: Pc) => void]> = [
+  ["drop", (pc) => list(pc)],
   ["drop", (pc) => list(pc)],
   ["agent", (pc) => list(pc, "agent_autonomous")],
   ["user", (pc) => list(pc, "user_requested")],
@@ -96,55 +193,89 @@ const CHANGES: ReadonlyArray<readonly [string, (pc: Pc) => void]> = [
   ["confirm", (pc) => review(pc, "confirmed")],
   ["title", retitle],
 ];
-function play(seed: number): string | undefined {
+/** Nobody's review is one state, stored as waiting or as confirmed. */
+const rowsOf = (pc: Pc) =>
+  JSON.stringify(
+    pc.db
+      .prepare(
+        "SELECT id, position, text, origin, iif(reviewed_by IS NULL, 0, review_status) AS review, retired_at IS NULL AS listed FROM session_decisions ORDER BY id",
+      )
+      .all(),
+  );
+
+function play(seed: number, computers: number): string | undefined {
   const random = mulberry32(seed);
   const pick = <T>(of: readonly T[]): T => of[Math.floor(random() * of.length)]!;
   const trail: string[] = [];
   const a = first("A");
   list(a, "agent_autonomous");
-  const b = twin(a, "B");
+  const pcs = [a, ...["B", "C", "D"].slice(0, computers - 1).map((name) => twin(a, name))];
   // Half of them begin with a row of its own on each for the same words.
   if (pick([true, false])) {
-    for (const pc of [a, b]) list(pc);
-    for (const pc of [a, b]) list(pc, "agent_autonomous");
+    for (const pc of pcs) list(pc);
+    for (const pc of pcs) list(pc, "agent_autonomous");
     trail.push("own rows");
   }
-  const pcs = [a, b] as const;
-  const faults: string[] = [];
-  const exchange = (to: Pc, side: Side) => {
-    const { asked, faults: found } = take(to, to === a ? b : a, side);
-    trail.push(`→${to.name}[${asked.join()}=${side}]`);
-    faults.push(...found);
-  };
-  for (let step = 0; step < 8 && faults.length === 0; step += 1) {
-    const pc = pick(pcs);
-    if (random() < 0.25) exchange(pc, pick(["file", "local"]));
-    else {
-      const [name, change] = pick(CHANGES);
-      change(pc);
-      trail.push(`${pc.name} ${name}`);
-    }
+  // A decision that was reviewed stays when it leaves the list, so most begin with one.
+  if (random() < 0.8) {
+    for (const pc of pcs) review(pc, "rejected");
+    trail.push("reviewed");
   }
-  for (let round = 0; round < 3 && faults.length === 0; round += 1) for (const pc of pcs) exchange(pc, "file");
-  // Nobody's review is one state, stored as waiting or as confirmed.
-  const rows = (pc: Pc) =>
-    JSON.stringify(
-      pc.db
-        .prepare(
-          "SELECT id, position, text, origin, iif(reviewed_by IS NULL, 0, review_status) AS review, retired_at IS NULL AS listed FROM session_decisions ORDER BY id",
-        )
-        .all(),
-    );
-  if (faults.length === 0 && rows(a) !== rows(b)) faults.push(`not one: ${rows(a)} ${rows(b)}`);
+  /** The times somebody said who made a decision, by its ID, here or where a file came from. */
+  const told = new Map(pcs.map((pc) => [pc, new Map<string, Set<number>>()] as const));
+  const of = (pc: Pc, id: string) => told.get(pc)!.get(id) ?? new Set<number>();
+  const lacks = (one: Set<number>, other: Set<number>) => [...one].some((each) => !other.has(each));
+  let event = 0;
+  const faults: string[] = [];
+  const exchange = (to: Pc, from: Pc, side: Side) => {
+    const [before, sent] = [makers(to), makers(from)];
+    const { asked, faults: found } = take(to, from, side);
+    trail.push(`${from.name}→${to.name}[${asked.join()}=${side}]`);
+    faults.push(...found);
+    for (const [id, now] of makers(to)) {
+      const [was, theirs] = [before.get(id), sent.get(id)];
+      if (!theirs) continue;
+      const [mine, others] = [of(to, id), of(from, id)];
+      if (asked.length === 0 && was && was !== theirs) {
+        if (now !== was && lacks(mine, others)) faults.push(`${to.name} loses who made it, and nobody is asked`);
+        if (now === was && lacks(others, mine)) faults.push(`${to.name} is not told who made it`);
+      }
+      told.get(to)!.set(id, new Set([...mine, ...others]));
+    }
+  };
+  for (let step = 0; step < 4 + 3 * computers && faults.length === 0; step += 1) {
+    const pc = pick(pcs);
+    if (random() < 0.25) {
+      const from = pick(pcs.filter((each) => each !== pc));
+      exchange(pc, from, pick(["file", "local"]));
+      continue;
+    }
+    const [name, change] = pick(CHANGES);
+    const before = makers(pc);
+    change(pc);
+    trail.push(`${pc.name} ${name}`);
+    for (const [id, now] of makers(pc))
+      if (before.get(id) !== now) told.get(pc)!.set(id, new Set([...of(pc, id), (event += 1)]));
+  }
+  let quiet = false;
+  for (let round = 0; round < 4 && !quiet && faults.length === 0; round += 1) {
+    const [then, steps] = [pcs.map(rowsOf).join(), trail.length];
+    for (const to of pcs) for (const from of pcs) if (to !== from && faults.length === 0) exchange(to, from, "file");
+    quiet = pcs.map(rowsOf).join() === then && trail.slice(steps).every((each) => each.includes("[="));
+  }
+  for (const pc of pcs)
+    if (faults.length === 0 && rowsOf(a) !== rowsOf(pc)) faults.push(`not one: ${rowsOf(a)} ${rowsOf(pc)}`);
   for (const pc of pcs) pc.store.close();
   return faults.length > 0 ? `seed ${seed}: ${trail.join(" · ")} ⇒ ${faults.join("; ")}` : undefined;
 }
 
 describe("who made a decision, over random histories", () => {
-  it.fails(
-    "M: is asked of the Session alone, once, and both computers end with one",
-    () => {
-      const ends = inBothOrders(() => Array.from({ length: SEEDS }, (_, k) => play(FROM + k)).filter(Boolean));
+  it.each([2, 3, 4])(
+    "does not change unasked, and is asked once, on %i computers",
+    (computers) => {
+      const ends = inBothOrders(() =>
+        Array.from({ length: SEEDS }, (_, k) => play(FROM + k, computers)).filter((each) => each !== undefined),
+      );
       const shortest = Object.entries(ends).flatMap(([low, faults]) => faults.map((each) => `${low} low, ${each}`));
       expect(shortest.sort((one, other) => one.length - other.length).slice(0, 6)).toEqual([]);
     },
