@@ -1,11 +1,16 @@
 
 ## 4. packages/storage/bench/call-sites/repeats.json
-前一稿的三條都已修掉，不必登記，也不必調高 `most`；Agent 清單加總數沒有新增重複查詢：
+前一稿的三條都已修掉，不必登記，也不必調高 `most`：
 | 入口 | 查詢 | 前一稿 | 現在 |
 |---|---|---|---|
 | decideKnowledgeCandidate（Agent 審查的接受同樣修了） | 來源沒作廢 | 問兩次 | 一次 |
 | getReportList | 專案清單 | 38 次 | 一次 |
 | getReportList | 專案名稱 | 37 次 | 一次 |
+
+**要登記一條**（工作檢查）
+| 入口 | 查詢 | 舊→新 | 原因 — 分類 |
+|---|---|---|---|
+| searchKnowledgeCompactForAgent | `project-repository.ts#ProjectRepository.readByRootPath:7d0797422e` | 沒有→多問 1 次 | 確認範圍時先用路徑、再用編號各查一次專案，這是原有的做法，`searchKnowledge` 與 `searchKnowledgeForAgent` 早已登記同一條；這次把頁面與總數放進同一個讀取交易，所以才數得到（讀碼）。每次一列、走唯一索引 — 放寬 |
 
 ## 5. packages/storage/bench/scale-answer-costs.json（公式，已提交，仍請核准）
 | 案例／查詢 | 舊→新 | 原因 — 分類 |

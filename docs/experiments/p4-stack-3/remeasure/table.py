@@ -15,12 +15,14 @@ N={'executions':'執行','rows':'列','bytes':'位元組','vmSteps':'步','chang
 Rp='報告總數改讀整段期間，跨期清單附真正總數，最新註記另讀（第 8 組、d1f6706dc）｜必要'
 Pg='更新請求改為逐筆保存，讀頁時查等待中的請求（第 5 組）｜必要'
 Ck='每個 Session 附上建立位置（第 11 組）｜必要'
+At='Agent 清單第一頁開始附真正總數，多一次 COUNT（4ea04ddd2）｜必要'
 Lk='報告來源附接續編號（899f2d605）；只在該頁有接續時才查整份，步 13,135→4,040｜必要'
 G='原因未查｜待查'
 V='只讀畫面用到的欄位，不再讀 vv、walk_seq 等欄，回應不變｜變好（量測）'
 W='每次改內容多記一次「這台改了幾次」（匯入 core，schema 96）｜必要（讀碼）'
 Cx='頁面多帶「等待中的請求」欄位，每次固定 +10～30 位元組；仍低於登記值（第 5 組）｜必要（讀碼）'
-R={'report fixed-source context page':Lk,'listThreads (first page)':'第一頁回真正總數，改從連結兩端數（步 368,410→135,384）；執行次數反而下降（第 2–4 組）｜必要','searchKnowledgePages (words in page text)':'搜尋頁面附總數與來源待確認標記（第 6 組）｜必要',
+R={'report fixed-source context page':Lk,'listThreads (first page)':'第一頁回真正總數，改從連結兩端數（步 368,410→135,384）；執行次數反而下降（第 2–4 組）｜必要','listSessionsForAgent (all projects, Agent budget)':At+'；要數完所有專案的 Session','searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)':At,
+'searchKnowledgePages (words in page text)':'搜尋頁面附總數與來源待確認標記（第 6 組）｜必要',
 'listKnowledgePages (staleness)':'每頁查等待請求並給精確筆數（第 5、13 組）｜必要','getAttention (mixed sources)':'更新請求改從請求表找頁面（第 5 組）｜必要（推論）',
 'agentReview (200 possibly stale Knowledge: snapshot, first context page)':Ck,'getFileHistory (3 paths)':Ck,'daily: Session continued and read by an Agent':Ck+'；延續工作另查一次連結',
 'daily: Knowledge page saved':'存檔逐筆結清請求，版本順序多查一次最大時間（第 5、14 組）｜必要','daily: Agent review':'接受 Knowledge 前確認來源沒作廢（第 13 組）；位元組比登記少｜必要（推論）',
@@ -80,7 +82,7 @@ H=cs(S+'cs.log');Bc=set(cs(HERE+'base-call-sites.txt'))
 p('\n## 3. packages/storage/bench/call-sites/（measured.json、ledger.json、maintenance.json）')
 sh=lambda x:x.split(': ',1)[1].replace('packages/storage/src/','')
 new=[x for x in H if x.startswith('query without')];old=[x for x in H if not x.startswith('query without')]
-p(f'量測：{at("cs")}。共 {len(H)} 條：{len(new)} 條查詢要登記（基準已有 {sum(x in Bc for x in new)} 條），{len(old)} 條舊項要移除（基準已有 {sum(x in Bc for x in old)} 條）。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變；明列欄位（f46f2974c）只換了既有查詢的指紋，沒有新查詢。Agent 清單加總數（4ea04ddd2）拆出四條只數總數的查詢：`KnowledgeRepository.countMatching.countWhere`、`OutstandingCleanupService.countListed`、`SessionRepository.countFiltered`、`IndexedTextMatches.countIndexed`；後三條的 SQL 指紋和被取代的舊項相同，只是搬了函式。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。\n')
+p(f'量測：{at("cs")}。共 {len(H)} 條：{len(new)} 條查詢要登記（基準已有 {sum(x in Bc for x in new)} 條），{len(old)} 條舊項要移除（基準已有 {sum(x in Bc for x in old)} 條）。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變；明列欄位（f46f2974c）只換了既有查詢的指紋，沒有新查詢。Agent 清單加總數（4ea04ddd2）多 8 條、移除 6 條：只有 `request-lists.ts` 的 `countRequests` 是新的 SQL；其餘是同一段 SQL 搬到新函式（總數與頁面拆開）。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。\n')
 def grp(xs):
     g=collections.OrderedDict()
     for x in xs:
