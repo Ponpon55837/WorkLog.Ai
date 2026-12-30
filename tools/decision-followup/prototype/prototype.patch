@@ -1,0 +1,697 @@
+diff --git a/apps/web/src/components/domain/AttentionBox.vue b/apps/web/src/components/domain/AttentionBox.vue
+index b69c83dcb..c19c4f053 100644
+--- a/apps/web/src/components/domain/AttentionBox.vue
++++ b/apps/web/src/components/domain/AttentionBox.vue
+@@ -1,7 +1,7 @@
+ <script setup lang="ts">
+ import { computed, ref, watch } from "vue";
+ import { storeToRefs } from "pinia";
+-import { PhArrowRight, PhCheck, PhCheckCircle, PhSlidersHorizontal, PhX } from "@phosphor-icons/vue";
++import { PhArrowRight, PhCheck, PhCheckCircle, PhQuestion, PhSlidersHorizontal, PhX } from "@phosphor-icons/vue";
+ import {
+   ATTENTION_KINDS,
+   isAttentionItemGroup,
+@@ -18,6 +18,7 @@ import AttentionPointer from "./AttentionPointer.vue";
+ import UiLoadMore from "../ui/UiLoadMore.vue";
+ import UiSkeleton from "../ui/UiSkeleton.vue";
+ import { useAttentionStore } from "../../stores/attention";
++import { router } from "../../router";
+ import { useProjectsStore } from "../../stores/projects";
+ import {
+   attentionGroupRoute,
+@@ -114,6 +115,9 @@ const pendingSources = computed(() =>
+     .filter((group) => group.state === "pending")
+     .map((group) => t("attention.sourcePending", { source: t(attentionKindKeys[group.kind]) })),
+ );
++const decisionCounts = computed(
++  () => (result.value as { decisionCounts?: { open: number; unknown: number } } | undefined)?.decisionCounts,
++);
+ const mergedRows = computed(() => (entries.value.length < shownCount.value ? entries.value.length : 0));
+ const footed = computed(() =>
+   hasMore.value
+@@ -386,6 +390,15 @@ defineExpose({ reveal });
+         </li>
+       </template>
+     </ul>
++    <TodayRow
++      v-if="decisionCounts"
++      :icon="PhQuestion"
++      :icon-label="t('followUp.subject')"
++      :title="t('followUp.attentionTitle', { count: decisionCounts.open })"
++      :sub="t('followUp.attentionSub', { count: decisionCounts.unknown })"
++      data-testid="attention-decisions"
++      @select="router.push('/sessions/outstanding?show=decisions')"
++    />
+     <p v-if="mergedRows" class="attention__note" data-testid="attention-merged">
+       {{ t("attention.mergedRows", { rows: mergedRows }) }}
+     </p>
+diff --git a/apps/web/src/components/domain/DecisionFollowUp.vue b/apps/web/src/components/domain/DecisionFollowUp.vue
+new file mode 100644
+index 000000000..b66b3f3b5
+--- /dev/null
++++ b/apps/web/src/components/domain/DecisionFollowUp.vue
+@@ -0,0 +1,31 @@
++<script setup lang="ts">
++import { computed } from "vue";
++import { followUpNote, followUpVisual, type DecisionFollowUp } from "../../utils/decision-follow-up";
++import StatusLabel from "./StatusLabel.vue";
++
++/** What became of a decision the user asked for, in one line. */
++const props = defineProps<{ followUp: DecisionFollowUp }>();
++const note = computed(() => followUpNote(props.followUp));
++</script>
++
++<template>
++  <span class="decision-follow-up" data-testid="decision-follow-up">
++    <StatusLabel :status="followUpVisual(followUp.state)" />
++    <span v-if="note" class="decision-follow-up__note">{{ note }}</span>
++  </span>
++</template>
++
++<style scoped>
++.decision-follow-up {
++  display: inline-flex;
++  flex-wrap: wrap;
++  align-items: center;
++  gap: var(--space-1) var(--space-2);
++  min-width: 0;
++}
++
++.decision-follow-up__note {
++  color: var(--fg-muted);
++  overflow-wrap: anywhere;
++}
++</style>
+diff --git a/apps/web/src/components/domain/OutstandingItemsBox.vue b/apps/web/src/components/domain/OutstandingItemsBox.vue
+index f9255dd79..870c4d01a 100644
+--- a/apps/web/src/components/domain/OutstandingItemsBox.vue
++++ b/apps/web/src/components/domain/OutstandingItemsBox.vue
+@@ -381,6 +381,7 @@ onBeforeUnmount(() => {
+       </PageHeader>
+       <slot name="tabs" />
+       <div class="outstanding-items__filters">
++        <slot name="subject" />
+         <UiSelect
+           v-model="status"
+           :label="t('common.status')"
+diff --git a/apps/web/src/components/domain/SessionDecisions.vue b/apps/web/src/components/domain/SessionDecisions.vue
+index 1a5d0ca84..b611a10ad 100644
+--- a/apps/web/src/components/domain/SessionDecisions.vue
++++ b/apps/web/src/components/domain/SessionDecisions.vue
+@@ -1,14 +1,16 @@
+ <script setup lang="ts">
+ import { PhCheck, PhCheckCircle, PhSealQuestion, PhXCircle } from "@phosphor-icons/vue";
+ import type { SessionDecisionRecord } from "@work-intelligence/core";
++import type { UserDecision } from "../../utils/decision-follow-up";
+ import { useDecisionReview } from "../../composables/useDecisionReview";
+ import { decisionOriginLabel } from "../../utils/labels";
+ import UiButton from "../ui/UiButton.vue";
+ import VirtualList from "../VirtualList.vue";
++import DecisionFollowUp from "./DecisionFollowUp.vue";
+ import { t } from "../../i18n";
+ 
+ /** The decisions of a record: who made each, where it stands, and the review of an Agent's own one. */
+-const props = defineProps<{ decisions: SessionDecisionRecord[]; projectRoot: string }>();
++const props = defineProps<{ decisions: UserDecision[]; projectRoot: string }>();
+ 
+ const { isReviewing, review } = useDecisionReview();
+ 
+@@ -42,7 +44,8 @@ function awaitsReview(item: SessionDecisionRecord): boolean {
+         <strong>{{ item.text }}</strong>
+         <p class="session-decisions__by">
+           <span>{{ decisionOriginLabel(item.origin) }}</span>
+-          <span :class="['session-decisions__status', `is-${statusOf(item).tone}`]">
++          <DecisionFollowUp v-if="item.followUp" :follow-up="item.followUp" />
++          <span v-else :class="['session-decisions__status', `is-${statusOf(item).tone}`]">
+             <component :is="statusOf(item).icon" :size="16" aria-hidden="true" />{{ statusOf(item).label }}
+           </span>
+         </p>
+diff --git a/apps/web/src/components/domain/UserDecisionReader.vue b/apps/web/src/components/domain/UserDecisionReader.vue
+new file mode 100644
+index 000000000..66a49cd2c
+--- /dev/null
++++ b/apps/web/src/components/domain/UserDecisionReader.vue
+@@ -0,0 +1,106 @@
++<script setup lang="ts">
++import { computed } from "vue";
++import { PhCheckSquare, PhSquare } from "@phosphor-icons/vue";
++import { useMediaQuery } from "../../composables/useMediaQuery";
++import type { UserDecision } from "../../utils/decision-follow-up";
++import { formatDayTime, formatShortDate } from "../../utils/format";
++import ReaderBackButton from "../layout/ReaderBackButton.vue";
++import ReaderFullButton from "../layout/ReaderFullButton.vue";
++import UiButton from "../ui/UiButton.vue";
++import DecisionFollowUp from "./DecisionFollowUp.vue";
++import WorkPoint from "./WorkPoint.vue";
++import { t } from "../../i18n";
++
++/** A decision the user asked for, with the next steps that are part of it. */
++const props = defineProps<{ decision: UserDecision; place: string }>();
++const emit = defineEmits<{ openSession: [sessionId: string]; back: [] }>();
++
++const wide = useMediaQuery("(min-width: 768px)");
++const decidedAt = computed(() => props.decision.sessionCompletedAt ?? "");
++const parts = computed(() => props.decision.followUp?.parts ?? []);
++</script>
++
++<template>
++  <div class="user-decision-reader" data-testid="user-decision-reader">
++    <div class="user-decision-reader__bar">
++      <ReaderBackButton v-if="!wide" :label="t('session.backToList')" @click="emit('back')" />
++      <span class="user-decision-reader__place">{{ place }}</span>
++      <ReaderFullButton v-if="wide" />
++    </div>
++    <div class="user-decision-reader__body">
++      <DecisionFollowUp v-if="decision.followUp" :follow-up="decision.followUp" />
++      <h2 class="reader-title user-decision-reader__title">{{ decision.text }}</h2>
++      <p class="user-decision-reader__muted">
++        {{ decision.projectName }} ·
++        <time :datetime="decidedAt" :title="formatDayTime(decidedAt)">{{
++          t("followUp.decidedOn", { date: formatShortDate(decidedAt) })
++        }}</time>
++      </p>
++      <template v-if="parts.length">
++        <h3 class="user-decision-reader__heading">{{ t("followUp.parts") }}</h3>
++        <ul class="reader-points">
++          <li v-for="part in parts" :key="part.text">
++            <WorkPoint :icon="part.status === 'completed' ? PhCheckSquare : PhSquare" :status="part.status">{{
++              part.text
++            }}</WorkPoint>
++          </li>
++        </ul>
++      </template>
++      <h3 class="user-decision-reader__heading">{{ t("followUp.recordedIn") }}</h3>
++      <UiButton variant="link" class="user-decision-reader__source" @click="emit('openSession', decision.sessionId)">{{
++        t("outstanding.readWholeSession", { title: decision.sessionTitle ?? "" })
++      }}</UiButton>
++    </div>
++  </div>
++</template>
++
++<style scoped>
++.user-decision-reader__bar {
++  display: flex;
++  align-items: center;
++  gap: var(--space-2);
++  margin-bottom: var(--space-4);
++  width: 100cqi;
++  margin-left: calc(50% - 50cqi);
++  padding: 0 var(--space-4) 0 var(--space-12);
++}
++
++.user-decision-reader__place {
++  margin-left: auto;
++  color: var(--fg-muted);
++  font-size: var(--text-sm);
++  font-variant-numeric: tabular-nums;
++}
++
++.user-decision-reader__body {
++  max-width: 640px;
++}
++
++.user-decision-reader__title {
++  margin: var(--space-2) 0;
++}
++
++.user-decision-reader__muted {
++  color: var(--fg-muted);
++  font-size: var(--text-sm);
++}
++
++.user-decision-reader__heading {
++  margin: var(--space-6) 0 var(--space-2);
++  font-size: var(--text-lg);
++  font-weight: 600;
++}
++
++.user-decision-reader__source {
++  height: auto;
++  white-space: normal;
++  text-align: left;
++  overflow-wrap: anywhere;
++}
++
++@media (max-width: 767px) {
++  .user-decision-reader__bar {
++    padding-inline: var(--space-1);
++  }
++}
++</style>
+diff --git a/apps/web/src/components/domain/UserDecisionsBox.vue b/apps/web/src/components/domain/UserDecisionsBox.vue
+new file mode 100644
+index 000000000..bc52e5e32
+--- /dev/null
++++ b/apps/web/src/components/domain/UserDecisionsBox.vue
+@@ -0,0 +1,225 @@
++<script setup lang="ts">
++import { computed, onBeforeUnmount, onMounted, ref } from "vue";
++import { storeToRefs } from "pinia";
++import { PhQuestion } from "@phosphor-icons/vue";
++import type { PageInfo } from "@work-intelligence/core";
++import { useMediaQuery } from "../../composables/useMediaQuery";
++import { useUserDecisionsStore } from "../../stores/user-decisions";
++import {
++  FOLLOW_UP_STATES,
++  followUpNote,
++  followUpVisual,
++  type FollowUpState,
++  type UserDecision,
++} from "../../utils/decision-follow-up";
++import { formatDayTime, formatShortDate } from "../../utils/format";
++import type { ListPageSize } from "../../utils/labels";
++import PageHeader from "../layout/PageHeader.vue";
++import Workbench from "../layout/Workbench.vue";
++import UiBoxRow from "../ui/UiBoxRow.vue";
++import UiDateRangeMenu from "../ui/UiDateRangeMenu.vue";
++import UiEmptyState from "../ui/UiEmptyState.vue";
++import UiPagination from "../ui/UiPagination.vue";
++import UiSelect from "../ui/UiSelect.vue";
++import VirtualList from "../VirtualList.vue";
++import ProjectFilterSelect from "./ProjectFilterSelect.vue";
++import UserDecisionReader from "./UserDecisionReader.vue";
++import { t } from "../../i18n";
++
++const emit = defineEmits<{ openSession: [sessionId: string] }>();
++
++const store = useUserDecisionsStore();
++const { active, state, decisions, counts } = storeToRefs(store);
++const wide = useMediaQuery("(min-width: 768px)");
++
++const readingId = ref("");
++const opened = ref(false);
++const projectId = ref("");
++const dateRange = ref({ from: "", to: "" });
++const pageSize = ref<ListPageSize>(50);
++
++const total = computed(() =>
++  state.value ? (counts.value?.[state.value] ?? 0) : Object.values(counts.value ?? {}).reduce((sum, n) => sum + n, 0),
++);
++const stateOptions = computed(() => [
++  ...FOLLOW_UP_STATES.map((value) => ({
++    value,
++    label: t("followUp.stateCount", { state: followUpVisual(value).label, count: counts.value?.[value] ?? 0 }),
++    icon: followUpVisual(value).icon,
++    tone: followUpVisual(value).tone,
++  })),
++  { value: "" as const, label: t("followUp.all") },
++]);
++const reading = computed(() => decisions.value.find(({ id }) => id === readingId.value) ?? decisions.value[0]);
++const place = computed(() =>
++  t("attention.position", {
++    index: decisions.value.findIndex(({ id }) => id === reading.value?.id) + 1,
++    total: total.value,
++  }),
++);
++const pageInfo = computed<PageInfo>(() => ({
++  page: 1,
++  pageSize: 50,
++  total: total.value,
++  totalPages: Math.max(1, Math.ceil(total.value / 50)),
++  from: total.value ? 1 : 0,
++  to: Math.min(50, total.value),
++  hasPrevious: false,
++  hasNext: total.value > 50,
++  truncated: false,
++}));
++
++function stateOf({ followUp }: UserDecision): FollowUpState {
++  return followUp?.state ?? "unknown";
++}
++
++function read(decision: UserDecision): void {
++  readingId.value = decision.id;
++  opened.value = true;
++}
++
++onMounted(() => (active.value = true));
++onBeforeUnmount(() => (active.value = false));
++</script>
++
++<template>
++  <Workbench side-column data-testid="user-decisions-box" :reading="!wide && opened" :fullable="Boolean(reading)">
++    <template #head>
++      <PageHeader one-line>
++        <template #actions><ProjectFilterSelect v-model="projectId" scope="all" /></template>
++      </PageHeader>
++      <slot name="tabs" />
++      <div class="user-decisions__filters">
++        <slot name="subject" />
++        <UiSelect v-model="state" :label="t('common.status')" default-value="open" :options="stateOptions" size="sm" />
++        <UiDateRangeMenu v-model="dateRange" variant="button" icon-only :label="t('outstanding.sourceSessionDate')" />
++      </div>
++      <p v-if="state === 'unknown' && total > 0" class="user-decisions__note">{{ t("followUp.unknownNote") }}</p>
++    </template>
++
++    <section>
++      <UiEmptyState v-if="counts && !decisions.length" :icon="PhQuestion" :title="t('followUp.none')" />
++      <VirtualList
++        v-else
++        :items="decisions"
++        :item-key="(item) => item.id"
++        :enabled="wide"
++        :estimate-item-height="64"
++        max-height="100%"
++        :label="t('followUp.list')"
++      >
++        <template #default="{ item }">
++          <UiBoxRow
++            class="user-decisions__row"
++            data-testid="user-decision"
++            clickable
++            :selected="wide && item.id === reading?.id"
++            @select="read(item)"
++          >
++            <template #leading>
++              <span
++                :class="['user-decisions__state', `is-${stateOf(item)}`]"
++                role="img"
++                :aria-label="followUpVisual(stateOf(item)).label"
++                ><component :is="followUpVisual(stateOf(item)).icon" :size="18" aria-hidden="true"
++              /></span>
++            </template>
++            <template #title
++              ><span :title="item.text">{{ item.text }}</span></template
++            >
++            <template #meta>
++              <span class="user-decisions__meta">{{
++                item.followUp ? followUpNote(item.followUp) : item.sessionTitle
++              }}</span>
++            </template>
++            <template #trailing>
++              <time
++                class="user-decisions__date"
++                :datetime="item.sessionCompletedAt"
++                :title="formatDayTime(item.sessionCompletedAt ?? '')"
++                >{{ formatShortDate(item.sessionCompletedAt ?? "") }}</time
++              >
++            </template>
++          </UiBoxRow>
++        </template>
++      </VirtualList>
++    </section>
++
++    <template v-if="total > 0" #foot>
++      <UiPagination v-model:page-size="pageSize" :page-info="pageInfo" :size-label="t('followUp.perPage')" />
++    </template>
++
++    <template v-if="reading" #reader>
++      <UserDecisionReader
++        :decision="reading"
++        :place="place"
++        @open-session="emit('openSession', $event)"
++        @back="opened = false"
++      />
++    </template>
++  </Workbench>
++</template>
++
++<style scoped>
++.user-decisions__filters {
++  display: flex;
++  flex-wrap: wrap;
++  gap: var(--space-1);
++}
++
++.user-decisions__filters > .ui-select {
++  flex: 1 1 0;
++}
++
++.user-decisions__note {
++  margin: var(--space-2) var(--space-2) 0;
++  color: var(--fg-muted);
++  font-size: var(--text-sm);
++}
++
++section {
++  height: 100%;
++}
++
++section :deep(.ui-box-row) {
++  border-top: 0;
++  border-radius: var(--radius);
++}
++
++.user-decisions__row {
++  align-items: center;
++  padding-block: var(--space-2);
++}
++
++.user-decisions__row :deep(.ui-box-row__leading) {
++  padding-top: 0;
++}
++
++.user-decisions__row :deep(.ui-box-row__link),
++.user-decisions__row :deep(.ui-box-row__link span),
++.user-decisions__meta {
++  display: block;
++  overflow: hidden;
++  text-overflow: ellipsis;
++  white-space: nowrap;
++}
++
++.user-decisions__state {
++  display: inline-flex;
++  color: var(--fg-muted);
++}
++
++.user-decisions__state.is-open {
++  color: var(--attention);
++}
++
++.user-decisions__state.is-done {
++  color: var(--success);
++}
++
++.user-decisions__date {
++  color: var(--fg-muted);
++  font-size: var(--text-sm);
++  font-variant-numeric: tabular-nums;
++}
++</style>
+diff --git a/apps/web/src/i18n/locales/en-US.json b/apps/web/src/i18n/locales/en-US.json
+index 2077b4395..e0eedf130 100644
+--- a/apps/web/src/i18n/locales/en-US.json
++++ b/apps/web/src/i18n/locales/en-US.json
+@@ -2870,5 +2870,33 @@
+       "review": "Review",
+       "other": "Other content"
+     }
++  },
++  "followUp": {
++    "all": "All",
++    "open": "Still open",
++    "unknown": "Can't tell",
++    "done": "Done",
++    "notNeeded": "No action needed",
++    "rule": "Rule",
++    "left": "{count} place left: {text}|{count} places left: {text}",
++    "basis": "Based on: {title}",
++    "ruleNote": "Applies to all later work and is never finished",
++    "why": {
++      "unsaid": "Nothing was said when the work was saved",
++      "replaced": "Replaced by later work: {title}",
++      "voided": "The work that closed it was voided: {title}"
++    },
++    "decidedOn": "Decided {date}",
++    "parts": "Open items that are part of it",
++    "recordedIn": "Recorded in",
++    "stateCount": "{state} {count}",
++    "none": "No decision like this",
++    "list": "User decisions",
++    "perPage": "Decisions per page",
++    "show": "Show",
++    "subject": "User decisions",
++    "unknownNote": "Most were saved before this was asked. Nothing is guessed, and there is no need to fill them in.",
++    "attentionTitle": "{count} user decision is still open|{count} user decisions are still open",
++    "attentionSub": "{count} more can't be told"
+   }
+ }
+diff --git a/apps/web/src/i18n/locales/zh-TW.json b/apps/web/src/i18n/locales/zh-TW.json
+index 9ef74731b..51367f62b 100644
+--- a/apps/web/src/i18n/locales/zh-TW.json
++++ b/apps/web/src/i18n/locales/zh-TW.json
+@@ -2870,5 +2870,33 @@
+       "review": "審查",
+       "other": "其他內容"
+     }
++  },
++  "followUp": {
++    "all": "全部",
++    "open": "還開著",
++    "unknown": "分不出來",
++    "done": "做完",
++    "notNeeded": "不需要動手",
++    "rule": "準則",
++    "left": "還剩 {count} 處：{text}",
++    "basis": "依據：{title}",
++    "ruleNote": "以後的工作都要照做，沒有做完的時候",
++    "why": {
++      "unsaid": "存檔時沒交代",
++      "replaced": "後來的工作取代了它：{title}",
++      "voided": "結案的那筆工作已作廢：{title}"
++    },
++    "decidedOn": "{date} 決定",
++    "parts": "牽涉的未結項",
++    "recordedIn": "記在哪件工作",
++    "stateCount": "{state} {count}",
++    "none": "沒有這種決定",
++    "list": "使用者決定",
++    "perPage": "每頁決定數",
++    "show": "顯示",
++    "subject": "使用者決定",
++    "unknownNote": "多半是這個功能之前存的，當時沒有問。不猜，也不用逐筆補。",
++    "attentionTitle": "{count} 個使用者決定還開著",
++    "attentionSub": "另有 {count} 個分不出來"
+   }
+ }
+diff --git a/apps/web/src/stores/user-decisions.ts b/apps/web/src/stores/user-decisions.ts
+new file mode 100644
+index 000000000..e51860333
+--- /dev/null
++++ b/apps/web/src/stores/user-decisions.ts
+@@ -0,0 +1,26 @@
++import { defineStore } from "pinia";
++import { computed, ref } from "vue";
++import { useApi } from "../composables/useApi";
++import { useQuery } from "../composables/useStoreQuery";
++import type { FollowUpState, UserDecision } from "../utils/decision-follow-up";
++import { queryKeys } from "./query-keys";
++
++/** The decisions the user asked for, by what became of them. */
++export const useUserDecisionsStore = defineStore("user-decisions", () => {
++  const active = ref(false);
++  const state = ref<FollowUpState | "">("open");
++
++  const query = useQuery({
++    key: () => [...queryKeys.sessionDecisions.list, "follow-up", state.value],
++    enabled: active,
++    query: ({ signal }) => useApi().client.listSessionDecisions({ status: "all", limit: 200 }, signal),
++  });
++
++  const all = computed(() =>
++    query.data.value?.outcome === "session_decisions" ? (query.data.value.items as UserDecision[]) : [],
++  );
++  const counts = computed(() => (query.data.value as { counts?: Record<FollowUpState, number> } | undefined)?.counts);
++  const decisions = computed(() => all.value.filter(({ followUp }) => !state.value || followUp?.state === state.value));
++
++  return { active, state, decisions, counts };
++});
+diff --git a/apps/web/src/utils/decision-follow-up.ts b/apps/web/src/utils/decision-follow-up.ts
+new file mode 100644
+index 000000000..847d69a24
+--- /dev/null
++++ b/apps/web/src/utils/decision-follow-up.ts
+@@ -0,0 +1,41 @@
++import { PhCheckCircle, PhCircleDashed, PhCompass, PhMinusCircle, PhQuestion } from "@phosphor-icons/vue";
++import type { NextStepStatus, SessionDecisionRecord } from "@work-intelligence/core";
++import { t, type MessageKey } from "../i18n";
++import type { StatusVisual } from "./status";
++
++export const FOLLOW_UP_STATES = ["open", "unknown", "done", "not_needed", "rule"] as const;
++export type FollowUpState = (typeof FOLLOW_UP_STATES)[number];
++
++/** What became of a decision the user asked for: computed from its next steps, never set by hand. */
++export type DecisionFollowUp = {
++  state: FollowUpState;
++  /** Why it cannot be told. */
++  reason?: "unsaid" | "replaced" | "voided";
++  /** The next steps that are part of it. */
++  parts: { text: string; status: NextStepStatus }[];
++  /** The Session the answer rests on. */
++  basis?: { sessionId: string; title: string };
++};
++
++export type UserDecision = SessionDecisionRecord & { followUp?: DecisionFollowUp; projectName?: string };
++
++const visuals: Record<FollowUpState, Omit<StatusVisual, "label"> & { label: MessageKey }> = {
++  open: { tone: "attention", icon: PhCircleDashed, label: "followUp.open" },
++  unknown: { tone: "neutral", icon: PhQuestion, label: "followUp.unknown" },
++  done: { tone: "success", icon: PhCheckCircle, label: "followUp.done" },
++  not_needed: { tone: "neutral", icon: PhMinusCircle, label: "followUp.notNeeded" },
++  rule: { tone: "neutral", icon: PhCompass, label: "followUp.rule" },
++};
++
++export function followUpVisual(state: FollowUpState): StatusVisual {
++  return { ...visuals[state], label: t(visuals[state].label) };
++}
++
++/** What stands beside the state: what is left, what it rests on, or why it cannot be told. */
++export function followUpNote({ state, reason = "unsaid", parts, basis }: DecisionFollowUp): string {
++  const left = parts.filter(({ status }) => status === "pending");
++  if (state === "open") return t("followUp.left", { count: left.length, text: left[0]?.text ?? "" });
++  if (state === "unknown") return t(`followUp.why.${reason}`, { title: basis?.title ?? "" });
++  if (state === "rule") return t("followUp.ruleNote");
++  return basis ? t("followUp.basis", { title: basis.title }) : "";
++}
+diff --git a/apps/web/src/views/SessionsView.vue b/apps/web/src/views/SessionsView.vue
+index a913f5131..0837fb0d4 100644
+--- a/apps/web/src/views/SessionsView.vue
++++ b/apps/web/src/views/SessionsView.vue
+@@ -14,6 +14,7 @@ import PageHeader from "../components/layout/PageHeader.vue";
+ import Workbench from "../components/layout/Workbench.vue";
+ import OutstandingItemsBox from "../components/domain/OutstandingItemsBox.vue";
+ import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
++import UserDecisionsBox from "../components/domain/UserDecisionsBox.vue";
+ import TodayWeek from "../components/domain/TodayWeek.vue";
+ import SessionRow from "../components/domain/SessionRow.vue";
+ import type { FilterChip } from "../components/ui/types";
+@@ -61,6 +62,7 @@ const route = useRoute();
+ const narrow = useMediaQuery("(max-width: 639px)");
+ const sessionsStore = useSessionsStore();
+ const { today } = storeToRefs(useTodayStore());
++const subject = ref<"items" | "decisions">("items");
+ const activityStore = useActivityStore();
+ const { days: activityDays, activityLoaded, activityError } = storeToRefs(activityStore);
+ const {
+@@ -108,6 +110,7 @@ const {
+ } = storeToRefs(outstandingItemsStore);
+ const { reload: reloadOutstandingItems, setListActive: setOutstandingItemsListActive } = outstandingItemsStore;
+ 
++useRouteQuery("show", subject, enumQuery(["items", "decisions"] as const, "items"));
+ useRouteQuery("q", searchTerm, stringQuery());
+ useRouteQuery("project", selectedProjectId, stringQuery());
+ useRouteQuery("agent", selectedAgent, stringQuery());
+@@ -242,6 +245,10 @@ const sessionFilterChips = computed(() => {
+   }
+   return chips;
+ });
++const subjects = computed(() => [
++  { value: "items" as const, label: t("common.openItems") },
++  { value: "decisions" as const, label: t("followUp.subject") },
++]);
+ const tabs = computed(() => [
+   {
+     value: "sessions" as const,
+@@ -462,6 +469,21 @@ onBeforeUnmount(() => {
+     </template>
+   </Workbench>
+ 
++  <UserDecisionsBox v-else-if="subject === 'decisions'" @open-session="openSessionDetail">
++    <template #tabs>
++      <UiSegmentedControl
++        v-model="tab"
++        class="sessions__tabs"
++        :options="tabs"
++        :label="t('sessions.workHistoryTabs')"
++        id-prefix="sessions"
++      />
++    </template>
++    <template #subject>
++      <UiSelect v-model="subject" :label="t('followUp.show')" :options="subjects" default-value="items" size="sm" />
++    </template>
++  </UserDecisionsBox>
++
+   <OutstandingItemsBox
+     v-else
+     v-model:project-id="outstandingProjectId"
+@@ -489,6 +511,9 @@ onBeforeUnmount(() => {
+         id-prefix="sessions"
+       />
+     </template>
++    <template #subject>
++      <UiSelect v-model="subject" :label="t('followUp.show')" :options="subjects" default-value="items" size="sm" />
++    </template>
+   </OutstandingItemsBox>
+ </template>
+ 
