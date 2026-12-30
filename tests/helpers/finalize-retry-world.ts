@@ -1,9 +1,9 @@
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "./build-projections.js";
+import { TemplateDatabase } from "./retry-facts.js";
 
 /** The forms a finalize takes, by what it writes. */
 export const SHAPES = ["minimal", "whole", "continuing", "rewriting"] as const;
@@ -112,14 +112,12 @@ function requests(projectRoot: string, seeded: { source: string; other: string; 
   } satisfies Record<Shape, FinalizeSessionInput>;
 }
 
-/** One database with what the requests build on, copied for each attempt, so that every attempt starts from the same bytes. */
-export class RetryBase {
+/** One database with what the requests build on. */
+export class RetryBase extends TemplateDatabase {
   public readonly requests: Record<Shape, FinalizeSessionInput>;
-  private readonly directory = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-retry-")));
-  private readonly template = join(this.directory, "template.sqlite");
-  private copies = 0;
 
   public constructor() {
+    super("work-intelligence-retry-");
     const root = join(this.directory, "orchard");
     mkdirSync(root);
     const store = new WorkIntelligenceStore(this.template);
@@ -160,17 +158,5 @@ export class RetryBase {
     } finally {
       store.close();
     }
-  }
-
-  /** The path of a fresh copy. */
-  public copy(): string {
-    this.copies += 1;
-    const path = join(this.directory, `copy-${this.copies}.sqlite`);
-    copyFileSync(this.template, path);
-    return path;
-  }
-
-  public remove(): void {
-    rmSync(this.directory, { recursive: true, force: true });
   }
 }

@@ -5,15 +5,11 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { fingerprintConnection } from "../helpers/database-fingerprint.js";
-import {
-  describeFinalizeRetries,
-  factsOf,
-  factsWithoutIdsAndTimes,
-  type Entry,
-} from "../helpers/finalize-retry-contract.js";
+import { describeFinalizeRetries, type Entry } from "../helpers/finalize-retry-contract.js";
 import { RetryBase, SHAPES } from "../helpers/finalize-retry-world.js";
 import { BarrierSandbox, REPOSITORY_ROOT } from "../helpers/old-writer-barrier.js";
 import { expectProjectionsMatchFacts } from "../helpers/projection-truth.js";
+import { factsOf, factsWithoutIdsAndTimes } from "../helpers/retry-facts.js";
 
 const HELD_WORKER = join(REPOSITORY_ROOT, "tests/helpers/finalize-held-at-commit.ts");
 /** Rows this long do not fit in the free part of the pages in use, so storing them asks the disk for room. */

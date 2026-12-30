@@ -24,8 +24,14 @@ export interface WatchedWrites {
 /**
  * Counts the write steps of `db`, and makes the `failAt`-th (from 1) throw `fault` in place of running. A full disk
  * makes the engine roll the open transaction back before it answers; the other two leave the transaction open.
+ * `ran` is told the number of each step once its statement has run.
  */
-export function watchWrites(db: DatabaseSync, failAt = Infinity, fault: Fault = "statement"): WatchedWrites {
+export function watchWrites(
+  db: DatabaseSync,
+  failAt = Infinity,
+  fault: Fault = "statement",
+  ran?: (step: number) => void,
+): WatchedWrites {
   const prepare = db.prepare.bind(db);
   const exec = db.exec.bind(db);
   const changes = prepare("SELECT total_changes() AS n");
@@ -50,8 +56,12 @@ export function watchWrites(db: DatabaseSync, failAt = Infinity, fault: Fault = 
       uncounted += totalChanges() - before;
       return result;
     }
-    steps.push(sql.replace(/\s+/g, " ").trim());
-    if (steps.length !== failAt) return statement();
+    const step = steps.push(sql.replace(/\s+/g, " ").trim());
+    if (step !== failAt) {
+      const result = statement();
+      ran?.(step);
+      return result;
+    }
     fired = true;
     if (fault === "full" && db.isTransaction) exec("ROLLBACK");
     else writing = db.isTransaction;
