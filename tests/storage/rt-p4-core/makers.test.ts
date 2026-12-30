@@ -274,6 +274,82 @@ describe("a Session and the decisions of it that another maker is told of on eac
     );
   });
 
+  describe("of which one has an order of its own, while the Sessions are alike and have none", () => {
+    /** B changed the first decision knowing A's row of it; of the second, each has a review the other never saw. */
+    function ordered(second: boolean): [Pc, Pc] {
+      const a = first("A");
+      const all = (origin: Maker) => ["Oil it.", ...(second ? ["Dry it."] : [])].map((text) => ({ text, origin }));
+      const say = (pc: Pc, decisions: unknown[]) =>
+        listing(pc.name, () =>
+          pc.store.updateSessionWorkSummary({
+            sessionId: session(pc),
+            idempotencyKey: `m${(sent += 1)}`,
+            mode: "patch",
+            workSummary: { decisions },
+          } as never),
+        );
+      const reject = (pc: Pc, text: string) =>
+        pc.store.reviewSessionDecision({
+          decisionId: row(pc, "session_decisions", `text = '${text}'`).id!,
+          projectRoot: pc.root,
+          reviewStatus: "rejected",
+        } as never);
+      say(a, all("agent_autonomous"));
+      reject(a, "Oil it.");
+      const b = twin(a, "B");
+      if (second) for (const pc of [a, b]) reject(pc, "Dry it.");
+      say(b, all("user_requested"));
+      for (const pc of [a, b]) say(pc, []);
+      return [a, b];
+    }
+    /** The history of a Session may grow; what it and its decisions say and count may not. */
+    const stored = (pc: Pc) =>
+      JSON.stringify([versionOf(pc), pc.db.prepare("SELECT * FROM session_decisions ORDER BY id").all()]);
+    const madeBy = (pc: Pc) =>
+      ["Oil it.", "Dry it."].map((text) => row(pc, "session_decisions", `text = '${text}'`)?.origin);
+    const USERS = ["user_requested", "user_requested"];
+
+    it("takes the later maker unasked, whichever imports first", () => {
+      for (const importer of ["A", "B"]) {
+        const seen = inBothOrders(() => {
+          const [a, b] = ordered(false);
+          const [to, from] = importer === "A" ? [a, b] : [b, a];
+          const order = standingOf(versionOf(from), versionOf(to));
+          return [order, take(to, from, "local"), take(from, to, "local"), madeBy(a)[0], madeBy(b)[0]];
+        });
+        const quiet = { asked: [], faults: [] };
+        expect(seen, importer).toEqual(both(["diverged", quiet, quiet, "user_requested", "user_requested"]));
+      }
+    });
+
+    it.each(["file", "local"] as const)("waits for the other one's answer, and then goes with it: %s", (side) => {
+      const seen = inBothOrders(() => {
+        const [a, b] = ordered(true);
+        const held = stored(a);
+        const file = fileOf(b);
+        const { rows } = importAnswered(a, file, "newer-wins", () => "undecided");
+        const waited = [rows.map(({ table }) => table), stored(a) === held, madeBy(a)];
+        const { asked, faults } = take(a, b, side);
+        return [...waited, asked, faults, madeBy(a), take(b, a, "local"), madeBy(b)];
+      });
+      const [agent, one] = ["agent_autonomous", ["session_decisions"]];
+      const end = ["user_requested", side === "file" ? "user_requested" : agent];
+      expect(seen).toEqual(both([one, true, [agent, agent], one, [], end, { asked: [], faults: [] }, end]));
+    });
+
+    it("is not taken by a merge, and the other computer keeps what a person said", () => {
+      const seen = inBothOrders(() => {
+        const [a, b] = ordered(true);
+        const held = stored(a);
+        importAnswered(a, fileOf(b), "merge", () => "undecided");
+        const same = stored(a) === held;
+        const { asked } = take(b, a, "local");
+        return [same, asked, madeBy(b)];
+      });
+      expect(seen).toEqual(both([true, ["session_decisions"], USERS]));
+    });
+  });
+
   // Only the review was answered, but its row then counts what the file says of the maker too.
   it.each(["file", "local"] as const)(
     "take no answer that was given to a decision alone while the Session is open, answered %s",
