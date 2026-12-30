@@ -2415,18 +2415,29 @@ class ImportPlanner {
       const id = String(session.id);
       const stored = this.stored("sessions", session);
       const answer = this.originsAnswer(id);
-      if (!stored || !hasVersion(stored) || !hasVersion(session) || taken || answer === "undecided") continue;
+      if (!stored || taken || answer === "undecided") continue;
       const comes = disposition === "update";
       const answered = answer === "answered" && this.isCovered(session, stored, disposition);
-      if (!answered && !this.origins.changedBy(comes ? session : stored, written.get(id) ?? [], sets, comes)) continue;
-      if (comes) {
-        session.vv = this.countedHere(session.vv);
-        continue;
-      }
-      const here = this.joinedVersions.sessions.get(id) ?? stored.vv;
-      const joined = answered && !this.file.isMasked("sessions", session) ? joinVersions(here, session.vv) : here;
-      this.joinedVersions.sessions.set(id, this.countedHere(joined));
+      if (answered || this.origins.changedBy(comes ? session : stored, written.get(id) ?? [], sets, comes))
+        this.countSession(session, stored, { comes, answered });
     }
+  }
+
+  /** Counts one change here on the Session that comes or stays; one that stays was `answered` with the file's known. */
+  private countSession(
+    session: ProjectDataRow,
+    stored: ProjectDataRow,
+    { comes, answered }: { comes: boolean; answered: boolean },
+  ): void {
+    if (!hasVersion(stored) || !hasVersion(session)) return;
+    if (comes) {
+      session.vv = this.countedHere(session.vv);
+      return;
+    }
+    const id = String(stored.id);
+    const here = this.joinedVersions.sessions.get(id) ?? stored.vv;
+    const joined = answered && !this.file.isMasked("sessions", session) ? joinVersions(here, session.vv) : here;
+    this.joinedVersions.sessions.set(id, this.countedHere(joined));
   }
 
   /** Whether the file's Session says nothing this one does not: it is alike, or this one was made knowing it. */
