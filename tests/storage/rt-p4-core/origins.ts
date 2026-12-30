@@ -1,4 +1,5 @@
 /** Who made each decision of a Session: every order of a few edits and imports, each edit followed by who knows it. */
+import { readReviewStatus } from "../../../packages/storage/src/session-decision-service.js";
 import { bring, fileOf, row, type Pc } from "./world.js";
 import { union, within } from "./model.js";
 
@@ -41,7 +42,8 @@ const PLACES = ["title", "origin 0", "origin 1", "verdict 0"];
 const says = (pc: Pc) => [
   session(pc).title,
   ...[0, 1].map((d) => decision(pc, d).origin),
-  decision(pc, 0).review_status,
+  // As it is read: `pending` and `confirmed` are one state where the maker asks for no review.
+  readReviewStatus(decision(pc, 0).review_status as never, decision(pc, 0).origin as never),
 ];
 const placeOf = (what: string) => ["T", "O0", "O1", "J0"].indexOf(what);
 

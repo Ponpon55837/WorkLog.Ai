@@ -559,6 +559,9 @@ export function playChosen(
         !["same", "older"].includes(standingOf(String(theirs.vv), String(now.vv)))
       )
         continue;
+      else if (theirs && key.startsWith("session_links|") && sameLinked(now, theirs))
+        // Who linked the two is no part of what the link says, so the change that says the same is known.
+        knows[i]!.set(key, union(mine, others) as Set<string>);
       else if (
         now.whole === theirs?.whole &&
         (!key.startsWith("session_decisions") || now.counted === theirs.counted || makerIsSettled)
