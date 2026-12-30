@@ -1,5 +1,6 @@
-// boundary-plants.mjs <moved and built tree>: what the boundary check says of one planted change at a time, on a small
+// boundary-plants.mjs <moved and built tree> [--checker=<module>]: what the boundary check says of one planted change at a time, on a small
 // source tree of its own. `bad` rows are violations the check has to report, `good` rows are legal and must stay quiet.
+// A checker module takes the place of the tree's scan.mjs and exports the same `openSchema`, `scan` and `grown`.
 // Exit 1 when a row is answered wrongly.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -7,7 +8,8 @@ import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
 const tree = resolve(process.argv[2]);
-const { openSchema, scan } = await import(pathToFileURL(join(tree, "scripts/storage-boundaries/scan.mjs")).href);
+const checker = process.argv[3]?.split("--checker=")[1] ?? join(tree, "scripts/storage-boundaries/scan.mjs");
+const { grown, openSchema, scan } = await import(pathToFileURL(resolve(checker)).href);
 
 const READER = "knowledge/reader.ts";
 const BASE = {
@@ -76,6 +78,16 @@ const PLANTS = {
     ),
   ],
   "SQL, star": ["bad", sql('export const X = "SELECT * FROM sessions";')],
+  "SQL, inside a WITH": [
+    "bad",
+    sql('export const X = "WITH recent AS (SELECT summary FROM sessions) SELECT * FROM recent";'),
+  ],
+  "SQL, in a WITH that has a hole": [
+    "bad",
+    sql(
+      "export const x = (n: number) => `WITH recent AS (SELECT summary FROM sessions LIMIT ${n}) SELECT * FROM recent`;",
+    ),
+  ],
   "SQL, write": ["bad", sql('export const X = "UPDATE sessions SET summary = ? WHERE id = ?";')],
   "SQL, lower case": ["bad", sql('export const X = "select summary from sessions";')],
   "SQL, after a '--' in a string": ["bad", sql(`export const X = "SELECT '--', summary FROM sessions";`)],
@@ -204,16 +216,6 @@ const BEHIND = {
     'export { INNER } from "../work-record/inner.js";',
   ],
 };
-/** What `check.mjs` calls new: the uses of `after` that `before` does not have, as multisets. */
-function grown(before, after) {
-  const left = before.uses.map(({ element }) => element);
-  return after.uses.filter(({ element }) => {
-    const at = left.indexOf(element);
-    if (at >= 0) left.splice(at, 1);
-    return at < 0;
-  });
-}
-
 const schema = await openSchema();
 function judge(change) {
   const root = mkdtempSync(join(tmpdir(), "p5-plants-"));
@@ -231,7 +233,7 @@ const before = judge({});
 let wrong = 0;
 for (const [name, [kind, change]] of Object.entries(PLANTS)) {
   const after = judge(change);
-  const said = [...grown(before, after).map(({ key }) => key), ...after.refused]; // what check.mjs fails on
+  const said = [...grown(before, after), ...after.refused]; // what check.mjs fails on
   const right = said.length > 0 === (kind === "bad");
   wrong += !right;
   console.log(
@@ -243,20 +245,9 @@ const answer = (name, said) => {
   console.log(`${said.length ? "ok    " : "MISSED"} bad ${name}${said.length ? `: ${said.join("; ")}` : ""}`);
 };
 for (const [name, [has, adds]] of Object.entries(BEHIND)) {
-  answer(
-    name,
-    grown(judge(sql(has)), judge(sql(`${has}\n${adds}`))).map(({ key }) => key),
-  );
+  answer(name, grown(judge(sql(has)), judge(sql(`${has}\n${adds}`))));
 }
-const READ = 'export const X = "SELECT summary FROM sessions";\n';
-answer(
-  "ruling 3: one read goes, an unrelated one comes in another file of the domain",
-  grown(
-    judge({ "knowledge/other.ts": READ }),
-    judge(sql('export const Y = "SELECT id FROM sessions WHERE summary LIKE ?";')),
-  ).map(({ key }) => key),
-);
 schema.close();
-const total = Object.keys(PLANTS).length + Object.keys(BEHIND).length + 1;
+const total = Object.keys(PLANTS).length + Object.keys(BEHIND).length;
 console.log(`${total} plants, ${wrong} answered wrongly`);
 process.exitCode = wrong ? 1 : 0;

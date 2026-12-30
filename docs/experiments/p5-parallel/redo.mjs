@@ -79,7 +79,8 @@ function takeLock() {
       alive = error.code !== "ESRCH";
     }
     if (alive) throw new Stop(`run ${holder} works in ${into}; wait for it, or give another --into`);
-    rmSync(lock); // of a run that was killed
+    console.log(`LOOK run ${holder} is gone and left its lock, removed: ${lock}`);
+    rmSync(lock);
   }
   writeFileSync(lock, String(process.pid), { flag: "wx" });
   process.on("exit", () => rmSync(lock, { force: true }));
@@ -146,7 +147,12 @@ async function check() {
   const sides = ["--against", "HEAD~1", "--table", join(logs, "table.tsv")];
   const boundaries = [process.execPath, "scripts/storage-boundaries/check.mjs", "--report", ...sides];
   await Promise.all([
-    run("same code", trees.moved, kitScript("prove/same-code.mjs", trees.moved, base, "HEAD"), "same-code.txt"),
+    run(
+      "same code",
+      trees.moved,
+      kitScript("prove/same-code.mjs", `${trees.moved}@${base}`, `${trees.moved}@HEAD`),
+      "same-code.txt",
+    ),
     run("typecheck", trees.moved, ["pnpm", "typecheck"]),
     run("lint", trees.moved, ["pnpm", "lint"]),
     (async () => {
@@ -188,40 +194,35 @@ function failing(suite, tree, workers, files, again = "") {
   );
 }
 
+/** Green <=> the red tests of both trees are the same set: one more is caused by the move, one fewer is not explained. */
 async function compareTests() {
-  const both = [];
-  const caused = [];
-  const unrepeated = [];
-  const compare = async (suite, now, before) => {
-    both.push(...now.filter((failure) => before.includes(failure)));
-    const only = now.filter((failure) => !before.includes(failure));
-    if (only.length === 0) return;
-    // It counts when it is red alone as well. Green alone does not say why it was red beside the others.
-    const alone = await failing(suite, "moved", 1, [...new Set(only.map(fileOf))], "-alone");
-    for (const failure of only) (alone.includes(failure) ? caused : unrepeated).push(failure);
-  };
-  if (values["all-tests"])
-    for (const suite of Object.keys(SUITES)) {
-      const now = await failing(suite, "moved", 4, []);
-      const files = present([...new Set(now.map(fileOf))]);
-      await compare(suite, now, files.length > 0 ? await failing(suite, "base", 4, files) : []);
-    }
-  else {
-    const listed = present(readFileSync(join(kit, "layout-tests.txt"), "utf8").trim().split("\n"));
-    const [now, before] = await Promise.all(["moved", "base"].map((tree) => failing("storage", tree, 2, listed)));
-    await compare("storage", now, before);
+  const listed = present(readFileSync(join(kit, "layout-tests.txt"), "utf8").trim().split("\n"));
+  const lines = [];
+  for (const suite of values["all-tests"] ? Object.keys(SUITES) : ["storage"]) {
+    const files = values["all-tests"] ? [] : listed;
+    const [now, before] = [new Set(), new Set()];
+    // A whole suite is run by itself: two at once would make each other late.
+    for (const [tree, found] of [
+      ["moved", now],
+      ["base", before],
+    ])
+      for (const failure of await failing(suite, tree, 4, files)) found.add(failure);
+    const [more, fewer] = [now.difference(before), before.difference(now)];
+    if (more.size > 0) red.push(`${suite}: ${more.size} tests that are red only after the move`);
+    if (fewer.size > 0) red.push(`${suite}: ${fewer.size} tests that are red only before the move`);
+    // Shown to whoever looks into them, not judged: green alone does not say why it was red beside the others.
+    const alone = more.size > 0 ? await failing(suite, "moved", 1, [...new Set([...more].map(fileOf))], "-alone") : [];
+    lines.push(
+      `## ${suite}: red on both ${now.intersection(before).size}, only after ${more.size}, only before ${fewer.size}`,
+      ...[...now.intersection(before)].map((failure) => `both    ${failure}`),
+      ...[...more].map(
+        (failure) => `LOOK after  ${failure}${alone.includes(failure) ? ", alone as well" : ", not alone"}`,
+      ),
+      ...[...fewer].map((failure) => `LOOK before ${failure}`),
+    );
   }
-  if (caused.length > 0) red.push(`${caused.length} tests that are red only after the move`);
-  const answer = [
-    `## red only after the move: ${caused.length}`,
-    ...caused.map((failure) => `LOOK ${failure}`),
-    `## red once after the move, not reproduced alone: ${unrepeated.length}`,
-    ...unrepeated,
-    `## red on both: ${both.length}`,
-    ...both,
-  ].join("\n");
-  writeFileSync(join(logs, "tests.txt"), `${answer}\n`);
-  console.log(answer);
+  writeFileSync(join(logs, "tests.txt"), `${lines.join("\n")}\n`);
+  console.log(lines.join("\n"));
 }
 
 const from = Date.now();

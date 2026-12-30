@@ -34,7 +34,7 @@ export async function failingTests(name, path, expected, run) {
     return titles.length === 0 && status === "failed" ? [`${pathOf(file)} (does not load)`] : titles;
   });
   // Vitest ends with 0 when all is green and with 1 when a test fails; anything else is not a result.
-  if (code !== 0 && !(code === 1 && failed.length > 0))
+  if (code !== (failed.length > 0 ? 1 : 0))
     throw undecided(`it ended with exit ${code} and its report names ${failed.length} failures`);
   return failed;
 }

@@ -1,5 +1,5 @@
-// proof-plants.mjs <built tree>: one planted difference at a time, given to `prove/same-code.mjs` as two commits of a small
-// tree of its own, and to the reading of a test run. The plants are the independent review's, which showed them to pass the
+// proof-plants.mjs <built tree>: one planted difference at a time, given to `prove/same-code.mjs` as two small trees,
+// and to the reading of a test run. The plants are the independent review's, which showed them to pass the
 // four proofs this one replaces. `same` rows changed nothing and must stay green. Exit 1 when a row is answered wrongly.
 import { spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -12,7 +12,7 @@ const SRC = "packages/storage/src";
 const scratch = mkdtempSync(join(tmpdir(), "p5-proofs-"));
 
 const run = (command, ...args) => {
-  const { status, stdout, stderr } = spawnSync(command, args, { encoding: "utf8" });
+  const { status, stdout, stderr } = spawnSync(command, args, { cwd: tree, encoding: "utf8" });
   return { status, out: stdout + stderr };
 };
 const write = (root, files) => {
@@ -27,21 +27,17 @@ function place(files) {
   symlinkSync(join(tree, "node_modules"), join(root, "node_modules"));
   return root;
 }
-/** The two trees as two commits; */
+/** Two trees in, the differences out. A path that starts with "/" is from the root, any other from the source. */
 function compared(before, after) {
-  const root = place({});
-  const git = (...args) => {
-    const { status, out } = run("git", "-C", root, "-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args);
-    if (status !== 0) throw new Error(out);
-  };
-  git("init", "-q");
-  for (const files of [before, after]) {
-    rmSync(join(root, "packages"), { recursive: true, force: true });
-    write(root, Object.fromEntries(Object.entries(files).map(([path, text]) => [`${SRC}/${path}`, text])));
-    git("add", "-A");
-    git("commit", "-qm", "step", "--allow-empty");
-  }
-  return run(process.execPath, join(import.meta.dirname, "../prove/same-code.mjs"), root, "HEAD~1", "HEAD");
+  const rooted = (files) =>
+    Object.fromEntries(
+      Object.entries(files).map(([path, text]) => [path[0] === "/" ? path.slice(1) : `${SRC}/${path}`, text]),
+    );
+  return run(
+    process.execPath,
+    join(import.meta.dirname, "../prove/same-code.mjs"),
+    ...[before, after].map((files) => place(rooted(files))),
+  );
 }
 const one = (before, after) => () => compared({ "alpha.ts": before }, { "one/alpha.ts": after });
 
@@ -68,6 +64,15 @@ const COLUMNS = "export const TITLE = (alias: string): string => `${alias}.title
 const read = (body) => `import { TITLE } from "./session-columns.js";\nexport const READ = \`SELECT ${body}\`;\n`;
 const prepared = (text) => `export const read = (db: DatabaseSync, a: string, b: string) => ${text};\n`;
 const RULES = { "rule.ts": "export const RULE = 1;\n", "other-rule.ts": "export const RULE = 2;\n" };
+/** The storage package exports alpha.ts, which moves to one/; `to` is what it exports then. */
+const exported = (to) => () => {
+  const manifest = (path) => ({ "/packages/storage/package.json": `{ "exports": { "./a": "${path}" } }\n` });
+  const beta = { "beta.ts": "export {};\n" };
+  return compared(
+    { "alpha.ts": COLUMNS, ...beta, ...manifest("./dist/alpha.js") },
+    { "one/alpha.ts": COLUMNS, ...beta, ...manifest(to) },
+  );
+};
 const PLANTS = {
   "a move that changed paths alone": [
     "same",
@@ -136,6 +141,17 @@ const PLANTS = {
   "verify: a template": [
     "bad",
     one("export const x = (n: number) => `LIMIT ${n}`;\n", "export const x = (n: number) => `OFFSET ${n}`;\n"),
+  ],
+  "a moved file that knows its own place": [
+    "bad",
+    one("export const HERE = import.meta.dirname;\n", "export const HERE = import.meta.dirname;\n"),
+  ],
+  "a package.json that follows the move": ["same", exported("./dist/one/alpha.js")],
+  "a package.json that names another file": ["bad", exported("./dist/beta.js")],
+  "a package.json that still names the old place": ["bad", exported("./dist/alpha.js")],
+  "a .sql file": [
+    "bad",
+    () => compared({ "a.ts": COLUMNS, "up.sql": "SELECT 1" }, { "a.ts": COLUMNS, "up.sql": "SELECT 2" }),
   ],
   "redo: an error after the last assertion": ["bad", late],
 };
