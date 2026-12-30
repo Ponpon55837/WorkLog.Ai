@@ -1,16 +1,44 @@
+<!-- 版本標示備用：若這份 README 先於 1.8.0 上線，把下一行的註解拿掉。
+> 這份說明以 1.8.0 為準。1.8.0 還沒發行時，下載頁提供的是較早的版本，部分畫面與按鈕會不同。
+-->
 # WorkLog.Ai
 
 [English](README.md) | **繁體中文**
 
-**讓 AI 編碼 Agent 擁有經過驗證的經驗，而不只是記憶。**
+**換一個新對話，或換另一個 Agent 接手時，上次為什麼這樣改、還有什麼沒測，都查得到。**
 
-Developer Work Intelligence，適用於 Codex 和 Claude Code。WorkLog.Ai 在本機保存專案改了什麼、為什麼這樣改，以及哪些檢查通過或失敗。下次再改同一個檔案，或換另一個 Agent 接手時，你可以直接問當時的決定和依據。
+你請 Codex 修正報表日期，改用 UTC，日光節約切換日還沒測。隔天開 Claude Code 接手，它看不到昨天的對話，不知道為什麼用 UTC，也不知道還有一個情境沒測。
 
-[下載](#下載與安裝) · [第一筆 Session](#三步驟保存第一筆-session) · [如何運作](#如何運作) · [日常使用](#日常使用) · [Dashboard 操作示範](#dashboard-操作示範) · [資料與備份](#資料與備份) · [文件](#文件)
+WorkLog.Ai 把每次工作存成一筆紀錄：**改了什麼、為什麼這樣改、驗證了什麼、還剩什麼**。紀錄存在你的電腦，下一個 Agent 可以直接查，你也可以在 Dashboard 閱讀和修改。它不會自動收錄整段對話；每一筆都由 Agent 保存，通常是因為你開口要求。
+
+**[下載桌面 App](#下載與安裝)**（Windows 11 x64 選 `win-x64-setup.exe`，Apple Silicon Mac 選 `mac-arm64.dmg`，Intel Mac 選 `mac-x64.dmg`） · **[快速開始](#快速開始)** · **[資料與隱私](#資料與備份)**
+
+### 實際跑一次
+
+我們在一個示範專案跑了這個案例。第一個對話把日期改成 UTC，並請 Agent 保存。第二個是全新的對話，只問一句：
+
+> 上次為什麼改用 UTC？還有哪個情境沒驗證？請附上來源
+
+Agent 查到上次的紀錄後回答（節錄原文）：
+
+> 原本 `reportDate` 用電腦的時區換算日期，同一筆訂單在台北和倫敦的報表上會落在不同天。改用 UTC 後，結果不再受電腦時區影響。紀錄標明這是你要求的決定，且已確認。
+> - 來源：工作紀錄〈報表日期改用 UTC 換算〉的「決策」欄
+>
+> **還沒驗證的情境：日光節約切換日**
+>
+> 切換日當天的報表日期還沒測過，紀錄寫明是你決定「這次先不測」，目前仍列為未結項。
+> - 來源：同一筆紀錄的「決策」、「驗證缺口」和「未結項」欄
+
+問題裡沒有提到日光節約，三次實跑都查到了。[兩段對話的完整回答與工具呼叫](docs/experiments/readme-facts/handoff.md)
+
+這次兩邊都是 Claude Code，示範的是換一個新對話。從 Codex 換到 Claude Code 的實跑結果還沒放上。
+<!-- 待補：從 Codex 換到 Claude Code 的回答與截圖。在有 Codex 的電腦上跑過後，放在這裡並改寫上一句。 -->
+
+![示意圖：Codex 保存專案 Session，Claude Code 從同一份本機紀錄查到決策、驗證結果與未結項。](docs/images/zh-TW/agent-handoff.svg)
 
 ## 下載與安裝
 
-Work Intelligence 桌面 App 支援 Windows 11（x64）與 macOS。請到 [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest) 下載對應的檔案。
+建議安裝 Work Intelligence 桌面 App，不必另外安裝 Node.js。到 [GitHub Releases](https://github.com/Ponpon55837/WorkLog.Ai/releases/latest) 下載符合你電腦的檔案；安裝後顯示的名稱是 **Work Intelligence**。
 
 | 你的電腦 | 檔名結尾 |
 | --- | --- |
@@ -18,19 +46,32 @@ Work Intelligence 桌面 App 支援 Windows 11（x64）與 macOS。請到 [GitHu
 | Apple Silicon Mac | `mac-arm64.dmg` |
 | Intel Mac | `mac-x64.dmg` |
 
-安裝檔沒有發行者簽章，Windows SmartScreen 或 macOS Gatekeeper 可能會顯示提示。可用同一個發行頁面的 `SHA256SUMS.txt` 核對檔案。[安裝提示與檔案驗證步驟](docs/user-guide.md#桌面-app-檢查更新)
+沒有 Linux 桌面安裝檔，Linux 使用者見[給開發者與 CLI 使用者](#給開發者與-cli-使用者)。
 
-之後要更新時，到 App 的「設定」分頁按「檢查更新」。App 只有在你按下按鈕時才會連線到 GitHub。
+安裝前先知道：
 
-## 三步驟保存第一筆 Session
+- **安裝檔沒有發行者簽章。** Windows SmartScreen 或 macOS Gatekeeper 可能會顯示提示。先用同一個發行頁面的 `SHA256SUMS.txt` 核對檔案，[核對與放行步驟](docs/user-guide.md#桌面-app-檢查更新)在使用手冊。
+- **紀錄存在這台電腦**，WorkLog.Ai 不會上傳。Codex 或 Claude Code 讀到的內容，可能依它們自己的政策送往遠端模型。
+- **備份與匯出檔沒有加密**，請留意存放位置。
 
-1. **選擇要記錄的專案。** 開啟 App，按「使用預設設定開始」。若找到既有資料庫，也可以選「沿用這份資料」。設定完成後 Dashboard 會自動開啟，之後可以從工作列選單按「開啟 Dashboard」。到「管理 → 專案」按「加入專案」選擇資料夾，再把「要不要記錄」設為「記錄中」。只有你能開啟專案記錄。
-2. **連接 Agent。** 在桌面 App 的「Agent」分頁選 Codex 或 Claude Code，按「預覽變更」，核對要修改的檔案後按「套用變更」，再按右上角的三個點，選「測試連線」。在記錄中的專案開一個新的 Agent 對話。
-3. **保存並確認結果。** 完成一項工作後，告訴 Agent：「請把這次工作存到 WorkLog.Ai，記下測過什麼、還有哪些事沒做。」到 Dashboard 的「歷程」點開新存的 Session。
+### 安裝後設定一次
 
-**應該看到的結果。** Session 列出這次的成果、決策、驗證過的項目和未結項。Agent 用過 Work Intelligence 的工具後，「Agent」分頁的卡片會變成「已連線」。
+1. **開始使用。** 開啟 App，按「使用預設設定開始」。找到既有資料庫時，也可以選「沿用這份資料」。成功後 App 會顯示「已可以開始使用。Dashboard 已開啟。」
+2. **連接 Agent。** 在 App 的「Agent」分頁按「預覽變更」，核對要修改的檔案，再按「套用變更」。接著按右上角的三個點，選「測試連線」。成功後會看到「連線正常」，Agent 卡片是「已設定，待確認」。
+3. **選專案。** 在 Dashboard 按「管理 → 專案」，再按「加入專案」，填專案名稱並選擇資料夾。加入後在「要不要記錄」選「記錄中」，按「開始記錄」。專案旁邊會顯示「記錄中」。Agent 不能替你做這一步。
 
-[設定 Agent 與卡片狀態](docs/agent-setup.md) · [疑難排解](docs/troubleshooting.md)
+<a id="三步驟保存第一筆-session"></a>
+
+## 快速開始
+
+1. **保存第一筆工作。** 在記錄中的專案開一個新的 Agent 對話。做完一件事後說：「請把這次工作存到 WorkLog.Ai，記下測過什麼、還有哪些事沒做。」
+   成功後，Dashboard 的「歷程」會出現這筆工作，App 裡該 Agent 的卡片變成「已連線」。
+2. **開新對話，換一個 Agent 查。** 在同一個專案開新對話，用 Codex 或 Claude Code 都可以。問：「上次為什麼這樣改？還有哪個情境沒驗證？請附上來源」
+   成功後，回答會寫出原因、還沒驗證的情境，以及來源 Session 的標題或 ID。
+3. **核對來源。** 在「歷程」點開那筆工作，對照「決策」和「驗證」。
+   每項決策會標示是「使用者要求」還是「Agent 自主決定」；沒測的情境列在「驗證」下方的「還沒驗的」。
+
+Agent 說專案沒有註冊，或卡片不是「已連線」時，見[設定 Agent](docs/agent-setup.md#卡片狀態)與[疑難排解](docs/troubleshooting.md)。
 
 ## 如何運作
 
