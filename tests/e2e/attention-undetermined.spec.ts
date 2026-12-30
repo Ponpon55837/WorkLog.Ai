@@ -1,6 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { isAttentionItemGroup } from "../../packages/core/dist/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { tt } from "./helpers/i18n.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
@@ -48,12 +49,13 @@ test.beforeAll(async () => {
     const listed = store.getAttention({ projectId: project.id, kind: "knowledge_page", limit: 1 });
     if (listed.outcome !== "attention") throw new Error(listed.outcome);
     const [reminder] = listed.items;
+    if (!reminder || isAttentionItemGroup(reminder)) throw new Error("The page's reminder is not listed.");
     const hidden = store.updateAttentionPreference({
       projectId: project.id,
       kind: "knowledge_page",
-      sourceId: reminder!.sourceId,
-      sourceRevision: reminder!.sourceRevision,
-      expectedRevision: reminder!.preference?.revision ?? 0,
+      sourceId: reminder.sourceId,
+      sourceRevision: reminder.sourceRevision,
+      expectedRevision: reminder.preference?.revision ?? 0,
       action: "hide",
     });
     expect(hidden.outcome).toBe("attention_preference");
