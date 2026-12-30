@@ -132,8 +132,8 @@ export const READ_PATHS_COVERAGE = {
     gap: "the cursor of a page never written, which the base version of this endpoint comparison does not have",
   },
   "listSessionDecisions (pending)": { case: "listSessionDecisions (pending)" },
-  "listSessionDecisions (user decisions, one word)": {
-    gap: "the decision list's origin and text filters, which the base version of this endpoint comparison does not have",
+  "listSessionDecisions (every status, two words)": {
+    gap: "the decision list's text filter, which the base version of this endpoint comparison does not have",
   },
   "listOutstandingItems (pending)": {
     gap: 'the values the baseline passes (;page=1,pageSize=20,projectId=?,status="pending") are not literals in the case "outstanding.list", the fixture decides them',
