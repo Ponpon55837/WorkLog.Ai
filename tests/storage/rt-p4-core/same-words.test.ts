@@ -1,4 +1,5 @@
-// A decision listed anew has a row of its own: whose row stands for the same words says who made it.
+// Who made a decision is part of what its Session says and is shown with a question about it: a person who chose a side
+// has that side's, whichever of two rows of the same words stays.
 import { afterAll, describe, expect, it } from "vitest";
 import { importAnswered } from "./chosen.js";
 import { cleanup, fileOf, first, row, twin, type Pc } from "./world.js";
@@ -51,5 +52,21 @@ describe("who made a decision both list in the same words", () => {
     });
     const chosen = `Use steel. ${side === "file" ? "user_requested" : "agent_autonomous"}`;
     expect(seen).toEqual([`sessions decisions | ${chosen} |  | ${chosen}`]);
+  });
+
+  /** One row on both computers: A corrected who made it, B gave the Session another title. Nothing here is by chance. */
+  it.fails("M: is that of the file where a person was shown both and chose the file's Session", () => {
+    const a = first("A");
+    const b = twin(a, "B");
+    list(a, ["Keep it dry.", "user_requested"]);
+    b.store.updateSessionTitle({ sessionId: String(row(b, "sessions", "title = 'Title 0'").id), title: "Title 1" });
+    const { rows } = importAnswered(a, fileOf(b), "newer-wins", () => "file");
+    expect(rows.flatMap(({ fields }) => fields)).toContainEqual({
+      field: "decisions",
+      local: "Keep it dry.\tuser_requested",
+      file: "Keep it dry.\tagent_autonomous",
+    });
+    expect(row(a, "sessions", "title = 'Title 1'").title).toBe("Title 1");
+    expect(makers(a)).toEqual(["Keep it dry. agent_autonomous"]);
   });
 });

@@ -122,6 +122,16 @@ export const CHOSEN_OPS: Record<string, Op> = {
   },
 };
 
+export const AFTER_SAME_WORDS = "，同一句決策有兩列之後";
+/** Whether a Session lists a decision on two computers in the same words, as a row of its own on each. */
+function listInSameWords(one: Pc, other: Pc): boolean {
+  const listed = "SELECT id, session_id || text AS words, origin FROM session_decisions WHERE retired_at IS NULL";
+  const theirs = rowsOf(other, listed);
+  return rowsOf(one, listed).some(({ id, words, origin }) =>
+    theirs.some((row) => row.words === words && row.id !== id && row.origin !== origin),
+  );
+}
+
 const NOBODY: Answer = () => "undecided";
 
 function started(ops: readonly string[], r: (n: number) => number): Pc {
@@ -178,8 +188,13 @@ export function playChosen(
   const knows = pcs.map((pc) => new Map([...read(pc).keys()].map((key) => [key, new Set(["0"])])));
   const found: Found[] = [];
   const trail: string[] = [];
+  // From here on who made a decision may be anybody's (`same-words.test.ts`), until the product keeps the winner's row.
+  let sameWords = false;
   const say = (kind: string, text: string) =>
-    found.push({ kind, text: `seed ${seed}: ${trail.join(" · ")} ⇒ ${text}` });
+    found.push({
+      kind: sameWords ? `${kind}${AFTER_SAME_WORDS}` : kind,
+      text: `seed ${seed}: ${trail.join(" · ")} ⇒ ${text}`,
+    });
 
   const edit = (step: number, i: number) => {
     const pc = pcs[i]!;
@@ -201,6 +216,7 @@ export function playChosen(
     const [pc, from] = [pcs[i]!, pcs[j]!];
     const [before, file] = [readWhole(pc), readWhole(from)];
     const nameOf = keyed(pc, from);
+    sameWords ||= listInSameWords(pc, from);
     const bundle = fileOf(from);
     const { rows, sides, result, touched } = importAnswered(pc, bundle, strategy, answer);
     const after = readWhole(pc);
@@ -254,6 +270,11 @@ export function playChosen(
       if (side === "local" && was?.says !== now.says) say("選本機卻改了", about);
       if (side === "file" && theirs?.says !== now.says && !refused.has(key)) say("選檔案卻沒收", about);
       if (side === undefined && was && theirs && was.whole !== now.whole && now.whole === theirs.whole) {
+        // Who made a decision is taken decision by decision; those rows are followed themselves.
+        if (key.startsWith("sessions|") && was.says === now.says) {
+          knows[i]!.set(key, union(mine, others) as Set<string>);
+          continue;
+        }
         if (!within(mine, others)) say(withSession ? "跟著所屬工作蓋掉本機" : "蓋掉本機", about);
       }
       if (side === undefined && theirs && now.whole !== theirs.whole && !within(others, mine)) {
@@ -268,6 +289,7 @@ export function playChosen(
         knows[i]!.set(key, new Set([...union(mine, others), `${pc.name}!${trail.length}${label}`]) as Set<string>);
       } else if (now.whole === theirs?.whole) knows[i]!.set(key, union(mine, others) as Set<string>);
       else if (!was) knows[i]!.set(key, new Set(others));
+      if (apart && was?.says === theirs?.says) knows[i]!.set(key, union(mine, others) as Set<string>);
     }
     if (found.length > 0) return chosen;
 
