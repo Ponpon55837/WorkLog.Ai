@@ -14,7 +14,9 @@ const KNOWN = [
   "只列出所屬工作 outstanding_items",
   "重匯才問 outstanding_items",
   "重匯才問 sessions",
-  ...(process.env.RT_STRICT ? [] : [AFTER_SAME_WORDS, "決定者不是選的那邊"]),
+  ...(process.env.RT_STRICT
+    ? []
+    : [AFTER_SAME_WORDS, "決定者不是選的那邊", "沒照選 sessions.decisions", "沒照選 多題 sessions.decisions"]),
 ];
 
 describe("whole projects, each question answered", () => {

@@ -2,7 +2,16 @@
  * Random histories of whole projects with every step a person takes: preview, answer row by row, import, export again.
  * Each copy of a row is followed with the set of edits it knows; an answer is an edit made knowing both copies.
  */
-import type { ImportChoices, ImportDifferenceRow, ProjectDataExport } from "../../../packages/core/src/index.js";
+import type {
+  ImportChoices,
+  ImportDifferenceRow,
+  ProjectDataExport,
+  ProjectDataRow,
+  VersionedTable,
+} from "../../../packages/core/src/index.js";
+import { differingFields } from "../../../packages/storage/src/project-data-difference-fields.js";
+import { hydrateRow } from "../../../packages/storage/src/project-data-spill.js";
+import { listedDecisions, listedTexts } from "../../../packages/storage/src/session-content.js";
 import { choicesOf, previewWithDifferences } from "../../helpers/import-choices.js";
 import { OPS, random, read, type Found } from "./fuzz.js";
 import { union, within } from "./model.js";
@@ -43,9 +52,57 @@ function readWhole(pc: Pc) {
 }
 const said = (pc: Pc) => JSON.stringify([...readWhole(pc)]);
 
+/** The copy of a row in a file, with what the product shows of a Session beside its columns. */
+function copyIn({ tables }: ProjectDataExport, { table, id }: ImportDifferenceRow, ends?: string) {
+  const rows = tables[table] as unknown as ProjectDataRow[];
+  const between = (row: ProjectDataRow) => [row.session_id, row.related_session_id].map(String).sort().join();
+  const found = rows.find((row) => (ends ? between(row) === ends : row.id === id));
+  if (!found) return undefined;
+  const row = hydrateRow(found);
+  if (table === "session_links") return { row: { ...row, ends: `${row.session_id} ${row.related_session_id}` }, ends };
+  if (table !== "sessions") return { row };
+  const texts = listedTexts(row);
+  const makers = listedDecisions(
+    row,
+    tables.session_decisions.filter(({ session_id: of }) => of === id),
+  ).map(({ position, origin }) => `${texts[Number(position)]}\t${String(origin)}`);
+  const drawings = tables.session_diagrams
+    .filter(
+      (each) => each.session_id === id && String(each.idempotency_key).startsWith(`${row.idempotency_key}:diagram:`),
+    )
+    .map((each) => hydrateRow(each))
+    .sort((left, right) => (String(left.idempotency_key) < String(right.idempotency_key) ? -1 : 1))
+    .map((each) => [each.title, each.kind, each.source, Boolean(each.voided_at), each.void_reason].join("\t"));
+  return { row: { ...row, makers: makers.join("\n"), drawings: drawings.join("\n") } };
+}
+
+/** What still differs from the side a person chose, in the words the product shows a difference in. */
+function unheeded(
+  rows: readonly ImportDifferenceRow[],
+  sideOf: (row: ImportDifferenceRow) => Side,
+  copies: Record<"local" | "file" | "now", ProjectDataExport>,
+): string[] {
+  return rows.flatMap((row) => {
+    const side = sideOf(row);
+    if (side === "undecided") return [];
+    const link =
+      row.table === "session_links"
+        ? [...copies.file.tables.session_links, ...copies.local.tables.session_links].find(({ id }) => id === row.id)!
+        : undefined;
+    const ends = link && [link.session_id, link.related_session_id].map(String).sort().join();
+    const [chosen, now] = [copyIn(copies[side], row, ends), copyIn(copies.now, row, ends)];
+    if (!chosen || !now) return [`${row.table} ${side} gone`];
+    return differingFields(row.table as VersionedTable, now.row, chosen.row).map(
+      ({ field, local, file }) =>
+        `${row.table}.${field} ${side}${row.fields.some((each) => each.field === field) ? " shown" : ""}: ${JSON.stringify([local, file])}`,
+    );
+  });
+}
+
 /** Preview, answer, import. A cell whose rows all take one side is answered by its rule at random, as a person may. */
 export function importAnswered(pc: Pc, bundle: ProjectDataExport, strategy: Strategy, answer: Answer) {
   const held = said(pc);
+  const local = fileOf(pc);
   const { preview, rows } = previewWithDifferences(pc.store, { bundle, strategy });
   const touched = said(pc) !== held;
   const sides = new Map(rows.map((row, place) => [`${row.table} ${row.id}`, answer(row, place)]));
@@ -61,7 +118,12 @@ export function importAnswered(pc: Pc, bundle: ProjectDataExport, strategy: Stra
     ...(choices ? { choices } : {}),
   });
   pc.store.updateProject(pc.projectId, { status: "tracked" });
-  return { preview, rows, sides, result, touched };
+  const left = unheeded(rows, ({ table, id }) => sides.get(`${table} ${id}`)!, {
+    local,
+    file: bundle,
+    now: fileOf(pc),
+  });
+  return { preview, rows, sides, result, touched, unheeded: left };
 }
 
 type Op = (typeof OPS)[string];
@@ -218,12 +280,14 @@ export function playChosen(
     const nameOf = keyed(pc, from);
     sameWords ||= listInSameWords(pc, from);
     const bundle = fileOf(from);
-    const { rows, sides, result, touched } = importAnswered(pc, bundle, strategy, answer);
+    const { rows, sides, result, touched, unheeded: left } = importAnswered(pc, bundle, strategy, answer);
     const after = readWhole(pc);
     tally.imports += 1;
     const chosen = new Map(rows.map((row) => [nameOf(row), sides.get(`${row.table} ${row.id}`)!]));
     const told = [...chosen].map(([key, side]) => `${key.replace(/\|.{0,4}.*$/, "")}=${side}`).join(",");
     trail.push(`${from.name}→${pc.name}${strategy === "merge" ? "(只新增)" : ""}${told ? `[${told}]` : ""}`);
+    // Two answers can be about one thing: a decision or an item, and the Session that lists it.
+    for (const each of left) say(`沒照選 ${rows.length > 1 ? "多題 " : ""}${each.split(":")[0]!}`, `⇒ ${each}`);
     if (touched) say("預覽寫入", "預覽改了資料");
     const refused = new Set(result.conflictDetails.map(nameOf));
     const session = (id: string) => `sessions|${id}`;

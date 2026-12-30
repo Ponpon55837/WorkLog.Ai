@@ -70,3 +70,80 @@ describe("who made a decision both list in the same words", () => {
     expect(makers(a)).toEqual(["Keep it dry. agent_autonomous"]);
   });
 });
+
+const decided = (pc: Pc) => row(pc, "session_decisions", "retired_at IS NULL AND text = 'Use steel.'");
+const review = (pc: Pc, reviewStatus: "confirmed" | "rejected") =>
+  void pc.store.reviewSessionDecision({ decisionId: decided(pc).id!, projectRoot: pc.root, reviewStatus } as never);
+
+describe("a decision both list in the same words, reviewed", () => {
+  it.fails.each([
+    { reviewed: "local", side: "file" },
+    { reviewed: "file", side: "local" },
+  ] as const)("M: has the maker that was chosen where the other row was reviewed: $side", ({ reviewed, side }) => {
+    const a = first("A");
+    const b = twin(a, "B");
+    list(a, ["Use steel.", reviewed === "local" ? "agent_autonomous" : "user_requested"]);
+    list(b, ["Use steel.", reviewed === "local" ? "user_requested" : "agent_autonomous"]);
+    review(reviewed === "local" ? a : b, "confirmed");
+    expect(take(a, b, side)).toEqual(["sessions decisions"]);
+    expect(makers(a)).toEqual(["Use steel. user_requested"]);
+  });
+
+  it.fails("M: loses neither of two reviews that say the opposite unasked", () => {
+    const lost = played(() => {
+      const a = first("A");
+      const b = twin(a, "B");
+      for (const pc of [a, b]) list(pc, ["Use steel.", "agent_autonomous"]);
+      review(a, "confirmed");
+      review(b, "rejected");
+      const asked = take(a, b, "local").length > 0;
+      return asked || decided(a).review_status === "confirmed" ? "" : `now ${decided(a).review_status}`;
+    });
+    expect(lost).toEqual([""]);
+  });
+});
+
+describe("an open item both list in the same words", () => {
+  const next = (pc: Pc) => {
+    const result = pc.store.updateSessionWorkSummary({
+      sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
+      idempotencyKey: `items-${(sent += 1)}`,
+      mode: "patch",
+      workSummary: { nextSteps: ["Oil it."] },
+    } as never);
+    if (result.outcome !== "work_summary_updated") throw new Error(JSON.stringify(result));
+  };
+  const open = (pc: Pc) => row(pc, "outstanding_items", "text = 'Oil it.' AND retired_at IS NULL");
+
+  it.fails("M: is not open again unasked where it was completed here", () => {
+    const a = first("A");
+    const b = twin(a, "B");
+    for (const pc of [a, b]) next(pc);
+    a.store.updateOutstandingItemStatus(open(a).id!, "completed");
+    const asked = take(a, b, "local");
+    expect({ asked: asked.length > 0, status: open(a).status }).not.toEqual({ asked: false, status: "pending" });
+  });
+});
+
+describe("the status of an open item that is one row", () => {
+  it.each(["file", "local"] as const)("is the one chosen, with the Session or without: %s", (side) => {
+    for (const both of [false, true]) {
+      const a = first("A");
+      const b = twin(a, "B");
+      const id = row(a, "outstanding_items", "text = 'Measure the valve.'").id!;
+      a.store.updateOutstandingItemStatus(id, "completed");
+      b.store.updateOutstandingItemStatus(id, "not_needed");
+      if (both)
+        for (const pc of [a, b])
+          pc.store.updateSessionTitle({
+            sessionId: String(row(pc, "sessions", "title = 'Title 0'").id),
+            title: pc.name,
+          });
+      expect(take(a, b, side)).toEqual([...(both ? ["sessions title"] : []), "outstanding_items status"]);
+      const chosen = side === "file" ? "not_needed" : "completed";
+      expect(row(a, "outstanding_items", `id = '${id}'`).status).toBe(chosen);
+      expect(take(b, a, side)).toEqual([]);
+      expect(row(b, "outstanding_items", `id = '${id}'`).status).toBe(chosen);
+    }
+  });
+});
