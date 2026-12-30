@@ -86,8 +86,8 @@
 | MemPalace | 可以把事實標為已結束（website/concepts/knowledge-graph.md:13）；自動偵測矛盾還在規劃（website/concepts/contradiction-detection.md:4） | 不需要（README:296） | Claude Code、Codex CLI、Cursor 有自動保存（README:360）；其他可用 MCP |
 | claude-mem | 沒有查到 | 本機使用不需要雲端帳號（README:257）；整理時會用所選的模型（README:398）。使用統計預設開啟，可關閉（README:157） | Claude Code、Codex、Cursor、OpenCode 與另外 11 種（README:138） |
 | ai-memory | 記憶隨時間淡出（README:74），標出可能的矛盾（README:79） | 預設不呼叫模型，不需要金鑰（README:71） | 二十種以上（README:29） |
-| Claude Code | 指示互相矛盾時可能任選其一（「Consistency」）；`/doctor prompt-audit` 可以檢查（「Audit your instruction files」） | 需要能使用 Claude 的帳號或供應商 | Claude Code；也能讀 AGENTS.md（「AGENTS.md」） |
-| Codex | 由模型在整理時處理（codex-rs/memories/write/templates/memories/consolidation.md:334）；引用時要說可能過時（codex-rs/ext/memories/templates/memories/read_path.md:58） | 需要能使用 Codex 的帳號或供應商 | Codex |
+| Claude Code | 指示互相矛盾時可能任選其一（「Consistency」）；`/doctor prompt-audit` 可以檢查（「Audit your instruction files」） | 需要能使用 Claude 的帳號或供應商（官方文件 [Authentication](https://code.claude.com/docs/en/authentication)） | Claude Code；也能讀 AGENTS.md（「AGENTS.md」） |
+| Codex | 由模型在整理時處理（codex-rs/memories/write/templates/memories/consolidation.md:334）；引用時要說可能過時（codex-rs/ext/memories/templates/memories/read_path.md:58） | 需要 ChatGPT 帳號或 API 金鑰（README:70、72） | Codex（README:1） |
 | beads | 可標示被哪一筆取代，舊的會關閉（docs/CLI_REFERENCE.md:2656）；列出久未更新的項目（:2142） | 本身不需要；選用的 AI 比對要金鑰（docs/CLI_REFERENCE.md:2047） | Claude Code、Codex、Cursor 等（README:45） |
 | Storybloq | 經驗可標示取代了哪一筆，並記上次確認日期（src/models/lesson.ts:13、18） | 沒有查到需要帳號；審查功能要用 Codex 等工具的登入（README:64） | Claude Code、Codex（README:40） |
 | Backlog.md | 決策可以標示被哪一筆取代（CLI-INSTRUCTIONS.md:54） | 不需要（README:55） | Claude Code、Codex、Cursor 等（README:198） |
