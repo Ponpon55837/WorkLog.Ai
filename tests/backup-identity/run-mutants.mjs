@@ -52,7 +52,11 @@ const failures = async (version, first, count) => {
     process.execPath,
     [here("histories.mjs"), `${out}/dist-${version}`, String(first), String(count), "--stop-at-first"],
     { encoding: "utf8", maxBuffer: 2 ** 26 },
-  );
+  ).catch((error) => {
+    // A run that found a failure exits 1 after its last line; one that crashed has no such line.
+    if (error.code !== 1 || !/^\{"histories":.*\}\s*$/m.test(error.stdout)) throw error;
+    return error;
+  });
   const [, seed, rule] = /SEED (\d+) (\S+)/.exec(run.stdout) ?? [];
   return { failed: JSON.parse(run.stdout.trim().split("\n").at(-1)).failures > 0, seed, rule };
 };
