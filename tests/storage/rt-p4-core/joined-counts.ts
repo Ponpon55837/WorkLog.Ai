@@ -9,6 +9,8 @@ import {
   type VersionedTable,
 } from "../../../packages/core/src/index.js";
 import { hydrateRow } from "../../../packages/storage/src/project-data-spill.js";
+import type { LinkRow } from "../../../packages/storage/src/session-link-merge.js";
+import { isDecidedLink } from "../../../packages/storage/src/query/validity.js";
 import { CHOSEN_OPS, copyIn, importAnswered, started } from "./chosen.js";
 import { COUNTED_COLUMNS } from "./counted-columns.js";
 import { random } from "./fuzz.js";
@@ -171,6 +173,36 @@ export function heldBack({ before, file, after }: Copies, told: ReadonlySet<stri
   });
 }
 
+/** What a copy says beyond what is compared: its choices, and that somebody decided a link. */
+function beyond(table: VersionedTable, row: ProjectDataRow): string[] {
+  const chosen = Object.entries(COUNTED_COLUMNS[table]).filter(
+    ([column, [verdict]]) => verdict === "choice" && row[column],
+  );
+  const decided = table === "session_links" && isDecidedLink(row as unknown as LinkRow);
+  return [...chosen.map(([column]) => `${column} ${String(row[column])}`), ...(decided ? ["decided"] : [])];
+}
+
+/**
+ * The rows that say all the file's copy does, that nobody is told of, and that do not count what it counts: whoever
+ * changes one next is asked about it for nothing.
+ */
+export function needlesslyApart({ before, file, after }: Copies, told: ReadonlySet<string>, met: Map<string, number>) {
+  // A page goes by its history as well, which is not read here.
+  return VERSIONED_TABLES.filter((table) => table !== "knowledge_pages").flatMap((table) => {
+    const [held, sent] = [copiesOf(before, table), copiesOf(file, table)];
+    return [...copiesOf(after, table)].flatMap(([key, now]) => {
+      const [was, theirs] = [held.get(key), sent.get(key)];
+      if (!was || !theirs || !saysMore(theirs.vv, was.vv) || apart(table, was, theirs).length > 0) return [];
+      const session = `sessions ${String(sessionOf(table, was) ?? key)}`;
+      if (told.has(`${table} ${String(was.id)}`) || told.has(`${table} ${String(theirs.id)}`) || told.has(session))
+        return [];
+      if (!beyond(table, theirs).every((each) => beyond(table, was).includes(each))) return [];
+      met.set(table, (met.get(table) ?? 0) + 1);
+      return saysMore(theirs.vv, now.vv) ? [`${table} says all the file does, and does not count it`] : [];
+    });
+  });
+}
+
 type Op = (typeof CHOSEN_OPS)[string];
 const WORDS = ["Keep it dry.", "Use steel."];
 const MAKERS = ["agent_autonomous", "user_requested"] as const;
@@ -199,7 +231,7 @@ export function playJoined(seed: number, computers: number, steps: number, names
   const pcs = [a, ...["B", "C", "D"].slice(0, computers - 1).map((name) => twin(a, name))];
   const trail: string[] = [];
   const faults = new Map<string, string>();
-  const tally = { imports: 0, grown: 0 };
+  const tally = { imports: 0, grown: 0, alike: new Map<string, number>() };
   // The operations a history has are few, so that they meet.
   const ops = Array.from({ length: 5 }, () => names[r(names.length)]!);
   if (r(2)) ops.push("relist", "relist", "review", "again");
@@ -243,7 +275,11 @@ export function playJoined(seed: number, computers: number, steps: number, names
     const told = new Set([...rows, ...result.conflictDetails].map(({ table, id }) => `${table} ${id}`));
     const wrong = wronglyJoined(copies, (table, key) => answers.get(`${table} ${key}`) ?? "undecided");
     // Only what is new is taken by a merge, and a newer Session is not.
-    for (const fault of [...wrong, ...(strategy === "merge" ? [] : heldBack(copies, told))])
+    for (const fault of [
+      ...wrong,
+      ...needlesslyApart(copies, told, tally.alike),
+      ...(strategy === "merge" ? [] : heldBack(copies, told)),
+    ])
       if (!faults.has(fault)) faults.set(fault, `seed ${seed}, step ${step}: ${trail.join(" · ")}`);
     if (JSON.stringify(before.tables) !== JSON.stringify(after.tables)) tally.grown += 1;
   }

@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { VERSIONED_TABLES, type VersionedTable } from "../../../packages/core/src/index.js";
+import { standingOf, VERSIONED_TABLES, type VersionedTable } from "../../../packages/core/src/index.js";
 import { importAnswered, started } from "./chosen.js";
 import { playJoined, wronglyJoined } from "./joined-counts.js";
 import { cleanup, DIAGRAM, fileOf, twin, type Pc } from "./world.js";
@@ -14,6 +14,8 @@ const steps = Number(process.env.RT_STEPS ?? 20);
 type Edit = (pc: Pc, k: number) => unknown;
 const idIn = (pc: Pc, table: string, where = "1") =>
   (pc.db.prepare(`SELECT id FROM ${table} WHERE ${where} ORDER BY id LIMIT 1`).get() as { id: string }).id;
+const countOf = (pc: Pc, table: string) =>
+  String(pc.db.prepare(`SELECT vv FROM ${table} WHERE id = ?`).get(idIn(pc, table))!.vv);
 /** One change of a row of each table, which says another thing for another `k`. */
 const EDITS: Readonly<Record<VersionedTable, Edit>> = {
   sessions: (pc, k) =>
@@ -78,15 +80,35 @@ describe.each(VERSIONED_TABLES)("a row of %s that says another thing on each com
   });
 });
 
+// Each made the change without the other's, so only the import can tell that the row here says all the file does.
+describe.each(["session_links", "evidence", "outstanding_items"] as const)(
+  "a row of %s both changed alike",
+  (table) => {
+    it.each(["merge", "newer-wins"] as const)("counts both, so its next change is taken unasked, by %s", (strategy) => {
+      const a = started(["link", "candidate"], () => 0);
+      const b = twin(a, "B");
+      for (const pc of [a, b]) EDITS[table](pc, 2);
+      expect(standingOf(countOf(b, table), countOf(a, table))).toBe("diverged");
+      importAnswered(a, fileOf(b), strategy, () => "undecided");
+      expect(standingOf(countOf(b, table), countOf(a, table))).toBe("older");
+      EDITS[table](a, 1);
+      expect(importAnswered(b, fileOf(a), "newer-wins", () => "undecided").rows).toEqual([]);
+      expect(countOf(b, table)).toBe(countOf(a, table));
+    });
+  },
+);
+
 describe("an import adds counts to a row only where it knows what they stand for", () => {
   it.each([2, 3, 4])(
     "over random histories of whole projects on %i computers",
     (computers) => {
       const kinds = new Map<string, { n: number; shortest: string }>();
       let changed = 0;
+      const alike = new Set<string>();
       for (let seed = from; seed < from + seeds; seed += 1) {
         const { faults, tally } = playJoined(seed, computers, steps);
         changed += tally.grown;
+        for (const table of tally.alike.keys()) alike.add(table);
         for (const [fault, trail] of faults) {
           const had = kinds.get(fault);
           const shortest = !had || trail.length < had.shortest.length ? trail : had.shortest;
@@ -97,6 +119,7 @@ describe("an import adds counts to a row only where it knows what they stand for
         console.log([...kinds].map(([kind, { n, shortest }]) => `${kind} ×${n}\n    ${shortest}`).join("\n"));
       expect(changed).toBeGreaterThan(0);
       expect([...kinds]).toEqual([]);
+      expect(alike.size).toBeGreaterThan(0);
     },
     3_000_000,
   );
