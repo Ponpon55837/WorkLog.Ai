@@ -1,27 +1,28 @@
 # 第四階段第三次疊合：登記總表（初稿）
-版本 ff4881a5e1c6e31c2c218e74c870288bcc3f7fa4，基準 036b0724c。core 與匯入選擇、第 15 組尚未併入，併入後 1、2、3、6 節要重量。登記檔都還沒寫。
+版本 7126a8b63465b4b069ccc8dd7d39d40c8010f71c，基準 036b0724c。core 與匯入選擇、第 15 組尚未併入，併入後 1、2、3、6 節要重量。登記檔都還沒寫。
 
 分類：**變好**＝數字下降；**必要**＝換來正確總數或新功能；**放寬**＝上限變大或多一個例外；**待查**＝原因還沒查清，先不要核准。
 
 **請先看這幾項**
 | 項目 | 舊→新 | 分類 |
 |---|---|---|
-| listThreads 第一頁 | 步 25,391→368,410、位元組 59,142→127,461 | 必要（要回真正總數） |
-| report fixed-source／later page | 步 3,769→13,135 | 基準已過期，不是這次造成，原因未查 |
+| listThreads 第一頁 | 步 25,391→135,384（前一稿 368,410）、位元組 59,142→127,461 | 必要（要回真正總數；毫秒見第 10 節） |
+| report fixed-source／later page | 步 3,769→4,040（前一稿 13,135）、執行 12→13 | 必要；13,135 來自 899f2d605，已修，剩下的 271 步是問該頁有沒有接續的工作 |
 | getReport year | 步 954,073→1,101,702（基準已 1,059,268） | 必要 |
 | 頁面清單成本公式 | 每筆等待中的請求 3 步，沒有上限 | 放寬 |
 | read budget: timeline | 兩項例外（growth、aggregated） | 放寬 |
 | 匯入時間上限 | 量到 1,524 毫秒，上限 1,500 | 暫不改，core 併入後改用同輪比例 |
 
 ## 1. packages/storage/bench/work-baseline.json
-量測：ff4881a5e，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。
+量測：7126a8b63，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。
 
 ### 1a 這次改變的案例
 | 案例 | 舊→新 | 原因｜分類 |
 |---|---|---|
 | getContext (large report source request) | 結果摘要換新；位元組 465481→465466（基準已是 465436）；列 2803→2802（基準已過期） | 頁面多帶「等待中的請求」欄位，每次固定 +10～30 位元組；仍低於登記值（第 5 組） — 必要（讀碼） |
-| report Agent context budget | 執行 32→37（基準已是 34）；列 926→936；位元組 304220→305458（基準已是 304252）；步 577980→671281（基準已是 640089）；結果摘要換新 | 報告總數改讀整段期間，跨期清單附真正總數，最新註記另讀（第 8 組、d1f6706dc） — 必要 |
-| report Agent context later page | 結果摘要換新；位元組 97221→97217；執行 12→13（基準已過期）；步 3769→13135（基準已過期） | 這次 −4 位元組，其餘基準已過期 — 變好 |
+| report fixed-source context page | 列 55→56；位元組 97225→97233；步 3769→4040（基準已是 13135）；結果摘要換新；執行 12→13（基準已過期） | 報告來源附接續編號（899f2d605）；只在該頁有接續時才查整份，步 13,135→4,040 — 必要 |
+| report Agent context budget | 執行 32→37（基準已是 34）；列 926→937；位元組 304220→305466（基準已是 304252）；步 577980→662186（基準已是 640089）；結果摘要換新 | 報告總數改讀整段期間，跨期清單附真正總數，最新註記另讀（第 8 組、d1f6706dc） — 必要 |
+| report Agent context later page | 列 55→56；位元組 97221→97225；步 3769→4040（基準已是 13135）；結果摘要換新；執行 12→13（基準已過期） | 報告來源附接續編號（899f2d605）；只在該頁有接續時才查整份，步 13,135→4,040 — 必要 |
 | getAttention (mixed sources) | 執行 62→63；位元組 35860→35900；結果摘要換新 | 更新請求改從請求表找頁面（第 5 組） — 必要（推論） |
 | getReport week | 執行 21→23（基準已是 22）；列 369→377；位元組 76722→77921（基準已是 76786）；步 52362→59237（基準已是 55437）；結果摘要換新 | 報告總數改讀整段期間，跨期清單附真正總數，最新註記另讀（第 8 組、d1f6706dc） — 必要 |
 | getReport (in-progress verification) | 執行 22→24（基準已是 23）；列 207→215；位元組 41185→42351（基準已是 41217）；步 24720→28809（基準已是 26359）；結果摘要換新 | 報告總數改讀整段期間，跨期清單附真正總數，最新註記另讀（第 8 組、d1f6706dc） — 必要 |
@@ -36,7 +37,7 @@
 | getKnowledgePageContext (review-only) | 位元組 36231→36233；步 5001→5300；結果摘要換新 | 更新請求改為逐筆保存，讀頁時查等待中的請求（第 5 組） — 必要 |
 | getKnowledgePageContext (review, cursor near newest) | 位元組 14280→14282；步 2324→2477；結果摘要換新 | 更新請求改為逐筆保存，讀頁時查等待中的請求（第 5 組） — 必要 |
 | recall evaluator (snapshot + MCP recall/context) | 列 8925→8990（基準已是 8946）；位元組 1386513→1389349（基準已是 1387190）；步 3154224→3160200（基準已是 3159798）；結果摘要換新；執行 330→328；寫入 10039→10034；鎖內執行 41→36 | 樣本頁面的請求已先結清，寫入變少（樣本改變，a9e5d905a）；步數 +0.01% — 必要（推論） |
-| listThreads (first page) | 列 458→1150；位元組 59142→127461；步 25391→368410；結果摘要換新；執行 508→292 | 第一頁回真正總數；執行次數反而下降（第 2–4 組） — 必要 |
+| listThreads (first page) | 列 458→1150；位元組 59142→127461；步 25391→135384；結果摘要換新；執行 508→292 | 第一頁回真正總數，改從連結兩端數（步 368,410→135,384）；執行次數反而下降（第 2–4 組） — 必要 |
 | compareBackup (5,000 Sessions) | 列 10202→10214（基準已是 10212）；位元組 504326→504422（基準已是 504406） | 新資料表在兩邊各多算一列（第 5 組，migration 94） — 必要（讀碼） |
 | getFileHistory (3 paths) | 位元組 8889→9025；結果摘要換新 | 每個 Session 附上建立位置（第 11 組） — 必要 |
 | agentReview (500 pending decisions: snapshot, first context page) | 步 318743→326414（基準已是 326418）；鎖內步 259915→271809（基準已是 271812）；結果摘要換新；列 904→1390（基準已過期）；位元組 154339→176820（基準已過期）；執行 582→580（基準已過期）；鎖內執行 557→555（基準已過期） | 這次少 3～29 步，其餘基準已過期 — 變好（這次的部分） |
@@ -47,22 +48,20 @@
 | getKnowledgePageContext (never written, read on) | 位元組 52633→52771；步 11391→12006；結果摘要換新 | 更新請求改為逐筆保存，讀頁時查等待中的請求（第 5 組） — 必要 |
 | daily: Session edits | 步 60884→64442（基準已是 64471）；鎖內步 57563→61125（基準已是 61139）；結果摘要換新；執行 363→376（基準已過期）；列 261→270（基準已過期）；位元組 36686→36814（基準已過期）；鎖內執行 268→279（基準已過期）；寫入 302→298（基準已過期） | 這次少 3～29 步，其餘基準已過期 — 變好（這次的部分） |
 | daily: Knowledge kept | 步 35686→38088（基準已是 38071）；鎖內步 30615→33015（基準已是 32996）；執行 470→484（基準已過期）；列 519→529（基準已過期）；寫入 165→174（基準已過期）；鎖內執行 323→336（基準已過期）；位元組 43886→43566（基準已過期） | 同上，直接記錄也確認來源（第 13 組）；步數 +0.05% — 必要（推論） |
-| daily: Knowledge candidates | 執行 153→160（基準已是 159）；列 164→169（基準已是 168）；位元組 21822→21926（基準已是 21918）；鎖內執行 98→100（基準已是 99） | 寫入前確認來源 Session 沒作廢（第 13 組） — 必要（推論） |
 | daily: Agent review | 執行 264→271（基準已是 269）；鎖內執行 160→165（基準已是 163）；列 256→255（基準已是 253）；位元組 21859→21627（基準已是 21583） | 接受 Knowledge 前確認來源沒作廢（第 13 組）；位元組比登記少 — 必要（推論） |
 | daily: Knowledge page saved | 執行 846→862（基準已是 855）；列 1202→1215（基準已是 1211）；位元組 91561→92028（基準已是 91633）；步 59110→60899；寫入 233→239；鎖內執行 607→618（基準已是 612）；鎖內步 50826→52624；結果摘要換新 | 存檔逐筆結清請求，版本順序多查一次最大時間（第 5、14 組） — 必要 |
 | daily: context of more Knowledge pages than it shows | 位元組 30819→30859；步 3196→3319 | 更新請求改為逐筆保存，讀頁時查等待中的請求（第 5 組） — 必要 |
-| daily: report written | 執行 180→182（基準已是 184）；列 261→268（基準已是 263）；位元組 49783→50737（基準已是 49875）；步 19484→22277（基準已是 21250）；鎖內執行 100→104（基準已是 103）；鎖內步 17304→20258（基準已是 19070）；結果摘要換新 | 報告總數改讀整段期間，跨期清單附真正總數，最新註記另讀（第 8 組、d1f6706dc） — 必要 |
+| daily: report written | 執行 180→182（基準已是 184）；列 261→269（基準已是 263）；位元組 49783→50745（基準已是 49875）；步 19484→22417（基準已是 21250）；鎖內執行 100→104（基準已是 103）；鎖內步 17304→20398（基準已是 19070）；結果摘要換新 | 報告總數改讀整段期間，跨期清單附真正總數，最新註記另讀（第 8 組、d1f6706dc） — 必要 |
 | daily: Session continued and read by an Agent | 執行 256→269（基準已是 266）；列 215→228（基準已是 225）；位元組 25841→26626（基準已是 26518）；步 19318→19791；鎖內步 14564→14964（基準已是 14968）；鎖內執行 125→130（基準已過期） | 每個 Session 附上建立位置（第 11 組） — 必要；延續工作另查一次連結 |
 | daily: what a period did to Knowledge | 執行 121→123（基準已是 125）；位元組 25057→26680（基準已是 25175）；步 19359→21928（基準已是 21618）；列 216→214（基準已是 218）；鎖內執行 73→76（基準已過期） | 報告總數改讀整段期間，跨期清單附真正總數，最新註記另讀（第 8 組、d1f6706dc） — 必要 |
 | getReportPage year | 無→執行 22、列 768、位元組 443761、步 1116702 | 新案例：報告頁（第 8 組） — 必要 |
-| getReportList year (each list's first page) | 無→執行 394、列 3041、位元組 1729002、步 744884 | 新案例：各清單第一頁合計 — 必要 |
-| getReportList year (evidence of a rare text) | 無→執行 575、列 8058、位元組 2899573、步 501614 | 新案例：找罕見字要讀完整段期間 — 必要 |
+| getReportList year (each list's first page) | 無→執行 352、列 2957、位元組 1725789、步 743939 | 新案例：各清單第一頁合計 — 必要 |
+| getReportList year (evidence of a rare text) | 無→執行 501、列 7910、位元組 2893912、步 499949 | 新案例：找罕見字要讀完整段期間 — 必要 |
 | (fixture) 樣本指紋 | 2b4700af…→3e3a128f… | 兩個 migration 加上樣本頁面的請求已結清 — 必要 |
 
 ### 1b 基準就已過期（036b0724c 量到的數字相同，不是這次造成）
 | 案例 | 舊→新 |
 |---|---|
-| report fixed-source context page | 執行 12→13；步 3769→13135；結果摘要換新 |
 | getContext | 列 1202→1201；位元組 112168→112123；結果摘要換新 |
 | getContext (paths, appliesTo-matched Knowledge) | 列 11274→11273；位元組 1529895→1529850；結果摘要換新 |
 | getContext (task only, no inference) | 列 9004→9003；位元組 1215522→1215477；結果摘要換新 |
@@ -81,6 +80,7 @@
 | scanAppliesToBreadth (write-time, newest 200 of 5,000 Sessions) | 列 202→201；位元組 412223→410152 |
 | finalizeSession (changed files, no Knowledge waiting) | 執行 132→134；列 865→867；位元組 124527→124543；鎖內執行 110→111；結果摘要換新 |
 | daily: evidence and diagrams | 執行 90→92；列 64→66；位元組 11965→11981；鎖內執行 58→59 |
+| daily: Knowledge candidates | 執行 153→159；列 164→168；位元組 21822→21918；鎖內執行 98→99 |
 | daily: next steps and their cleanup | 執行 187→191；列 166→170；位元組 37256→37288；鎖內執行 109→111；結果摘要換新 |
 | daily: metadata backfill | 執行 147→151；列 159→163；位元組 58467→58499；鎖內執行 94→97 |
 | daily: reminder hidden and shown again | 執行 101→103；列 98→100；位元組 8398→8414；鎖內執行 52→53；結果摘要換新 |
@@ -125,7 +125,7 @@
 | M | sqlite_autoindex_knowledge_waiting_1 | 77824→81920 | +5.3% |
 
 ## 3. packages/storage/bench/call-sites/（measured.json、ledger.json、maintenance.json）
-共 141 條：93 條查詢要登記（基準已有 30 條），48 條舊項要移除（基準已有 4 條）。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。
+共 144 條：95 條查詢要登記（基準已有 30 條），49 條舊項要移除（基準已有 4 條）。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。
 
 **要登記**（* 為基準已有）
 - apps/server/src/database-inspection.ts：*countForeignKeyViolations:ef61e4dcf0
@@ -147,7 +147,8 @@
 - outstanding-item-service.ts：OutstandingItemService.transitionPendingInTransaction:1253bfdf36
 - project-repository.ts：ProjectRepository.rootPaths:b96005ad47
 - projector/knowledge-page-state.ts：derivePage:0e6ea039d9
-- query/link-candidates.ts：readContinuationsOf:763e659099、*readReportWorkEdges:3596dad5de
+- query/link-candidates.ts：readContinuationsOf:763e659099、anyContinuation:c0e4582b02、*readReportWorkEdges:3596dad5de
+- query/session-order.ts：projectIdsOf:9aaffccd5d
 - query/spanning-sessions.ts：countSpanning:d092300632
 - query/thread-reads.ts：readThreadSessions:2b425dfb06
 - query/thread-starts.ts：readThreadStarts:1f4dd51a9a、hasFewLinks:83c4f877fe、linkedSessionsByCompleted:d61331d294、linkedSessionsByCompleted:fce196812a、linkedSessionsByCompleted:2c59fa569e、linkedSessions:bb43daf893
@@ -173,19 +174,19 @@
 - outstanding-cleanup-service.ts：OutstandingCleanupService.completedAfterRequest:5953bd6f5c
 - projector/knowledge-page-state.ts：derivePage:f76c19bcc2
 - query/link-candidates.ts：readContinuations:ee9b34a4ef
+- query/session-order.ts：testedInOrder.projectIds:9aaffccd5d
 - query/thread-reads.ts：readThreadSessions:92fe794420
 - void-impact.ts：citingReports:c849472d62
 - attention-sources.ts：AttentionSources.pageParts:6f83b5dee0
 - knowledge-page-list.ts：KnowledgePageList.requested:45716d8464
 
 ## 4. packages/storage/bench/call-sites/repeats.json
-| 入口 | 查詢 | 舊→新 | 原因 — 分類 |
+前一稿的三條都已修掉，不必登記，也不必調高 `most`：
+| 入口 | 查詢 | 前一稿 | 現在 |
 |---|---|---|---|
-| decideKnowledgeCandidate | knowledge-candidates.ts#liveSourceIds:e2c811d592 | 0→1 | 接受候選時與寫入 Knowledge 時各確認一次來源沒作廢 — 放寬（可省一次主鍵查找） |
-| getReportList | query/session-order.ts#testedInOrder.projectIds:9aaffccd5d | 0→37 | 找罕見字要分 38 批讀，每批重讀專案清單 — 放寬（可省，量小） |
-| getReportList | session-repository.ts#SessionRepository.readProjectNames:d31cf10a53 | 0→36 | 同上，每批重讀專案名稱 — 放寬（可省，量小） |
-
-`most` 19→至少 93。先前列過的 pathContexts、finalizeSession 等 11 項不必登記：那是觀察程式認不得繼承方法，已在 ff4881a5e 修好。
+| decideKnowledgeCandidate（Agent 審查的接受同樣修了） | 來源沒作廢 | 問兩次 | 一次 |
+| getReportList | 專案清單 | 38 次 | 一次 |
+| getReportList | 專案名稱 | 37 次 | 一次 |
 
 ## 5. packages/storage/bench/scale-answer-costs.json（公式，已提交，仍請核准）
 | 案例／查詢 | 舊→新 | 原因 — 分類 |
@@ -214,6 +215,7 @@
 | 檔名 | 舊→新 | 原因 — 分類 |
 |---|---|---|
 | tests/storage/fixtures/query-contract-allowlist.json | 新增 query/thread-starts.ts 的 LIMIT 2 | 只判斷是否至少有兩個相連 Session，不是給人看的清單 — 放寬 |
+| 同上（**還沒寫，測試目前是紅的**） | 新增 knowledge-page-requests.ts 的 REQUESTS_SHOWN（10） | 一次讀頁最多給 10 筆等待中的請求，存檔也只結清給過的；另附真正總數，其餘下次再給 — 放寬 |
 | 同上 | report-service.ts 的 REPORT_PENDING_DECISION_LIMIT 移除 | 移到下一列的分類 — 變好 |
 | tests/storage/fixtures/not-read-window-constants.json | 新增 REPORT_SPANNING_LIMIT、REPORT_PENDING_DECISION_LIMIT（display-cap-with-count） | 顯示上限，附真正總數 — 放寬 |
 | tests/scripts/interface-language.test.ts | 新檢查，列 42 檔待翻譯；project-data-transfer.ts 由 34 降為 33 | 沒有雙語的文字只能變少 — 必要 |
@@ -228,4 +230,21 @@
 | importProjectData（全部已存在） | 1,500 毫秒 | GitHub 1,524 | core 併入後改成工作量加同輪比例 |
 
 ## 9. MCP 啟動載入
-上限 4,450,000 位元組不變；4,496,157→4,305,178，餘 144,822 — 變好。
+上限 4,450,000 位元組不變；4,496,157→4,306,905，餘 143,095 — 變好。
+
+## 10. listThreads 第一頁的毫秒（不是登記值，供第 1 節參考）
+同一份合成資料各跑 20 次，資料每次都先變動一次，所以總數不能沿用；格內是中位數／p90。基準不給總數，標「空」的格子回的是空的第一頁：讀取額度用完就停。「同資料再讀」是總數可沿用時。
+| 資料 | 範圍 | 基準 | 前一稿 | 現在 | 現在，同資料再讀 |
+|---|---|---|---|---|---|
+| S 5,000，工作量檢查的連結 | 一個專案 | 5.52／8.08 | 11.37／13.14 | 10.34／17.42 | 4.77／5.42 |
+| S 5,000，工作量檢查的連結 | 全部專案 | 17.48／22.59 | 9.89／17.39 | 9.75／10.51 | 4.95／5.22 |
+| S 5,000 | 一個專案 | 12.15／16.51 | 8.73／10.94 | 6.42／7.27 | 3.75／4.08 |
+| S 5,000 | 全部專案 | 23.52／29.75（空） | 7.61／10.01 | 7.06／7.65 | 4.24／4.58 |
+| M 20,000 | 一個專案 | 20.35／29.16（空） | 20.55／21.63 | 11.66／13.14 | 5.47／6.11 |
+| M 20,000 | 全部專案 | 32.84／40.16（空） | 12.70／16.49 | 15.18／17.04 | 7.49／8.01 |
+| L 100,000 | 一個專案 | 21.17／25.35（空） | 96.56／119.74 | 40.34／41.36 | 15.52／17.98 |
+| L 100,000 | 全部專案 | 56.95／69.81（空） | 64.50／68.72 | 63.31／65.78 | 33.83／36.34 |
+| L 100,000，每三筆一串 | 一個專案 | 4.22／5.28 | 96.76／102.95 | 97.78／102.76 | 5.30／5.88 |
+| L 100,000，每三筆一串 | 全部專案 | 7.99／13.72 | 90.32／93.58 | 92.79／95.31 | 9.60／12.28 |
+
+只讀索引：原本就只讀索引，走完 10 萬筆只要 5.6 毫秒，貴的是逐筆查連結。所以改成連結在 8,192 條以內時從連結的兩端出發，超過才走全部 Session，與清單本身同一個判斷。
