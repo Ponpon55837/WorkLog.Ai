@@ -1,10 +1,12 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Route } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
 
 const FRAMES = 10;
 /** How many rows share a day: a row that starts one also holds its heading, the others are as high as estimated. */
 const SIZES: Record<string, number> = { "as estimated": Infinity, higher: 1, mixed: 3 };
-const COUNTS = [1, 100, 2_000];
+/** The last is as long as a list gets. */
+const COUNTS = [1, 100, 500];
+const LONGEST = "/sessions?rows=500";
 
 type Sight = { row: string; offset: number; total: number };
 
@@ -32,25 +34,47 @@ function range(count: number, first = 0): number[] {
   return Array.from({ length: count }, (_, index) => first + index);
 }
 
-/** Opens the Session list with the given ids; `read` answers the next readings with others. */
+/** Answers one page of the Session list as if it held `items`. */
+async function answerPage(route: Route, items: readonly ReturnType<typeof session>[]): Promise<void> {
+  const asked = new URL(route.request().url()).searchParams;
+  const page = Number(asked.get("page"));
+  const pageSize = Number(asked.get("pageSize"));
+  const response = await route.fetch();
+  const body = (await response.json()) as { pageInfo: object };
+  const from = (page - 1) * pageSize;
+  const totalPages = Math.max(1, Math.ceil(items.length / pageSize));
+  const pageInfo = { ...body.pageInfo, page, pageSize, total: items.length, totalPages };
+  await route.fulfill({ json: { ...body, items: items.slice(from, from + pageSize), pageInfo } });
+}
+
+/** Opens the Session list at its longest with the given ids; `read` answers the next readings with others. */
 async function openList(page: Page, ids: readonly number[], size: string) {
   let current = ids;
   const perDay = SIZES[size]!;
   // Left unanswered, so the only refresh is the one a test asks for.
   await page.route("**/api/events", () => undefined);
   await page.route(/\/api\/sessions\?/, async (route) => {
-    const response = await route.fetch();
-    const items = current.map((id) => session(id, Math.floor(Math.abs(id) / perDay)));
-    await route.fulfill({ json: { ...(await response.json()), items } });
+    await answerPage(
+      route,
+      current.map((id) => session(id, Math.floor(Math.abs(id) / perDay))),
+    );
   });
-  await page.goto("/sessions");
+  await page.goto(LONGEST);
   const list = page.getByRole("list", { name: tt("sessions.workHistoryList") });
-  await expect(list.getByRole("listitem").first()).toBeVisible();
+  await expect(list.locator(`[aria-setsize="${ids.length}"]`).first()).toBeVisible();
   return {
     list,
     read: async (next: readonly number[]) => {
       current = next;
-      const answered = page.waitForResponse(/\/api\/sessions\?/);
+      const pages = range(Math.ceil(next.length / 100), 1);
+      const answered = Promise.all(
+        pages.map((at) =>
+          page.waitForResponse((answer) => {
+            const { pathname, searchParams } = new URL(answer.url());
+            return pathname === "/api/sessions" && searchParams.get("page") === String(at);
+          }),
+        ),
+      );
       await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
       await answered;
     },
@@ -265,15 +289,14 @@ async function openSessions(page: Page) {
   const answered = new Promise<void>((resolve) => (answer = resolve));
   await page.route("**/api/events", () => undefined);
   await page.route(/\/api\/sessions\?/, async (route) => {
-    const response = await route.fetch();
     const filtered = new URL(route.request().url()).searchParams.has("q");
     if (filtered) await answered;
     const items = range(60)
       .filter((id) => !filtered || id % 2 === 1)
       .map((id) => session(id));
-    await route.fulfill({ json: { ...(await response.json()), items } });
+    await answerPage(route, items);
   });
-  await page.goto("/sessions");
+  await page.goto(LONGEST);
   const list = page.getByRole("list", { name: tt("sessions.workHistoryList") });
   await expect(list.locator('[aria-setsize="60"]').first()).toBeVisible();
   await list.evaluate((element) => (element.scrollTop = 800));

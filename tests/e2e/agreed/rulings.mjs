@@ -76,20 +76,26 @@ export const RULINGS = [
     },
   },
   {
-    name: "paging",
+    name: "load-more",
     by: "裁定",
-    reason: "分頁與每頁筆數：清單是一頁一頁讀的，要說得出這一頁是哪幾筆。",
+    reason: "清單不翻頁：先列 50 筆，按「載入更多」再加；清單下方寫已顯示幾筆，歷程的總數寫在標題旁。",
     screens: ["log", "know"],
     after({ screen }) {
       const total = document.querySelectorAll(".list-body .row").length;
-      const perPage = { log: 20, know: 10 }[screen];
-      const size = `<label class="pick" style="flex:none;width:96px"><select style="min-height:28px"><option>每頁 ${perPage} 筆</option></select>${icon("down")}</label>`;
+      const quiet = "color:var(--fg-muted);font-size:13px;font-weight:400";
       document
         .querySelector(".list-body")
         .insertAdjacentHTML(
           "afterend",
-          `<div style="display:flex;align-items:center;justify-content:space-between;padding:8px 16px;color:var(--fg-muted);font-size:13px">${size}<span>1 到 ${total}，共 ${total} 筆</span></div>`,
+          `<div style="display:flex;align-items:center;padding:16px;${quiet}"><span>已顯示 ${total} 筆，共 ${total} 筆</span></div>`,
         );
+      if (screen === "log")
+        document
+          .querySelector(".list-head h1")
+          .insertAdjacentHTML(
+            "afterend",
+            `<span style="margin-left:4px;margin-right:auto;${quiet}">共 ${total} 筆</span>`,
+          );
     },
   },
   {

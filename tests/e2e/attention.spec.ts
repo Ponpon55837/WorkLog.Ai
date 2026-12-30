@@ -227,9 +227,9 @@ test("a longer list that could not read a kind is said so, beside how much of th
   await page.goto(`/dashboard?attentionProject=${fixture.projectId}&attentionKind=decision`);
   const box = page.getByTestId("attention-box");
   await box.getByTestId("attention-more").click();
-  await expect(box.getByRole("status")).toContainText(
-    tt("attention.sourceFailed", { source: tt("attention.kinds.decision") }),
-  );
+  // The foot's count is a status too, so the notice is found by its own words.
+  const notice = tt("attention.sourceFailed", { source: tt("attention.kinds.decision") });
+  await expect(box.getByRole("status").filter({ hasText: notice })).toBeVisible();
   await expect(box.getByTestId("attention-shown")).toHaveText(tt("attention.shownOf", { shown: 1, count: 3 }));
 });
 
