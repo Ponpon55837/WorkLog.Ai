@@ -1102,7 +1102,10 @@
     "leftOn": "{date}留下",
     "notNeededShort": "不再需要",
     "notDone": "還沒做",
-    "selectItems": "批次選取"
+    "selectItems": "批次選取",
+    "searchItems": "搜尋未結項",
+    "searchItemsPlaceholder": "搜尋未結項或工作標題",
+    "noItemsMatchSearch": "沒有符合搜尋的未結項"
   },
   "palette": {
     "language": "介面語言：{language}",

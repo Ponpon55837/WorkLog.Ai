@@ -96,6 +96,8 @@ const {
   from: outstandingFrom,
   to: outstandingTo,
   closedFilter: outstandingClosedFilter,
+  searchTerm: outstandingSearch,
+  appliedSearchTerm: outstandingSearched,
   listId: outstandingListId,
   foot: outstandingFoot,
   pendingTotal: pendingOutstandingTotal,
@@ -107,6 +109,7 @@ const {
   reload: reloadOutstandingItems,
   loadMore: loadMoreOutstandingItems,
   setListActive: setOutstandingItemsListActive,
+  applySearch: applyOutstandingSearch,
 } = outstandingItemsStore;
 
 useRouteQuery("q", searchTerm, stringQuery());
@@ -141,8 +144,15 @@ useRouteQuery(
   outstandingClosedFilter,
   enumQuery<OutstandingClosedFilter>(["all", "hide_source_session"], "all"),
 );
+useRouteQuery("itemQ", outstandingSearch, stringQuery());
 useRouteQuery("itemRows", outstandingRows, rowsQuery());
 
+const { reloadNow: searchOutstandingNow } = useListReload({
+  load: applyOutstandingSearch,
+  rows: outstandingRows,
+  filters: [outstandingProjectId, outstandingStatus, outstandingFrom, outstandingTo, outstandingClosedFilter],
+  search: outstandingSearch,
+});
 const { reloadNow } = useListReload({
   load: loadSessions,
   rows: sessionRows,
@@ -184,6 +194,7 @@ const verificationItems = computed(() => [
         ? sessionVerificationVisual({ verification: { status: "passed", gaps: [value] } }).label
         : verificationStatus[value].label,
   })),
+  { value: OPEN_NEXT_STEP, label: t("sessions.openNextStep") },
 ]);
 const moreShown = computed(
   () =>
@@ -194,7 +205,6 @@ const moreShown = computed(
 const selectedDay = computed(() => (dateFrom.value && dateFrom.value === dateTo.value ? dateFrom.value : ""));
 const dateRange = computed({
   get: () => ({ from: dateFrom.value, to: dateTo.value }),
-  { value: OPEN_NEXT_STEP, label: t("sessions.openNextStep") },
   set: (range) => {
     dateFrom.value = range.from;
     dateTo.value = range.to;
@@ -469,6 +479,8 @@ onBeforeUnmount(() => {
     v-model:from="outstandingFrom"
     v-model:to="outstandingTo"
     v-model:closed-filter="outstandingClosedFilter"
+    v-model:search="outstandingSearch"
+    :searched="outstandingSearched"
     :items="outstandingItems"
     :list-id="outstandingListId"
     :foot="outstandingFoot"
@@ -476,6 +488,7 @@ onBeforeUnmount(() => {
     :loaded="outstandingLoaded"
     :error="outstandingError"
     @retry="reloadOutstandingItems"
+    @search-now="searchOutstandingNow"
     @more="loadMoreOutstandingItems"
     @open-session="openSessionDetail"
     @show-sessions="tab = 'sessions'"

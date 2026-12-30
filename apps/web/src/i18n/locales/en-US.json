@@ -1102,7 +1102,10 @@
     "leftOn": "Left {date}",
     "notNeededShort": "Not needed",
     "notDone": "Not done yet",
-    "selectItems": "Select items"
+    "selectItems": "Select items",
+    "searchItems": "Search open items",
+    "searchItemsPlaceholder": "Search open items or work titles",
+    "noItemsMatchSearch": "No open items match the search"
   },
   "palette": {
     "language": "Language: {language}",

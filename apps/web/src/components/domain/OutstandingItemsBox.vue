@@ -2,7 +2,7 @@
 import UiSelect from "../ui/UiSelect.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
-import { PhClockCounterClockwise, PhListChecks, PhSquare } from "@phosphor-icons/vue";
+import { PhClockCounterClockwise, PhListChecks, PhMagnifyingGlass, PhSquare } from "@phosphor-icons/vue";
 import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
 import PageHeader from "../layout/PageHeader.vue";
@@ -21,6 +21,7 @@ import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiSelectionBar from "../ui/UiSelectionBar.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
+import UiTextInput from "../ui/UiTextInput.vue";
 import VirtualList from "../VirtualList.vue";
 import type { FilterChip } from "../ui/types";
 import { watchKeyHints } from "../../composables/useShellKeys";
@@ -45,16 +46,19 @@ const props = defineProps<{
   /** Names the list and what narrows it: another one starts at its top, and with its first item in the reader. */
   listId: string;
   foot: ListFoot;
+  /** What the listed items were searched for; the box may hold more, still being typed. */
+  searched: string;
   loading: boolean;
   loaded: boolean;
   error: string;
 }>();
-const emit = defineEmits<{ retry: []; more: []; openSession: [sessionId: string]; showSessions: [] }>();
+const emit = defineEmits<{ retry: []; more: []; searchNow: []; openSession: [sessionId: string]; showSessions: [] }>();
 const projectId = defineModel<string>("projectId", { required: true });
 const status = defineModel<OutstandingItemStatus>("status", { required: true });
 const from = defineModel<string>("from", { required: true });
 const to = defineModel<string>("to", { required: true });
 const closedFilter = defineModel<OutstandingClosedFilter>("closedFilter", { required: true });
+const search = defineModel<string>("search", { required: true });
 
 const outstandingItemsStore = useOutstandingItemsStore();
 const { showToast } = useToast();
@@ -127,12 +131,15 @@ const closedFilterOptions = computed(() => [
   { value: "hide_source_session", label: t("outstanding.closedFilterHideSource") },
 ]);
 const emptyTitle = computed(() =>
-  status.value === "pending"
-    ? t("outstanding.noPendingOpenItems")
-    : t("outstanding.noItemsRightNow", { value: outstandingItemStatusLabels[status.value] }),
+  props.searched
+    ? t("outstanding.noItemsMatchSearch")
+    : status.value === "pending"
+      ? t("outstanding.noPendingOpenItems")
+      : t("outstanding.noItemsRightNow", { value: outstandingItemStatusLabels[status.value] }),
 );
 const hasFilters = computed(
   () =>
+    search.value !== "" ||
     projectId.value !== "" ||
     status.value !== "pending" ||
     closedFilter.value !== "all" ||
@@ -167,6 +174,7 @@ function clearFilters(): void {
   from.value = "";
   to.value = "";
   closedFilter.value = "all";
+  search.value = "";
 }
 
 function resetSelectionScope(): void {
@@ -399,7 +407,7 @@ onBeforeUnmount(() => {
     <template #head>
       <PageHeader one-line>
         <!-- The line is there from the start, so the count does not push the page down as it arrives. -->
-        <template #description>{{ loaded && !error ? listTotalText(foot) : "\u00a0" }}</template>
+        <template #description>{{ loaded && !error ? listTotalText(foot, searched) : "\u00a0" }}</template>
         <template #actions><ProjectFilterSelect v-model="projectId" scope="all" /></template>
       </PageHeader>
       <slot name="tabs" />
@@ -429,6 +437,16 @@ onBeforeUnmount(() => {
           @click="togglePicking"
         />
         <OutstandingCleanupPanel @open-session="emit('openSession', $event)" />
+        <form class="outstanding-items__search" role="search" @submit.prevent="emit('searchNow')">
+          <UiTextInput
+            v-model="search"
+            class="outstanding-items__search-input"
+            type="search"
+            :icon="PhMagnifyingGlass"
+            :label="t('outstanding.searchItems')"
+            :placeholder="t('outstanding.searchItemsPlaceholder')"
+          />
+        </form>
       </div>
       <UiFilterChips :chips="filterChips" clearable @remove="removeFilter" @clear="clearFilters" />
 
@@ -585,6 +603,15 @@ onBeforeUnmount(() => {
 /* The status menu takes the line, the date and list buttons stand at its end. */
 .outstanding-items__filters > .ui-select {
   flex: 1 1 0;
+}
+
+.outstanding-items__search {
+  display: flex;
+  flex-basis: 100%;
+}
+
+.outstanding-items__search-input {
+  flex: 1;
 }
 
 section {
