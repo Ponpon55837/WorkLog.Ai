@@ -12,7 +12,6 @@ import type {
 } from "@work-intelligence/core";
 import { REPORT_SOURCES_PAGE_LIMIT } from "@work-intelligence/schema";
 import {
-  combineCompleteness,
   KEYSET_CURSOR_SHAPES,
   type Completeness,
   type PolicyStatus,
@@ -20,12 +19,8 @@ import {
   type CalendarRange,
   type ClosedCalendarRange,
 } from "@work-intelligence/core";
-import {
-  listSearchOverBoundWarning,
-  SESSION_SEARCH_ROW_BYTES,
-  runListSearchScan,
-  widestOverBoundWarning,
-} from "./list-search-scan.js";
+import { SESSION_SEARCH_ROW_BYTES, runListSearchScan, widestOverBoundWarning } from "./list-search-scan.js";
+import { searchedPageFields, type SearchCount } from "./list-search-page.js";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
 import { parseJson } from "./session-record-codecs.js";
@@ -70,7 +65,6 @@ import {
   type SessionKeys,
   type SessionOrderRequest,
 } from "./query/session-order.js";
-import { windowHit } from "./query/scan-window.js";
 import type { SpanningRead } from "./query/spanning-sessions.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
@@ -325,9 +319,11 @@ function zoneEcho(options: SessionListOptions): { timeZone?: string } {
 type ListedSessionRow = SessionRow & SessionKeyRow;
 
 /** The window of a text search's per-record size cap, which a page by cursor names when it skipped a record. */
-const SESSION_SEARCH_ROW_BYTES_ID = "sessions.searchRowBytes";
-/** The ranked search reads its own index, which holds these records whole. */
-const SKIPPED_SESSIONS_NEXT = " Search the same words with work_search, which reads them.";
+const SESSION_SEARCH_CAP = {
+  window: "sessions.searchRowBytes",
+  // The ranked search reads its own index, which holds these records whole.
+  next: " Search the same words with work_search, which reads them.",
+} as const;
 
 /** The filters a list by cursor states as its keyset range (`KeysetQuery.range`), not in its filter. */
 const KEYSET_RANGE_FILTERS = ["completedIn"] as const;
@@ -445,6 +441,8 @@ export class SessionRepository {
       examine?: number;
       /** `capped`: the Agent's list leaves out a Session over the size cap and says so. */
       searched?: SearchedText;
+      /** The first page carries the exact total. */
+      counted?: boolean;
       /**
        * The Agent's answer budget: the page is the longest prefix that fits it (`takePage`). `weigh` takes the Session as
        * the list statement read it, without its project's name, and `projectName` to ask for the name: a weight that
@@ -497,9 +495,9 @@ export class SessionRepository {
         budget.frame({
           warnings: [
             ...warnings,
-            ...(terms.length > 0 ? [widestOverBoundWarning(SESSION_SEARCH_ROW_BYTES, SKIPPED_SESSIONS_NEXT)] : []),
+            ...(terms.length > 0 ? [widestOverBoundWarning(SESSION_SEARCH_ROW_BYTES, SESSION_SEARCH_CAP.next)] : []),
           ],
-          windows: terms.length > 0 ? [SESSION_SEARCH_ROW_BYTES_ID] : [],
+          windows: terms.length > 0 ? [SESSION_SEARCH_CAP.window] : [],
         }),
       weigh: (row: ListedSessionRow) => budget.weigh(toUnnamed(row), () => nameOf(row)),
       ...(budget.exact ? { exact: (rows: readonly ListedSessionRow[]) => budget.exact!(toRecords(rows)) } : {}),
@@ -538,20 +536,12 @@ export class SessionRepository {
         ? runListSearchScan(this.db, 1, read, SESSION_SEARCH_ROW_BYTES)
         : { value: read(), scan: undefined };
     if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
-    const truncated = scan ? listSearchOverBoundWarning(scan, SKIPPED_SESSIONS_NEXT) : undefined;
-    const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
+    const count = request.counted ? () => this.count(options, request.searched) : undefined;
+    const said = searchedPageFields({ cursor: request.cursor, page, scan, count, warnings }, SESSION_SEARCH_CAP);
     return {
       outcome: "sessions",
       items: toRecords(page.items),
-      // A record skipped by the text search's row cap is a match the page cannot show; the cursor still continues.
-      completeness:
-        scan && scan.overBound > 0
-          ? combineCompleteness(page.completeness, [
-              windowHit(SESSION_SEARCH_ROW_BYTES_ID, scan.overBound, scan.maxRowBytes, "work_budget"),
-            ])
-          : page.completeness,
-      ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
-      ...(scan && scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
+      ...said,
       ...zoneEcho(options),
     };
   }
@@ -651,13 +641,14 @@ export class SessionRepository {
   /**
    * The exact number of Sessions the pages of `listByCursor` hold in all, counted as the page-number list counts its
    * total. Without words, O(the Sessions the filter's keys name), read from the index alone where it holds them. With
-   * words, by `matches`; `capped` leaves out the Sessions over the size cap, as the pages do.
+   * words, by `matches`; `capped` leaves out the Sessions over the size cap, as the pages do, and counts them.
    */
-  public count(options: SessionListOptions, searched: SearchedText): number {
+  private count(options: SessionListOptions, searched?: SearchedText): SearchCount {
     const { from, filter } = this.wholeFilter(options);
-    if (filter.terms.length === 0) return this.countFiltered(from, filter);
+    if (filter.terms.length === 0) return { count: this.countFiltered(from, filter), overBound: 0 };
     const count = () => this.matches(options, filter, searched).count();
-    return runListSearchScan(this.db, 1, count, SESSION_SEARCH_ROW_BYTES).value;
+    const { value, scan } = runListSearchScan(this.db, 1, count, SESSION_SEARCH_ROW_BYTES);
+    return { count: value, overBound: scan.overBound };
   }
 
   /** The Sessions of a filter without words. */

@@ -19,6 +19,8 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
     "Some links of the shown Sessions were not decided. Read a Session's links with work_get_session and its linksCursor.",
   "sessions.searchRowBytes":
     "A Session above the stored-size limits was skipped. Search the same words with work_search, which reads it by whole words; a voided one it leaves out too.",
+  "knowledge.searchRowBytes":
+    "A Knowledge record above the stored-size limits was skipped. Search the same words with work_recall, which reads an active one by whole words.",
   "search.pathRowBytes":
     "A stored path above 4 KiB was not compared. Search whole words of the path with work_recall and q, not paths.",
   "outstanding.changedFiles":

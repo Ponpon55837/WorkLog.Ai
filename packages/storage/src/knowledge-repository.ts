@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { combineCompleteness, parseListSearchTerms } from "@work-intelligence/core";
+import { parseListSearchTerms } from "@work-intelligence/core";
 import type {
   CompactKnowledgeItem,
   KnowledgeCursorQuery,
@@ -18,10 +18,10 @@ import type {
 import {
   LIST_SEARCH_CHARGE_FUNCTION,
   KNOWLEDGE_SEARCH_ROW_BYTES,
-  listSearchOverBoundWarning,
   runListSearchScan,
   widestOverBoundWarning,
 } from "./list-search-scan.js";
+import { searchedPageFields, type SearchCount } from "./list-search-page.js";
 import type { SearchedText } from "./session-text-predicate.js";
 import { createPageInfo } from "./pagination.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
@@ -31,7 +31,7 @@ import { throughIndex } from "./database-schema.js";
 import { staleFlags } from "./stale-flags.js";
 import { forkMarksOf } from "./knowledge-forks.js";
 import { byIdList, idListJson, givenTrackedProject, perTrackedProjectRow } from "./query/single-candidate.js";
-import { firstPageTotal, keysetFilterOf, runKeysetMerged, type KeysetBudget } from "./query/keyset.js";
+import { keysetFilterOf, runKeysetMerged, type KeysetBudget } from "./query/keyset.js";
 import { KNOWLEDGE_BY_UPDATED, type KnowledgeKeyRow } from "./query/keyset-specs.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
@@ -42,10 +42,12 @@ import {
   type KnowledgeDoubtRow,
 } from "./knowledge-feedback.js";
 
-export interface KnowledgeCount {
-  count: number;
-  truncated: boolean;
-}
+/** The window of a text search's per-record size cap, which a page by cursor names when it skipped a record. */
+const KNOWLEDGE_SEARCH_CAP = {
+  window: "knowledge.searchRowBytes",
+  // The ranked recall reads its own index, which holds these records whole.
+  next: " Search the same words with work_recall, which reads active ones.",
+} as const;
 
 /** A filter as SQL on the Knowledge row (`whereClause`). */
 interface KnowledgeCondition {
@@ -163,7 +165,11 @@ function keysetBudgetOf<Row, Item>(
       budget.frame({
         ...(project ? { project } : {}),
         projects,
-        warnings: [...warnings, ...(searches ? [widestOverBoundWarning(KNOWLEDGE_SEARCH_ROW_BYTES)] : [])],
+        warnings: [
+          ...warnings,
+          ...(searches ? [widestOverBoundWarning(KNOWLEDGE_SEARCH_ROW_BYTES, KNOWLEDGE_SEARCH_CAP.next)] : []),
+        ],
+        windows: searches ? [KNOWLEDGE_SEARCH_CAP.window] : [],
       }),
     weigh: (row) => budget.weigh(toItem(row)),
     ...(exact ? { exact: (rows: readonly Row[]) => exact(rows.map(toItem)) } : {}),
@@ -322,20 +328,15 @@ export class KnowledgeRepository {
         ? runListSearchScan(this.db, 1, read, KNOWLEDGE_SEARCH_ROW_BYTES)
         : { value: read(), scan: undefined };
     if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
-    const truncated = scan ? listSearchOverBoundWarning(scan) : undefined;
-    const allWarnings = [...warnings, ...(truncated ? [truncated] : [])];
+    // Not known which Knowledge is in doubt, a filter by it has no exact total.
+    const count = pending.length === 0 ? () => this.countMatching(condition, projectId) : undefined;
+    const { cursor } = options;
     return {
       outcome: "knowledge",
       ...(project ? { project } : {}),
       projects,
       items: page.items.map(toItem),
-      completeness: combineCompleteness(page.completeness, pending),
-      ...(allWarnings.length > 0 ? { warnings: allWarnings } : {}),
-      ...(scan && scan.overBound > 0 ? { searchSkippedRecords: scan.overBound } : {}),
-      // Not known which Knowledge is in doubt, a filter by it has no exact total.
-      ...(pending.length === 0
-        ? firstPageTotal(options.cursor, page, () => this.countMatching(condition, projectId).count)
-        : {}),
+      ...searchedPageFields({ cursor, page, scan, count, warnings, scans: pending }, KNOWLEDGE_SEARCH_CAP),
     };
   }
 
@@ -368,14 +369,14 @@ export class KnowledgeRepository {
     };
   }
 
-  public count(options: KnowledgeQuery & { status: KnowledgeStatus }): KnowledgeCount {
+  public count(options: KnowledgeQuery & { status: KnowledgeStatus }): SearchCount {
     return this.countMatching(this.whereClause(options, options.projectId), options.projectId);
   }
 
   /**
    * The exact number of Knowledge records of a filter: O(the records of its status), with their text when it has words.
    */
-  private countMatching({ where, parameters, terms }: KnowledgeCondition, projectId?: string): KnowledgeCount {
+  private countMatching({ where, parameters, terms }: KnowledgeCondition, projectId?: string): SearchCount {
     const source = knowledgeSource(projectId);
     const countWhere = () =>
       (
@@ -386,9 +387,9 @@ export class KnowledgeRepository {
              WHERE ${where}`,
         ).get(...source.parameters, ...parameters) as { count: number }
       ).count;
-    if (terms.length === 0) return { count: countWhere(), truncated: false };
+    if (terms.length === 0) return { count: countWhere(), overBound: 0 };
     const { value, scan } = runListSearchScan(this.db, 1, countWhere, KNOWLEDGE_SEARCH_ROW_BYTES);
-    return { count: value, truncated: scan.overBound > 0 };
+    return { count: value, overBound: scan.overBound };
   }
 
   private searchPage<Row>(

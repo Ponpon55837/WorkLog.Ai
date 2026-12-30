@@ -242,6 +242,18 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
       "A per-record byte cap of the Agent's Sessions text search; only a hand-written record above the write limits is skipped, counted as `searchSkippedRecords`. In `unresumable`, `examined` is the number of skipped records and `limit` the byte cap.",
   },
   {
+    id: "knowledge.searchRowBytes",
+    file: "packages/storage/src/list-search-scan.ts",
+    constant: "KNOWLEDGE_SEARCH_ROW_BYTES",
+    expression: "KNOWLEDGE_SEARCH_ROW_BYTES = 256 * 1024",
+    limit: 262144,
+    signal: "completeness",
+    resumable: false,
+    removedIn: "kept",
+    reason:
+      "A per-record byte cap of the Agent's Knowledge text search, as `sessions.searchRowBytes` is of the Sessions search.",
+  },
+  {
     id: "search.pathRowBytes",
     file: "packages/storage/src/list-search-scan.ts",
     constant: "PATH_SEARCH_ROW_BYTES",

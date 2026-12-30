@@ -394,7 +394,6 @@ import { DATABASE_STOP } from "./database-error-text.js";
 import { owesFileRewrite } from "./file-rewrite.js";
 import { enterWrite, SAVE_WAIT_MS } from "./long-write.js";
 import { initializeWorkIntelligenceDatabase, type UpgradeFenceVerdict } from "./database-initialization.js";
-import { firstPageTotal } from "./query/keyset.js";
 import { runAfterImmediateTransaction, runReadTransaction, setImmediateTransactionGate } from "./sqlite-transaction.js";
 import { isDatabaseSchemaChangedError, SchemaWriteGate } from "./schema-write-gate.js";
 import { finishOwedDeletion } from "./projector/maintenance.js";
@@ -3639,6 +3638,7 @@ export class AgentStore {
       cursor: input.cursor,
       limit: input.limit,
       searched: "capped",
+      counted: true,
       ...(budget
         ? {
             budget: {
@@ -3651,8 +3651,7 @@ export class AgentStore {
         : {}),
     });
     if (result.outcome !== "sessions") return result;
-    const total = firstPageTotal(input.cursor, result, () => this.sessions.count(options, "capped"));
-    return { ...result, ...(project ? { project } : {}), ...total };
+    return { ...result, ...(project ? { project } : {}) };
   }
 
   private prepareAgentSessionList(
