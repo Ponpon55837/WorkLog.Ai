@@ -23,7 +23,7 @@ export const RULES = [
 ] as const;
 export type Rule = (typeof RULES)[number];
 
-interface Row {
+export interface Row {
   text: string;
   at: number;
   /** Bits of the edits. */
@@ -36,7 +36,7 @@ interface Row {
 const LONE = ["edit", "same", "back", "beside", "secret", "hide", "upgrade"] as const;
 const HOW = ["", "留本機", "取檔案", "只新增"] as const;
 type Kind = (typeof LONE)[number];
-type Letter = { at: number; kind: Kind } | { from: number; to: number; how: (typeof HOW)[number] };
+export type Letter = { at: number; kind: Kind } | { from: number; to: number; how: (typeof HOW)[number] };
 export interface Start {
   /** Computers at 1.7, as "AB". */
   old: string;
@@ -73,13 +73,13 @@ const SAYS = {
   hide: "隱藏文字",
   upgrade: "升級",
 };
-const spell = (l: Letter) =>
+export const spell = (l: Letter) =>
   "kind" in l ? `${NAMES[l.at]} ${SAYS[l.kind]}` : `${NAMES[l.from]}→${NAMES[l.to]}${l.how && `(${l.how})`}`;
 export const spellStart = ({ old, apart, masks }: Start) =>
   `[1.7：${old || "無"}${apart ? "，B 升級前就不同" : ""}${masks ? "，C 會遮蔽" : ""}]`;
 const codesOf = (row: Row) => row.codes ?? [`${row.text}@${row.at}`];
 
-class World {
+export class World {
   public made: Array<{ text: string; base: number; counted?: boolean }> = [{ text: "0", base: 0 }];
   public rows: Row[];
   declare private readonly rule: Rule;
@@ -196,9 +196,9 @@ class World {
     this.tally.imports += 1;
     const was = this.seen();
     const join = (text: Row, plus: boolean): Row => {
-      // Hidden words leave no code behind; the file's words bring theirs.
+      // An answer that keeps hidden words brings no code of the others; a copy that says the same brings its codes.
       const codes =
-        text === here && here.hidden ? here.codes! : [...new Set([...here.codes!, ...codesOf(file)])].sort();
+        plus && text === here && here.hidden ? here.codes! : [...new Set([...here.codes!, ...codesOf(file)])].sort();
       const counts = here.counts.map((n, i) => Math.max(n, file.counts[i]!) + Number(plus && i === to));
       // The counts tell of what 1.8 wrote. What 1.7 wrote is only told by its code, or by the answer to a question.
       const told = codesOf(file).every((code) => codes.includes(code)) || plus;
@@ -251,7 +251,7 @@ function comesToRest(world: World, how: "留本機" | "取檔案"): boolean {
   return false;
 }
 
-const newTally = (): Tally => ({
+export const newTally = (): Tally => ({
   histories: 0,
   imports: 0,
   asked: 0,
@@ -273,17 +273,21 @@ function noter(tally: Tally, start: Start, path: readonly Letter[]) {
     tally.shortest[kind] = `${spellStart(start)} ${path.map(spell).join("，")}`;
   };
 }
-/** One history; `"A same"`, `"A>B"`, `"A>B 取檔案"`. */
-export function tellSettled(rule: Rule, start: Start, told: readonly string[]): Tally {
+/** `"A same"`, `"A>B"`, `"A>B 取檔案"`. */
+export const lettersOf = (told: readonly string[]): Letter[] =>
+  told.map((one) => {
+    const [place, how = ""] = one.split(" ") as [string, string?];
+    const at = (name: string) => NAMES.indexOf(name);
+    return (
+      place[1] === ">" ? { from: at(place[0]!), to: at(place[2]!), how } : { at: at(place), kind: how }
+    ) as Letter;
+  });
+/** One history. */
+export function tellSettled(rule: Rule, start: Start, told: readonly string[] | readonly Letter[]): Tally {
   const tally = newTally();
   const path: Letter[] = [];
   const world = new World(rule, start, tally, noter(tally, start, path));
-  for (const one of told) {
-    const [place, how = ""] = one.split(" ") as [string, string?];
-    const at = (name: string) => NAMES.indexOf(name);
-    const letter = (
-      place[1] === ">" ? { from: at(place[0]!), to: at(place[2]!), how } : { at: at(place), kind: how }
-    ) as Letter;
+  for (const letter of typeof told[0] === "string" ? lettersOf(told as string[]) : (told as Letter[])) {
     path.push(letter);
     world.step(letter);
   }
@@ -324,24 +328,27 @@ export function walkSettled(rule: Rule, starts: readonly Start[], kinds: readonl
   return tally;
 }
 
+export const drawStart = (r: (n: number) => number, masks?: boolean): Start => ({
+  old: ["", "A", "A", "AB", "ABC"][r(5)]!,
+  apart: r(4) === 0,
+  masks: r(4) === 0 || masks === true,
+});
+export const drawLetter = (r: (n: number) => number): Letter =>
+  r(2) === 0
+    ? { at: r(3), kind: LONE[r(LONE.length)]! }
+    : ((to) => ({ to, from: (to + 1 + r(2)) % 3, how: HOW[r(4)]! }))(r(3));
+
 export function playSettled(rule: Rule, from: number, histories: number, length: number, masks?: boolean): Tally {
   const tally = newTally();
   for (let seed = from; seed < from + histories; seed += 1) {
     const r = randomOf(seed);
-    const start: Start = {
-      old: ["", "A", "A", "AB", "ABC"][r(5)]!,
-      apart: r(4) === 0,
-      masks: r(4) === 0 || masks === true,
-    };
+    const start = drawStart(r, masks);
     const path: Letter[] = [];
     const note = noter(tally, start, path);
     const world = new World(rule, start, tally, note);
     tally.histories += 1;
     for (let step = 0; step < length; step += 1) {
-      const letter: Letter =
-        r(2) === 0
-          ? { at: r(3), kind: LONE[r(LONE.length)]! }
-          : ((to) => ({ to, from: (to + 1 + r(2)) % 3, how: HOW[r(4)]! }))(r(3));
+      const letter = drawLetter(r);
       path.push(letter);
       const before = tally.asked + tally.lost;
       if (!world.step(letter) && tally.asked + tally.lost === before) path.pop();
@@ -354,7 +361,7 @@ export function playSettled(rule: Rule, from: number, histories: number, length:
   return tally;
 }
 
-function randomOf(seed: number) {
+export function randomOf(seed: number) {
   let state = (seed * 2654435761) >>> 0 || 1;
   return (n: number) => {
     state ^= state << 13;

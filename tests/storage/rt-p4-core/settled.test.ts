@@ -70,6 +70,10 @@ describe("the rule that counts them again once each copy has one alone", () => {
 // `first-codes.mjs` calls an edit lost only where it is a net change since what both knew last.
 describe("a check that looks for net changes only", () => {
   const PLANTED: Rule = "each alone, and an undone change gives way";
+  it("nor, with every edit of 1.8 looked at, the loss of seed 23722: a choice taken back over the one that then won", () => {
+    expect(tellSettled(BEFORE, ONE_OLD, SEED_23722)).toMatchObject({ asked: 1, lost: 1, net: 0, counted: 0 });
+    expect(tellSettled(EACH_ALONE, ONE_OLD, SEED_23722)).toMatchObject({ asked: 2, lost: 0 });
+  });
   it("does not see that a change undone at 1.8 goes without the question it has now", () => {
     const told = ["B edit", "A edit", "B back", "B>A"];
     const start: Start = { old: "", apart: false, masks: false };
