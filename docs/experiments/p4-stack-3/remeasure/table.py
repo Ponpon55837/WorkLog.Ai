@@ -82,7 +82,7 @@ H=cs(S+'cs.log');Bc=set(cs(HERE+'base-call-sites.txt'))
 p('\n## 3. packages/storage/bench/call-sites/（measured.json、ledger.json、maintenance.json）')
 sh=lambda x:x.split(': ',1)[1].replace('packages/storage/src/','')
 new=[x for x in H if x.startswith('query without')];old=[x for x in H if not x.startswith('query without')]
-p(f'量測：{at("cs")}。共 {len(H)} 條：{len(new)} 條查詢要登記（基準已有 {sum(x in Bc for x in new)} 條），{len(old)} 條舊項要移除（基準已有 {sum(x in Bc for x in old)} 條）。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變；明列欄位（f46f2974c）只換了既有查詢的指紋，沒有新查詢。Agent 清單加總數（4ea04ddd2）多 8 條、移除 6 條：只有 `request-lists.ts` 的 `countRequests` 是新的 SQL；其餘是同一段 SQL 搬到新函式（總數與頁面拆開）。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。\n')
+p(f'量測：{at("cs")}。\n\n| 要登記幾條 | 要移除幾條 |\n|---|---|\n| {len(new)}（基準已有 {sum(x in Bc for x in new)}） | {len(old)}（基準已有 {sum(x in Bc for x in old)}） |\n\n`tests/storage/call-sites.test.ts` 的紅字把兩欄加在一起，所以會看到 {len(H)} 條。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變；明列欄位（f46f2974c）只換了既有查詢的指紋，沒有新查詢。Agent 清單加總數（4ea04ddd2）多 8 條、移除 6 條：只有 `request-lists.ts` 的 `countRequests` 是新的 SQL；其餘是同一段 SQL 搬到新函式（總數與頁面拆開）。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。\n')
 def grp(xs):
     g=collections.OrderedDict()
     for x in xs:
