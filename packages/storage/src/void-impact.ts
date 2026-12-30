@@ -12,6 +12,7 @@ import {
 import { importedReportBlocksSchema } from "@work-intelligence/schema";
 import { citesSessionsSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
+import { forkMarks } from "./knowledge-forks.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { REPORT_GROUP_COLUMNS, reportGroupUnreplaced, type ReportGroup } from "./report-versions.js";
 import { redactText } from "./secret-redaction.js";
@@ -84,9 +85,14 @@ export function readSessionDeletionImpact(db: DatabaseSync, sessionId: string): 
 /** The active Knowledge a Session is the source of, newest update first, and how many there are. */
 function knowledgeFrom(db: DatabaseSync, sessionId: string): SourcedKnowledge {
   const from = `FROM ${throughIndex("idx_knowledge_session_active", "k")} WHERE k.session_id = ? AND k.status = 'active'`;
-  const items = db
+  const listed = db
     .prepare(`SELECT k.id, k.title ${from} ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?`)
     .all(sessionId, VOID_IMPACT_LIST_LIMIT) as SourcedKnowledge["items"];
+  const marks = forkMarks(
+    db,
+    listed.map(({ id }) => id),
+  );
+  const items = listed.map((item) => (marks.has(item.id) ? { ...item, forked: true as const } : item));
   const { total } = db.prepare(`SELECT COUNT(*) AS total ${from}`).get(sessionId) as { total: number };
   return { items, total };
 }
