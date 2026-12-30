@@ -26,6 +26,8 @@ fmtbad=$(for c in $(git rev-list --first-parent --reverse "$base..$sha"); do git
 # v5 (12-21, user: re-gate by change impact, but prove it by program): every commit brought in needs a passing gate
 # record for its (tree, parent tree), and the tip a head-full record, in S/gates/ledger.jsonl (S/gates/check-range.sh).
 bash "$S/gates/check-range.sh" "$base" "$sha" || exit 10
+# v14 (12-30, the user): nothing the user decided is left out of a merge without a word (decisions-check.py).
+python3 "$S/decisions-check.py" merge "$(git rev-parse --show-toplevel)" "$sha" || exit 13
 # v8 (12-22): a commit another session wrote may only touch what its task allows (cloud-intake.sh holds the rule).
 bash "$S/cloud-intake.sh" --range "$base" "$sha" || exit 12
 # v11 (12-24): a workflow run that was cancelled as a whole and has a newer successful run of the same workflow on this SHA
