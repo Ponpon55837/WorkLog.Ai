@@ -187,6 +187,13 @@ function beyond(table: VersionedTable, row: ProjectDataRow): string[] {
  * changes one next is asked about it for nothing.
  */
 export function needlesslyApart({ before, file, after }: Copies, told: ReadonlySet<string>, met: Map<string, number>) {
+  // A Session waits for its decisions that name another maker, and those that are told of are not all answered.
+  const [mine, sent] = [before, file].map((of) => copiesOf(of, "session_decisions"));
+  const waits = (session: string) =>
+    [...mine!].some(([key, row]) => {
+      const origin = sent!.get(key)?.origin;
+      return row.session_id === session && told.has(`session_decisions ${key}`) && origin && origin !== row.origin;
+    });
   // A page goes by its history as well, which is not read here.
   return VERSIONED_TABLES.filter((table) => table !== "knowledge_pages").flatMap((table) => {
     const [held, sent] = [copiesOf(before, table), copiesOf(file, table)];
@@ -196,6 +203,7 @@ export function needlesslyApart({ before, file, after }: Copies, told: ReadonlyS
       const session = `sessions ${String(sessionOf(table, was) ?? key)}`;
       if (told.has(`${table} ${String(was.id)}`) || told.has(`${table} ${String(theirs.id)}`) || told.has(session))
         return [];
+      if (table === "sessions" && waits(key)) return [];
       if (!beyond(table, theirs).every((each) => beyond(table, was).includes(each))) return [];
       met.set(table, (met.get(table) ?? 0) + 1);
       return saysMore(theirs.vv, now.vv) ? [`${table} says all the file does, and does not count it`] : [];
@@ -221,6 +229,17 @@ export const JOINED_OPS: Readonly<Record<string, Op>> = {
         workSummary: r(3) ? { decisions } : { decisions, nextSteps },
       } as never),
     );
+  },
+  /** The list as it is, made by others. */
+  remake: (pc, r, k) => {
+    const { id } = listedBy(pc);
+    const listed = pc.db
+      .prepare("SELECT text FROM session_decisions WHERE session_id = ? AND retired_at IS NULL ORDER BY position")
+      .all(id) as Array<{ text: string }>;
+    if (listed.length === 0) return;
+    const decisions = listed.map(({ text }) => ({ text, origin: MAKERS[r(2)]! }));
+    const input = { sessionId: id, idempotencyKey: `m${pc.name}${k}`, mode: "patch", workSummary: { decisions } };
+    listing(pc.name, () => pc.store.updateSessionWorkSummary(input as never));
   },
   again: (pc, r) => void pc.store.updateSessionTitle({ sessionId: listedBy(pc).id, title: `Title ${r(2)}` }),
 };
@@ -250,14 +269,19 @@ export function playJoined(seed: number, computers: number, steps: number, names
     const strategy: Strategy = r(3) === 0 ? "merge" : "newer-wins";
     const mood = r(3);
     const [before, file] = [fileOf(pc), fileOf(from)];
-    const { rows, sides, result } = importAnswered(pc, file, strategy, () =>
-      mood === 0
-        ? "undecided"
-        : mood === 1
-          ? (["file", "local", "undecided"] as const)[r(3)]!
-          : r(2)
-            ? "file"
-            : "local",
+    const { rows, sides, result, unheard } = importAnswered(
+      pc,
+      file,
+      strategy,
+      () =>
+        mood === 0
+          ? "undecided"
+          : mood === 1
+            ? (["file", "local", "undecided"] as const)[r(3)]!
+            : r(2)
+              ? "file"
+              : "local",
+      r(3) === 0,
     );
     const links = [...file.tables.session_links, ...before.tables.session_links];
     const answers = new Map(
@@ -277,6 +301,7 @@ export function playJoined(seed: number, computers: number, steps: number, names
     // Only what is new is taken by a merge, and a newer Session is not.
     for (const fault of [
       ...wrong,
+      ...unheard,
       ...needlesslyApart(copies, told, tally.alike),
       ...(strategy === "merge" ? [] : heldBack(copies, told)),
     ])
