@@ -4,6 +4,8 @@ import { PAGE_ANCHORS } from "./page-anchors.js";
 
 export interface ReadProbeSqlTotals {
   executions: number;
+  /** `executions` by the connection each ran on. */
+  on: Map<DatabaseSync, number>;
   rows: number;
   /**
    * Of `rows`: the rows a sort before the LIMIT read beyond the ones it returned. Only a budget path's allowed sorts
@@ -397,8 +399,13 @@ function probeSqlKey(sql: string): string {
   return sql.replace(/\s+/g, " ").trim();
 }
 
+function countOn(executions: Map<DatabaseSync, number>, db: DatabaseSync): void {
+  executions.set(db, (executions.get(db) ?? 0) + 1);
+}
+
 function wrapStatement(
   probe: Probe,
+  db: DatabaseSync,
   statement: StatementSync,
   sql: string,
   prepare: (sql: string) => StatementSync,
@@ -414,7 +421,16 @@ function wrapStatement(
     if (!probe.live) return undefined;
     let found = totals.bySql.get(key);
     if (!found) {
-      found = { executions: 0, rows: 0, sortedRows: 0, aggregatedRows: 0, bytes: 0, ms: 0, unboundedSteps: [] };
+      found = {
+        executions: 0,
+        on: new Map(),
+        rows: 0,
+        sortedRows: 0,
+        aggregatedRows: 0,
+        bytes: 0,
+        ms: 0,
+        unboundedSteps: [],
+      };
       if (counted) found.vmSteps = 0;
       totals.bySql.set(key, found);
     }
@@ -504,6 +520,7 @@ function wrapStatement(
     totals.aggregatedRows += countedRows;
     totals.bytes += bytes;
     sqlTotals.executions += 1;
+    countOn(sqlTotals.on, db);
     sqlTotals.rows += rows.length + beyond;
     sqlTotals.sortedRows += beyond;
     sqlTotals.aggregatedRows += countedRows;
@@ -835,7 +852,7 @@ function endProbe(totals: ReadProbeTotals): void {
 }
 
 /*
- * Which connections are new (the cold check's cap on the identity statement, `bench/lib/work-baseline.mjs`). A
+ * Which connections are new (each may read the identity once in the cold check, `bench/lib/work-baseline.mjs`). A
  * connection prepares a statement in the very call that opens it (`connect`'s settings), so the first prepare of a
  * connection dates its opening: once `trackConnections` is on, each connection is numbered by its first prepare, and
  * `connectionMark()` is the number so far. A connection first prepared on after a mark is one opened after it; one not
@@ -885,7 +902,7 @@ export function withReadProbe<T>(
   db.prepare = ((sql: string) => {
     totals.statements += 1;
     ledger.see(db);
-    return wrapStatement(probe, original(sql), sql, original);
+    return wrapStatement(probe, db, original(sql), sql, original);
   }) as DatabaseSync["prepare"];
   let value: T;
   try {
@@ -919,7 +936,7 @@ export async function withProcessReadProbe<T>(
     if (!probe.live || /^\s*EXPLAIN\b/i.test(sql)) return own(probe, prepare(sql));
     totals.statements += 1;
     ledger.see(this);
-    return wrapStatement(probe, prepare(sql), sql, prepare);
+    return wrapStatement(probe, this, prepare(sql), sql, prepare);
   } as DatabaseSync["prepare"];
   let value: T;
   try {

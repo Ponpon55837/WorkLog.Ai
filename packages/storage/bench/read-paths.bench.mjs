@@ -2808,7 +2808,7 @@ try {
       );
       const opened = checked.filter(([, pair]) => (pair.advanced.connections ?? 0) > 0).map(([name]) => name);
       console.log(
-        `Connection identity (one-time, taken out of both sides): ${identityReads.length} cases read it on the new instance, never more than the connections they newly opened (K <= N); ${opened.length} cases open a connection on the advanced instance too${opened.length ? ` (${opened.join(", ")})` : ""}.`,
+        `Connection identity (one-time, taken out of both sides): ${identityReads.length} cases read it on the new instance, at most once on each connection they newly opened; ${opened.length} cases open a connection on the advanced instance too${opened.length ? ` (${opened.join(", ")})` : ""}.`,
       );
       for (const [name, executions, connections] of identityReads)
         console.log(`  identity ${executions} of ${connections} new connection(s): ${name}`);
