@@ -59,6 +59,20 @@ for (const width of [1440, 375]) {
   });
 }
 
+test("the days under the chart stand clear of one another on a phone @cross-browser", async ({ page }) => {
+  await mockUsage(page, "ok");
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto("/usage");
+  const days = page.getByTestId("usage-trend").locator(".ui-stacked-bar__tick span");
+  await expect(days.first()).toBeVisible();
+  const edges = await days.evaluateAll((all) =>
+    all.map((day) => day.getBoundingClientRect()).map(({ left, right }) => ({ left, right })),
+  );
+  expect(edges.length).toBeGreaterThan(3);
+  for (const [index, { left }] of edges.slice(1).entries())
+    expect(left - edges[index]!.right, `day ${index + 1} to the next`).toBeGreaterThanOrEqual(4);
+});
+
 test("projects that share a folder are grouped, selectable as a whole, and show their unallocated conversations", async ({
   page,
 }) => {
