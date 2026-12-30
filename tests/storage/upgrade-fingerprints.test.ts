@@ -132,15 +132,14 @@ describe("hashes over stored time text across migration 57 (B32 round 3, item 8)
       idempotencyKey: "cleanup",
     });
     if (created.outcome !== "outstanding_cleanup_request_created") throw new Error("Expected a cleanup request.");
-    const read = (store: WorkIntelligenceStore) => {
-      const context = store.getOutstandingCleanupContext({ requestId: created.request.id });
-      if (context.outcome !== "outstanding_cleanup_context") throw new Error("Expected the snapshot.");
-      return context.items.map((item) => ({ text: item.text, stale: item.stale }));
-    };
-    expect(read(here.store)).toEqual([{ text: "Fictional open item", stale: false }]);
 
+    // Read only after the upgrade: a store reads no file that still holds the old spelling.
     const upgraded = upgradeFrom56(here, here.store);
-    expect(read(upgraded)).toEqual([{ text: "Fictional open item", stale: false }]);
+    const context = upgraded.getOutstandingCleanupContext({ requestId: created.request.id });
+    if (context.outcome !== "outstanding_cleanup_context") throw new Error("Expected the snapshot.");
+    expect(context.items.map((item) => ({ text: item.text, stale: item.stale }))).toEqual([
+      { text: "Fictional open item", stale: false },
+    ]);
   });
 
   // B32 round 7, M-2: a Knowledge record that names files reads its project for its staleness. The readers once could not,

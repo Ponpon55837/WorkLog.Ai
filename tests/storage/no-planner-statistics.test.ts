@@ -160,10 +160,10 @@ describe("a store opened on a file with planner statistics plans as on one that 
   let statistics: StatRow[];
   let expected: Observed;
   const pristine = join(directory, "pristine.sqlite");
+  const never = join(directory, "never-analyzed.sqlite");
   beforeAll(() => {
     statistics = statisticsOfOneSession();
     build(pristine, SESSIONS);
-    const never = join(directory, "never-analyzed.sqlite");
     copyFileSync(pristine, never);
     expected = resolveOldestOn(never);
   }, 60_000);
@@ -234,9 +234,25 @@ describe("a store opened on a file with planner statistics plans as on one that 
       copyFileSync(pristine, twin);
       return [analyzed, twin];
     };
-    /** The resolution statement as finalize bound it, run on `db`, a connection of the test. */
+    /** What finalize bound, with the newest Session of the pristine file for the one it stored, which no copy has. */
+    let values: SQLInputValue[];
+    beforeAll(() => {
+      const idOf = (path: string, key: string): string => {
+        const db = new DatabaseSync(path, { readOnly: true });
+        try {
+          return (db.prepare("SELECT id FROM sessions WHERE idempotency_key = ?").get(key) as { id: string }).id;
+        } finally {
+          db.close();
+        }
+      };
+      const stored = idOf(never, `session-${SESSIONS + 1}`);
+      const newest = idOf(pristine, `session-${SESSIONS - 1}`);
+      values = (expected.values as SQLInputValue[]).map((value) => (value === stored ? newest : value));
+      expect(values).toContain(newest);
+    });
+    /** The resolution statement with those values, run on `db`, a connection of the test. */
     const resolveOnConnection = (db: DatabaseSync): Resolution => {
-      const { reads } = observeReads(db, () => db.prepare(expected.sql).all(...(expected.values as SQLInputValue[])));
+      const { reads } = observeReads(db, () => db.prepare(expected.sql).all(...values));
       expect(reads).toHaveLength(1);
       const [read] = reads;
       if (process.env.WI_REQUIRE_VM_STEPS === "1") expect(read!.vmSteps).toBeTypeOf("number");
