@@ -67,7 +67,7 @@ async function world(count: number) {
 describe("work_list_outstanding_items with q", () => {
   it("reads the web's items in the web's order, with the web's count", async () => {
     const { agent, web } = await world(400);
-    for (const q of ["匯出", "STEP 3", '"step 19.4 "', " ", "absent"]) {
+    for (const q of ["匯出", "STEP 3", "s-7 匯入", '"step 19.4 "', " ", "absent"]) {
       const first = await agent({ q });
       const ids = first.items.map((item) => item.id);
       for (let cursor = first.completeness?.nextCursor; cursor;) {
