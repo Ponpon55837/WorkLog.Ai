@@ -3164,6 +3164,8 @@ export interface MetadataBackfillRequestCreatedResult {
   outcome: "metadata_backfill_request";
   duplicate: boolean;
   request: MetadataBackfillRequest;
+  /** Gaps the request's scope has now that are not of this request: another request takes them once it has ended. */
+  notCollected: number;
 }
 
 export interface MetadataBackfillRequestNotNeededResult {
@@ -3245,6 +3247,8 @@ export interface MetadataBackfillRequestContextResult {
   request: MetadataBackfillRequest;
   items: MetadataBackfillItem[];
   completeness: Completeness;
+  /** On the first page of a completed request, as `MetadataBackfillRequestCreatedResult`. */
+  notCollected?: number;
 }
 
 export interface MetadataBackfillRequestNotFoundResult {
@@ -3308,6 +3312,8 @@ export interface MetadataBackfillResult {
   notices: MetadataBackfillNotice[];
   request?: MetadataBackfillRequest;
   remainingItems?: MetadataBackfillItem[];
+  /** Once `request` is completed, as `MetadataBackfillRequestCreatedResult`. */
+  notCollected?: number;
 }
 
 export type MetadataBackfillPreviewResult = MetadataBackfillPreview | SkippedResult;

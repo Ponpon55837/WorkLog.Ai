@@ -17,6 +17,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Added
 
+- A metadata backfill request says how many gaps it did not take (#659; REST, MCP: `notCollected`). One request holds at most 500 Sessions, and it used to end with “completed, 0 remaining” while others still lacked data. The number is counted anew when a request is created, sent again or completed.
+  補資料請求會說出有幾筆沒收進來（#659；REST、MCP：`notCollected`）。一筆請求最多收 500 個 Session，以前做完會說「完成、剩 0 筆」，即使還有其他工作缺資料。建立、重送與完成時都重新計算。
 - Knowledge says when the Session it came from is voided or failed its verification (#659; Web, REST, MCP: `sourceState`). Knowledge of a voided source that nothing else confirms waits in the review list. The dialog that voids a Session says how many Knowledge items came from it, and the one that deletes it names them. Confirming a rule settles only the reports against it that were shown; one that came in meanwhile keeps it waiting. An Agent that uses a rule no longer ends such a report by using it.
   Knowledge 的來源工作已作廢或驗證沒有通過時，會直接標出來（#659；Web、REST、MCP：`sourceState`）。來源已作廢、又沒有其他確認的，會列入待確認清單。作廢工作前的視窗會說有幾筆 Knowledge 出自它，刪除前的視窗會列出標題。確認一條規則時，只結清你看到的那幾則「不成立」回報；期間新來的回報會讓它繼續待確認。Agent 只是用到規則，不會再讓這種回報消失。
 - Outstanding items can be searched by words (#747): `q` on `work_list_outstanding_items`, `GET /api/outstanding-items` and `GET /api/outstanding-items/ids` keeps the items with every word in their text or in their source Session's title, split as in the Sessions list. The total counts the matches, and a cursor belongs to its words. On the web, the open items of Work history have a search box, and the search stays in the address.

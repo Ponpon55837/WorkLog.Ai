@@ -265,8 +265,13 @@ const WITH_REQUEST: Array<{ operation: Operation; result: Any; receipt: Any }> =
   },
   {
     operation: "work_request_metadata_backfill",
-    result: { outcome: "metadata_backfill_request", duplicate: false, request: BACKFILL },
-    receipt: { outcome: "metadata_backfill_request", duplicate: false, request: BACKFILL_WRITTEN },
+    result: { outcome: "metadata_backfill_request", duplicate: false, request: BACKFILL, notCollected: MOST },
+    receipt: {
+      outcome: "metadata_backfill_request",
+      duplicate: false,
+      request: BACKFILL_WRITTEN,
+      notCollected: MOST,
+    },
   },
   {
     operation: "work_cancel_metadata_backfill",

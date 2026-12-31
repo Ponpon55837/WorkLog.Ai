@@ -712,6 +712,7 @@ const BACKFILL_SHAPES = {
     request: BACKFILL_REQUEST_AFTER,
     remaining: COUNT,
     remainingReadWith: oneOf("work_get_metadata_backfill_context"),
+    notCollected: COUNT,
     server: SERVER,
   },
   metadata_backfill_request_not_ready: {
@@ -807,6 +808,7 @@ export function toBackfillApplyReceipt(
     receipt.put("remaining", count(result.remainingItems.length));
     receipt.put("remainingReadWith", "work_get_metadata_backfill_context");
   }
+  if (result.notCollected !== undefined) receipt.put("notCollected", count(result.notCollected));
   putServer(receipt, around.server);
   return receipt.value;
 }

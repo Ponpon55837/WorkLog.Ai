@@ -125,6 +125,17 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     reason: "A review batch is bounded by design; the number left out is returned as `omitted`.",
   },
   {
+    id: "backfill.sources",
+    file: "packages/storage/src/metadata-backfill-service.ts",
+    constant: "METADATA_BACKFILL_SOURCE_LIMIT",
+    limit: 500,
+    signal: "legacy-flag",
+    resumable: false,
+    removedIn: "kept",
+    reason:
+      "A request takes a bounded batch of the newest gaps; `notCollected` says the gaps it left out, on every receipt that could be read as the end of the work, and another request takes them.",
+  },
+  {
     id: "cleanup.snapshot",
     file: "packages/storage/src/outstanding-cleanup-service.ts",
     constant: "MAX_SNAPSHOT_ITEMS",

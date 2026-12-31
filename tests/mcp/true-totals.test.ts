@@ -1,0 +1,84 @@
+// A list's total is one number for both readers (#659): what REST answers and what an Agent is given.
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { afterEach, describe, expect, it } from "vitest";
+import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+import { createApiHandler } from "../../apps/server/src/server.js";
+import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
+import { at, copyRows, fixture } from "../helpers/repro-fixture.js";
+
+type Value = Record<string, unknown>;
+
+const cleanups: Array<() => unknown> = [];
+afterEach(async () => {
+  for (const cleanup of cleanups.splice(0).reverse()) await cleanup();
+});
+
+async function world() {
+  const f = fixture();
+  const http = createServer(createApiHandler(f.store));
+  await new Promise<void>((resolve) => http.listen(0, "127.0.0.1", resolve));
+  cleanups.push(() => new Promise((resolve) => http.close(resolve)));
+  const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  const client = new Client({ name: "true-totals-test", version: "1.0.0" });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  const server = createWorkIntelligenceMcpServer(f.store, "0.1.0-test", LATEST_SCHEMA_VERSION);
+  await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
+  cleanups.push(() => client.close());
+  const agent = async (tool: string, operation: string, input: Value): Promise<Value> => {
+    const result = await client.callTool({ name: tool, arguments: { operation, arguments: input } });
+    const text = (result.content as Array<{ text: string }>)[0]!.text;
+    expect(result.isError, text).not.toBe(true);
+    return JSON.parse(text) as Value;
+  };
+  const rest = async (path: string, body?: Value): Promise<Value> => {
+    const response = await fetch(`${base}${path}`, {
+      ...(body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
+    });
+    expect(response.ok, path).toBe(true);
+    return (await response.json()) as Value;
+  };
+  return { ...f, agent, rest };
+}
+
+describe("the totals REST and an Agent are given", () => {
+  it("say the same gaps left out of a backfill request, from its creation to its end", async () => {
+    const { store, db, project, finalize, agent, rest } = await world();
+    const owner = project("orchard");
+    const id = finalize(owner, "seed", { completedAt: at(1), files: ["src/a.ts"] });
+    db.prepare("UPDATE sessions SET verification_json = NULL WHERE id = ?").run(id);
+    const add = copyRows(db, "sessions", db.prepare("SELECT * FROM sessions").get() as Value);
+    for (let index = 1; index < 503; index += 1) add({ id: `gap-${index}`, idempotency_key: `gap-${index}` });
+
+    const input = { projectId: owner.id };
+    const created = await rest("/api/backfill/metadata-requests", input);
+    expect(created).toMatchObject({ duplicate: false, notCollected: 3 });
+    expect(await agent("work_write_additive", "work_request_metadata_backfill", input)).toMatchObject({
+      duplicate: true,
+      notCollected: 3,
+    });
+
+    const { id: requestId, sourceSessionIds } = created.request as { id: string; sourceSessionIds: string[] };
+    const [first, second, ...others] = sourceSessionIds;
+    for (const sessionId of others) {
+      db.prepare(`UPDATE sessions SET verification_json = '{"status":"passed"}' WHERE id = ?`).run(sessionId);
+    }
+    const update = (sessionId: string) => ({
+      requestId,
+      updates: [{ sessionId, changedFiles: ["src/a.ts"], verification: { status: "passed" } }],
+    });
+    const open = await agent("work_write_overwrite", "work_apply_metadata_backfill", update(first!));
+    expect(open).toMatchObject({ request: { status: "processing" }, remaining: 1 });
+    expect(open).not.toHaveProperty("notCollected");
+    const done = await agent("work_write_overwrite", "work_apply_metadata_backfill", update(second!));
+    expect(done).toMatchObject({ request: { status: "completed" }, remaining: 0, notCollected: 3 });
+    expect(await rest("/api/backfill/metadata", update(second!))).toMatchObject({ notCollected: 3 });
+
+    const context = await agent("work_write_idempotent", "work_get_metadata_backfill_context", { requestId });
+    expect(context).toMatchObject({ request: { status: "completed" }, items: [], notCollected: 3 });
+    expect(await rest(`/api/backfill/metadata-requests/${requestId}/context`)).toMatchObject({ notCollected: 3 });
+    expect(store.previewMetadataBackfill()).toMatchObject({ totals: { needsBackfill: 3 } });
+  });
+});

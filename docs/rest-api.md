@@ -329,7 +329,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 - MCP Agent 會自動找最新的 pending／processing request，取得 bounded context，依 project policy 檢查對應 tracked project 的 handoff、worktree 或 diff，再透過 `work_write_overwrite` 執行 `work_apply_metadata_backfill` operation。使用者不需要提供 requestId、JSON 或工具順序。
 - MCP：Agent 檢查對應的 handoff、worktree 或 diff 後，透過 `work_write_overwrite` 執行 `work_apply_metadata_backfill` operation，updates 內只放明確確認的 sessionId 與 metadata；帶入 requestId 時，所有缺口完成後 request 才會標為 completed，部分回補則保留為 processing 並回傳 remainingItems。
 - REST：GET /api/backfill/metadata/preview?projectRoot=tracked-project-root
-- REST：POST /api/backfill/metadata-requests 建立待 Agent 處理請求；GET /api/backfill/metadata-requests 查詢狀態；GET /api/backfill/metadata-requests/:id/context 取得受控 context。
+- REST：POST /api/backfill/metadata-requests 建立待 Agent 處理請求；GET /api/backfill/metadata-requests 查詢狀態；GET /api/backfill/metadata-requests/:id/context 取得受控 context。一筆請求最多收 500 個 Session；建立的回應帶 `notCollected`：同一範圍現在仍缺資料、但不在這筆請求裡的筆數（只算記錄中的專案）。請求完成後，回填的回應與 context 的第一頁也帶它。
 - REST：POST /api/backfill/metadata，body 為 { updates: [...] }。
 - UI：「管理 → 補上缺的資料」可以掃描並查看缺口、建立 pending request、複製給 Agent 的句子，再開啟來源 Session；UI 不會替 Agent 猜測或自動寫回。
 - 預覽不會讀取或猜測檔案變更；回填逐筆檢查 project policy，不建立新 Session，也不改變原本的 idempotencyKey、summary 或 events。
