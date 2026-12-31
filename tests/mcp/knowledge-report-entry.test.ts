@@ -23,9 +23,10 @@ const setVoided = async (id: string, voided: boolean): Promise<void> => {
     session: { id },
   });
 };
-const confirm = async (id: string, at = c): Promise<void> => {
+/** `seenContradictions`: the reports against it that the page showed; a confirmation settles no other. */
+const confirm = async (id: string, seenContradictions: string[] = []): Promise<void> => {
   tick();
-  await at.person("PATCH", `/knowledge/${id}`, { projectRoot: at.root, confirm: true });
+  await c.person("PATCH", `/knowledge/${id}`, { projectRoot: c.root, confirm: true, seenContradictions });
 };
 
 /** What every reader is told of one rule: the page's list, an Agent's search, the history. */
@@ -182,7 +183,7 @@ describe("a Session that takes its report back (#623)", () => {
     const rule = await record("rule");
     const session = await work("work", { appliedKnowledgeIds: [rule] });
     await report(session, { contradictedKnowledgeIds: [rule] });
-    await confirm(rule);
+    await confirm(rule, [session]);
     expect(await told(rule)).toMatchObject({ review: null, contradicted: 1 });
   });
 
