@@ -45,10 +45,11 @@ import { OPEN_SESSIONS_SQL } from "./open-sessions-schema.js";
 import { allowElsewhereStatus } from "./request-status-migration.js";
 import {
   FIRST_VERSION_SQL,
+  newVersionAuthor,
   NEXT_VERSION_SQL,
   renewedAuthorSql,
-  renewVersionAuthor,
   versionChangedSql,
+  writeVersionAuthor,
 } from "./row-versions.js";
 import { settleLinks, type LinkRow } from "./session-link-merge.js";
 import { CURRENT_REVISION_SQL, withoutTableTriggers } from "./table-triggers.js";
@@ -3505,7 +3506,7 @@ const MIGRATIONS: SchemaMigration[] = [
     // Which of two computers changed a row before is not recorded: every row starts with a count made from what it says.
     before: (db) => {
       db.exec("ALTER TABLE change_revisions ADD COLUMN author TEXT NOT NULL DEFAULT ''");
-      renewVersionAuthor(db);
+      writeVersionAuthor(db, newVersionAuthor());
     },
     sql: (db) => VERSIONED_TABLES.map((table) => versionedTableSql(db, table)).join("\n"),
     after: (db) => {

@@ -6,6 +6,7 @@ import {
   countedVersion,
   isVersionedTable,
   joinVersions,
+  parseVersionVector,
   standingOf,
   KNOWLEDGE_CONVENTION_LIMIT,
   MISSING_PROJECT_ROOT,
@@ -99,7 +100,7 @@ import {
   type BlockedRow,
 } from "./deletion-record.js";
 import { closedByLeaving, closedCopy, closedOnlyByList, type Placement } from "./outstanding-item-membership.js";
-import { readVersionAuthor } from "./row-versions.js";
+import { newVersionAuthor, readVersionAuthor, writeVersionAuthor } from "./row-versions.js";
 import {
   sameChoices,
   sameStates,
@@ -612,6 +613,8 @@ interface TransferPlan {
   pages: PagePlan;
   /** By ID, the joined vectors of rows both sides have alike, where the file's counts say more. */
   joinedVersions: Record<VersionedTable, Map<string, string>>;
+  /** Stored before the first row, so that whatever the import changes besides counts under it too. */
+  newAuthor: string | undefined;
   digest: string;
 }
 
@@ -2129,6 +2132,8 @@ class ImportPlanner {
   private released = NO_IDS;
 
   private author: string | undefined;
+  /** The author this database counts under from this import on, where its own may give a count it already gave. */
+  private newAuthor: string | undefined;
   private fileCorrections: ReadonlySet<string> | undefined;
   private sessionProjects: ReadonlyMap<string, string> | undefined;
   private writtenSessions: ReadonlyMap<string, ProjectDataRow> | undefined;
@@ -2148,6 +2153,8 @@ class ImportPlanner {
     const { input } = validated;
     this.strategy = input.strategy ?? "merge";
     this.file = fileContents(db, validated);
+    // The rows of a project put back are as the file has them (`takeBackProjects`).
+    if (this.file.takenBack.projects.size > 0) this.author = this.newAuthor = newVersionAuthor();
     this.existingIds = perTable((table) => getRows(db, table));
     this.existingRowsById = perTable((table) => storedRowsById(db, table, this.file.rows[table]));
     addPairLinks(db, this.file.rows.session_links, this.existingRowsById.session_links);
@@ -2247,10 +2254,10 @@ class ImportPlanner {
     const { row, disposition, taken } = planned;
     const here = this.stored(table, row);
     if (disposition === "add" && taken && hasVersion(row)) row.vv = this.countedHere(row.vv);
-    if (!this.isSettled(table, planned) || !here || !hasVersion(here) || !hasVersion(row)) return;
+    if (!this.isSettled(table, planned) || !here || !isVersionedTable(table) || !hasVersion(row)) return;
     if (taken && table === "outstanding_items")
       this.settleChosenItem(disposition === "update" ? row : here, disposition);
-    const version = this.mergedVersion(table, { here, row, taken, disposition });
+    const version = this.mergedVersion(table, { here: this.countable(here), row, taken, disposition });
     if (disposition === "update") row.vv = version;
     else if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
   }
@@ -2261,7 +2268,7 @@ class ImportPlanner {
     for (const { row, disposition } of this.rows.sessions) {
       if (!this.sameWords.isOpen("sessions", String(row.id))) continue;
       this.joinedVersions.sessions.delete(String(row.id));
-      if (disposition === "update") row.vv = this.stored("sessions", row)!.vv!;
+      if (disposition === "update") row.vv = this.countable(this.stored("sessions", row)!).vv;
     }
   }
 
@@ -2312,6 +2319,17 @@ class ImportPlanner {
 
   private stored(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow | undefined {
     return this.existingRowsById[table].get(String(row.id));
+  }
+
+  /**
+   * A row here with the vector it goes on from: unreadable(vv) => the database takes a new author, and vv = {author: 1}.
+   * The code is made with the plan and stored by the write (`writePlanned`); a row repaired before the plan would make
+   * every preview out of date.
+   */
+  private countable(here: ProjectDataRow): ProjectDataRow & { vv: string } {
+    if (hasVersion(here) && parseVersionVector(here.vv)) return here;
+    this.author = this.newAuthor ??= newVersionAuthor();
+    return { ...here, vv: countedVersion("", this.author) };
   }
 
   private countedHere(version: string): string {
@@ -2436,8 +2454,8 @@ class ImportPlanner {
       this.planRow(this.entryOf(table, row));
     }
     if (table === "sessions") this.settleLists();
-    for (const { id, vv } of this.sameWords.chosenHere(table)) {
-      this.joinedVersions[table].set(String(id), this.countedHere(vv));
+    for (const here of this.sameWords.chosenHere(table)) {
+      this.joinedVersions[table].set(String(here.id), this.countedHere(this.countable(here).vv));
     }
   }
 
@@ -2880,6 +2898,7 @@ class ImportPlanner {
       notCarried: countNotCarried(this.validated.input.bundle.tables),
       pages: this.pages,
       joinedVersions: this.joinedVersions,
+      newAuthor: this.newAuthor,
     };
   }
 
@@ -3511,6 +3530,7 @@ export class ProjectDataTransferService {
         this.db,
         plan.rows.sessions.filter((entry) => entry.disposition === "update").map(({ row }) => String(row.id)),
       );
+      if (plan.newAuthor) writeVersionAuthor(this.db, plan.newAuthor);
       takeBackProjects(this.db, plan.takenBack);
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
       applyDecisionSets(this.db, plan.decisionSets, plan.sameWords);

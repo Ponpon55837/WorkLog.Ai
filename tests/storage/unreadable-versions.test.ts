@@ -1,15 +1,23 @@
 // A version that cannot be read (#659): the row stays writable, and no older copy replaces what it says without a
 // question. unreadable(v) => the database takes a new author, and v = {author: 1}.
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { parseVersionVector, VERSIONED_TABLES } from "../../packages/core/src/index.js";
+import {
+  parseVersionVector,
+  standingOf,
+  VERSIONED_TABLES,
+  type ProjectDataExport,
+} from "../../packages/core/src/index.js";
 import { dropFirstCodes, readableVersionSql } from "../../packages/storage/src/row-versions.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { holdSessionContent } from "../../packages/storage/src/session-content-time.js";
+import { importChoosing } from "../helpers/import-choices.js";
+import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { oneRow } from "../helpers/one-row.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 import { seed, SUBJECTS } from "./rt-p4-core/product.js";
-import { blank, cleanup, first, openPc, row, type Pc } from "./rt-p4-core/world.js";
+import { base, blank, cleanup, fileOf, first, openPc, row, twin, type Pc } from "./rt-p4-core/world.js";
 
 afterAll(cleanup);
 
@@ -271,4 +279,125 @@ it("is repaired by a write after the upgrade, which leaves every version as it i
   expect([versionOf(pc.db, "sessions", id), authorOf(pc.db)]).toEqual(held);
   write();
   expect(versionOf(pc.db, "sessions", id)).toBe(JSON.stringify({ [authorOf(pc.db)]: 1 }));
+});
+
+const rename = (pc: Pc, title: string) =>
+  pc.store.updateKnowledge({ projectRoot: pc.root, knowledgeId: row(pc, "knowledge").id!, title } as never, "agent");
+const knowledge = (pc: Pc) => row(pc, "knowledge") as Record<"id" | "title" | "vv", string>;
+const knowledgeOf = (pc: Pc, projectId: string) =>
+  pc.db.prepare("SELECT id, vv FROM knowledge WHERE project_id = ? ORDER BY id").all(projectId);
+type Take = Parameters<typeof importChoosing>[2];
+/** One import of a file; what it asked about. */
+function take(to: Pc, bundle: ProjectDataExport, choice: Take = "undecided", path: ImportPath = "bundle") {
+  const input = importInputThrough(path, structuredClone(bundle), { strategy: "newer-wins" });
+  const result = importChoosing(to.store, input, choice);
+  to.store.updateProject(to.projectId, { status: "tracked" });
+  return { changed: result.changed, asked: result.asked.map(({ table }) => table) };
+}
+
+describe.each(["{broken", "[]"])("two computers, one with a version that cannot be read (%s)", (text) => {
+  it.each(IMPORT_PATHS)("ask before an older file replaces what was written since (%s)", (path) => {
+    const a = first();
+    const b = twin(a, "B");
+    for (const title of ["r1", "r2", "r3"]) rename(a, title);
+    take(b, fileOf(a));
+    expect(knowledge(b).title).toBe("r3");
+    spoil(a.db, "knowledge", knowledge(a).id, text);
+    rename(a, "Repaired");
+    expect(take(b, fileOf(a), "file", path).asked).toEqual(["knowledge"]);
+    const old = fileOf(b);
+    rename(a, "The newest, written after");
+    expect(take(a, old, "undecided", path).asked).toEqual(["knowledge"]);
+    expect(knowledge(a).title).toBe("The newest, written after");
+  });
+
+  it.each(IMPORT_PATHS)("ask before an old file replaces the row that was repaired (%s)", (path) => {
+    const a = first();
+    for (const title of ["r1", "r2", "r3"]) rename(a, title);
+    const b = twin(a, "B");
+    const old = fileOf(b);
+    spoil(a.db, "knowledge", knowledge(a).id, text);
+    rename(a, "Written after the damage");
+    expect(take(a, old, "undecided", path).asked).toEqual(["knowledge"]);
+    expect(knowledge(a).title).toBe("Written after the damage");
+  });
+
+  it.each(IMPORT_PATHS)(
+    "count what a person keeps under a new author, and the other computer takes it (%s)",
+    (path) => {
+      const a = first();
+      for (const title of ["r1", "r2"]) rename(a, title);
+      const b = twin(a, "B");
+      rename(b, "Of B");
+      const theirs = fileOf(b);
+      const before = authorOf(a.db);
+      spoil(a.db, "knowledge", knowledge(a).id, text);
+      expect(take(a, theirs, "local", path).asked).toEqual(["knowledge"]);
+      const author = authorOf(a.db);
+      expect(author).not.toBe(before);
+      expect(parseVersionVector(knowledge(a).vv)!.get(author)).toBe(2);
+      expect(standingOf(knowledge(a).vv, knowledge(b).vv)).toBe("newer");
+      expect(take(a, theirs, "undecided", path)).toEqual({ changed: false, asked: [] });
+      // What B had of A before the damage is not a later state of what A writes from now on.
+      rename(a, "Of A, later");
+      expect(take(a, fileOf(b), "undecided", path).asked).toEqual([]);
+      expect(knowledge(a).title).toBe("Of A, later");
+      expect(take(b, fileOf(a), "undecided", path).asked).toEqual([]);
+      expect(knowledge(b).title).toBe("Of A, later");
+    },
+  );
+});
+
+describe.each(IMPORT_PATHS)("an import into rows whose version cannot be read (%s)", (path) => {
+  const spoilAll = (pc: Pc) => {
+    for (const table of VERSIONED_TABLES) pc.db.exec(`UPDATE ${table} SET vv = '{broken'`);
+  };
+  const vectors = (pc: Pc) =>
+    VERSIONED_TABLES.flatMap((table) =>
+      pc.db
+        .prepare(`SELECT vv FROM ${table}`)
+        .all()
+        .map(({ vv }) => parseVersionVector(vv)),
+    );
+
+  it("joins alike rows under one new author, as its preview said, and writes nothing the next time", () => {
+    const a = first();
+    const b = twin(a, "B");
+    spoilAll(b);
+    const before = authorOf(b.db);
+    const bundle = fileOf(a);
+    const input = () => importInputThrough(path, structuredClone(bundle), { strategy: "newer-wins" });
+    const preview = b.store.previewProjectDataImport(input());
+    expect([preview.writesData, preview.conflictDetails, authorOf(b.db)]).toEqual([true, [], before]);
+    const expectedPlanDigest = b.store.previewProjectDataImport(input()).planDigest;
+    expect(expectedPlanDigest).toBe(preview.planDigest);
+    b.store.importProjectData(
+      importInputThrough(path, structuredClone(bundle), { strategy: "newer-wins", expectedPlanDigest }),
+    );
+    const author = authorOf(b.db);
+    expect(author).not.toBe(before);
+    expect(vectors(b).length).toBeGreaterThan(6);
+    for (const vector of vectors(b)) expect(vector!.get(author)).toBe(1);
+    expect(take(b, fileOf(a), "undecided", path)).toEqual({ changed: false, asked: [] });
+  });
+
+  it("puts a deleted project back in the same import, and takes one author for both", () => {
+    const a = first();
+    const b = twin(a, "B");
+    const root = join(base, "kept");
+    const kept = a.store.addProject("Kept", root).id;
+    a.store.updateProject(kept, { status: "tracked" });
+    a.store.recordKnowledge({ projectRoot: root, idempotencyKey: "k", kind: "gotcha", title: "K", body: "B" }, "agent");
+    const both = a.store.exportProjectData({ projectIds: [a.projectId, kept] });
+    take(b, both, "undecided", path);
+    b.store.deleteProject(a.projectId, "Fictional");
+    b.db.exec("UPDATE knowledge SET vv = '[]'");
+    const before = authorOf(b.db);
+    b.store.importProjectData(importInputThrough(path, both, { strategy: "newer-wins", takeBack: [a.projectId] }));
+    const author = authorOf(b.db);
+    expect(author).not.toBe(before);
+    const { vv } = b.db.prepare("SELECT vv FROM knowledge WHERE project_id = ?").get(kept)!;
+    expect(parseVersionVector(vv)!.get(author)).toBe(1);
+    expect(knowledgeOf(b, a.projectId)).toEqual(knowledgeOf(a, a.projectId));
+  });
 });

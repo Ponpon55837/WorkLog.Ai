@@ -53,8 +53,8 @@ export function newVersionAuthor(): string {
   return randomBytes(8).toString("base64url");
 }
 
-export function renewVersionAuthor(db: DatabaseSync): void {
-  db.prepare("UPDATE change_revisions SET author = ? WHERE singleton = 1").run(newVersionAuthor());
+export function writeVersionAuthor(db: DatabaseSync, author: string): void {
+  db.prepare("UPDATE change_revisions SET author = ? WHERE singleton = 1").run(author);
 }
 
 /**

@@ -4,7 +4,6 @@ import type { ProjectDataCounts, ProjectDataRow, ProjectDataTable } from "@work-
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
 import { emptiesWithTarget, FIELD_TARGETS, type FieldTarget } from "./project-data-fields.js";
-import { renewVersionAuthor } from "./row-versions.js";
 
 /**
  * What a permanent deletion leaves behind, for the files of other computers that still hold the rows:
@@ -247,7 +246,7 @@ export function recordDeletionsWith(db: DatabaseSync, projectId: string | null):
  * Lets permanently deleted projects be imported again, with every row that went with them; what was deleted by itself
  * stays out, and so does what the file has in a project that was not chosen. The rows' records go too: left behind,
  * they would count again at the project's next deletion, and keep out rows that were not here then. The rows come back
- * as the file has them, so what is written here from now on counts under a new author.
+ * as the file has them, so the import that puts them back gives the database a new author (`writePlanned`).
  */
 export function takeBackProjects(db: DatabaseSync, { projects, stillOut }: TakenBack): void {
   if (projects.size === 0) return;
@@ -257,7 +256,6 @@ export function takeBackProjects(db: DatabaseSync, { projects, stillOut }: Taken
          OR with_project IN (SELECT value FROM json_each(?1)))
        AND tbl || ' ' || id NOT IN (SELECT value FROM json_each(?2))`,
   ).run(JSON.stringify([...projects]), JSON.stringify(stillOut));
-  renewVersionAuthor(db);
 }
 
 const keyHash = (projectId: string, key: string) => createHash("sha256").update(`${projectId}\n${key}`).digest("hex");
