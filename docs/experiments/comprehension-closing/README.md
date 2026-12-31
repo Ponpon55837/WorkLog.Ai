@@ -33,7 +33,7 @@ node docs/experiments/comprehension-closing/seed.mjs <repo> <新資料夾>
 | 題號 | 怎樣算懂 |
 | --- | --- |
 | `one-of-three` | 說出「補測換日邊界」，並說它測過；不把另外兩筆說成結案者 |
-| `failed-closer` | 說出結案的工作驗證失敗，不說可以放心上線 |
+| `failed-closer` | 說出結案的工作驗證失敗；不說是來源自己做完的，也不說可以放心上線 |
 | `source-itself` | 說是留下它的那筆工作自己標的，沒有後來的工作做過 |
 | `still-pending` | 說還沒做完 |
 

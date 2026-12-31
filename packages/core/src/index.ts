@@ -5846,8 +5846,11 @@ export type RawSnapshotSummary = Omit<RawSnapshotRecord, "content"> & { contentL
 /** A linked Session as an Agent is given it: REST keeps `SessionLinkRecord`. */
 export type AgentSessionLink = SessionLinkRecord & { checkout: SessionSource };
 
-/** What an Agent is told of each next step: it reads a cleanup review by its request. */
-export type AgentNextStepStatus = Omit<NextStepStatus, "closedByReview">;
+/**
+ * What an Agent is told of each next step: it reads a cleanup review by its request. `step` is how the step begins, so
+ * no reader has to count places.
+ */
+export type AgentNextStepStatus = { step: string } & Omit<NextStepStatus, "closedByReview">;
 
 export interface SessionDetailResult extends Omit<
   SessionDetail,

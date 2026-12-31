@@ -18,7 +18,7 @@ function walk(f: Fixture, args: { projectRoot?: string; status: Status }): Page[
     if (page.outcome !== "outstanding_items") throw new Error(page.outcome);
     expect(serializedLength(page)).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
     pages.push(page);
-    cursor = page.completeness?.state === "partial" ? page.completeness.nextCursor : undefined;
+    cursor = page.completeness && "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;
   } while (cursor);
   return pages;
 }
@@ -27,7 +27,7 @@ function walk(f: Fixture, args: { projectRoot?: string; status: Status }): Page[
 function closedEach(f: Fixture, count: number, title = (key: string) => key) {
   const owner = f.project("closers");
   const work = (key: string, day: number, nextSteps: string[]) => {
-    const id = f.finalize(owner, key, { completedAt: at(day), nextSteps });
+    const id = f.finalize(owner, key, { completedAt: at(day), files: [], nextSteps });
     f.db.prepare("UPDATE sessions SET title = ? WHERE id = ?").run(title(key), id);
     return id;
   };
@@ -86,8 +86,8 @@ describe("work_list_outstanding_items: the closers of a page's items", () => {
   it("says a Session once that is one item's source and another's closer, whichever comes first", () => {
     const f = fixture();
     const owner = f.project("both");
-    const first = f.finalize(owner, "first", { completedAt: at(1), nextSteps: ["One."] });
-    const both = f.finalize(owner, "both", { completedAt: at(2), nextSteps: ["Two.", "Three."] });
+    const first = f.finalize(owner, "first", { completedAt: at(1), files: [], nextSteps: ["One."] });
+    const both = f.finalize(owner, "both", { completedAt: at(2), files: [], nextSteps: ["Two.", "Three."] });
     const idOf = (text: string) =>
       String(f.db.prepare("SELECT id FROM outstanding_items WHERE text = ?").get(text)!.id);
     f.store.resolveOutstandingItems({ sessionId: both, resolvedOutstandingItemIds: [idOf("One."), idOf("Two.")] });

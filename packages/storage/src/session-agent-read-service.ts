@@ -21,6 +21,7 @@ import {
   type WorkSummarySections,
 } from "@work-intelligence/core";
 import { SESSION_REVISION_LENGTH, sessionDetailQuerySchema } from "@work-intelligence/schema";
+import { truncateText } from "@work-intelligence/shared";
 import { parseJson, parseVerification } from "./session-record-codecs.js";
 import {
   toDecision as toSessionDecision,
@@ -33,10 +34,16 @@ import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import { refusal, type Refusal } from "./policy-helper.js";
 
+/** How much of a next step its status repeats: enough to know it by. */
+const STEP_LENGTH = 40;
+
+/** The detail as it is stored; what became of its next steps is read beside it. */
+type StoredDetail = Omit<SessionDetail, "nextStepStatuses">;
+
 interface SessionAgentReadDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   /** Of a Session of a project the caller's snapshot has admitted. */
-  getSessionDetail(sessionId: string, admitted: ProjectRecord): SessionDetail | undefined;
+  getSessionDetail(sessionId: string, admitted: ProjectRecord): StoredDetail | undefined;
   nextStepStatuses(sessionId: string, nextSteps: readonly string[]): NextStepStatus[];
 }
 
@@ -170,11 +177,15 @@ export function sameSessionRevision(known: string | undefined, current: string):
 }
 
 function toAgentSessionDetail(
-  detail: SessionDetail,
+  detail: StoredDetail,
   statuses: readonly NextStepStatus[],
   sources: SessionSources,
 ): SessionDetailResult {
-  const nextStepStatuses = statuses.map(({ closedByReview: _review, ...told }): AgentNextStepStatus => told);
+  const nextSteps = detail.session.workSummary?.nextSteps ?? [];
+  const nextStepStatuses = statuses.map(({ closedByReview: _review, ...told }, index): AgentNextStepStatus => ({
+    step: truncateText(nextSteps[index]!, STEP_LENGTH),
+    ...told,
+  }));
   const body = {
     outcome: "session_detail" as const,
     ...detail,
@@ -243,7 +254,7 @@ export class SessionAgentReadService {
 
   private detailInSnapshot(
     sessionId: string,
-  ): { detail: SessionDetail } | SessionNotFoundResult | Refusal<{ sessionId: string }> {
+  ): { detail: StoredDetail } | SessionNotFoundResult | Refusal<{ sessionId: string }> {
     const notFound: SessionNotFoundResult = { outcome: "not_found", sessionId, reason: "Session does not exist." };
     const identity = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(sessionId) as
       { project_id: string } | undefined;
@@ -257,7 +268,7 @@ export class SessionAgentReadService {
   /** What of `detail` the query asks for; only what the detail does not hold as it is stored is read from the row. */
   private projected(
     query: SessionAgentReadQuery,
-    detail: SessionDetail,
+    detail: StoredDetail,
     full: SessionDetailResult,
   ): SessionProjectionResult {
     const fields = fieldsFor(query);

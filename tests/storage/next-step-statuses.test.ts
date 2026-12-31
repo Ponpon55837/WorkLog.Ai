@@ -139,7 +139,10 @@ describe("the status of each next step in a Session's detail", () => {
     };
     const { revision } = read().session;
     close(itemId(DONE), "completed");
-    const told = [{ status: "completed", closedBy: "user" }, { status: "pending" }];
+    const told = [
+      { step: DONE, status: "completed", closedBy: "user" },
+      { step: OPEN, status: "pending" },
+    ];
     for (const more of [
       { knownRevision: revision },
       { view: "handoff" },
@@ -148,6 +151,17 @@ describe("the status of each next step in a Session's detail", () => {
     ])
       expect(read(more).nextStepStatuses).toEqual(told);
     expect(read({ select: ["session.workSummary.outcomes", "links"] })).not.toHaveProperty("nextStepStatuses");
+  });
+
+  it("names each step to an Agent by its first 40 characters, and to nobody else", () => {
+    const whole = "x".repeat(40);
+    const split = `${"x".repeat(38)}🐝 and more`;
+    const sessionId = finalize([whole, `${whole}y`, split]);
+    const read = store.getSessionDetailForAgent({ sessionId, view: "handoff" });
+    if (read.outcome !== "session_detail") throw new Error(read.outcome);
+    const cut = `${"x".repeat(39)}…`;
+    expect(read.nextStepStatuses!.map(({ step }) => step)).toEqual([whole, cut, `${"x".repeat(38)}…`]);
+    expect(store.getSessionDetail(sessionId)!.nextStepStatuses).toEqual(Array(3).fill({ status: "pending" }));
   });
 
   it("gives an Agent none for a Session that left no next step", () => {

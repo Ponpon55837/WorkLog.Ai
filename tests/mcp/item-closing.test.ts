@@ -10,7 +10,7 @@ import {
   type SessionVerificationFilter,
 } from "../../packages/core/src/index.js";
 import { importChoosing } from "../helpers/import-choices.js";
-import { cleanup, fileOf, finalize, first, row, twin, type Pc } from "./rt-p4-core/world.js";
+import { cleanup, fileOf, finalize, first, row, twin, type Pc } from "../storage/rt-p4-core/world.js";
 
 const STEP = "Measure the valve.";
 const KEPT = "Label the valve.";
@@ -388,7 +388,7 @@ describe.each(Object.entries(SCENARIOS))("an item closed by %s", (_, [scenario, 
       for (const [read, query] of Object.entries(AGENT_READS)) {
         const { nextStepStatuses, session: of } = readByAgent(pc, query);
         expect([read, of.workSummary!.nextSteps![place]]).toEqual([read, STEP]);
-        expect([read, nextStepStatuses![place]]).toEqual([read, { status, ...forAgent }]);
+        expect([read, nextStepStatuses![place]]).toEqual([read, { step: STEP, status, ...forAgent }]);
       }
       const part = detail.decisions[0]!.followUp!.parts[0]!;
       // The decision tells the same closer, of the same rows, and no more of it than its name.
