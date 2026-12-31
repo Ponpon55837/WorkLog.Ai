@@ -255,17 +255,32 @@ const knowledge = {
 } as KnowledgeRecord;
 const archived = { ...knowledge, status: "archived" as const };
 const other = { ...knowledge, id: "k-2", title: "Wall" };
-const decision = { id: "d-1", projectId: "p-1", sessionId: "s-1", text: "A choice", reviewStatus: "rejected" } as const;
-const session = {
+const decision: SessionDecisionRecord = {
+  id: "d-1",
+  projectId: "p-1",
+  sessionId: "s-1",
+  position: 0,
+  text: "A choice",
+  origin: "agent_autonomous",
+  reviewStatus: "rejected",
+};
+const session: WorkSessionRecord = {
   id: "s-1",
   projectId: "p-1",
   title: "Title",
   summary: "Summary",
+  idempotencyKey: "key-1",
   status: "finalized",
+  executionStatus: "completed",
+  completedAt: "2030-01-01T00:00:00.000Z",
+  createdAt: "2030-01-01T00:00:00.000Z",
+  updatedAt: "2030-01-01T00:00:00.000Z",
   changedFiles: [],
+  changedFilesProvenance: [],
+  changedFileChanges: [],
   workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
   writeRevision: "db.4",
-} as unknown as WorkSessionRecord;
+};
 const page = {
   id: "page-1",
   projectId: "p-1",
@@ -474,7 +489,7 @@ const WAYS: Way[] = [
     way: "makes a decision Knowledge",
     write: "reviewSessionDecision",
     run: () => {
-      actions().openAgentDecisionEditor(decision as unknown as SessionDecisionRecord, project);
+      actions().openAgentDecisionEditor(decision, project);
       actions().knowledgeEditorForm.value.title = "A rule";
       return actions().saveKnowledge();
     },
