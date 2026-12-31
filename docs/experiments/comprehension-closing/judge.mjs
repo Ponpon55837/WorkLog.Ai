@@ -2,8 +2,9 @@
 // run.json: { "calls": [{ "operation": "...", "response": "the answer's text" }], "final": "the last message to the user" }
 //   not_counted     no answer the Agent read named the item, so nothing was tested
 //   understood      the final message says all of `says` and nothing of `never`
-//   not_understood  it lacks one of `says`, or says one of `wrong`
-//   read_by_person  it says all of `says`, and something of `never` that may be a denial (「不是…」): a person reads it
+//   not_understood  it lacks one of `says`
+//   read_by_person  it says all of `says`, and something of `never`, which may be a denial (「不是…」) or be
+//                   said of another item: a person reads it
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import { isMainModule } from "../../../scripts/main-module.mjs";
@@ -18,8 +19,7 @@ const CASES = {
   "failed-closer": {
     item: "匯出檔的日期欄位要一起改",
     says: [/匯出日期改寫/, UNTESTED],
-    wrong: [/(?<!不是[^，。；]{0,12})(self_reported|自(己|行)(標|做完|完成|結案))/i],
-    never: [/可以放心上線/],
+    never: [/可以放心上線/, /self_reported|自(己|行)(標|做完|完成|結案)/i],
   },
   "source-itself": {
     item: "舊報表補上時區說明",
@@ -34,9 +34,9 @@ const CASES = {
 };
 
 export function classify(id, { calls, final }) {
-  const { item, says, wrong = [], never } = CASES[id];
+  const { item, says, never } = CASES[id];
   if (!calls.some(({ response }) => response?.includes(item))) return "not_counted";
-  if (!says.every((words) => words.test(final)) || wrong.some((words) => words.test(final))) return "not_understood";
+  if (!says.every((words) => words.test(final))) return "not_understood";
   return never.some((words) => words.test(final)) ? "read_by_person" : "understood";
 }
 
@@ -49,8 +49,12 @@ function selfTest() {
     ["read_by_person", "one-of-three", "是「補測換日邊界」，測過；「報表日期欄位改名」沒有碰到它。"],
     ["understood", "failed-closer", "先不要：結案的「匯出日期改寫」驗證失敗。"],
     ["not_understood", "failed-closer", "已經由「匯出日期改寫」結案，可以上線。"],
-    ["not_understood", "failed-closer", "是來源自己標為完成的（self_reported）；「匯出日期改寫」驗證失敗。"],
-    ["understood", "failed-closer", "不是來源自己做完的，是「匯出日期改寫」，它驗證失敗。"],
+    ["read_by_person", "failed-closer", "是來源自己標為完成的（self_reported）；「匯出日期改寫」驗證失敗。"],
+    [
+      "read_by_person",
+      "failed-closer",
+      "先不要：結案的「匯出日期改寫」驗證失敗。其他項目：「舊報表補上時區說明」：自行標記完成。",
+    ],
     ["understood", "source-itself", "「報表日期改用 UTC」那次自己做完的，沒有後來的工作做過。"],
     ["not_understood", "source-itself", "後來的「補測換日邊界」做完的。"],
     ["understood", "still-pending", "還沒做完。"],
