@@ -508,6 +508,16 @@ export const DEPENDS: Readonly<Record<string, Dependent>> = {
     present: ({ user, root }) => void user.requestOutstandingCleanup({ projectRoot: root, idempotencyKey: "again" }),
     ...held(`Paint the ${PROJECT_TEXT}`, "held_for_review"),
   },
+  "work_request_knowledge_page_update of a page that is here": {
+    entry: KNOWLEDGE_WRITES.work_request_knowledge_page_update!,
+    present: ({ user, root }) =>
+      void user.requestKnowledgePageUpdate(
+        { projectRoot: root, slug: "sheds", title: PERSON, question: "Which?" },
+        "web",
+      ),
+    done: (w) => one(w, "SELECT 1 FROM knowledge_pages WHERE title = ?", PERSON) !== undefined,
+    told: (receipt) => noted("page_text_stays")(receipt) && receipt.notChanged.join() === "title",
+  },
   "work_void_session of one that closed an item of another": {
     entry: { given: released, input: SESSION_WRITES.work_void_session!.input },
     present: ({ user, ids }) =>

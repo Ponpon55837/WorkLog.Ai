@@ -30,11 +30,13 @@ const NOTES = {
     "Items you left off nextSteps are still pending: the user added them or opened them again. Do not say they are closed. Close one that is no longer needed with work_resolve_outstanding_items (supersededOutstandingItemIds).",
   held_for_review:
     "Items you left off nextSteps are still pending: a cleanup request holds them. Do not say they are closed.",
+  page_text_stays:
+    "The page was here already, so the title or question you sent (notChanged) was not applied. Ask the user to change it in the Web UI.",
 } as const;
 type NoteCode = keyof typeof NOTES;
 const NOTE_CODES = Object.keys(NOTES) as NoteCode[];
-/** The notes of a write to a Session's record; the other is of voiding one. */
-const RECORD_NOTES = NOTE_CODES.filter((code) => code !== "closed_items_stay");
+/** The notes of a write to a Session's record; the others are of voiding one and of a Knowledge page. */
+const RECORD_NOTES = NOTE_CODES.filter((code) => code !== "closed_items_stay" && code !== "page_text_stays");
 
 /** The contract's half of the notes: what every one of these writes does, and where it says what this one did. */
 export const NOTES_CONTRACT = " `notes`: what this write also changed; do what each says.";
@@ -85,6 +87,8 @@ type Told = SessionSideEffects & {
   closedStay?: number;
   /** Whether a Session it wrote to is voided. */
   voided?: boolean;
+  /** The words of a Knowledge page it was sent and did not apply. */
+  notChanged?: readonly unknown[];
 };
 
 export const replacedItems = ({ replaced = [] }: Told) => replaced.map(({ field }) => ({ field }));
@@ -98,6 +102,7 @@ export function notesOf(told: Told) {
     conventionsStillWithdrawn = [],
     closedStay = 0,
     voided = false,
+    notChanged = [],
   } = told;
   const holds: Record<NoteCode, boolean> = {
     text_replaced: replaced.length > 0,
@@ -107,6 +112,7 @@ export function notesOf(told: Told) {
     voided,
     held_by_user: held > heldForReview,
     held_for_review: heldForReview > 0,
+    page_text_stays: notChanged.length > 0,
   };
   const named: Partial<Record<NoteCode, readonly string[]>> = {
     convention_withdrawn: conventionsWithdrawn,

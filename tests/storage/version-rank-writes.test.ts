@@ -545,12 +545,10 @@ describe("every public write ranks the rows it changes above what they replace",
       ["knowledge_pages"],
       () =>
         expectOutcome(
-          store.requestKnowledgePageUpdate({
-            projectRoot: root,
-            slug: "build",
-            title: "Build",
-            question: "How is the orchard built now?",
-          }),
+          store.requestKnowledgePageUpdate(
+            { projectRoot: root, slug: "build", title: "Build", question: "How is the orchard built now?" },
+            "web",
+          ),
           "knowledge_page_update_requested",
         ),
       { writesAgain: "each request is a new request on the page" },

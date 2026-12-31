@@ -44,6 +44,7 @@ import {
   type KnowledgePageVersionResult,
   type PolicyDecision,
   type RequestKnowledgePageUpdateInput,
+  type KnowledgePageText,
   type RequestKnowledgePageUpdateResult,
   type AnswerKnowledgePageRequestsInput,
   type AnswerKnowledgePageRequestsResult,
@@ -430,6 +431,7 @@ const LIVE_SESSIONS_OF_PROJECT = throughIndex("idx_sessions_project_voided_compl
  * after a position share it, so a position never waits on a Session no read can list (#696).
  */
 const READABLE_SESSIONS = `project_id = ? AND voided_at IS NULL AND ${NOT_IN_PROGRESS}`;
+const PAGE_TEXTS = ["title", "question"] as const satisfies readonly KnowledgePageText[];
 const PAGE_SQL = `SELECT ${pageColumnsSql(PAGE_COLUMNS)} FROM knowledge_pages k`;
 /** The first readable Session after a position: one seek on the project's completion index. */
 const FIRST_SESSION_AFTER_SQL = `SELECT id, completed_at FROM ${LIVE_SESSIONS_OF_PROJECT}
@@ -1383,7 +1385,11 @@ export class KnowledgePageService {
     return { outcome: "knowledge_pages", items: this.pagesForProjects(this.trackedProjectIds()) };
   }
 
-  public requestUpdate(input: RequestKnowledgePageUpdateInput): RequestKnowledgePageUpdateResult {
+  /** The title and the question of a page that is here are a person's to change (#747), so an Agent's are not applied. */
+  public requestUpdate(
+    input: RequestKnowledgePageUpdateInput,
+    source: "web" | "agent",
+  ): RequestKnowledgePageUpdateResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
       return skipped(decision);
@@ -1393,8 +1399,9 @@ export class KnowledgePageService {
       const projectId = project.id;
       const existing = this.findPage(projectId, input.slug);
       const fallback = DEFAULT_PAGES.get(input.slug);
-      const rawTitle = input.title ?? existing?.title ?? fallback?.title;
-      const rawQuestion = input.question ?? existing?.question ?? fallback?.question;
+      const sent: { title?: string; question?: string } = existing && source === "agent" ? {} : input;
+      const rawTitle = sent.title ?? existing?.title ?? fallback?.title;
+      const rawQuestion = sent.question ?? existing?.question ?? fallback?.question;
       if (!rawTitle || !rawQuestion) {
         return {
           outcome: "invalid_page",
@@ -1421,9 +1428,14 @@ export class KnowledgePageService {
           .run(pageId, projectId, input.slug, title, question, now, now);
       }
       insertRequest(this.db, { id: pageId, projectId }, now);
+      const page = this.recordFor(this.findPageById(pageId)!);
+      const notChanged = PAGE_TEXTS.filter(
+        (field) => input[field] !== undefined && redactText(input[field]).value !== page[field],
+      );
       return {
         outcome: "knowledge_page_update_requested",
-        page: this.recordFor(this.findPageById(pageId)!),
+        page,
+        ...(notChanged.length > 0 ? { notChanged } : {}),
         ...(redactions.total > 0 ? { redactions } : {}),
       };
     };

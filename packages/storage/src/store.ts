@@ -2373,8 +2373,11 @@ export class AgentStore {
       : refusal(decision, { projectRoot: decision.canonicalRoot });
   }
 
-  public requestKnowledgePageUpdate(input: RequestKnowledgePageUpdateInput): RequestKnowledgePageUpdateResult {
-    return this.knowledgePages.requestUpdate(input);
+  public requestKnowledgePageUpdate(
+    input: RequestKnowledgePageUpdateInput,
+    source: "web" | "agent" = "agent",
+  ): RequestKnowledgePageUpdateResult {
+    return this.knowledgePages.requestUpdate(input, source);
   }
 
   public getKnowledgePageContext(query: KnowledgePageContextQuery): KnowledgePageContextResult {

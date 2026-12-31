@@ -4354,8 +4354,17 @@ export interface KnowledgePageSearchResult {
   completeness: ScanCompleteness;
 }
 
+/** The words of a page that are not in its sections. */
+export type KnowledgePageText = "title" | "question";
+
 export type RequestKnowledgePageUpdateResult =
-  | { outcome: "knowledge_page_update_requested"; page: KnowledgePageRecord; redactions?: RedactionSummary }
+  | {
+      outcome: "knowledge_page_update_requested";
+      page: KnowledgePageRecord;
+      /** What an Agent sent for a page that was here with another value: only a person changes these. */
+      notChanged?: KnowledgePageText[];
+      redactions?: RedactionSummary;
+    }
   | { outcome: "invalid_page"; reason: string }
   | KnowledgePageSkippedResult;
 

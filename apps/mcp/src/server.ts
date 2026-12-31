@@ -1880,7 +1880,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_request_knowledge_page_update", {
     title: "Request a Knowledge page update",
     description:
-      `Mark a tracked project's standing Knowledge page as needing an update, creating it if needed. Default pages are ${QUOTED_TEXT.defaultPages[language]()}; a custom page needs a new slug plus title and question. Returns invalid_page for an unknown slug without a title and question. Each call adds one request, so do not repeat it for the same need. Then get its context and save it. ` +
+      `Mark a tracked project's standing Knowledge page as needing an update, creating it if needed. Default pages are ${QUOTED_TEXT.defaultPages[language]()}; a custom page needs a new slug plus title and question. Returns invalid_page for an unknown slug without a title and question. The title and question of a page that exists stay as they are. Each call adds one request, so do not repeat it for the same need. Then get its context and save it. ` +
       implementationDetail,
     inputShape: requestKnowledgePageUpdateInputSchema.shape,
     schema: requestKnowledgePageUpdateInputSchema,

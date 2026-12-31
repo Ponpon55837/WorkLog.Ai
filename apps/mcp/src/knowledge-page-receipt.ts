@@ -9,6 +9,7 @@ import {
   type KnowledgePageLimit,
   type KnowledgePageSectionChanges,
   type KnowledgePageStatus,
+  type KnowledgePageText,
 } from "@work-intelligence/core";
 import type { AgentStore } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
@@ -40,6 +41,7 @@ import {
   type Shape,
   everyCode,
 } from "./receipt-shape.js";
+import { notesLeaf, putNotes } from "./write-notes.js";
 
 // The receipts of the Knowledge page writes. The request holds the sections, headings and source ids, so a receipt names
 // each by its position there; the stored page is read with work_get_knowledge_page_context.
@@ -135,6 +137,8 @@ const REQUEST_SHAPES = {
   knowledge_page_update_requested: {
     outcome: oneOf("knowledge_page_update_requested"),
     page: PAGE,
+    notChanged: subsetOf(...everyCode<KnowledgePageText>({ title: true, question: true })),
+    notes: notesLeaf(["page_text_stays"]),
     redactions: REDACTIONS,
     server: SERVER,
   },
@@ -320,6 +324,8 @@ export function toKnowledgePageRequestReceipt(
   const receipt = new Receipt(REQUEST_SHAPES.knowledge_page_update_requested);
   receipt.put("outcome", result.outcome);
   putPage(receipt, result.page);
+  if (result.notChanged) receipt.put("notChanged", result.notChanged);
+  putNotes(receipt, { notChanged: result.notChanged });
   putRedactions(receipt, result.redactions);
   putServer(receipt, around.server);
   return receipt.value;
