@@ -240,6 +240,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- The import preview says which work continues which for a link that differs on both sides (#614; Web, REST): works of one title are told apart by when they were completed, and by a short ID where that reads the same too. A `session_links` row of the differences gains `link`, and its `title` field is now `direction`.
+  匯入預覽中兩邊內容不同的工作關聯，會寫出誰接續誰（#614；Web、REST）：同名的工作用完成時間區分，時間也一樣才再加短 ID。差異清單的 `session_links` 列多了 `link`，原本的 `title` 欄位改為 `direction`。
 - On Today, the place in the reader counts reminders the list has not loaded yet and every one of a merged row, from the same total as the foot of the list; it used to count only the loaded rows (56 of 70 and 6 finished). "Next" loads the rest before it goes on to the work finished today.
   「今天」閱讀區的「第幾筆，共幾筆」改用清單底部的同一個總數，還沒載入的提醒與合併列裡的每一筆都算進去；以前只算已載入的。「下一筆」會先載入其餘的提醒，再接到今天完成的工作。
 - The dates under the usage chart no longer overlap on a phone.

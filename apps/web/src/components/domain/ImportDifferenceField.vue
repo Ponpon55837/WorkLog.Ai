@@ -20,11 +20,10 @@ const whole = ref(false);
 
 const copies = computed(() => ({ local: textOf(props.entry.local), file: textOf(props.entry.file) }));
 const difference = computed(() => textDifference(copies.value.local ?? "", copies.value.file ?? ""));
-// A link's statement is read whole: a cut would take away what tells its two ends apart.
+// A link's statement is read whole: a cut or a scroll would take away what tells its two ends apart.
+const statement = computed(() => props.entry.field === "direction");
 const long = computed(
-  () =>
-    props.entry.field !== "direction" &&
-    (difference.value.before.length > AROUND || difference.value.after.length > AROUND),
+  () => !statement.value && (difference.value.before.length > AROUND || difference.value.after.length > AROUND),
 );
 const cut = computed(() => long.value && !whole.value);
 const before = computed(() => (cut.value ? lastOf(difference.value.before) : difference.value.before));
@@ -67,7 +66,13 @@ function firstOf(text: string): string {
         </span>
         <p v-if="!copies[copy]" class="difference-field__empty">{{ t("importDifferences.empty") }}</p>
         <!-- Focusable, so that a long copy scrolls by keyboard. -->
-        <p v-else class="difference-field__text" tabindex="0" :aria-label="t(`importDifferences.${copy}`)" role="group">
+        <p
+          v-else
+          :class="['difference-field__text', { 'is-whole': statement }]"
+          tabindex="0"
+          :aria-label="t(`importDifferences.${copy}`)"
+          role="group"
+        >
           {{ before }}<mark v-if="difference[copy]">{{ difference[copy] }}</mark
           >{{ after }}
         </p>
@@ -122,6 +127,10 @@ function firstOf(text: string): string {
   overflow-y: auto;
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.difference-field__text.is-whole {
+  max-height: none;
 }
 
 .difference-field__text mark {
