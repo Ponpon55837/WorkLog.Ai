@@ -7,9 +7,9 @@
 前例研究：S/redesign/research-recheck-roots.md；盤點研究：S/redesign/research-recheck-inventory.md
 顧問意見：S/redesign/advice-recheck-roots.md；處置：S/redesign/advice-recheck-roots-b-disposition.md（兩份不同時以處置為準）
 設計紅隊：S/redesign/rt-recheck-roots-b-design.md；模型：S/redesign/recheck-roots-b.mjs，輸出 S/redesign/recheck-roots-b.model.out
-以上在同資料夾：recheck-roots-advice.md、recheck-roots-disposition.md、recheck-roots-redteam.md、recheck-roots-model.md，先整份讀你這一件的部分；重現在 recheck-2-report.md 與 recheck-4-report.md
+以上在同資料夾：recheck-roots-advice.md、recheck-roots-b-disposition.md、recheck-roots-b-redteam.md、recheck-roots-b-model.md，先整份讀你這一件的部分；重現在 recheck-2-report.md 與 recheck-4-report.md
 先前 WI：S/wi-q/q-recheck-roots-ctx.out、S/wi-q/q-recheck-roots-rec.out、S/wi-q/q-recheck-roots-kn.out（派工會話看，你不要讀）
-規則模型：recheck-roots-model.md 裡的模型，式子照抄；要改式子先回報
+規則模型：models/page-instant.mjs
 例外：無
 
 基準：claude/decision-state 的 d4876f8f65ce3cfea4990a5358d7d61d0c417d2f。 分支：claude/page-same-instant（只推這個）。不改 knowledge-page-service.ts 的存檔路徑（claude/human-text-kept 在改）。
@@ -20,7 +20,7 @@
 1. **M3 的式子**：另寫一個只用在「還沒看過的晚到工作」的條件，只有 judge 的晚到分支與 arrivalFilter 用。candidateUnder、returnedAmong、placeUnder、vouchedBy 不動；提醒的「相關」不可把同一天而沒有共用檔案的說成相關。投影版本加一。
 2. **M4 的式子**：匯入同內容頁面時，位置那一刻還有沒看過、沒被引用、檔案沒擔保的工作，位置不前進（knowledge-page-transfer.ts 的 advancedPosition）。用真正的兩台匯入重現，紅隊只用產品函式算過。
 3. **隨機測試**加「同一時刻」步驟，標準答案用人工算的筆數；包含兩台同內容、位置不同。
-4. 規則模型補 rule-check.sh 要的隨機版，附收據。
+4. 隨機版模型已有收據（同資料夾的 page-instant-model.md，隨機 20,000、遺失 0、三個錯版都紅）；式子要改就先回報。
 5. Agent 的 notes 句子若因此不對就一起改；網頁文字只列出來。
 
 ## 驗收（貼實際輸出）

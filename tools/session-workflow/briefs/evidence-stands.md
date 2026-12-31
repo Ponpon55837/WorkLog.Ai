@@ -8,9 +8,9 @@
 前例研究：S/redesign/research-recheck-roots.md；盤點研究：S/redesign/research-recheck-inventory.md
 顧問意見：S/redesign/advice-recheck-roots.md；處置：S/redesign/advice-recheck-roots-b-disposition.md（兩份不同時以處置為準）
 設計紅隊：S/redesign/rt-recheck-roots-b-design.md；模型：S/redesign/recheck-roots-b.mjs，輸出 S/redesign/recheck-roots-b.model.out
-以上在同資料夾：recheck-roots-advice.md、recheck-roots-disposition.md、recheck-roots-redteam.md、recheck-roots-model.md，先整份讀你這一件的部分；重現在 recheck-2-report.md 與 recheck-4-report.md
+以上在同資料夾：recheck-roots-advice.md、recheck-roots-b-disposition.md、recheck-roots-b-redteam.md、recheck-roots-b-model.md，先整份讀你這一件的部分；重現在 recheck-2-report.md 與 recheck-4-report.md
 先前 WI：S/wi-q/q-recheck-roots-ctx.out、S/wi-q/q-recheck-roots-rec.out、S/wi-q/q-recheck-roots-kn.out（派工會話看，你不要讀）
-規則模型：recheck-roots-model.md 裡的模型，式子照抄；要改式子先回報
+規則模型：無新規則（不碰合併的先後；依據的式子在 recheck-roots-b-model.md，窮舉反例 0，要改先回報）
 例外：無
 
 基準：claude/decision-state 的 d4876f8f65ce3cfea4990a5358d7d61d0c417d2f。 分支：claude/evidence-stands（只推這個）。claude/human-text-kept 正在改 outstanding-item-service.ts、finalize-receipt.ts 與作廢影響查詢，那些檔不要動；它會改 decision-follow-up.ts 的「選哪一則事件」（同一時刻取全部），你只改「結案者還算不算數」那個條件，兩者各自一個函式。
