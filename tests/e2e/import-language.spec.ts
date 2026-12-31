@@ -174,7 +174,10 @@ test("chooses a side for each record, and reads the list again after a change he
   await expectEnglish(page);
 
   await page
-    .getByRole("radiogroup", { name: en("importDifferences.chooseFor", { name: TITLES[1] }) })
+    // The page puts each record's time behind its name.
+    .getByRole("radiogroup", {
+      name: new RegExp(`${en("importDifferences.chooseFor", { name: `${TITLES[1]} \\([^()]+\\)` })}`),
+    })
     .getByRole("radio", { name: en("importDifferences.local"), exact: true })
     .click();
   await importNow(page);

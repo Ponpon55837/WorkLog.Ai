@@ -1681,9 +1681,9 @@ test.describe("Work Intelligence browser regression", () => {
     await panel.getByRole("button", { name: tt("knowledge.more") }).click();
     await deletion.click();
     const confirmation = page.getByRole("dialog", { name: tt("knowledge.deleteThisKnowledgePage") });
-    await expect(confirmation).toContainText(
-      tt("knowledge.knowledgePageWillBeDeleted", { title: "E2E retired page", versionCount: 1 }),
-    );
+    // The page's creation time stands behind its title.
+    const [before, after] = tt("knowledge.knowledgePageWillBeDeleted", { title: "|", versionCount: 1 }).split("|");
+    await expect(confirmation).toContainText(new RegExp(`${before}E2E retired page（[^（）]+）${after}`));
     await confirmation.getByRole("button", { name: tt("knowledge.deleteKnowledgePage") }).click();
 
     await expect(confirmation).toBeHidden();
