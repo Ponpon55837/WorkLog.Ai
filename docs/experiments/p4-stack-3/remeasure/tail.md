@@ -94,6 +94,7 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | report-agent-bytes 的 paged、full、context 雜湊（200、201、450 與最舊那筆有最新註記） | 換新 | 中文報告把「Changed files metadata」「變更檔案 metadata 未提供」改成「變更的檔案」「沒有記錄變更的檔案」（併入 4d2e17675）；把舊字放回去，全部和舊值相同 — 必要 |
 | report-agent-bytes 的 paged、full、context 雜湊（0、200、201、450 與最舊那筆有最新註記，共 13 個） | 換新 | 報告的 `decisions` 改成期間內的決策，結語與備註改名 `notes`（併入 47ed2e1fc）。把三個中文用詞放回去，13 個都等於該分支自己的值；和併入前逐欄比對，不同的只有 `decisions`、`notes` 和它們的 `budgetOmitted` 計數。最舊那筆有最新註記時，第一頁由 19 筆 Session 變 10 筆（最新 20 筆決策占了位置）；五種情況（0、200、201、450 筆，以及最舊那筆有最新註記）併入前後的總頁數都是 1、6、6、12、6，各頁合起來的 Session 與證據列逐列相同 — 必要 |
 | tests/mcp/batch-receipt-bound.test.ts | agent_review_verdicts_submitted 7,149→7,255（核准前已提交：cac3d036f） | 審查完成時附上受影響知識頁的總數（併入 6272b415e），仍在一次 Agent 回答的上限內 — 必要 |
+| tests/mcp 的收據上限與 tests/storage/fixtures/response-lists-without-total.json | outstanding_items_resolved 2,577→2,665、backfill_applied 4,089→5,417、finalized 1,711→1,713、idempotency_conflict 464→449；名單新增 SessionSideEffects.replaced（都在 closing-path f675c4cff 的提交裡） | 收據說明換掉了誰寫的文字、撤下了哪些慣例、項目現在的狀態；1,900 那條沒動，仍是綠的 — 必要 |
 | report-agent-bytes 的 13 個雜湊 | 換新（核准前已提交：9c75992ea） | `notes` 改成「總數＋項目」，省略的筆數改以總數計（併入 aa7c18687，分支上就漏改）。逐欄比對：列出的項目相同，只有 200 個 Session 的第一頁少放 1 筆待確認決定，因為總數多占了幾個字元 — 必要 |
 | tests/mcp/batch-receipt-bound.test.ts、request-receipt-bound.test.ts | backfill_applied 4,066→4,089、metadata_backfill_request 994→1,017（核准前已提交：9c75992ea） | 收據多一欄 `notCollected`，各多 23 字元，都在一次 Agent 回答的上限內（分支上就漏改） — 必要 |
 | tests/storage/fixtures/stored-read-allowlist.json | 新檢查；併入 47ed2e1fc 後改 4 處、5f0fadbdb 後 3 處 | 兩處讀取移進有 `json_valid` 防護的共用函式（`snapshotValueSql`、`storedListSql`），總數變少；新的 `SERVER_NOTE_SQL` 讀 3 次事件細節，分辨伺服器自己寫的註記。併入 5f0fadbdb 後再改 3 列：`toKnowledge` 5→4，同一次讀取移到共用的 `parseReview`（1），叫用它的 `knowledgeDoubtOf` 也照規則算 1；實際多讀 0 次 — 必要 |
@@ -134,6 +135,9 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | decision-state 779a034f1、import-readable 7dfa14e9f | 0 | 4,433,033 | 16,967 |
 | （拆分：Agent 報告不再載入網頁的各份清單） | −5,999 | 4,427,034 | 22,966 |
 | true-totals 6272b415e | 2,432 | 4,429,466 | 20,534 |
+| closing-path f675c4cff（含 human-text-kept） | 18,951 | 4,448,417 | 1,583 |
+| （搬移：備份、專案設定、刪除只留給 App 的 store） | −56,166 | 4,392,251 | 57,749 |
+| （搬移：提醒、時間軸、工作串、知識頁編輯只留給 App 的 store） | −117,795 | 4,274,456 | 175,544 |
 
 ## 10. listThreads 第一頁的毫秒（不是登記值，供第 1 節參考）
 同一份合成資料各跑 20 次，資料每次都先變動一次，所以總數不能沿用；格內是中位數／p90。基準不給總數，標「空」的格子回的是空的第一頁：讀取額度用完就停。「同資料再讀」是總數可沿用時。
