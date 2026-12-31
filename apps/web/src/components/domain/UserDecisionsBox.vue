@@ -39,7 +39,7 @@ const EMPTY_TITLES: Record<UserDecisionFilter, MessageKey> = {
   open: "followUp.empty.open",
   unknown: "followUp.empty.unknown",
   done: "followUp.empty.done",
-  not_needed: "followUp.empty.not_needed",
+  not_needed: "followUp.empty.notNeeded",
   rule: "followUp.empty.rule",
   all: "followUp.empty.all",
   unspecified: "followUp.empty.unspecified",

@@ -2989,7 +2989,7 @@
       "open": "No user decisions left to do",
       "unknown": "No user decisions that can't be told",
       "done": "No user decisions are done yet",
-      "not_needed": "No user decisions without action needed",
+      "notNeeded": "No user decisions without action needed",
       "rule": "No user decisions kept as rules",
       "unspecified": "No decisions without a source",
       "all": "No user decisions yet",
