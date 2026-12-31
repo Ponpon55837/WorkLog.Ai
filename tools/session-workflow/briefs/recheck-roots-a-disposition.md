@@ -17,3 +17,11 @@
 | L7 | 改了觸發器的式子要有只重建觸發器的遷移 |
 | L8 | 由 T4 前段加「原本幾件」解決 |
 | L9 | 匯出名稱篩選與快速指令也用 foldForSearch |
+
+## 複審後補（第 2 輪，H 0 M 3；和上表不同時以這裡為準）
+- 只改圖或決定的寫入（countContentChanged，finalize-drawings.ts）不經觸發器，同樣先判斷再換作者，和 dropFirstCodes 同一個函式。
+- **匯出不換作者**：資料庫不動，檔案裡那一列寫 {一次性的新代碼: 1}。不可省略版本，也不可用現在的作者從一數。
+- 匯入的新作者在規劃時產生、寫入交易開始才存；不可先修資料列再規劃。同時放回已刪專案時只換一次。
+- 引號：成對的照舊當片語；其他字詞只去掉頭尾的引號，中間的留著。沒打完的片語照樣找得到。
+- 沒收進來的兩項用同一個條件（只算記錄中的專案）、同一個快照；報告舊版本總數只算 currentOnly=false；熱點 0 列時總數是 0，索引讀不到時不給總數。
+- 折疊關卡的名單：excerpt-window.ts、knowledge-page-search.ts、search-repository.ts:1173 寫原因；mcp server.ts:1522 與 context-recall-service.ts:232、249 的 toLocaleLowerCase 改用同一個折疊。
