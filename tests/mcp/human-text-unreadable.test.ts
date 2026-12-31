@@ -69,6 +69,18 @@ describe("a row of the history of a Knowledge item that cannot be read", () => {
     expect(fieldsOf(await update(c, id, { body: "Gates stick." }))).toEqual(["body"]);
   });
 
+  it.each(DAMAGED)(
+    "is not passed over for an older row that says an Agent wrote it: %s = %s",
+    async (column, value) => {
+      const { c, id } = await agents();
+      tick();
+      const restored = { projectRoot: c.root, body: "Gates are shut." };
+      expect((await c.person("PATCH", `/knowledge/${id}`, restored)).outcome).toBe("knowledge_updated");
+      damage(c, column, value);
+      expect(fieldsOf(await update(c, id, { body: "Gates are open." }))).toEqual(["body"]);
+    },
+  );
+
   it.each([
     ["before_json", "7"],
     ["before_json", '["gate",7]'],
