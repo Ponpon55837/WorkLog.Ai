@@ -102,10 +102,10 @@ function putUpdated(
     Extract<MetadataResult, { outcome: "updated" }>,
     "session" | "redactions" | "privateTagWarnings" | keyof SessionSideEffects
   >,
-  held?: number,
+  items?: { held?: number; heldForReview?: number },
 ): void {
   putSession(receipt, result.session);
-  putReplaced(receipt, { ...result, held, voided: Boolean(result.session.voided) });
+  putReplaced(receipt, { ...result, ...items, voided: Boolean(result.session.voided) });
   if (result.session.verification?.status === "in_progress") receipt.put("hint", IN_PROGRESS_HINT);
   putRedactions(receipt, result.redactions);
   putPrivateTags(receipt, result.privateTagWarnings);
@@ -383,7 +383,7 @@ export function toSessionWorkSummaryReceipt(
     receipt.put(`${key}.question`, DECISION_QUESTIONS[key]);
     receipt.put(`${key}.items`, askedDecisions(result, key));
   }
-  putUpdated(receipt, result, result.outstandingItems?.held);
+  putUpdated(receipt, result, result.outstandingItems);
   putServer(receipt, around.server);
   return receipt.value;
 }

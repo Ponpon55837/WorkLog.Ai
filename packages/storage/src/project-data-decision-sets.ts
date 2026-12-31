@@ -35,12 +35,12 @@ export interface DecisionSetPlan {
   local: PlacedRow[][];
   /** Every local row of a planned Session: each is deleted or placed, so it holds no place against an imported row. */
   released: Set<string>;
-  /** Rows of the file that must not be written: neither listed nor reviewed. */
+  /** Rows of the file that must not be written: neither listed, retired nor reviewed. */
   keepIds: Set<string>;
   /** Rows both sides hold of a Session that is the file's: where the list gives them no place, the file's stands. */
   followUpdateIds: Set<string>;
   removeIds: string[];
-  /** Local rows that leave their Session's list and stay: reviewed, or more than a local list that stays has places for. */
+  /** Local rows that leave their Session's list and stay: reviewed or retired, or more than a local list that stays has places for. */
   retiredIds: string[];
   /** Local rows deleted or whose place, listing or words change. */
   writes: number;
@@ -124,8 +124,8 @@ const reviewedFirst = (left: SideDecision, right: SideDecision): number =>
   rankBy<SideRow>(...STANDING)(left, right) || verdictFirst(left, right) || byWinner(left, right);
 
 /**
- * Where the merged rows of one Session stand on `target`, and which of them stay: a row listed there, one with a review
- * that this database holds or whose Session was `decided`, or, where the local list stays, a local row that list has no
+ * Where the merged rows of one Session stand on `target`, and which of them stay: a row listed there, one reviewed or
+ * retired before that this database holds or whose Session was `decided`, or, where the local list stays, a local row that list has no
  * place for: e(w) = max(0, local rows of the words w - places of w), the reviewed rows placed first. So a local row goes
  * from its own list only when a row of the file takes its place. Who stays is settled first, so a row that goes takes no
  * place behind the list. Undefined when a place of the list has no row. @internal test-only
@@ -143,7 +143,7 @@ export function placeDecisions(
   const stays = rows.filter(
     (row) =>
       first.place.get(row.id)!.retiredAt === null ||
-      (row.verdict && (decided || row.local)) ||
+      ((row.verdict || row.retiredAt !== null) && (decided || row.local)) ||
       typeof own.get(row.id)?.retiredAt === "string",
   );
   return { place: membership(target, stays, reviewedFirst, options).place, stays };

@@ -57,6 +57,7 @@ import { gainsOpenWork } from "./decision-left.js";
 import { APPLIED_ITEMS_SQL, CLOSED_BY_SQL, REOPENED_SQL } from "./query/closing-event.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
 import { runKeysetMerged } from "./query/keyset.js";
+import { WANTED_SQL } from "./query/wanted-item.js";
 import { throughIndex } from "./database-schema.js";
 import { OPEN_CLEANUP_REQUEST, OPEN_CLEANUP_SNAPSHOTS } from "./outstanding-cleanup-requests.js";
 import {
@@ -151,6 +152,16 @@ const NEXT_STEPS_REWRITE_MESSAGE =
 const EARLIER_THAN_ACTOR_SQL =
   "(s.completed_at, s.walk_seq) < (SELECT actor.completed_at, actor.walk_seq FROM sessions actor WHERE actor.id = ?)";
 
+/**
+ * Which items a Session may close, by the Session `s` they are from: earlier work's, with its own (`own`), or with only
+ * those of its own that a person wants, or those alone. An own item no person wants is closed by leaving it off the list.
+ */
+const REACH_SQL = {
+  own: `(s.id = ? OR ${EARLIER_THAN_ACTOR_SQL})`,
+  wanted: `((s.id = ? AND ${WANTED_SQL}) OR ${EARLIER_THAN_ACTOR_SQL})`,
+  wantedAlone: `(s.id = ? AND ${WANTED_SQL})`,
+} as const;
+
 interface RejectedRequest {
   unresolvedIds: readonly string[];
   unsupersededIds: readonly string[];
@@ -164,6 +175,7 @@ type RejectionRow = {
   project_id: string;
   status: OutstandingItemStatus;
   reopened: 0 | 1;
+  wanted: 0 | 1;
   source_session_id: string;
   source_voided_at: string | null;
   source_earlier: 0 | 1 | null;
@@ -898,9 +910,10 @@ export class OutstandingItemService {
 
   /**
    * The items of the Session that an Agent's list does not close by leaving them out: `inReview` await a person's
-   * cleanup review, and `byPerson` a person added, so the Agent may never have read them.
+   * cleanup review, and `wanted` a person added or opened again, so the Agent may never have read of it. A wanted one
+   * can still be the item the list has in other words; one in review stays as the review shows it.
    */
-  private keptOpen(sessionId: string, projectId: string): { inReview: Set<string>; byPerson: Set<string> } {
+  private keptOpen(sessionId: string, projectId: string): { inReview: Set<string>; wanted: Set<string> } {
     const idsOf = (rows: unknown[]) => new Set((rows as Array<{ id: string }>).map(({ id }) => id));
     const inReview = this.db
       .prepare(
@@ -908,15 +921,13 @@ export class OutstandingItemService {
                    WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = ? AND ci.source_session_id = ?`,
       )
       .all(projectId, sessionId);
-    const byPerson = this.db
+    const wanted = this.db
       .prepare(
         `SELECT i.id FROM outstanding_items i
-         WHERE i.source_session_id = ? AND i.status = 'pending' AND EXISTS (
-           SELECT 1 FROM outstanding_item_events e
-           WHERE e.item_id = i.id AND e.from_status IS NULL AND e.source = 'web')`,
+         WHERE i.source_session_id = ? AND i.status = 'pending' AND ${WANTED_SQL}`,
       )
       .all(sessionId);
-    return { inReview: idsOf(inReview), byPerson: idsOf(byPerson) };
+    return { inReview: idsOf(inReview), wanted: idsOf(wanted) };
   }
 
   /** Call inside the caller's transaction. */
@@ -941,10 +952,10 @@ export class OutstandingItemService {
                 created_at AS createdAt
          FROM outstanding_items WHERE source_session_id = ? ORDER BY position, id`,
     ).all(sessionId) as unknown as Array<MemberRow & { updatedAt: string; createdAt: string }>;
-    const { inReview, byPerson } =
+    const { inReview, wanted } =
       source === "agent" && existing.some((row) => row.status === "pending")
         ? this.keptOpen(sessionId, projectId)
-        : { inReview: new Set<string>(), byPerson: new Set<string>() };
+        : { inReview: new Set<string>(), wanted: new Set<string>() };
     const words = listItems(asSent);
     const stored = listItems(nextSteps);
     if (words.length !== stored.length) throw new Error("A masked list keeps its length.");
@@ -964,7 +975,7 @@ export class OutstandingItemService {
     });
     /** Close what left the list on this write, and reopen what leaving had closed and the list holds again. */
     const turned: Array<{ id: string; to: OutstandingItemStatus }> = [];
-    let held = 0;
+    const held = { all: 0, inReview: 0 };
     for (const row of existing) {
       const placement = place.get(row.id)!;
       // A row behind the list keeps the words it is stored with.
@@ -972,8 +983,9 @@ export class OutstandingItemService {
       place.set(row.id, next);
       const to = turnedByList(row, next.retiredAt === null);
       if (to === undefined) continue;
-      if (to === "not_needed" && (inReview.has(row.id) || byPerson.has(row.id))) {
-        held += 1;
+      if (to === "not_needed" && (inReview.has(row.id) || wanted.has(row.id))) {
+        held.all += 1;
+        held.inReview += Number(inReview.has(row.id));
         continue;
       }
       const at = moveItem(this.db, { id: row.id, projectId, from: row.status }, to, {
@@ -1007,7 +1019,8 @@ export class OutstandingItemService {
         retained: words.length - create.length - adopted.size,
         reworded: adopted.size,
         closed: turned.filter(({ to }) => to === "not_needed").length,
-        ...(held > 0 ? { held } : {}),
+        ...(held.all > 0 ? { held: held.all } : {}),
+        ...(held.inReview > 0 ? { heldForReview: held.inReview } : {}),
       },
       gained: gainsOpenWork(
         known.filter((row) => row.retiredAt === null && row.status === "pending").map(({ text }) => text),
@@ -1024,9 +1037,8 @@ export class OutstandingItemService {
   ): FinalizeItemRefusals {
     // Its own items are those of the start record this call completes.
     const move = (ids: readonly string[] | undefined, status: "completed" | "not_needed") =>
-      this.transitionPendingInTransaction(ids ?? [], projectId, actorSessionId, actorCompletedAt, status, {
-        allowOwn: true,
-      }).unresolvedIds;
+      this.transitionPendingInTransaction(ids ?? [], projectId, actorSessionId, actorCompletedAt, status, "own")
+        .unresolvedIds;
     const refused = {
       unresolvedIds: move(request.resolvedOutstandingItemIds, "completed"),
       unsupersededIds: move(request.supersededOutstandingItemIds, "not_needed"),
@@ -1047,7 +1059,7 @@ export class OutstandingItemService {
     if (ids.length === 0) return [];
     const rows = this.db
       .prepare(
-        `SELECT i.id, i.project_id, i.status, i.source_session_id, ${REOPENED_SQL} AS reopened,
+        `SELECT i.id, i.project_id, i.status, i.source_session_id, ${REOPENED_SQL} AS reopened, ${WANTED_SQL} AS wanted,
                 s.voided_at AS source_voided_at, ${EARLIER_THAN_ACTOR_SQL} AS source_earlier,
                 (
                   SELECT r.id FROM ${OPEN_CLEANUP_SNAPSHOTS}
@@ -1061,16 +1073,17 @@ export class OutstandingItemService {
     const byId = new Map(rows.map((row) => [row.id, row]));
     const codeFor = (id: string, list: OutstandingItemList): OutstandingItemRejectionCode | undefined => {
       if (rejected.ambiguous.has(id)) return "both_lists";
-      if (list === "supersededOutstandingItemIds" && !rejected.hasNextSteps) return "no_next_steps";
       const row = byId.get(id);
+      const own = row?.source_session_id === rejected.actorSessionId;
+      const superseded = list === "supersededOutstandingItemIds";
+      if (superseded && !own && !rejected.hasNextSteps) return "no_next_steps";
       if (!row) return "not_found";
       if (row.project_id !== projectId) return "other_project";
       if (row.status !== "pending") return CLOSED_CODES[row.status];
       if (row.reopened) return "reopened";
       if (row.source_voided_at) return "source_voided";
       if (row.held_request_id) return "held_by_cleanup";
-      const own = row.source_session_id === rejected.actorSessionId;
-      const notEarlier = own ? list === "supersededOutstandingItemIds" : row.source_earlier !== 1;
+      const notEarlier = own ? superseded && !row.wanted : row.source_earlier !== 1;
       return notEarlier ? "not_earlier" : undefined;
     };
     const reasons: OutstandingItemRejectionReason[] = [];
@@ -1113,8 +1126,8 @@ export class OutstandingItemService {
     const supersededSet = new Set(supersededRequested);
     const ambiguous = new Set(resolvedRequested.filter((id) => supersededSet.has(id)));
     // applied ⟺ this Session gave the item the status ∧ the item has it now: reported as applied, not as a warning.
-    const completedBefore = new Set(this.closedByActorSession(sessionId, "completed"));
-    const notNeededBefore = new Set(this.closedByActorSession(sessionId, "not_needed"));
+    const completedBefore = this.closedByActorSession(sessionId, "completed");
+    const notNeededBefore = this.closedByActorSession(sessionId, "not_needed");
     const appliedResolved = resolvedRequested.filter((id) => !ambiguous.has(id) && completedBefore.has(id));
     const appliedSuperseded = supersededRequested.filter((id) => !ambiguous.has(id) && notNeededBefore.has(id));
     const already = { completedBefore, notNeededBefore, appliedResolved, appliedSuperseded };
@@ -1149,25 +1162,19 @@ export class OutstandingItemService {
         sessionId,
         updatedAt,
         "completed",
-        { allowOwn: true },
+        "own",
       );
       const supersession = this.transitionPendingInTransaction(
-        nextStepCount > 0 ? supersededRequested.filter((id) => !ambiguous.has(id) && !notNeededBefore.has(id)) : [],
+        supersededRequested.filter((id) => !ambiguous.has(id) && !notNeededBefore.has(id)),
         actor.project_id,
         sessionId,
         updatedAt,
         "not_needed",
+        // What replaces an item of other work is a next step of this one; its own wanted item may just not be needed.
+        nextStepCount > 0 ? "wanted" : "wantedAlone",
       );
       const unresolvedIds = [...new Set([...resolution.unresolvedIds, ...ambiguous])];
-      const unsupersededIds = [
-        ...new Set([
-          ...supersession.unresolvedIds,
-          ...ambiguous,
-          ...(nextStepCount > 0
-            ? []
-            : supersededRequested.filter((id) => !notNeededBefore.has(id) && !ambiguous.has(id))),
-        ]),
-      ];
+      const unsupersededIds = [...new Set([...supersession.unresolvedIds, ...ambiguous])];
       const reasons = this.explainRejections(actor.project_id, {
         unresolvedIds,
         unsupersededIds,
@@ -1193,7 +1200,7 @@ export class OutstandingItemService {
                 reasons,
                 ...joinHints(heldHint(reasons), shortIdHint(reasons)),
                 message:
-                  "部分指定項目無效、已處理、跨專案、來源 Session 已作廢、正在整理待審、來源不早於本 Session、要取代本 Session 自己的項目、本 Session 未提供 nextSteps 或同時指定完成與取代，因此維持原狀。",
+                  "部分指定項目無效、已處理、跨專案、來源 Session 已作廢、正在整理待審、來源不早於本 Session、要取代本 Session 自己而不是使用者加的項目、本 Session 未提供 nextSteps 或同時指定完成與取代，因此維持原狀。",
               },
             }
           : {}),
@@ -1202,12 +1209,9 @@ export class OutstandingItemService {
   }
 
   /** The items that have the status now by the Session. */
-  private closedByActorSession(actorSessionId: string, status: "completed" | "not_needed"): string[] {
-    return (
-      this.db.prepare(`SELECT i.id FROM ${APPLIED_ITEMS_SQL} AND i.status = ?`).all(actorSessionId, status) as Array<{
-        id: string;
-      }>
-    ).map(({ id }) => id);
+  private closedByActorSession(actorSessionId: string, status: "completed" | "not_needed"): Set<string> {
+    const rows = this.db.prepare(`SELECT i.id FROM ${APPLIED_ITEMS_SQL} AND i.status = ?`).all(actorSessionId, status);
+    return new Set((rows as Array<{ id: string }>).map(({ id }) => id));
   }
 
   /**
@@ -1252,13 +1256,12 @@ export class OutstandingItemService {
     actorSessionId: string,
     updatedAt: string,
     status: "completed" | "not_needed",
-    { allowOwn = false }: { allowOwn?: boolean } = {},
+    reach: keyof typeof REACH_SQL,
   ): { resolvedIds: string[]; unresolvedIds: string[] } {
     const requestedIds = [...new Set(itemIds)];
     if (requestedIds.length === 0) return { resolvedIds: [], unresolvedIds: [] };
     const placeholders = requestedIds.map(() => "?").join(", ");
-    const laterSql = allowOwn ? `(s.id = ? OR ${EARLIER_THAN_ACTOR_SQL})` : EARLIER_THAN_ACTOR_SQL;
-    const actor = allowOwn ? [actorSessionId, actorSessionId] : [actorSessionId];
+    const actor = reach === "wantedAlone" ? [actorSessionId] : [actorSessionId, actorSessionId];
     const pending = prepared(
       this.db,
       `SELECT i.id FROM outstanding_items i
@@ -1268,7 +1271,7 @@ export class OutstandingItemService {
              SELECT 1 FROM ${OPEN_CLEANUP_SNAPSHOTS}
              WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = i.project_id AND ci.item_id = i.id
            )
-           AND ${laterSql}
+           AND ${REACH_SQL[reach]}
            AND NOT ${REOPENED_SQL}
            AND i.id IN (${placeholders})`,
     ).all(projectId, ...actor, actorSessionId, ...requestedIds) as Array<{ id: string }>;

@@ -26,7 +26,10 @@ const NOTES = {
     "Items of other work that this Session closed stay closed (outstandingItems.closed). Tell the user: only they can open them again, in the Web UI.",
   voided:
     "This Session is voided: what you wrote is stored, but no list shows it. Tell the user; do not restore it unless they ask.",
-  held: "Items you left off nextSteps are still pending: the user added them, or a cleanup request holds them. Do not say they are closed.",
+  held_by_user:
+    "Items you left off nextSteps are still pending: the user added them or opened them again. Do not say they are closed. Close one that is no longer needed with work_resolve_outstanding_items (supersededOutstandingItemIds).",
+  held_for_review:
+    "Items you left off nextSteps are still pending: a cleanup request holds them. Do not say they are closed.",
 } as const;
 type NoteCode = keyof typeof NOTES;
 const NOTE_CODES = Object.keys(NOTES) as NoteCode[];
@@ -76,6 +79,8 @@ const noteOf = (code: NoteCode, knowledgeIds: readonly string[] = []) => {
 type Told = SessionSideEffects & {
   /** How many items it left pending off the list. */
   held?: number;
+  /** How many of them a cleanup request holds. */
+  heldForReview?: number;
   /** How many items of other Sessions stay as the Session it voided closed them. */
   closedStay?: number;
   /** Whether a Session it wrote to is voided. */
@@ -88,6 +93,7 @@ export function notesOf(told: Told) {
   const {
     replaced = [],
     held = 0,
+    heldForReview = 0,
     conventionsWithdrawn = [],
     conventionsStillWithdrawn = [],
     closedStay = 0,
@@ -99,7 +105,8 @@ export function notesOf(told: Told) {
     convention_stays_withdrawn: conventionsStillWithdrawn.length > 0,
     closed_items_stay: closedStay > 0,
     voided,
-    held: held > 0,
+    held_by_user: held > heldForReview,
+    held_for_review: heldForReview > 0,
   };
   const named: Partial<Record<NoteCode, readonly string[]>> = {
     convention_withdrawn: conventionsWithdrawn,

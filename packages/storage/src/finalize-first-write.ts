@@ -109,13 +109,14 @@ export interface ListOutcomes {
   readonly items: FinalizeItemRefusals;
   readonly notNeeded: NotNeededItems;
   readonly held: number | undefined;
+  readonly heldForReview: number | undefined;
   readonly knowledge: KnowledgeFeedbackResult;
   readonly pages: readonly string[];
 }
 
 /** The outcomes as they are kept: every id the request named as its position. */
 export function listFacts(request: Request, outcomes: ListOutcomes): FirstWrite {
-  const { links, items, notNeeded, held, knowledge, pages } = outcomes;
+  const { links, items, notNeeded, held, heldForReview, knowledge, pages } = outcomes;
   const refused = (code: KnowledgeFeedbackResult["warningItems"][number]["code"]) =>
     knowledge.warningItems.filter((item) => item.code === code).map((item) => item.id);
   const places = (appliedIds: readonly string[], contradictedIds: readonly string[]): ReportPlaces | undefined => {
@@ -136,6 +137,7 @@ export function listFacts(request: Request, outcomes: ListOutcomes): FirstWrite 
     supersededNow: positionsOf(request.supersededOutstandingItemIds, notNeeded.supersededIds),
     notNeeded: notNeeded.rewrittenIds,
     held,
+    heldForReview,
     knowledge: reports("not_found"),
     corrected: reports("already_corrected"),
     conventions: places(conventionsStillWithdrawn, conventionsWithdrawn),
@@ -342,6 +344,7 @@ const ANSWER: {
     });
   },
   heldItems: (_request, { first }) => first?.held,
+  heldForReview: (_request, { first }) => first?.heldForReview,
   nextStepsRewrite: (_request, { first }) => (first?.notNeeded ? nextStepsRewrite([...first.notNeeded]) : undefined),
 };
 

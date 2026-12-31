@@ -49,7 +49,7 @@ import type {
 } from "@work-intelligence/core";
 import { prepared } from "./prepared-statements.js";
 import type { RequestedLink } from "./finalize-first-write.js";
-import { keepReplacedText, sectionChanges, verificationChange, type TextSource } from "./replaced-text.js";
+import { keepReplacedText, replacesDecisions, sectionChanges, verificationChange, type TextSource } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { automaticLink, putLink, readPairLink, type LinkRow } from "./session-link-merge.js";
 import { LINK_REFUSALS, pairRelation, readSessionLinks, requestedLink } from "./session-links.js";
@@ -1352,7 +1352,7 @@ export class SessionRecordService {
         text: appliedWorkSummary.decisions[position] ?? decision.text,
         asSent: asSent.decisions[position] ?? decision.text,
       }));
-      replaceSessionDecisions(this.db, sessionId, projectId, persistedDecisions);
+      replaceSessionDecisions(this.db, sessionId, projectId, persistedDecisions, replacesDecisions(effects));
     }
     alignSessionDecisionTexts(this.db, sessionId, appliedWorkSummary.decisions);
     const { summary: outstandingSummary, gained } = this.dependencies.syncOutstandingItems(

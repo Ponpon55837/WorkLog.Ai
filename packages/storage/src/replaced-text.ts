@@ -25,6 +25,10 @@ import { keptCopy } from "./stored-value-limits.js";
  * history table of its own, so of it only the telling is decided here.
  */
 
+/** Whether the write leaves a decision out that may be a person's. */
+export const replacesDecisions = ({ replaced = [] }: SessionSideEffects): boolean =>
+  replaced.some(({ field }) => field === "workSummary.decisions");
+
 export type TextSource = "agent" | "web";
 /** mark(s, f) by field. */
 export type TextMarks = Readonly<Record<string, string>>;

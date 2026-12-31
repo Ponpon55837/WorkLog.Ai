@@ -9,7 +9,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import type { Answered as Receipt } from "./entry-computer.js";
-import { DERIVED, diagramInput, type WriteEntry, type WriteWorld } from "./write-world.js";
+import { DERIVED, diagramInput, type WriteEntry, type WriteWorld, PROJECT_TEXT } from "./write-world.js";
 import { KNOWLEDGE_WRITES, REQUEST_WRITES, SESSION_WRITES } from "./mcp-write-entries.js";
 
 export type Changes = Readonly<Record<string, string>>;
@@ -378,15 +378,17 @@ const adds =
       "web",
     );
   };
-const HELD: Pick<Dependent, "done" | "told"> = {
+/** The step left the list and waits on, for the reason the note says. */
+const held = (step: string, code: string): Pick<Dependent, "done" | "told"> => ({
   done: (w) =>
     one(
       w,
       "SELECT 1 FROM outstanding_items i JOIN sessions s ON s.id = i.source_session_id WHERE i.text = ? AND i.status = 'pending' AND s.work_summary_json NOT LIKE '%' || i.text || '%'",
-      STEP,
+      step,
     ) !== undefined,
-  told: noted("held"),
-};
+  told: noted(code),
+});
+const HELD = held(STEP, "held_by_user");
 
 const voids =
   (id: (w: WriteWorld) => string): Dependent["present"] =>
@@ -500,6 +502,11 @@ export const DEPENDS: Readonly<Record<string, Dependent>> = {
     present: adds(first),
     ...HELD,
     changes: { work_events: "+" },
+  },
+  "work_update_session_work_summary without a step that waits for a review": {
+    entry: ENTRIES["work_update_session_work_summary that takes items off and changes the decisions"]!,
+    present: ({ user, root }) => void user.requestOutstandingCleanup({ projectRoot: root, idempotencyKey: "again" }),
+    ...held(`Paint the ${PROJECT_TEXT}`, "held_for_review"),
   },
   "work_void_session of one that closed an item of another": {
     entry: { given: released, input: SESSION_WRITES.work_void_session!.input },

@@ -138,7 +138,7 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 
 `not_found`、`other_project`、`related_not_found`、`related_not_tracked` 不回顯 id，只給 `index`（該 id 在請求那份清單中的位置，0 起算；`parentSessionId` 只有一個值，不帶 `index`），其餘給 `id`。同一份清單裡重複的 id 只列一次；同時寫在 `parentSessionId` 與 `relatedSessionIds` 的 Session 只列在 `parentSessionId`。放不下時各份清單輪流各取一筆，其餘計入 `omitted`。
 
-`not_earlier` 是來源 Session 不早於本 Session；先後看 `completedAt`，同一毫秒完成的看這台電腦記錄的先後，和清單的順序相同。第一次 finalize、重送與 `work_resolve_outstanding_items` 用同一條規則，所以補記過去的工作不會結掉之後才留下的未結項（本 Session 自己的項目在 `resolvedOutstandingItemIds` 可結案，在 `supersededOutstandingItemIds` 仍不行）。來源 Session 自己結案自己的項目時，未結項的 `closedBy` 顯示為 `later_session`（`source_session` 只代表從 `nextSteps` 移除）。伺服器在同一個交易內用一次查詢判斷，筆數不超過請求的 id 數。
+`not_earlier` 是來源 Session 不早於本 Session；先後看 `completedAt`，同一毫秒完成的看這台電腦記錄的先後，和清單的順序相同。第一次 finalize、重送與 `work_resolve_outstanding_items` 用同一條規則，所以補記過去的工作不會結掉之後才留下的未結項（本 Session 自己的項目在 `resolvedOutstandingItemIds` 可結案，在 `supersededOutstandingItemIds` 只有使用者加的或重新開啟的可以，這種項目不需要 `nextSteps`；其他的從 `nextSteps` 拿掉就會記成不再需要）。來源 Session 自己結案自己的項目時，未結項的 `closedBy` 顯示為 `later_session`（`source_session` 只代表從 `nextSteps` 移除）。伺服器在同一個交易內用一次查詢判斷，筆數不超過請求的 id 數。
 
 `already_completed` 與 `already_not_needed` 是項目現在的狀態：已經做完，或已經記成不再需要。`reopened` 是本 Session 結過它、之後由人重新開啟：本 Session 不再自動結掉它，也不說已套用；先問使用者。其他 Session 或人仍可結案。
 
@@ -147,7 +147,7 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 `replaced` 與 `notes` 說這次寫入在請求之外還改了什麼，都只在有東西要說時出現：
 
 - `replaced.items` 是被換掉、而且這台電腦無法證明是 Agent 自己寫的欄位：`title`、`summary`、`workSummary.<段落>`、`verification`。原本的文字留在 Session 的歷史，用 `work_get_session` 讀取：文字在 `events` 裡 `details.previous`，驗證在 `verificationHistory`。搜尋找不到被換掉的文字。
-- `notes.items` 每項有 `code` 與 `say`，`say` 是可以直接照做的一句話。`text_replaced`：換掉的字可能是使用者寫的；`held`：從 `nextSteps` 拿掉的項目仍待處理，因為是使用者加的，或正在整理待審。
+- `notes.items` 每項有 `code` 與 `say`，`say` 是可以直接照做的一句話。`text_replaced`：換掉的字可能是使用者寫的；`held_by_user`：從 `nextSteps` 拿掉的項目仍待處理，因為是使用者加的或重新開啟的；確定不再需要時，用 `work_resolve_outstanding_items` 的 `supersededOutstandingItemIds` 結案。`held_for_review`：項目正在整理待審，所以仍待處理。
 - `voided`：這筆 Session 已作廢，寫入有保存，但不會出現在任何清單。標題、摘要、工作摘要、metadata、關聯與重送的 finalize 都照常寫入並附這一句；證據、圖表、Knowledge 與未結項結案仍要先還原。
 - `convention_withdrawn`：這次寫入讓使用者設的專案慣例被取消（回報 `contradictedKnowledgeIds`、把完成時間改到較晚，或還原一筆含反駁的 Session）；`convention_stays_withdrawn`：這次收回了反駁（改報 `appliedKnowledgeIds`，或作廢那筆 Session），但慣例不會自己回來。兩者都帶 `knowledgeIds`（最多 3 筆，其餘在 `more`），只有使用者能在網頁重新設定。重送同一個 finalize 時，使用者已重新設定的不再說。
 - 放不下時先留 `notes`，依上面的順序；`notes.omitted`、`replaced.omitted` 是沒列出的數量。
@@ -155,7 +155,7 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 
 更新摘要、工作摘要、標題與 metadata 的回條也有這兩個欄位；`work_apply_metadata_backfill` 的 `replaced` 是 `{ "verification": [位置] }`。
 
-`counts` 只列大於 0 的計數：`redacted`（遮蔽的值）、`notNeeded`（本 Session 自己關成 `not_needed` 的項目）、`held`（從 `nextSteps` 拿掉但仍待處理的項目：使用者加的，或正在整理待審）、`changeStatusMissing`、`serverObservedChanges`（伺服器從 Git 補上的狀態數）、`baselineExcluded`／`baselineReattributed`（排除與因重新修改而保留的基準路徑數；重複 finalize 不附）、`privateTagsUnclosed`、`privateTagsStray`。寫入把 `<private>` 標籤當成文字保存時，`privateTagsUnclosed` 是以文字保存的開頭標籤數，`privateTagsStray` 是以文字保存的結尾標籤數：新建記錄與附加時，表示標籤在這次送出的文字裡沒有配對；整欄更新時，數量等於送出文字中落在選取範圍外的標籤數，出現就表示有區塊沒被選取，內容已照原文保存。這時回條的 `session.writeRevision` 是下一次選取要對照的版本：用它帶 `privateSelection` 再送一次該欄位。只回報次數，不回傳位置與內容，資料照常保存。重播（`duplicate`）回覆第一次寫入時的同一份計數。開工記錄（`verification.status` 為 `in_progress`）的回條也帶 `session.writeRevision`，用同一個 `idempotencyKey` 原位完成時，`privateSelection.baseVersion` 就是它。選取被拒的 finalize 回條是 `{ outcome: "private_selection_rejected", sessionId, reason, currentVersion }`，整筆不保存。
+`counts` 只列大於 0 的計數：`redacted`（遮蔽的值）、`notNeeded`（本 Session 自己關成 `not_needed` 的項目）、`held`（從 `nextSteps` 拿掉但仍待處理的項目：使用者加的、重新開啟的，或正在整理待審，`notes` 說是哪一種）、`changeStatusMissing`、`serverObservedChanges`（伺服器從 Git 補上的狀態數）、`baselineExcluded`／`baselineReattributed`（排除與因重新修改而保留的基準路徑數；重複 finalize 不附）、`privateTagsUnclosed`、`privateTagsStray`。寫入把 `<private>` 標籤當成文字保存時，`privateTagsUnclosed` 是以文字保存的開頭標籤數，`privateTagsStray` 是以文字保存的結尾標籤數：新建記錄與附加時，表示標籤在這次送出的文字裡沒有配對；整欄更新時，數量等於送出文字中落在選取範圍外的標籤數，出現就表示有區塊沒被選取，內容已照原文保存。這時回條的 `session.writeRevision` 是下一次選取要對照的版本：用它帶 `privateSelection` 再送一次該欄位。只回報次數，不回傳位置與內容，資料照常保存。重播（`duplicate`）回覆第一次寫入時的同一份計數。開工記錄（`verification.status` 為 `in_progress`）的回條也帶 `session.writeRevision`，用同一個 `idempotencyKey` 原位完成時，`privateSelection.baseVersion` 就是它。選取被拒的 finalize 回條是 `{ outcome: "private_selection_rejected", sessionId, reason, currentVersion }`，整筆不保存。
 
 `unreportedKnowledge` 列出這段工作讀過、這筆 Session 還沒回報的 Knowledge：`items` 最多 3 筆，每筆只有 `id`，依最後一次讀取由新到舊；超過時 `omitted` 是沒列出的筆數。來源是 Agent 讀取 audit，只算同時符合下列條件的讀取：
 - 同一個專案、同一個 MCP 用戶端（initialize 握手記錄的名稱，完全相同才算），且經由同一條 MCP 連線（同一個 MCP server 程序，audit 的 `connection_id`）。經 REST 或沒有連線識別的呼叫，只依專案與用戶端比對。
@@ -624,7 +624,7 @@ Server instructions 只放路由規則；56 項 operation 的長說明與 schema
 - 仍先通過 tracked project policy；`unregistered`、`paused`、`ignored` 會安靜回傳 `outcome: "skipped"`，不讀取或寫入受保護的專案資料。
 - **未結項身分**：`nextSteps` 會與該 Session 既有的未結項比對。文字完全相同者保留；其餘仍為 pending 且未被整理請求保護的項目，會與新項目以字元 bigram 的 Dice 相似度（NFKC、小寫、去除空白與標點／符號後）配對，相似度至少 0.5 時視為改寫：保留同一個項目 id 與建立時間，只更新文字與順序，不新增狀態事件（舊版文字不另外保存）。舊文字點名了 Issue 或 PR（`#123`、`PR 123`、`owner/repo#123`、pull／issues 連結）時，只有新文字點名的編號全都在舊文字裡才配對：例如 #123 改成 #124，或多加一個 #124，都是舊項移除、另建新項目；舊文字沒有點名、或新文字少點名時照常配對。版本號、日期與提交編號不算。一對一貪婪配對，相似度高者優先，其次位置較近。已完成或不再需要的項目不會被模糊配對復活；沒有配對的舊項目照常標為「不再需要」、新文字建立新項目。離開清單的項目紀錄會保留：之後寫回完全相同的文字時是同一個項目 id，若它是因離開清單才變成「不再需要」，會重新變回 pending；人或 Agent 明確標記的狀態不變。清單有多筆相同文字時依序配對。
 - 請求帶了 `nextSteps` 時，回條可帶 `nextStepsWarnings`，判斷方式同 `work_finalize_session` 的 `nextStepsFlags`（只提示、不改動項目），內容是「類別 → 位置」；請求沒有 `nextSteps`，或是重試重播時不會出現。
-- 這次更新若改寫、新增或關閉了未結項，回條會多一個 `outstandingItems: { created, retained, reworded, notNeeded, held? }`；沒有變動或重試重播時省略。`notNeeded` 是從清單拿掉、因此記成「不再需要」的筆數，不是做完：已經做完的，先用 `work_resolve_outstanding_items` 結案，再從清單拿掉，狀態會維持 `completed`。先拿掉的不能直接結案（會回 `already_not_needed`），要先把同樣的文字寫回 `nextSteps`。`held` 只在大於 0 時出現：從清單拿掉、但仍待處理的筆數（使用者加的，或正在整理待審）。
+- 這次更新若改寫、新增或關閉了未結項，回條會多一個 `outstandingItems: { created, retained, reworded, notNeeded, held? }`；沒有變動或重試重播時省略。`notNeeded` 是從清單拿掉、因此記成「不再需要」的筆數，不是做完：已經做完的，先用 `work_resolve_outstanding_items` 結案，再從清單拿掉，狀態會維持 `completed`。先拿掉的不能直接結案（會回 `already_not_needed`），要先把同樣的文字寫回 `nextSteps`。`held` 只在大於 0 時出現：從清單拿掉、但仍待處理的筆數（使用者加的、重新開啟的，或正在整理待審，`notes` 說是哪一種）。
 
 ```json
 {

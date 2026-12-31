@@ -329,6 +329,7 @@ import {
   judgeText,
   noteReplacedText,
   readTextMarks,
+  replacesDecisions,
   sectionChanges,
   verificationChange,
   type TextSource,
@@ -3334,7 +3335,7 @@ export class AgentStore {
         origin: normalizedDecisionInputs[position]?.origin ?? "unspecified",
         ...(asSent ? { asSent: asSent.decisions[position] ?? text } : {}),
       }));
-      replaceSessionDecisions(this.db, sessionId, project.id, persistedDecisions);
+      replaceSessionDecisions(this.db, sessionId, project.id, persistedDecisions, replacesDecisions(effects));
       const sanitizedNextSteps = normalizedWorkSummary
         ? (sanitizedWorkSummary.value as typeof normalizedWorkSummary).nextSteps
         : [];
@@ -3460,6 +3461,7 @@ export class AgentStore {
             items,
             notNeeded,
             held: listed.held,
+            heldForReview: listed.heldForReview,
             knowledge: knowledgeFeedback,
             pages: knowledgePagesAcknowledged,
           }),

@@ -2946,6 +2946,8 @@ export interface FinalizedSessionResult extends DecisionQuestions, SessionSideEf
   };
   /** How many of this Session's items the write took off nextSteps and left pending. */
   heldItems?: number;
+  /** How many of them a cleanup request holds; the others a person added or opened again. */
+  heldForReview?: number;
   privateTagWarnings?: PrivateTagWarnings;
   nextStepsWarnings?: NextStepsWarnings;
   verificationGapsHint?: string;
@@ -3656,6 +3658,8 @@ export interface OutstandingItemSyncSummary {
   closed: number;
   /** Left out of the list by this write and still pending; absent when there is none. */
   held?: number;
+  /** How many of them a cleanup request holds; the others a person added or opened again. */
+  heldForReview?: number;
 }
 
 export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions, SessionSideEffects {

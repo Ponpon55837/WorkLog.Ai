@@ -43,6 +43,7 @@ const kept = async (c: EntryComputer, id: string) =>
     .filter(({ details }: Answered) => details?.previous !== undefined)
     .map(({ details }: Answered) => [details.field, details.previous, details.source]);
 const fieldsOf = (receipt: Answered) => receipt.replaced?.items ?? [];
+const namesOf = (receipt: Answered): string[] => fieldsOf(receipt).map(({ field }: Answered) => field);
 const codesOf = (receipt: Answered) => (receipt.notes?.items ?? []).map(({ code }: Answered) => code);
 
 describe("text a person wrote in a start record", () => {
@@ -81,7 +82,7 @@ describe("text a person wrote in a start record", () => {
     await editSession(c, id, { workSummary: { nextSteps: ["Start step", "HUMAN step"] } });
     const receipt = await finalize(c, "work", workSummary({ nextSteps: ["Later step"] }));
     expect(receipt.counts).toMatchObject({ held: 1, notNeeded: 1 });
-    expect(codesOf(receipt)).toContain("held");
+    expect(codesOf(receipt)).toContain("held_by_user");
     const open = await c.person("GET", "/outstanding-items?status=pending");
     expect(open.items.map(({ text }: Answered) => text).sort()).toEqual(["HUMAN step", "Later step"]);
   });
@@ -271,9 +272,9 @@ describe("text a person wrote on a computer that imports a newer file", () => {
       scope: [...HUMAN_ITEMS.scope, `${word} scope`],
       decisions: [...HUMAN_ITEMS.decisions, `${word} decision`],
     });
-    const fields = [{ field: "workSummary.scope" }, { field: "workSummary.decisions" }];
+    const fields = ["workSummary.scope", "workSummary.decisions"];
     for (const [index, sent] of [both("One"), both("Two"), { scope: ["Agent"], decisions: ["Agent"] }].entries()) {
-      expect(fieldsOf(await patch(two, id, `w${index}`, sent)), `write ${index}`).toEqual(fields);
+      expect(namesOf(await patch(two, id, `w${index}`, sent)), `write ${index}`).toEqual(fields);
     }
     expect(await kept(two, id)).toContainEqual(["workSummary.scope", both("Two").scope, "agent"]);
     // From here on the lists are the Agent's own.
