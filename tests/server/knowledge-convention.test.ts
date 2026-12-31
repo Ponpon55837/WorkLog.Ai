@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
@@ -127,5 +128,32 @@ describe("PUT /api/knowledge/:knowledgeId/convention", () => {
     const archived = await patch({ status: "archived" });
     expect(archived.knowledge.conventionConfirmedAt).toBeUndefined();
     expect(archived.knowledge.conventionWithdrawal).toMatchObject({ by: "user", reason: "archived" });
+  });
+
+  it("gives back on PATCH the flag an Agent's archive took, and says the same when it is sent again", async () => {
+    const { baseUrl, store, root, ids } = await startFixture();
+    const marked = await put(baseUrl, ids[0]!, { projectRoot: root, confirmed: true });
+    const current = store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ids[0]!, view: "current" });
+    if (current.outcome !== "knowledge_current") throw new Error("Expected the current rule.");
+    const review = { seen: current.seen, reason: "Fictional: outdated." };
+    const archived = store.updateKnowledge(
+      { projectRoot: root, knowledgeId: ids[0]!, status: "archived", review },
+      "agent",
+    );
+    expect(archived).toMatchObject({ outcome: "knowledge_updated" });
+    const operationId = randomUUID();
+    const restore = async () => {
+      const response = await fetch(`${baseUrl}/api/knowledge/${ids[0]}`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ projectRoot: root, status: "active", operationId }),
+      });
+      return response.json();
+    };
+
+    const { conventionConfirmedAt } = marked.body.knowledge;
+    const restored = { convention: "restored", knowledge: { status: "active", conventionConfirmedAt } };
+    expect(await restore()).toMatchObject(restored);
+    expect(await restore()).toMatchObject(restored);
   });
 });
