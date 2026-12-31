@@ -60,6 +60,24 @@ describe("a part a cleanup review closed", () => {
   });
 });
 
+describe("a verdict on a Session whose verification failed", () => {
+  it.each(["completed", "not_needed", "acknowledged"] as const)(
+    "marks what it closed as %s and leaves its state",
+    (status) => {
+      const [here] = computers() as [Computer];
+      const [first, second] = here.closeOn(2, status);
+      const { state } = here.followUp();
+      here.store.updateSessionMetadata({ sessionId: second!, verification: { status: "failed" } });
+      const mark = { state, sourceState: "verification_failed" };
+      expect(here.followUp()).toMatchObject({ ...mark, parts: [mark] });
+      here.void(first!);
+      expect(here.followUp()).toMatchObject(VOIDED);
+      expect(here.followUp()).not.toHaveProperty("sourceState");
+      expect(here.followUp().parts[0]).not.toHaveProperty("sourceState");
+    },
+  );
+});
+
 describe("the evidence of a verdict on two computers", () => {
   it("says the same on another computer, whatever was voided or deleted before", () => {
     for (const change of ["void", "purge"] as const) {

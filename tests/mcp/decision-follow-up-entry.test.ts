@@ -107,6 +107,21 @@ describe("what is left of a user's decision", () => {
   });
 });
 
+describe("a decision done on a Session whose verification failed", () => {
+  it("is marked for an Agent and for a person", async () => {
+    const c = await entryComputer();
+    const places = [{ place: "The list" }];
+    await c.finalize("save", {
+      ...workSummary({ decisions: [user("Keep it short.", { places })] }),
+      verification: { status: "failed" },
+    });
+    const mark = { state: "done", selfReported: true, sourceState: "verification_failed" };
+    expect(itemsOf(await c.agent(LIST, { projectRoot: c.root }))[0]!.followUp).toEqual(mark);
+    const person = await c.person("GET", "/session-decisions?followUp=done");
+    expect(itemsOf(person)[0]!.followUp).toEqual({ ...mark, parts: [] });
+  });
+});
+
 describe("a next step taken off the list", () => {
   const STEPS = [WEB, AGENT];
   async function saved() {

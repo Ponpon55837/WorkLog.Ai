@@ -398,12 +398,16 @@ export interface DecisionFollowUpPart {
   text?: string;
   /** The Session whose write gave the item its status; none where a person or a cleanup review did. */
   closedBySession?: { id: string; title: string };
+  /** The verification of a Session it was closed on failed. That only marks it; its state is as it would be. */
+  sourceState?: "verification_failed";
 }
 
 export interface DecisionFollowUp {
   state: DecisionFollowUpState;
   /** `done` on the word of the Agent that saved the decision alone: no later work confirms it. */
   selfReported?: true;
+  /** As on a part, for an answer with nothing open or unknown: of a part it left, or with none of its own Session. */
+  sourceState?: "verification_failed";
   parts: DecisionFollowUpPart[];
 }
 
