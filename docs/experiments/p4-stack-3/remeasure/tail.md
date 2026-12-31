@@ -91,6 +91,7 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | tests/storage/fixtures/stored-read-allowlist.json | 新檢查；併入 47ed2e1fc 後改 4 處、5f0fadbdb 後 3 處 | 兩處讀取移進有 `json_valid` 防護的共用函式（`snapshotValueSql`、`storedListSql`），總數變少；新的 `SERVER_NOTE_SQL` 讀 3 次事件細節，分辨伺服器自己寫的註記。併入 5f0fadbdb 後再改 3 列：`toKnowledge` 5→4，同一次讀取移到共用的 `parseReview`（1），叫用它的 `knowledgeDoubtOf` 也照規則算 1；實際多讀 0 次 — 必要 |
 | 同上（**還沒寫，stored-read-ratchet 的 parse 項目前是紅的**） | knowledge-doubt.ts 的 toInDoubt 2→1；knowledge-feedback.ts 的 parseReview 1→0、knowledgeDoubtOf 1→2、reviewJsonOf 0→1 | 提交 c83064e55、c35567dcc（併入 6cca06f6f）。總數不變，4 處都用容許壞資料的 `parseStoredObject`；只是解析搬到共用函式 — 必要 |
 | 同上（**還沒寫，parse 與 sql 兩項都紅**） | agent-verdicts.ts 的 markWithdrawnBy sql 0→6；project-data-transfer.ts 的 withdrawnFor parse 0→1 | convention-flag 分支的新功能（a1562bbc8、f46c22e4b），分支上就漏列。前者撤銷裁決時以主鍵讀一列歷史，三欄標記加上防壞資料的檢查；後者匯入時每條知識各讀一次撤下標記的原因，用容許壞資料的 `parseStoredObject` — 必要 |
+| 同上（**還沒寫，parse 與 sql 兩項都紅**） | decision-left.ts 的 storedLeft parse 0→1、storeDecisionsLeft sql 0→1；query/decision-follow-up.ts 的 readFollowUp parse 0→1、answerOf sql 0→1、partsOf sql 0→1 | decision-state 分支的新功能（併入 64fffc387），分支上就漏列。讀的都是決定留下了哪些未結項的欄（`left_json`）；欄位本身有 `json_valid` 的限制，存不進壞資料；readFollowUp 解析的是同一句 SQL 自己組的結果 — 必要 |
 | tests/scripts/interface-language.test.ts 的 LEFT，packages/core/src/index.ts | 7→8 | 預設知識頁以前的一句題目，只拿來和已存的資料比對，好讓英文畫面顯示英文；網頁分支漏改名單 — 放寬 |
 | runtime-gc 的 sleep 測試 | 比較毫秒→比較 10／20／30 毫秒的先後 | 原測法偶發失敗；不睡、忽略時間、睡太久仍會紅 — 必要 |
 
