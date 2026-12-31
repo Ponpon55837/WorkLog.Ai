@@ -99,10 +99,21 @@ by=collections.Counter(('*','基準已有，這條分支沒有動') if x in Bc e
 p('\n**哪個提交帶進來**（只算「要登記」；看最後改到那段 SQL 的提交）\n\n規則是每一句查詢都要有情境走到，或在名單裡。改寫不能免登記，因為換個寫法還是一句查詢；量測走到的會自動寫進 measured.json，只有走不到的才要人手列。\n\n| 條數 | 提交 | 做了什麼 |\n|---|---|---|')
 for (c,t),k in sorted(by.items(),key=lambda e:-e[1]): p(f"| {k} | {c} | {t or 'SQL 沒變，只是所在的函式搬移或改名'} |")
 p('\n**要移除**（* 為基準已有）');grp(old)
-o.insert(0,open(HERE+'head.md').read().replace('@SHA@',state['last']));p(open(HERE+'tail.md').read().replace('@EQ@',at('eq')).replace('@BYTES@',f"{int(state['bytesNow']):,}").replace('@ROOM@',f"{int(state['room']):,}"))
+stale=collections.OrderedDict()
+for l in open(S+'scale.log'):
+    m=re.match(r"FAIL (.*?)(?: \([^()]*\))? at (\w+): the answer's cost failed \((.*)\)$",l.strip())
+    for name,x,y in re.findall(r'(?:^|; )([^;]+?): VM steps (\d+), but its answer costs (\d+)',m[3]) if m else []:
+        stale.setdefault((name,re.sub(r' \((?:month|year|task|date range)\)$','',m[1])),[]).append((int(x),int(y)))
+rows=['| 句子 | 路徑 | 不符的案例 | 量到－公式算的 | 相差最多的一筆 |','|---|---|---|---|---|']
+for (name,path),v in stale.items():
+    d=[x-y for x,y in v]; x,y=max(v,key=lambda e:abs(e[0]-e[1]))
+    rows.append(f"| {name} | {path} | {len(v)} | {min(d):+,}～{max(d):+,} | 量到 {x:,}，公式算 {y:,} |")
+gates=[l.strip()[5:] for l in open(S+'scale.log') if re.match(r'FAIL .*: (growth|aggregated|budget) gate failed',l)]
+staletext=f'量測：{at("scale")}。共 {len({k[0] for k in stale})} 句。\n\n'+'\n'.join(rows)+'\n\n同一輪另外紅的關卡：\n\n'+'\n'.join('- `'+g+'`' for g in gates)
+o.insert(0,open(HERE+'head.md').read().replace('@SHA@',state['last']));p(open(HERE+'tail.md').read().replace('@STALE@',staletext).replace('@EQ@',at('eq')).replace('@BYTES@',f"{int(state['bytesNow']):,}").replace('@ROOM@',f"{int(state['room']):,}"))
 open(S+'register-draft.md','w').write('\n'.join(o))
 
-known=(r'FAIL (regression|stale record): .*: \w+ \S+ against the ledger',r'FAIL derived storage at',r'FAIL no (work|scale) scenario reaches',r'FAIL reached by (work|scale)')
+known=(r"FAIL .* at \w+: the answer's cost failed",r'FAIL .* gate failed',r'FAIL (regression|stale record): .*: \w+ \S+ against the ledger',r'FAIL derived storage at',r'FAIL no (work|scale) scenario reaches',r'FAIL reached by (work|scale)')
 for f in ('work.log','scale.log'):
     for l in open(S+f):
         if l.startswith('FAIL') and not any(re.match(k,l) for k in known): print('UNLISTED',f,l.strip()[:300])
