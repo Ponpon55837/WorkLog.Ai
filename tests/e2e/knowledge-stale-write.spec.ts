@@ -123,6 +123,37 @@ test("two tabs that change the same words: the later save keeps its draft and wr
   await other.close();
 });
 
+test("by keyboard, each choice between the draft and the latest version leaves the focus in its field", async ({
+  page,
+  request,
+}) => {
+  const gate = await seeded(request);
+  const other = await page.context().newPage();
+  await read(page, gate);
+  await read(other, gate);
+  const editorB = await edit(other);
+  await field(editorB, tt("common.body")).fill(NEWER_BODY);
+  await saveButton(editorB).click();
+  await expect(editorB).toBeHidden();
+  await other.close();
+
+  const editor = await edit(page);
+  await field(editor, tt("knowledge.title")).fill(`${gate.title}, renamed`);
+  await field(editor, tt("common.body")).fill(MY_BODY);
+  await saveButton(editor).click();
+  await editor.getByRole("button", { name: tt("knowledge.viewLatestVersion") }).click();
+
+  const keep = latest(editor, gate.title).getByRole("button", { name: tt("knowledge.keepMine") });
+  await keep.focus();
+  await page.keyboard.press("Enter");
+  await expect(field(editor, tt("knowledge.title"))).toBeFocused();
+  const use = latest(editor, NEWER_BODY).getByRole("button", { name: tt("knowledge.useLatest") });
+  await use.focus();
+  await page.keyboard.press("Enter");
+  await expect(field(editor, tt("common.body"))).toBeFocused();
+  await expect(field(editor, tt("common.body"))).toHaveValue(NEWER_BODY);
+});
+
 test("two tabs that change different fields: both changes are kept, and neither writer is stopped", async ({
   page,
   request,

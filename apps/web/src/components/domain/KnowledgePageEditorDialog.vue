@@ -85,6 +85,8 @@ const loadingLatest = ref(false);
 const loadError = ref(false);
 const preMerge = ref<PreMergeDraft | null>(null);
 const mergeNotice = ref<MergeNotice | null>(null);
+/** The draft as the merge left it, before its writer went on. */
+let mergedDraft = "";
 const unmatchedVersion = ref<number | null>(null);
 /** Counts every time the dialog opens, so a response from an earlier edit session can tell it is stale. */
 let editSession = 0;
@@ -117,13 +119,15 @@ function comparable(snapshot: KnowledgePageMergeSnapshot): string {
   ]);
 }
 
-function isDirty(): boolean {
-  if (!props.open) return false;
-  const draft = {
+function comparableDraft(): string {
+  return comparable({
     title: title.value,
     sections: sections.value.map((section) => ({ ...section, sourceSessionIds: splitSourceIds(section.sources) })),
-  };
-  return comparable(draft) !== comparable(base.value);
+  });
+}
+
+function isDirty(): boolean {
+  return props.open && comparableDraft() !== comparable(base.value);
 }
 
 function snapshotOf(page: Pick<KnowledgePageRecord, "title" | "sections">): KnowledgePageMergeSnapshot {
@@ -228,9 +232,11 @@ function resetMergeState(): void {
   titleLatest.value = null;
 }
 
-function restoreDraft(): void {
+async function restoreDraft(): Promise<void> {
   const saved = preMerge.value;
   if (!saved) return;
+  // Going back drops what was written, or taken from the latest version, since the merge.
+  if (!(await mayDiscard(comparableDraft() !== mergedDraft))) return;
   const lastVersion = baseVersion.value;
   title.value = saved.title;
   sections.value = saved.sections.map(copyOfSection);
@@ -287,6 +293,7 @@ async function loadLatest(): Promise<void> {
     baseVersion.value = latest.version;
     conflictVersion.value = null;
     unmatchedVersion.value = null;
+    mergedDraft = comparableDraft();
     mergeNotice.value = { version: latest.version, orderNote: result.orderNote, identical: result.identicalToLatest };
   } catch {
     if (!isStale()) loadError.value = true;

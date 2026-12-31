@@ -2,8 +2,15 @@ import { computed, watch } from "vue";
 import { storeToRefs } from "pinia";
 import type { KnowledgeRecord } from "@work-intelligence/core";
 import { useKnowledgeEditorStore } from "../stores/knowledge-editor";
-import { differingFields, knowledgeDraftText, knowledgeFormOf, type KnowledgeFormField } from "../utils/knowledge-form";
+import {
+  differingFields,
+  knowledgeDraftText,
+  knowledgeFormOf,
+  type KnowledgeEditorForm,
+  type KnowledgeFormField,
+} from "../utils/knowledge-form";
 import { useDraftCopy } from "./useDraftCopy";
+import { mayDiscard } from "./useDraftGuard";
 
 /**
  * What the Knowledge editor does when its record was changed after it opened. The draft stays as it is; once its writer
@@ -40,9 +47,19 @@ export function useKnowledgeEditorConflict() {
     editor.knowledgeEditorUndecided = differingFields(editor.knowledgeEditorForm, knowledgeFormOf(latest));
   }
 
-  function restoreDraft(): void {
+  /** Whether a field holds words that are neither the first draft's nor the latest version's: only the form has them. */
+  function wroteOn(first: KnowledgeEditorForm): boolean {
+    const form = editor.knowledgeEditorForm;
+    const latest = latestForm.value;
+    if (!latest) return false;
+    const own = new Set(differingFields(form, latest));
+    return differingFields(form, first).some((field) => own.has(field));
+  }
+
+  async function restoreDraft(): Promise<void> {
     const before = editor.knowledgeEditorBeforeLatest;
     if (!before) return;
+    if (wroteOn(before.form) && !(await mayDiscard(true))) return;
     editor.knowledgeEditorNewer = editor.knowledgeEditor;
     editor.knowledgeEditor = before.item;
     editor.knowledgeEditorForm = before.form;

@@ -8,6 +8,7 @@ import { knowledgeSeenOf } from "../../../packages/core/src/index.js";
 import { useDraftCopy } from "../../../apps/web/src/composables/useDraftCopy.js";
 import { useKnowledgeActions } from "../../../apps/web/src/composables/useKnowledge.js";
 import { useKnowledgeEditorConflict } from "../../../apps/web/src/composables/useKnowledgeEditorConflict.js";
+import { useConfirmStore } from "../../../apps/web/src/stores/confirm.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { differingFields, knowledgeDraftText, knowledgeFormOf } from "../../../apps/web/src/utils/knowledge-form.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
@@ -181,6 +182,20 @@ describe("the Knowledge editor over a record that changed", () => {
     answers = [conflict()];
     await editor.saveKnowledge();
     expect(sent().at(-1)!.basedOn).toEqual(knowledgeSeenOf(item));
+  });
+
+  it.each([true, false])("asks before it drops what was typed after the latest version came: %s", async (dropped) => {
+    const editor = await openedAndRefused({ body: "The gate stays shut." });
+    editor.viewLatest();
+    editor.takeLatest("body");
+    editor.knowledgeEditorForm.value.body = "Both, joined by hand.";
+    const restored = editor.restoreDraft();
+    const asked = useConfirmStore();
+    expect(asked.pending?.title).toBe(t("presentation.discard"));
+    asked.settle(dropped);
+    await restored;
+    expect(editor.knowledgeEditorForm.value.body).toBe(dropped ? "The gate stays shut." : "Both, joined by hand.");
+    expect(editor.viewed.value).toBe(!dropped);
   });
 
   it("starts over when the record changed again while its writer was choosing", async () => {
