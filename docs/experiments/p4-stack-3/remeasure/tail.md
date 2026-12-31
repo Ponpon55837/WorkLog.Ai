@@ -93,12 +93,14 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | report-agent-bytes 的 paged、full、context 雜湊（200、201、450 與最舊那筆有最新註記，共 10 個） | 換新 | 期間摘要「檔案變更 metadata」改成「檔案變更」（#724）；把舊字放回去，10 個都和舊值相同 — 必要 |
 | report-agent-bytes 的 paged、full、context 雜湊（200、201、450 與最舊那筆有最新註記） | 換新 | 中文報告把「Changed files metadata」「變更檔案 metadata 未提供」改成「變更的檔案」「沒有記錄變更的檔案」（併入 4d2e17675）；把舊字放回去，全部和舊值相同 — 必要 |
 | report-agent-bytes 的 paged、full、context 雜湊（0、200、201、450 與最舊那筆有最新註記，共 13 個） | 換新 | 報告的 `decisions` 改成期間內的決策，結語與備註改名 `notes`（併入 47ed2e1fc）。把三個中文用詞放回去，13 個都等於該分支自己的值；和併入前逐欄比對，不同的只有 `decisions`、`notes` 和它們的 `budgetOmitted` 計數。最舊那筆有最新註記時，第一頁由 19 筆 Session 變 10 筆（最新 20 筆決策占了位置）；五種情況（0、200、201、450 筆，以及最舊那筆有最新註記）併入前後的總頁數都是 1、6、6、12、6，各頁合起來的 Session 與證據列逐列相同 — 必要 |
+| tests/mcp/batch-receipt-bound.test.ts | agent_review_verdicts_submitted 7,149→7,255（核准前已提交：cac3d036f） | 審查完成時附上受影響知識頁的總數（併入 6272b415e），仍在一次 Agent 回答的上限內 — 必要 |
 | report-agent-bytes 的 13 個雜湊 | 換新（核准前已提交：9c75992ea） | `notes` 改成「總數＋項目」，省略的筆數改以總數計（併入 aa7c18687，分支上就漏改）。逐欄比對：列出的項目相同，只有 200 個 Session 的第一頁少放 1 筆待確認決定，因為總數多占了幾個字元 — 必要 |
 | tests/mcp/batch-receipt-bound.test.ts、request-receipt-bound.test.ts | backfill_applied 4,066→4,089、metadata_backfill_request 994→1,017（核准前已提交：9c75992ea） | 收據多一欄 `notCollected`，各多 23 字元，都在一次 Agent 回答的上限內（分支上就漏改） — 必要 |
 | tests/storage/fixtures/stored-read-allowlist.json | 新檢查；併入 47ed2e1fc 後改 4 處、5f0fadbdb 後 3 處 | 兩處讀取移進有 `json_valid` 防護的共用函式（`snapshotValueSql`、`storedListSql`），總數變少；新的 `SERVER_NOTE_SQL` 讀 3 次事件細節，分辨伺服器自己寫的註記。併入 5f0fadbdb 後再改 3 列：`toKnowledge` 5→4，同一次讀取移到共用的 `parseReview`（1），叫用它的 `knowledgeDoubtOf` 也照規則算 1；實際多讀 0 次 — 必要 |
 | 同上（**還沒寫，stored-read-ratchet 的 parse 項目前是紅的**） | knowledge-doubt.ts 的 toInDoubt 2→1；knowledge-feedback.ts 的 parseReview 1→0、knowledgeDoubtOf 1→2、reviewJsonOf 0→1 | 提交 c83064e55、c35567dcc（併入 6cca06f6f）。總數不變，4 處都用容許壞資料的 `parseStoredObject`；只是解析搬到共用函式 — 必要 |
 | 同上（**還沒寫，parse 與 sql 兩項都紅**） | agent-verdicts.ts 的 markWithdrawnBy sql 0→6；project-data-transfer.ts 的 withdrawnFor parse 0→1 | convention-flag 分支的新功能（a1562bbc8、f46c22e4b），分支上就漏列。前者撤銷裁決時以主鍵讀一列歷史，三欄標記加上防壞資料的檢查；後者匯入時每條知識各讀一次撤下標記的原因，用容許壞資料的 `parseStoredObject` — 必要 |
 | 同上（**還沒寫，parse 與 sql 兩項都紅**） | decision-left.ts 的 storedLeft parse 0→1、storeDecisionsLeft sql 0→1；query/decision-follow-up.ts 的 readFollowUp parse 0→1、answerOf sql 0→1、partsOf sql 0→1 | decision-state 分支的新功能（併入 64fffc387），分支上就漏列。讀的都是決定留下了哪些未結項的欄（`left_json`）；欄位本身有 `json_valid` 的限制，存不進壞資料；readFollowUp 解析的是同一句 SQL 自己組的結果 — 必要 |
+| 同上（**還沒寫，parse 項紅**） | agent-review-service.ts 的 completionOf 1→0、withKnowledgePages 1→0、touchedPages 0→1 | true-totals 分支（併入 6272b415e）把兩處讀法合成一處，總數變少 — 變好 |
 | 同上（**還沒寫，sql 項紅**） | row-versions.ts 的 readableVersionSql sql 0→2 | broken-version 分支的新功能（併入 6bc71cf62），分支上就漏列。在 SQL 判斷一列的版本讀不讀得出；先問 `json_valid` 才解析，壞資料不會讓寫入失敗 — 必要 |
 | tests/scripts/interface-language.test.ts 的 LEFT，packages/core/src/index.ts | 7→8 | 預設知識頁以前的一句題目，只拿來和已存的資料比對，好讓英文畫面顯示英文；網頁分支漏改名單 — 放寬 |
 | runtime-gc 的 sleep 測試 | 比較毫秒→比較 10／20／30 毫秒的先後 | 原測法偶發失敗；不睡、忽略時間、睡太久仍會紅 — 必要 |
@@ -131,6 +133,7 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | true-totals aa7c18687 | 5,820 | 4,433,033 | 16,967 |
 | decision-state 779a034f1、import-readable 7dfa14e9f | 0 | 4,433,033 | 16,967 |
 | （拆分：Agent 報告不再載入網頁的各份清單） | −5,999 | 4,427,034 | 22,966 |
+| true-totals 6272b415e | 2,432 | 4,429,466 | 20,534 |
 
 ## 10. listThreads 第一頁的毫秒（不是登記值，供第 1 節參考）
 同一份合成資料各跑 20 次，資料每次都先變動一次，所以總數不能沿用；格內是中位數／p90。基準不給總數，標「空」的格子回的是空的第一頁：讀取額度用完就停。「同資料再讀」是總數可沿用時。
