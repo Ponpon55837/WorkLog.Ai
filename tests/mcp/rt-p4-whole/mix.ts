@@ -74,7 +74,8 @@ const SLUG = "gates";
 const VERIFIED = ["passed", "passed", "failed"] as const;
 const TAKES: readonly ImportTake[] = ["local", "file", "newer", "undecided"];
 const MAX_TABS = 6;
-const NONE: ReadonlySet<number> = new Set();
+type Changes = ReadonlySet<number>;
+const NONE: Changes = new Set();
 
 const picked = (row: Row, columns: readonly string[]) => JSON.stringify(columns.map((column) => row[column]));
 const wordsIn = (text: string): string[] => text.match(/HUMAN\d+x/g) ?? [];
@@ -557,22 +558,26 @@ export class Mix {
   }
 
   /** What one record has to be after a file came: of the side that had seen the other's changes, or the one chosen. */
-  private settle(to: Side, from: Side, { here, file, now }: Copies, { record, asked, take }: Choice): void {
-    if (record.startsWith(PAGES) || !now.has(record)) return;
-    const [ours = NONE, theirs = NONE] = [to, from].map(({ changes }) => changes.get(record));
+  private settle(to: Side, from: Side, copies: Copies, choice: Choice): void {
+    const { record, asked, take } = choice;
+    if (record.startsWith(PAGES) || !copies.now.has(record)) return;
+    const [ours, theirs] = [to, from].map(({ changes }) => changes.get(record) ?? NONE) as [Changes, Changes];
     const news = [...theirs].some((change) => !ours.has(change));
     const own = [...ours].some((change) => !theirs.has(change));
-    const [mine, other, is] = [here.get(record), file.get(record), now.get(record)];
+    const [mine, other, is] = [copies.here, copies.file, copies.now].map((copy) => copy.get(record));
     const right = mine === undefined ? [other] : rightCopies({ mine, other, take, asked, newer: news && !own });
     const unasked = news && own && !asked && mine !== other;
-    // Only a status that leaving gave, or took, may go without a question.
-    const concluded = is !== COMPLETED && [mine, other].includes(COMPLETED);
-    const onlyLeft = !asked && !concluded && this.goesWithItsText(from, record, here);
-    if ((unasked || !right.includes(is)) && !onlyLeft)
-      this.wrong(unasked ? "not asked" : "import", `${record} ${asked ? take : "unasked"}: ${is} for ${right.join()}`);
+    if (unasked || !right.includes(is)) this.notRight(from, copies, choice, `${is} for ${right.join()}`);
     if (asked && take === "undecided") return;
     if (news || asked) to.changes.set(record, new Set([...ours, ...theirs]));
-    if (is !== mine && is !== other) this.changed(to, record);
+    if (![mine, other].includes(is)) this.changed(to, record);
+  }
+
+  /** Wrong, but for a status that leaving the list gave or took: only that may go without a question. */
+  private notRight(from: Side, { here, file, now }: Copies, { record, asked, take }: Choice, text: string): void {
+    const concluded = now.get(record) !== COMPLETED && [here.get(record), file.get(record)].includes(COMPLETED);
+    if (!asked && !concluded && this.goesWithItsText(from, record, here)) return;
+    this.wrong("import", `${record} ${asked ? take : "unasked"}: ${text}`);
   }
 
   /**

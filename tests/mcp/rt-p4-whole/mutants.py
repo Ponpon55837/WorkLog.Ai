@@ -8,8 +8,8 @@ COPY is a copy of the repository of its own, with its packages in place and buil
 a time, and put back. Only one run may use a copy. IDS is a list as 01,04. A run stops at the first test that notices, so
 the tests have to be green in the copy first. `existing` runs three whole suites for each.
 
-The tests of before notice all but 12, looked for in the files that name what each changes. Those of this folder notice
-01, 02, 04, 05, 06, 08, 12, 14 and 15.
+The tests of before notice every one, 12 by one test alone (tests/storage/rt-p4-core/alike-items.test.ts, 3 computers).
+Those of this folder notice 01, 02, 04, 05, 06, 08, 12, 14 and 15.
 """
 import re
 import subprocess
