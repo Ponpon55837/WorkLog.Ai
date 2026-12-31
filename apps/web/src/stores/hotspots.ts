@@ -47,6 +47,8 @@ export const useHotspotsStore = defineStore("hotspots", () => {
   });
 
   const hotspots = computed(() => (query.data.value?.outcome === "hotspots" ? query.data.value.items : []));
+  /** Every file or folder of the same filters; none while the index cannot say. */
+  const hotspotsTotal = computed(() => (query.data.value?.outcome === "hotspots" ? query.data.value.total : undefined));
   /** The dates and grouping the listed numbers were read for. */
   const hotspotsPeriod = computed(() => {
     const result = query.data.value;
@@ -91,6 +93,7 @@ export const useHotspotsStore = defineStore("hotspots", () => {
     searchText,
     search,
     hotspots,
+    hotspotsTotal,
     hotspotsPeriod,
     hotspotsPending,
     hotspotsLoading,

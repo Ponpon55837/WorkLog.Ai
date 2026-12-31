@@ -32,6 +32,7 @@ import UiCheckbox from "../ui/UiCheckbox.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
+import UiLoadMore from "../ui/UiLoadMore.vue";
 import UiSelectionBar from "../ui/UiSelectionBar.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import AgentReviewFilter from "./AgentReviewFilter.vue";
@@ -47,6 +48,7 @@ import ReaderFrame from "./ReaderFrame.vue";
 import StatusLabel from "./StatusLabel.vue";
 import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
 import { useAgentReviewActions } from "../../composables/useAgentReviewActions";
+import { useFirstNewRow } from "../../composables/useFirstNewRow";
 import { useDecisionReview } from "../../composables/useDecisionReview";
 import { useKnowledgeActions } from "../../composables/useKnowledge";
 import { useKnowledgeCandidates } from "../../composables/useKnowledgeCandidates";
@@ -70,10 +72,11 @@ import { useSessionDecisionsStore } from "../../stores/session-decisions";
 import { useSessionsStore } from "../../stores/sessions";
 import { useWorkKnowledgePendingStore } from "../../stores/work-knowledge-pending";
 import { errorMessage, formatDate, formatPointerDay, formatPointerTime, graphNodeLabel } from "../../utils/format";
+import { listCount } from "../../utils/list-count";
 import { agentVerdictVisual, decisionVerdictKind, knowledgeKindVisual, putAwayVisual } from "../../utils/status";
 import { datedFact, knowledgeFacts, type RecordFact } from "../../utils/record-facts";
 import { useProjectsStore } from "../../stores/projects";
-import { t } from "../../i18n";
+import { t, type MessageKey } from "../../i18n";
 
 const props = defineProps<{
   projects: readonly ProjectRecord[];
@@ -85,10 +88,11 @@ const projectId = defineModel<string>("projectId", { required: true });
 
 const decisionStore = useSessionDecisionsStore();
 const projectsStore = useProjectsStore();
-const { decisions, decisionsError, decisionsPartial } = storeToRefs(decisionStore);
+const { decisions, decisionsTotal, decisionsError } = storeToRefs(decisionStore);
 const knowledgeStore = useKnowledgeStore();
 const {
   candidateProjectRoot,
+  candidatesTotal,
   candidatesHasMore,
   candidatesLoadingMore,
   candidatesMoreError,
@@ -104,11 +108,13 @@ const {
   filter,
   openRequests,
   reviewedCandidatesError,
+  reviewedCandidateTotal,
   reviewedCandidatesHasMore,
   reviewedCandidatesLoadingMore,
   reviewedCandidatesMoreError,
   reviewedCandidatesCheckedNothing,
   reviewedKnowledgeError,
+  reviewedKnowledgeTotal,
   reviewedKnowledgeHasMore,
   reviewedKnowledgeLoadingMore,
   reviewedKnowledgeMoreError,
@@ -161,17 +167,20 @@ useActiveRequestWatch({
   },
 });
 
+const newRows = useFirstNewRow(() => entries.value.map((entry) => entry.key), focusNewRow);
+
 /** The batch button appears beside the filter with the first decisions, and only the first reading can move it. */
 const filterWaits = ref(!agentView.value && placedSections.value.length === 0);
 
 const chosen = ref("");
-const { list, shownId, index, hasPrevious, hasNext, wide, refusal, choose, refuse, step, back } = useSelectedRecord({
-  chosenId: chosen,
-  ids: () => keys.value,
-  scope: [projectId, filter],
-  rowAttribute: "data-pending-key",
-  dropMissing: true,
-});
+const { list, shownId, index, hasPrevious, hasNext, wide, refusal, choose, refuse, focusRow, step, back } =
+  useSelectedRecord({
+    chosenId: chosen,
+    ids: () => keys.value,
+    scope: [projectId, filter],
+    rowAttribute: "data-pending-key",
+    dropMissing: true,
+  });
 
 const frame = useTemplateRef<InstanceType<typeof ReaderFrame>>("frame");
 const batch = ref(false);
@@ -215,8 +224,16 @@ const putAway = computed(() => {
     ...(stale?.putAway ?? []).map((record) => [staleKey(record.id), record] as const),
   ]);
 });
-/** Records are numbered among everything the tab lists, put away or not; what the Agent processed, among what is read. */
-const readerTotal = computed(() => (agentView.value ? entries.value.length : tabListed.value));
+/** Everything the Agent processed; none while one of its lists has not said how long it is. */
+const reviewedTotal = computed(() => {
+  const totals = [decisionsTotal.value, reviewedKnowledgeTotal.value, reviewedCandidateTotal.value];
+  return totals.reduce<number | undefined>(
+    (sum, total) => (sum === undefined || total === undefined ? undefined : sum + total),
+    0,
+  );
+});
+/** Records are numbered among everything the tab lists, put away or not, or everything the Agent processed. */
+const readerTotal = computed(() => (agentView.value ? reviewedTotal.value : tabListed.value));
 /** The project and the time a decision or candidate was proposed; a Knowledge record brings its own. */
 const facts = computed<RecordFact[]>(() => {
   const entry = shown.value;
@@ -426,7 +443,12 @@ function overturnKnowledge(record: AgentReviewedKnowledge): void {
   );
 }
 
+function focusNewRow(key: string): void {
+  focusRow(key);
+}
+
 function loadMore(section: PendingSection["id"]): void {
+  newRows.expect();
   if (section === "knowledge") void agentReviewStore.loadMoreReviewedKnowledge();
   else if (agentView.value) void agentReviewStore.loadMoreReviewedCandidates();
   else void knowledgeStore.loadMoreCandidates();
@@ -439,7 +461,7 @@ function more(section: PendingSection["id"]) {
       loading: reviewedKnowledgeLoadingMore.value,
       error: reviewedKnowledgeMoreError.value,
       checkedNothing: reviewedKnowledgeCheckedNothing.value,
-      label: t("knowledge.loadMoreReviewedKnowledge"),
+      total: reviewedKnowledgeTotal.value,
       testid: "agent-knowledge",
     };
   }
@@ -449,7 +471,7 @@ function more(section: PendingSection["id"]) {
     loading: agentView.value ? reviewedCandidatesLoadingMore.value : candidatesLoadingMore.value,
     error: agentView.value ? reviewedCandidatesMoreError.value : candidatesMoreError.value,
     checkedNothing: agentView.value ? reviewedCandidatesCheckedNothing.value : candidatesCheckedNothing.value,
-    label: t("knowledge.loadMoreCandidates"),
+    total: agentView.value ? reviewedCandidateTotal.value : candidatesTotal.value,
     testid: "knowledge-candidates",
   };
 }
@@ -469,11 +491,14 @@ function emptyText(section: PendingSection["id"]): string {
   return t("knowledge.noAgentProcessedCandidates");
 }
 
+/** What is said of a list of decisions that ends before all of them; empty when it holds them all. */
+function decisionsNote(part: MessageKey): string {
+  return listCount({ listed: decisions.value.length, total: decisionsTotal.value, complete: false }, { part }).note;
+}
+
 /** What is known about a decision the address names and this list does not hold. */
 function notListedText(): string {
-  return decisionsPartial.value
-    ? t("knowledge.decisionNotLoaded", { count: decisions.value.length })
-    : t("knowledge.decisionNotWaiting");
+  return decisionsNote("knowledge.decisionNotLoaded") || t("knowledge.decisionNotWaiting");
 }
 
 /** A group with nothing to show is left out; only the decisions and what the Agent processed say they are empty. */
@@ -648,6 +673,13 @@ onBeforeUnmount(() => {
               </template>
             </UiBoxRow>
           </ul>
+          <p
+            v-if="section.id === 'decisions' && decisionsNote('knowledge.decisionsListed')"
+            class="pending__empty"
+            data-testid="agent-decisions-listed"
+          >
+            {{ decisionsNote("knowledge.decisionsListed") }}
+          </p>
           <RouterLink
             v-if="section.id === 'stale' && staleKnowledgeTotal > section.entries.length"
             class="pending__all"
@@ -666,16 +698,15 @@ onBeforeUnmount(() => {
               :data-testid="`${more(section.id)!.testid}-checked-nothing`"
               >{{ t("common.checkedRowsHeldNothing") }}</UiFlash
             >
-            <UiButton
+            <UiLoadMore
               v-if="more(section.id)!.has"
-              class="pending__more"
-              size="sm"
-              variant="invisible"
-              :data-testid="`${more(section.id)!.testid}-more`"
-              :disabled="more(section.id)!.loading"
-              @click="loadMore(section.id)"
-              >{{ more(section.id)!.label }}</UiButton
-            >
+              :name="more(section.id)!.testid"
+              :shown="section.entries.length"
+              :total="more(section.id)!.total"
+              :has-more="more(section.id)!.has"
+              :loading="more(section.id)!.loading"
+              @more="loadMore(section.id)"
+            />
           </template>
         </section>
       </template>
@@ -942,12 +973,6 @@ onBeforeUnmount(() => {
 }
 
 .pending__all,
-.pending__more {
-  display: inline-block;
-  margin: var(--space-2);
-  font-size: var(--text-sm);
-}
-
 .pending__reviewed-title {
   margin-top: var(--space-2);
   font-size: var(--text-xl);

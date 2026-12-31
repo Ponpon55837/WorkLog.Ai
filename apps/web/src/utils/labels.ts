@@ -110,6 +110,14 @@ export function leftOutText(counts: ProjectDataCounts): string {
   return kinds ? t("importPutBack.recordsOfKinds", { count, kinds }) : t("importPutBack.records", { count });
 }
 
+/** What an import left out because it was permanently deleted here, with its project or alone; empty for none. */
+export function importLeftOutText(withProjects: number, alone: number): string {
+  const counts = { projects: formatCount(withProjects), alone: formatCount(alone) };
+  if (withProjects > 0 && alone > 0) return t("importPutBack.historyLeftOut", counts);
+  if (withProjects > 0) return t("importPutBack.historyProjectsOut", counts);
+  return alone > 0 ? t("importPutBack.historyAloneOut", counts) : "";
+}
+
 /** What an import will do with the differences: "換成檔案的 3 筆、保留本機 2 筆", and the rows not chosen if any. */
 export function differencesText({ file, local, undecided, waiting }: DifferenceCounts): string {
   const open = undecided - waiting;

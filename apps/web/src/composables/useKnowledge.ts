@@ -24,7 +24,7 @@ import {
   holdsContent,
   type KnowledgeEditorForm,
 } from "../utils/knowledge-form";
-import { appliesToBreadthNotice } from "../utils/knowledge-trust";
+import { appliesToBreadthNotice, withConventionPutBack } from "../utils/knowledge-trust";
 import { decisionPromotedText, decisionReviewLabels } from "../utils/labels";
 import { ownEntry } from "../utils/own-entry";
 import { useApi } from "./useApi";
@@ -49,6 +49,12 @@ function unwritten(result: Exclude<UpdateKnowledgeByPersonResult, { outcome: "kn
     default:
       return result.reason;
   }
+}
+
+/** `text`, what became of the mark of a restored record, and that the version it replaces lost its own. */
+function restoredMessage(text: string, { convention, warningCodes }: UpdatedKnowledgeResult): string {
+  const said = withConventionPutBack(text, convention);
+  return warningCodes?.includes("convention_withdrawn") ? said + t("knowledge.replacedConventionEnded") : said;
 }
 
 /** Writes changes of a record as `item` shows it; one changed since goes to `onNewer`, or is only told of. */
@@ -204,7 +210,9 @@ async function saveEdit(item: KnowledgeRecord, form: KnowledgeEditorForm): Promi
     });
     if (!saved) return;
     useToast().showToast(
-      changes.status === "archived" ? t("knowledge.knowledgeUpdatedAndArchived") : t("knowledge.knowledgeUpdated"),
+      changes.status === "archived"
+        ? t("knowledge.knowledgeUpdatedAndArchived")
+        : restoredMessage(t("knowledge.knowledgeUpdated"), saved),
     );
     const notice = appliesToBreadthNotice(saved);
     if (notice) useToast().showToast(notice);
@@ -239,8 +247,11 @@ async function saveKnowledge(): Promise<void> {
 }
 
 async function setKnowledgeStatus(item: KnowledgeRecord, status: KnowledgeStatus): Promise<void> {
-  if (!(await patchKnowledge(item, { status }))) return;
-  useToast().showToast(status === "archived" ? t("knowledge.knowledgeArchived") : t("knowledge.knowledgeRestored"));
+  const saved = await patchKnowledge(item, { status });
+  if (!saved) return;
+  useToast().showToast(
+    status === "archived" ? t("knowledge.knowledgeArchived") : restoredMessage(t("knowledge.knowledgeRestored"), saved),
+  );
 }
 
 /** False also when a report the person was not shown leaves the record waiting. */

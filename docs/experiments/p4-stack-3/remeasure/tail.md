@@ -30,6 +30,7 @@
 | hotspots (date range)／changes of the range（**還沒寫，hotspot-projection 目前紅 2 項**） | 檔案 26→40、rankChanges 5→10、固定 42→176 | 排名旁邊附全部檔案數（併入 aa7c18687）：分組先存成一份，再數、再排。200 到 2,000 個 Session、1,001 到 8,001 個檔案的 6 種組合，照新數字算都一步不差 — 必要 |
 | read budget: knowledge.history／稽核筆數（**還沒寫，read-budgets 目前紅 1 項**） | 新增 6×稽核列＋14，列數＝稽核列數 | 第一頁附真正總數，只走索引（併入 aa7c18687）。41、101、201、401、1,001 列量得 260、620、1,220、2,420、6,020 步，全在直線上 — 必要 |
 | read budget: report.presentationHistory／版本數（**還沒寫，read-budgets 目前紅 2 項**） | 新案例：3×版本＋11，列數＝版本數；例外 growth（#659） | 同上。40、100、200、400、1,000 個版本量得 131、311、611、1,211、3,011 步，全在直線上；第二個紅是同一條路徑的頁面預算（列 57、限 18） — 必要 |
+| read budget: knowledgePage.versions／版本數（**還沒寫，read-budgets 目前紅 1 項（一條公式，兩句訊息）**） | 新案例：3×版本＋11，列數＝版本數；例外 growth（#659） | 第一頁附真正總數，只走清單的索引（併入 967b4774d，分支上沒有回報這一項）。20、200 個版本在測試裡量得 71、611 步；分支另報 1、50、500 個版本是 14、161、1,511 步，全在直線上；一頁列得完就不另外數，後續頁也不數 — 必要（執行 +1、步 +3×版本＋11，沒有一項變少） |
 | read budget: outstanding.ids（**還沒寫，read-budgets 目前紅 1 項**） | 10 筆的回應 926→1,361 位元組；預算 54×項目＋760＝1,300，差 61 | 每個 ID 附 `version`，全選後才能核對項目有沒有被改過（併入 88a9f5686）。隨項目數線性增加，不隨歷史增加 — 必要 |
 | session.detail／這筆工作的事件 | 步數不變（10×事件＋11，列數＝事件數）；新增位元組 ≤ 這些事件存的內容 | 原本是「一頁預算」的例外；多讀一欄或別筆的列就會紅 — 變好 |
 | session.detail／工作本身那一列 | 新增 50 步；位元組 ≤ 92×檔案＋600 | 每個檔案的路徑與來源各存一次 — 變好 |
@@ -112,6 +113,7 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | 同上（**還沒寫，parse 與 sql 兩項都紅**） | decision-left.ts 的 storedLeft parse 0→1、storeDecisionsLeft sql 0→1；query/decision-follow-up.ts 的 readFollowUp parse 0→1、answerOf sql 0→1、partsOf sql 0→1 | decision-state 分支的新功能（併入 64fffc387），分支上就漏列。讀的都是決定留下了哪些未結項的欄（`left_json`）；欄位本身有 `json_valid` 的限制，存不進壞資料；readFollowUp 解析的是同一句 SQL 自己組的結果 — 必要 |
 | 同上（**還沒寫，parse 項紅**） | agent-review-service.ts 的 completionOf 1→0、withKnowledgePages 1→0、touchedPages 0→1 | true-totals 分支（併入 6272b415e）把兩處讀法合成一處，總數變少 — 變好 |
 | 同上（**還沒寫，sql 項紅**） | row-versions.ts 的 readableVersionSql sql 0→2 | broken-version 分支的新功能（併入 6bc71cf62），分支上就漏列。在 SQL 判斷一列的版本讀不讀得出；先問 `json_valid` 才解析，壞資料不會讓寫入失敗 — 必要 |
+| 同上（**還沒寫，parse 與 sql 兩項都紅**） | knowledge-history-pages.ts 的 isObjectSql sql 0→2；session-record-codecs.ts 的 parseChangedFields parse 0→1 | web-totals（併入 967b4774d）：一筆存壞的歷史不再讓整頁讀不出來，照列並標示讀不到。讀的仍是同一列的欄位，不多讀一列；五千個 Session 的 138 個工作量案例，四個 Δ 都是 0 — 必要 |
 | tests/scripts/interface-language.test.ts 的 LEFT，packages/core/src/index.ts | 7→8 | 預設知識頁以前的一句題目，只拿來和已存的資料比對，好讓英文畫面顯示英文；網頁分支漏改名單 — 放寬 |
 | runtime-gc 的 sleep 測試 | 比較毫秒→比較 10／20／30 毫秒的先後 | 原測法偶發失敗；不睡、忽略時間、睡太久仍會紅 — 必要 |
 
@@ -151,6 +153,7 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | closing-path b7430d031 | 5,005 | 4,292,168 | 157,832 |
 | decision-web 50ec5f117 | 506 | 4,292,674 | 157,326 |
 | search-fold ab866ce16 | 3,000 | 4,295,674 | 154,326 |
+| web-totals 967b4774d | 670 | 4,296,344 | 153,656 |
 
 ## 10. listThreads 第一頁的毫秒（不是登記值，供第 1 節參考）
 同一份合成資料各跑 20 次，資料每次都先變動一次，所以總數不能沿用；格內是中位數／p90。基準不給總數，標「空」的格子回的是空的第一頁：讀取額度用完就停。「同資料再讀」是總數可沿用時。

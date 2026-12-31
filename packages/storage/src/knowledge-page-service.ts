@@ -94,7 +94,7 @@ import {
   type CitedFileSources,
   type CitedSources,
 } from "./knowledge-page-source-review.js";
-import { readPreviousVersionId, readVersionSummaries } from "./knowledge-page-versions.js";
+import { countPageVersions, readPreviousVersionId, readVersionSummaries } from "./knowledge-page-versions.js";
 import { prepared } from "./prepared-statements.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
@@ -1717,8 +1717,8 @@ export class KnowledgePageService {
 
   /**
    * One page of a Knowledge page's version summaries, newest first. The page record and its freshness are not part of
-   * it: they come from the page list. Reads only the version list's covering index, never a version's sections, and no
-   * total: a count walks the page's whole history, and only the delete confirmation needs it (`countVersions`).
+   * it: they come from the page list. Reads only the version list's covering index, never a version's sections. The
+   * first page says how many versions there are; the count walks the page's whole history, so no later page repeats it.
    */
   public listVersions(
     pageId: string,
@@ -1737,18 +1737,15 @@ export class KnowledgePageService {
   }
 
   /**
-   * Every stored version of one page, for the delete confirmation: its own read, because the count grows with the
-   * page's history. It counts rows, not the page's version number: an imported history may skip numbers.
+   * Every stored version of one page, for the delete confirmation, which asks for the number alone. It counts rows, not
+   * the page's version number: an imported history may skip numbers.
    */
   public countVersions(pageId: string): KnowledgePageVersionCountResult {
     const scope = this.pageScope(pageId);
     if (!scope) return { outcome: "not_found", pageId, reason: "Knowledge page does not exist." };
     const decision = this.dependencies.checkProjectById(scope.project_id);
     if (!decision.allowed) return skipped(decision);
-    const { count } = this.db
-      .prepare("SELECT COUNT(*) AS count FROM knowledge_page_versions WHERE page_id = ?")
-      .get(pageId) as { count: number };
-    return { outcome: "knowledge_page_version_count", pageId, versionCount: count };
+    return { outcome: "knowledge_page_version_count", pageId, versionCount: countPageVersions(this.db, pageId) };
   }
 
   /**

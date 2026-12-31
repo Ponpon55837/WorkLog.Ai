@@ -131,6 +131,26 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
     expect(feedback.sizes).toEqual([50, 50, 50, 50, 50, 50]);
   });
 
+  it.each([1, 50, 500])(
+    "tells how many reports there are, withdrawn ones too, with the first page only (%i)",
+    (count) => {
+      const { f, root } = seeded(0, count, { reversedEvery: 3 });
+      const { value: opening, totals } = withReadProbe(f.db, () => first(f, root, 100));
+      const listed = Math.min(count, 100);
+      expect([opening.feedback.total, opening.feedback.items.length]).toEqual([count, listed]);
+      const counting = [...totals.bySql].filter(([sql]) =>
+        /^SELECT COUNT\(\*\) AS total FROM knowledge_feedback/.test(sql),
+      );
+      // A page that holds every report is its own count.
+      expect(counting.map(([, read]) => read.unboundedSteps)).toEqual(count > listed ? [[]] : []);
+      const cursor = nextOf(opening.feedback.completeness);
+      if (!cursor) return;
+      const next = f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 100, cursor });
+      expect(next).toMatchObject({ outcome: "knowledge_history_page", list: "feedback" });
+      expect(next).not.toHaveProperty("total");
+    },
+  );
+
   it.each([0, 1, 2, 5])(
     "reads limit + 1 feedback rows per page whatever the withdrawn count (reversedEvery %i)",
     (reversedEvery) => {
@@ -217,12 +237,72 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
       f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 50, cursor: historyCursor });
       f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 50, cursor: feedbackCursor });
     });
-    // The first read pages both lists and counts the changes, and each cursor reads its own. The trust counts read the feedback from an ID
+    // The first read pages both lists and counts both, and each cursor reads its own. The trust counts read the feedback from an ID
     // list (`json_each ... CROSS JOIN`), not as a page; read-budgets.test.ts checks them.
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(6);
     for (const call of calls) {
       const index = /^idx_knowledge_(audit_knowledge_occurred|feedback_knowledge_occurred_walk)$/;
       expectBoundedPlan(f.db, call, { index, columns: ["knowledge_id"] });
     }
+  });
+
+  const DAMAGED = ["not json", "null", "[1]", '"text"', "7"];
+  const SNAPSHOT = '{"title":"Fictional rule","body":"Made up."}';
+
+  function damage(f: ReturnType<typeof fixture>, at: number, column: string, stored: string): void {
+    f.db.exec("UPDATE knowledge_audit SET after_json = '{}', before_json = '{}' WHERE id LIKE 'au-%'");
+    f.db
+      .prepare(
+        `UPDATE knowledge_audit SET before_json = ?, after_json = ?, changed_fields_json = '["title"]' WHERE id = ?`,
+      )
+      .run(SNAPSHOT, SNAPSHOT, `au-0000${at}`);
+    f.db.prepare(`UPDATE knowledge_audit SET ${column} = ? WHERE id = ?`).run(stored, `au-0000${at}`);
+  }
+
+  // Newest first in pages of 3: row 7 stands inside the first page, 6 ends it, 5 begins the next.
+  it.each(DAMAGED.flatMap((stored) => [7, 6, 5].map((at) => [stored, at] as const)))(
+    "lists a change whose record reads as %s in its place, row %i, and says that it cannot be read",
+    (stored, at) => {
+      const { f, root } = seeded(9, 0);
+      damage(f, at, "after_json", stored);
+      expect(walkList(f, root, "history", 3)).toMatchObject({ ids: expected("au", 9), sizes: [3, 3, 3] });
+      const { history } = first(f, root, 200);
+      expect(history.total).toBe(9);
+      const id = `au-0000${at}`;
+      const named = { id, action: "updated", changedFields: ["title"] };
+      expect(history.items.filter((item) => item.unreadable)).toEqual([
+        { ...named, unreadable: true, knowledgeId: ID, projectId: expect.any(String), occurredAt: expect.any(String) },
+      ]);
+      const changes = f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, view: "changes" });
+      if (changes.outcome !== "knowledge_changes") throw new Error("Expected the changes");
+      expect(changes.changes.total).toBe(9);
+      expect(changes.changes.items.filter((item) => item.unreadable)).toEqual([
+        { ...named, unreadable: true, occurredAt: expect.any(String) },
+      ]);
+    },
+  );
+
+  it.each(DAMAGED)("leaves out only what stood before when that reads as %s", (stored) => {
+    const { f, root } = seeded(3, 0);
+    damage(f, 1, "before_json", stored);
+    const changed = f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, view: "changes" });
+    if (changed.outcome !== "knowledge_changes") throw new Error("Expected the changes");
+    for (const item of [first(f, root, 200).history.items[1]!, changed.changes.items[1]!]) {
+      expect(item).toMatchObject({ id: "au-00001", after: { title: "Fictional rule" } });
+      expect(item).not.toHaveProperty("before");
+      expect(item).not.toHaveProperty("unreadable");
+    }
+  });
+
+  it.each(["not json", "null", "{}", '"title"'])("names no field when the stored names read as %s", (stored) => {
+    const { f, root } = seeded(3, 0);
+    damage(f, 1, "changed_fields_json", stored);
+    const changed = f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, view: "changes" });
+    if (changed.outcome !== "knowledge_changes") throw new Error("Expected the changes");
+    expect(first(f, root, 200).history.items[1]).toMatchObject({
+      changedFields: [],
+      after: { title: "Fictional rule" },
+    });
+    expect(changed.changes.items[1]).toMatchObject({ id: "au-00001", changedFields: [] });
   });
 });

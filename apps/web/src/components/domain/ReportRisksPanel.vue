@@ -11,6 +11,7 @@ import UiDisclosure from "../ui/UiDisclosure.vue";
 import type { ReportLists } from "../../composables/useReportLists";
 import { useReportsStore } from "../../stores/reports";
 import { formatDate, formatRelative } from "../../utils/format";
+import { listCount } from "../../utils/list-count";
 import { reportReminder } from "../../utils/report-reminders";
 import { sessionVerificationVisual } from "../../utils/status";
 import ReportSection from "./ReportSection.vue";
@@ -38,6 +39,13 @@ const pending = computed(() =>
 /** The other risks: a verification one whose Sessions are all in the list above is left out. */
 const reminders = computed(() =>
   report.risks.filter(({ kind, withoutFiles }) => kind !== "verification" || withoutFiles !== 0).map(reportReminder),
+);
+
+const notes = computed(() =>
+  listCount(
+    { listed: report.notes.items.length, total: report.notes.total, complete: false },
+    { part: "reports.notesListed" },
+  ),
 );
 
 function missingText(session: WorkSessionRecord): string {
@@ -137,8 +145,9 @@ onBeforeUnmount(() => reportsStore.setReportRisksActive(false));
       <UiDisclosure
         v-if="report.notes.items.length > 0"
         plain
+        class="report-chapter__notes"
         :title="t('reports.eventNotes')"
-        :count="report.notes.items.length"
+        :count="notes.count"
         data-testid="report-event-notes"
       >
         <div role="list" :aria-label="t('reports.eventNotes')">
@@ -151,6 +160,7 @@ onBeforeUnmount(() => reportsStore.setReportRisksActive(false));
             </UiBoxRow>
           </div>
         </div>
+        <p v-if="notes.note" class="report-chapter__listed" data-testid="report-notes-listed">{{ notes.note }}</p>
       </UiDisclosure>
     </ReportSection>
     <ReportSection v-if="reminders.length > 0" :title="t('reports.otherReminders')" data-testid="report-record-gaps">
@@ -199,10 +209,23 @@ onBeforeUnmount(() => reportsStore.setReportRisksActive(false));
   border-radius: var(--radius);
 }
 
+/* Rows inside a frame start where the sentence below them does. */
+.report-chapter__notes :deep(.ui-box-row) {
+  margin-inline: 0;
+  padding-inline: var(--space-3);
+}
+
 .report-chapter__lead {
   margin: 0;
   color: var(--fg-muted);
   font-size: var(--text-lg);
+}
+
+.report-chapter__listed {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--fg-muted);
+  font-size: var(--text-sm);
 }
 
 .report-chapter__muted {

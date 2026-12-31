@@ -1485,6 +1485,37 @@ export interface KnowledgeConventionWithdrawal {
   reason: KnowledgeConventionWithdrawalReason;
 }
 
+/**
+ * What a withdrawal says of the mark: a `person` wants none, a `doubt` waits for a person, and a `consequence` of
+ * something else says nothing of it, so the mark may come back with what it went with.
+ */
+export type KnowledgeConventionAnswer = "person" | "doubt" | "consequence";
+
+const ANSWER_BY_REASON: Record<KnowledgeConventionWithdrawalReason, KnowledgeConventionAnswer> = {
+  unmarked: "person",
+  needs_review: "doubt",
+  archived: "consequence",
+  superseded: "consequence",
+  agent_edit: "consequence",
+  import_cap: "consequence",
+  import_changed: "consequence",
+};
+/** A person's withdrawal is their answer whatever the reason; of the others the reason tells. */
+const ANSWER_BY_ACTOR: Record<KnowledgeConventionActor, KnowledgeConventionAnswer | "by_reason"> = {
+  user: "person",
+  agent: "by_reason",
+  system: "by_reason",
+};
+
+const answerIn = <Word extends string, Answer>(table: Record<Word, Answer>, word: string | undefined) =>
+  word !== undefined && Object.hasOwn(table, word) ? table[word as Word] : "person";
+
+/** The one reading of a withdrawal. A word only a newer version knows, from its file, brings no mark back by itself. */
+export function conventionAnswer(withdrawal: Partial<Record<"by" | "reason", string>>): KnowledgeConventionAnswer {
+  const answer = answerIn(ANSWER_BY_ACTOR, withdrawal.by);
+  return answer === "by_reason" ? answerIn(ANSWER_BY_REASON, withdrawal.reason) : answer;
+}
+
 export const KNOWLEDGE_STALENESS_REASONS = ["applies_to_changed", "broad_applies_to"] as const;
 export type KnowledgeStalenessReason = (typeof KNOWLEDGE_STALENESS_REASONS)[number];
 
@@ -1520,22 +1551,44 @@ export interface KnowledgeStaleness {
 export const KNOWLEDGE_AUDIT_ACTIONS = ["created", "updated", "archived", "restored"] as const;
 export type KnowledgeAuditAction = (typeof KNOWLEDGE_AUDIT_ACTIONS)[number];
 
+/**
+ * What became of the convention mark a restored item had lost with its archive: back, or why not. `text_changed`: the
+ * text is not, or cannot be shown to be, the one that was marked.
+ */
+export const KNOWLEDGE_CONVENTION_PUT_BACKS = [
+  "restored",
+  "text_changed",
+  "not_active",
+  "needs_review",
+  "convention_limit_reached",
+] as const;
+export type KnowledgeConventionPutBack = (typeof KNOWLEDGE_CONVENTION_PUT_BACKS)[number];
+
 /** An item as its history keeps it after a change. */
 export interface KnowledgeSnapshot extends KnowledgeRecord {
   /** Who wrote it; absent on a change of its state alone and on one from before this was kept. */
   writer?: KnowledgeConventionActor;
+  /** What a person's restore was answered of the mark, so that the same restore sent again is answered the same. */
+  conventionPutBack?: KnowledgeConventionPutBack;
 }
 
-export interface KnowledgeAuditRecord {
+/** A change of a Knowledge record; `unreadable` when the snapshot it left does not read as a record. */
+export type KnowledgeAuditRecord = {
   id: string;
   knowledgeId: string;
   projectId: string;
   action: KnowledgeAuditAction;
-  before?: KnowledgeRecord;
-  after: KnowledgeSnapshot;
   changedFields: string[];
   occurredAt: string;
-}
+} & (
+  | { unreadable: true; before?: never; after?: never }
+  | {
+      unreadable?: never;
+      /** Missing on a creation, and on any other change whose earlier snapshot cannot be read. */
+      before?: KnowledgeRecord;
+      after: KnowledgeSnapshot;
+    }
+);
 
 export interface RecordKnowledgeInput {
   projectRoot: string;
@@ -1669,6 +1722,8 @@ export interface UpdatedKnowledgeResult {
   knowledge: KnowledgeRecord;
   /** The fields an Agent's update replaced whose text may be the user's; the item's history keeps it. */
   replaced?: ReplacedText[];
+  /** On a person's restore of an item that had lost its convention mark, unless a person had taken the mark away. */
+  convention?: KnowledgeConventionPutBack;
   /** Present only while `possiblyStale` could not be told. */
   completeness?: PendingCompleteness;
   redactions?: RedactionSummary;
@@ -1679,7 +1734,7 @@ export interface UpdatedKnowledgeResult {
 }
 
 /** Why a record cannot be marked as a project convention now. */
-export type KnowledgeConventionRefusal = "not_active" | "needs_review" | "convention_limit_reached";
+export type KnowledgeConventionRefusal = Exclude<KnowledgeConventionPutBack, "restored" | "text_changed">;
 
 export interface SetKnowledgeConventionInput extends KnowledgePersonWrite {
   projectRoot: string;
@@ -2006,16 +2061,18 @@ export interface KnowledgeCurrentResult {
 
 /**
  * One audit row without what it left as it was: `before` and `after` hold the fields of `changedFields` (a field the
- * snapshot does not carry is left out), and a creation holds the whole first record as `after`.
+ * snapshot does not carry is left out), and a creation holds the whole first record as `after`. A snapshot that cannot
+ * be read is treated as in `KnowledgeAuditRecord`.
  */
-export interface KnowledgeChange {
+export type KnowledgeChange = {
   id: string;
   action: KnowledgeAuditAction;
   occurredAt: string;
   changedFields: string[];
-  before?: Partial<KnowledgeRecord>;
-  after: Partial<KnowledgeRecord>;
-}
+} & (
+  | { unreadable: true; before?: never; after?: never }
+  | { unreadable?: never; before?: Partial<KnowledgeRecord>; after: Partial<KnowledgeRecord> }
+);
 
 /** The changes, newest first, paged by the cursor of the audit history. */
 export interface KnowledgeChangesResult {
@@ -2033,7 +2090,7 @@ export interface KnowledgeHistoryQueryResult {
   /** Audit rows, newest first. */
   history: CountedPage<KnowledgeAuditRecord>;
   /** Confirmations and contradictions, newest first; a withdrawn one carries `reversedAt` and counts for nothing. */
-  feedback: Page<KnowledgeFeedbackRecord>;
+  feedback: CountedPage<KnowledgeFeedbackRecord>;
 }
 
 /** The next page of one list, answering a `cursor`. */
@@ -4699,6 +4756,8 @@ export type KnowledgePageVersionListResult =
       pageId: string;
       versions: KnowledgePageVersionSummary[];
       completeness: Completeness;
+      /** Every stored version, beside the first page only: a row count, as in `KnowledgePageVersionCountResult`. */
+      total?: number;
     }
   | { outcome: "not_found"; pageId: string; reason: string }
   | { outcome: "invalid_cursor"; reason: string }
@@ -5663,11 +5722,8 @@ export type OverturnAgentReviewResult =
       reviewedKnowledge?: {
         knowledge: KnowledgeRecord;
         action: "confirmation_withdrawn" | "restored" | "unchanged";
-        /**
-         * With `restored`, when the archive had withdrawn a convention mark: whether the mark is back, or why not.
-         * `text_changed`: the text is not, or cannot be shown to be, the one that was marked.
-         */
-        convention?: "restored" | "text_changed" | KnowledgeConventionRefusal;
+        /** With `restored`, when the archive had withdrawn a convention mark. */
+        convention?: KnowledgeConventionPutBack;
         /** Present only when what later work says of the record could not be told in full. */
         completeness?: PendingCompleteness;
       };
@@ -6780,6 +6836,11 @@ export type ProjectDataImportHistoryItem = {
       renumbered: ProjectDataCounts | null;
       replacedLocal: ProjectDataCounts | null;
       changed: boolean | null;
+      /** The differences and whose copy was kept; also `null` when nothing differed. */
+      taken: ImportTakenCounts | null;
+      /** The rows left out with the projects deleted here, all of these together; a project put back is not one. */
+      deletedHere: ProjectDataCounts | null;
+      deletedAlone: ProjectDataCounts | null;
     }
 );
 

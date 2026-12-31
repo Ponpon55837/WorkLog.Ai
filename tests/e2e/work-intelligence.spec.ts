@@ -1511,9 +1511,7 @@ test.describe("Work Intelligence browser regression", () => {
     for (const body of listBodies) expect(body).not.toContain("Body of version");
 
     // #655: the first page lists the newest 50; the oldest come from the cursor.
-    await versionsOf(panel)
-      .getByRole("button", { name: tt("knowledge.loadOlderVersions") })
-      .click();
+    await versionsOf(panel).getByTestId("knowledge-page-versions-more").click();
     await versionsOf(panel)
       .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) })
       .click();
@@ -1605,9 +1603,7 @@ test.describe("Work Intelligence browser regression", () => {
     await panel.getByRole("button", { name: tt("knowledge.closeComparison") }).click();
 
     // A version from "load older", then another client saves: the first page and the older page are read again.
-    await versionsOf(panel)
-      .getByRole("button", { name: tt("knowledge.loadOlderVersions") })
-      .click();
+    await versionsOf(panel).getByTestId("knowledge-page-versions-more").click();
     await versionsOf(panel)
       .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) })
       .click();
@@ -1832,7 +1828,7 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(sessionPanelOf(page, tt("session.sessionDetails"))).toContainText(confirmingTitle);
   });
 
-  test("lists a withdrawn confirmation in the history as withdrawn and counts only the standing one @cross-browser", async ({
+  test("lists a withdrawn confirmation in the history as withdrawn and trusts only the standing one @cross-browser", async ({
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -1891,11 +1887,11 @@ test.describe("Work Intelligence browser regression", () => {
       .click();
     const entries = reports.getByTestId("knowledge-feedback").getByRole("listitem");
     await expect(entries).toHaveCount(2);
-    // The counter is the Knowledge's standing count (1), not the two loaded rows.
+    // The counter is every row of the list (2); the trust above counts only the standing one.
     await expect(
       reports
         .locator("summary")
-        .filter({ hasText: new RegExp(`${tt("knowledge.confirmationsAndContradictions")}\\s*1(?!\\d)`) }),
+        .filter({ hasText: new RegExp(`${tt("knowledge.confirmationsAndContradictions")}\\s*2(?!\\d)`) }),
     ).toHaveCount(1);
     const withdrawn = entries.filter({ hasText: tt("knowledge.confirmationWithdrawn") });
     await expect(withdrawn).toHaveCount(1);

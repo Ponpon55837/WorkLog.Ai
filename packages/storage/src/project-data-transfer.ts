@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  conventionAnswer,
   isMissingProjectRoot,
   isSafeRepositoryUrl,
   countedVersion,
@@ -21,8 +22,8 @@ import {
   type ImportDifferencesPage,
   type ImportDifferencesQuery,
   type ImportSide,
+  type KnowledgeConventionAnswer,
   type KnowledgeConventionWithdrawal,
-  type KnowledgeConventionWithdrawalReason,
   type ProjectDataCarriedTable,
   type ProjectDataCounts,
   type ProjectDataExport,
@@ -154,12 +155,13 @@ import {
 } from "./session-link-merge.js";
 import { keepKeyHere, giveKey } from "./import-keys.js";
 import { importForks } from "./knowledge-forks.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
 import {
   convertFileReports,
   dropDeletedSeen,
+  conventionsInDoubt,
   IN_DOUBT_SQL,
   joinReports,
-  markedInDoubtIds,
   reportedKnowledgeIds,
   sameReportRow,
   standsInDoubt,
@@ -170,7 +172,8 @@ import {
   clearFileForeignSessionCitations,
   KNOWLEDGE_CITATION_RULE_COLUMNS,
 } from "./knowledge-own-session.js";
-import { showSupersession, supersession, withdrawConventionsInDoubt, type Supersession } from "./knowledge-service.js";
+import { withdrawConventionsInDoubt } from "./knowledge-conventions.js";
+import { showSupersession, supersession, type Supersession } from "./knowledge-service.js";
 import { SESSION_COLUMN_CLASSES } from "./schema-migrations.js";
 import { rankSuccessor, SESSION_UNCOMPARED_COLUMNS, VERSION_TIME_FIELDS, versionColumns } from "./version-rank.js";
 import { convertFilePageRequests } from "./page-request-import.js";
@@ -1991,12 +1994,28 @@ function takingEvidenceCount(
 /** Whether a row is of a table whose changes are counted. */
 const hasVersion = (row: ProjectDataRow): row is ProjectDataRow & { vv: string } => typeof row.vv === "string";
 
-const withdrawnFor = (row: ProjectDataRow, reason: KnowledgeConventionWithdrawalReason): boolean =>
-  parseStoredObject<KnowledgeConventionWithdrawal>(String(row.convention_withdrawal_json ?? ""))?.reason === reason;
+/** `conventionAnswer` of a row; none for one that never lost a mark. */
+const withdrawalAnswer = ({
+  convention_withdrawal_json: json,
+}: ProjectDataRow): KnowledgeConventionAnswer | undefined =>
+  (json ?? null) === null
+    ? undefined
+    : conventionAnswer(parseStoredObject<KnowledgeConventionWithdrawal>(String(json)) ?? {});
 
-/** Whether nobody answered here for the mark of a rule: it never had one, or only the limit took it. */
+/** Whether nobody answered here for the mark of a rule: it never had one, or lost it with something else. */
 const opensToMark = (row: ProjectDataRow): boolean =>
-  !hasMark(row) && ((row.convention_withdrawal_json ?? null) === null || withdrawnFor(row, "import_cap"));
+  !hasMark(row) && (withdrawalAnswer(row) ?? "consequence") === "consequence";
+
+/** Those of `ids` that are archived here only while a newer version is active. */
+const hiddenByNewer = (db: DatabaseSync, ids: readonly string[]): string[] =>
+  (
+    db
+      .prepare(
+        `SELECT k.id FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         WHERE k.status_overridden = 1`,
+      )
+      .all(idListJson(ids)) as Array<{ id: string }>
+  ).map(({ id }) => id);
 
 const RULE_TEXT_COLUMNS: readonly string[] = ["title", "body"];
 const BESIDE_RULE_TEXT = projectDataExportTableColumns.knowledge.filter(
@@ -2806,7 +2825,7 @@ class ImportPlanner {
     const said = this.file.rows.knowledge.filter((row) => {
       const here = existingRowsById.knowledge.get(String(row.id));
       if (!here || here.project_id !== projectIds.get(String(row.project_id))) return false;
-      return hasMark(row) || withdrawnFor(row, "unmarked");
+      return hasMark(row) || withdrawalAnswer(row) === "person";
     });
     if (said.length === 0) return;
     const ids = new Set(said.map(({ id }) => String(id)));
@@ -2817,15 +2836,16 @@ class ImportPlanner {
       writtenById(rows, "knowledge_feedback", hydrateRow),
       writtenById(rows, "sessions"),
     );
-    const [archived, shownAgain] = [new Set(superseded), new Set(released)];
+    const hidden = new Set([...superseded, ...hiddenByNewer(db, [...ids])]);
+    for (const id of released) hidden.delete(id);
     for (const row of said) {
       const id = String(row.id);
       const here = existingRowsById.knowledge.get(id)!;
       const entry = planned.get(id);
       const after = entry?.disposition === "update" ? entry.row : here;
       if (hasMark(row) === hasMark(here)) continue;
-      const active = !archived.has(id) && (after.status === "active" || shownAgain.has(id));
-      const eligible = active && !doubted.has(id);
+      // `status` is the rule's own; it is shown unless a newer version hides it.
+      const eligible = after.status === "active" && !hidden.has(id) && !doubted.has(id);
       if (!hasMark(row)) {
         if (eligible && hasMark(after)) this.conventionsKeptLocal += 1;
       } else if (eligible && opensToMark(here) && !this.held.has(id) && sameRule(after, row)) {
@@ -3058,8 +3078,9 @@ function planChosen(db: DatabaseSync, validated: ValidatedProjectDataImport): Tr
 }
 
 /**
- * The records with a convention mark that the planned rows leave in doubt, by the rule over the reports and Sessions as
- * they will be: the records written, those a written report names and those a written Session reported.
+ * The records with a convention mark, or that lost one with nobody's answer, that the planned rows leave in doubt, by
+ * the rule over the reports and Sessions as they will be: the records written, those a written report names and those a
+ * written Session reported.
  */
 function plannedDoubts(
   db: DatabaseSync,
@@ -3075,8 +3096,11 @@ function plannedDoubts(
     ]),
   ].sort();
   const stored = new Map(rowsByIds(db, "knowledge", "id", affected).map((row) => [String(row.id), row]));
-  const marked = affected.filter((id) => hasMark(written.get(id) ?? stored.get(id)));
-  return inDoubtAfter(db, marked, feedback, sessions);
+  const losing = affected.filter((id) => {
+    const row = written.get(id) ?? stored.get(id);
+    return hasMark(row) || (row && withdrawalAnswer(row) === "consequence");
+  });
+  return inDoubtAfter(db, losing, feedback, sessions);
 }
 
 /** Those of `knowledgeIds` in doubt by the reports and Sessions here with the written ones over them. */
@@ -3198,7 +3222,7 @@ function planKnowledgeTail(
 
   const ids = [...new Set([...superseded, ...doubts])].sort();
   const stored = new Map(rowsByIds(db, "knowledge", "id", ids).map((row) => [String(row.id), row]));
-  const storedDoubts = new Set(markedInDoubtIds(db, ids));
+  const storedDoubts = new Set(conventionsInDoubt(db, ids));
   const supersededIds = new Set(superseded);
   const effects = ids.map((id) => {
     const current = stored.get(id);
@@ -3324,6 +3348,17 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     ...(plan.knowledgeSessionCleared > 0 ? { knowledgeSessionCleared: plan.knowledgeSessionCleared } : {}),
     ...(Object.keys(plan.notCarried).length > 0 ? { notCarried: plan.notCarried } : {}),
   };
+}
+
+/** The rows left out with the projects deleted here, by table over all of them. */
+function deletedWithProjects(projects: ProjectDataImportPreview["selectedProjects"]): ProjectDataCounts {
+  const total: ProjectDataCounts = {};
+  for (const { deletedHere = {} } of projects) {
+    for (const table of PROJECT_DATA_TABLES) {
+      if (deletedHere[table]) total[table] = (total[table] ?? 0) + deletedHere[table];
+    }
+  }
+  return total;
 }
 
 function rowValues(table: ProjectDataTable, row: ProjectDataRow, columns: readonly string[]): ProjectDataValue[] {
@@ -3624,6 +3659,7 @@ export class ProjectDataTransferService {
       writeVersions(this.db, plan);
       const preview = previewFromPlan(plan);
       const importedAt = nowIso();
+      const taken = plan.differences.length > 0 ? countTaken(plan.differences) : undefined;
       // Counts only: the audit never stores paths or row contents.
       const remapCounts = JSON.stringify({
         explicit: plan.remappedPaths,
@@ -3634,6 +3670,9 @@ export class ProjectDataTransferService {
         renumbered: preview.renumbered,
         replacedLocal: preview.replacedLocal,
         changed,
+        taken,
+        deletedHere: deletedWithProjects(preview.selectedProjects),
+        deletedAlone: preview.deletedAlone,
       });
       this.db
         .prepare(
@@ -3662,7 +3701,7 @@ export class ProjectDataTransferService {
         importedAt,
         changed,
         redactions: validated.redactions,
-        ...(plan.differences.length > 0 ? { taken: countTaken(plan.differences) } : {}),
+        ...(taken ? { taken } : {}),
         ...(backupFileName ? { backupFileName } : {}),
       };
     });

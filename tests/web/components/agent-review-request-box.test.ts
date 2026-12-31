@@ -144,6 +144,21 @@ describe("AgentReviewRequestBox Knowledge pages step", () => {
     expect(html.match(new RegExp(t("knowledge.agentReviewPageOpen"), "g"))).toHaveLength(1);
   });
 
+  it("says how many pages there are when it lists the first 12, or that there may be others", async () => {
+    const show = async (listed: number, knowledgePagesTotal?: number | null) => {
+      const pages = Array.from({ length: listed }, (_, at) => page(`page-${at}`, "updated"));
+      latestCompletedRequest.value = { ...completed(pages), knowledgePagesTotal } as AgentReviewRequest;
+      shownRequest.value = latestCompletedRequest.value;
+      return render();
+    };
+    expect(await show(12, 12)).not.toContain("agent-review-pages-listed");
+    expect(await show(12, 13)).toContain(t("knowledge.agentReviewPagesListed", { shown: "12", count: "13" }));
+    expect(await show(12, 40)).toContain(t("knowledge.agentReviewPagesListed", { shown: "12", count: "40" }));
+    expect(await show(12, null)).toContain(t("knowledge.agentReviewPagesMaybeMore", { shown: "12" }));
+    expect(await show(11, null)).not.toContain("agent-review-pages-listed");
+    expect(await show(0, 0)).not.toContain("agent-review-pages-listed");
+  });
+
   it("says so when a completed request affected no page", async () => {
     latestCompletedRequest.value = completed([]);
     shownRequest.value = latestCompletedRequest.value;

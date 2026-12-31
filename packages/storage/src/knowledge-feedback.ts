@@ -367,14 +367,14 @@ export function standsInDoubt(
   );
 }
 
-/** Those of `knowledgeIds` that carry a convention mark and are in doubt. */
-export function markedInDoubtIds(db: DatabaseSync, knowledgeIds: readonly string[]): string[] {
+/** Those of `knowledgeIds` that are in doubt and carry a convention mark, or lost one. */
+export function conventionsInDoubt(db: DatabaseSync, knowledgeIds: readonly string[]): string[] {
   if (knowledgeIds.length === 0) return [];
   return (
     db
       .prepare(
         `SELECT k.id FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
-         WHERE k.convention_confirmed_at IS NOT NULL AND k.convention_confirmed_at <> '' AND ${IN_DOUBT_SQL("k")}`,
+         WHERE (k.convention_confirmed_at <> '' OR k.convention_withdrawal_json <> '') AND ${IN_DOUBT_SQL("k")}`,
       )
       .all(idListJson(knowledgeIds)) as Array<{ id: string }>
   ).map(({ id }) => id);

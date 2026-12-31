@@ -14,7 +14,7 @@ import { throughIndex } from "./database-schema.js";
 import { COUNTED_TIME_SQL, parseReportTotals, REPORT_TOTALS_SQL, type ReportTotals } from "./knowledge-feedback.js";
 import { firstPageTotal, keysetScope, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
 import { SESSION_TITLE_SQL } from "./query/single-candidate.js";
-import { parseJson, toKnowledgeAudit, type KnowledgeAuditRow } from "./session-record-codecs.js";
+import { parseChangedFields, parseJson, toKnowledgeAudit, type KnowledgeAuditRow } from "./session-record-codecs.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 const HISTORY_PAGE_DEFAULT = 100;
@@ -141,28 +141,33 @@ function changedValuesSql(snapshot: "a.before_json" | "a.after_json"): string {
            WHERE part.key IN (SELECT value FROM json_each(${storedListSql("a.changed_fields_json")})))`;
 }
 
+/** SQL: `snapshot` decodes to an object, as `parseStoredObject` asks. */
+function isObjectSql(snapshot: "a.before_json" | "a.after_json"): string {
+  return `CASE WHEN json_valid(${snapshot}) THEN json_type(${snapshot}) = 'object' ELSE 0 END`;
+}
+
 interface ChangeRow extends AuditKeyRow {
   id: string;
   action: KnowledgeChange["action"];
   changed_fields_json: string;
   before_values: string | null;
+  /** None when the snapshot does not read as a record. */
   after_values: string | null;
 }
 
 function toKnowledgeChange(row: ChangeRow): KnowledgeChange {
-  const changedFields = parseJson<string[]>(row.changed_fields_json, []);
+  const changedFields = parseChangedFields(row.changed_fields_json);
+  const change = { id: row.id, action: row.action, occurredAt: row.occurred_at, changedFields };
+  if (row.after_values === null) return { ...change, unreadable: true };
   const values = (stored: string): Partial<KnowledgeRecord> => {
     const snapshot = parseJson<Partial<KnowledgeRecord>>(stored, {});
     // An older snapshot carries no appliesTo; the history reads it as empty (`withKnowledgeDefaults`).
     return changedFields.includes("appliesTo") || row.action === "created" ? { appliesTo: [], ...snapshot } : snapshot;
   };
   return {
-    id: row.id,
-    action: row.action,
-    occurredAt: row.occurred_at,
-    changedFields,
+    ...change,
     ...(row.before_values === null ? {} : { before: values(row.before_values) }),
-    after: values(row.after_values ?? "{}"),
+    after: values(row.after_values),
   };
 }
 
@@ -179,12 +184,17 @@ export function readChangesPage(
     request,
     keysetScope(db),
     `a.id, a.action, a.changed_fields_json,
-     CASE WHEN a.action <> 'created' AND a.before_json IS NOT NULL THEN ${changedValuesSql("a.before_json")} END
+     CASE WHEN a.action <> 'created' AND ${isObjectSql("a.before_json")} THEN ${changedValuesSql("a.before_json")} END
        AS before_values,
-     CASE WHEN a.action = 'created' THEN a.after_json ELSE ${changedValuesSql("a.after_json")} END AS after_values`,
+     CASE WHEN NOT ${isObjectSql("a.after_json")} THEN NULL
+          WHEN a.action = 'created' THEN a.after_json
+          ELSE ${changedValuesSql("a.after_json")} END AS after_values`,
     toKnowledgeChange,
   );
 }
+
+const FEEDBACK_ROWS_SQL = `FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
+            WHERE f.knowledge_id = ?`;
 
 /** One page of a Knowledge's reports, newest first, with the columns the reader asks for beside the item's own. */
 function feedbackRows<Row extends FeedbackRow>(
@@ -201,8 +211,7 @@ function feedbackRows<Row extends FeedbackRow>(
     (plan) => ({
       sql: `SELECT f.id, f.kind, f.session_id, ${SESSION_TITLE_SQL("f")} AS session_title, f.occurred_at,
                    f.reversed_at, f.walk_seq${columns}
-            FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
-            WHERE f.knowledge_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+            ${FEEDBACK_ROWS_SQL} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [knowledgeId, ...plan.whereParameters],
     }),
     scope,
@@ -265,28 +274,35 @@ function totalsAfter(db: DatabaseSync, knowledgeId: string, last: FeedbackRow): 
 
 /**
  * The first page of a Knowledge's reports and the totals of all of them, from one walk of the list: the page's rows are
- * counted as they are read, and the rows after them, if any, in SQL from where the page ended.
+ * counted as they are read, and the rows after them, if any, in SQL from where the page ended. The page's own `total` is
+ * every report listed, withdrawn ones too. All of it is of one read transaction.
  */
 export function readFeedbackWithTotals(
   db: DatabaseSync,
   knowledgeId: string,
   request: Pick<HistoryPageRequest, "limit">,
   scope: KeysetScope,
-): { page: { items: KnowledgeFeedbackRecord[]; completeness: Completeness }; totals: ReportTotals } | InvalidCursor {
-  const page = feedbackRows<CountedFeedbackRow>(
-    db,
-    knowledgeId,
-    request,
-    scope,
-    `, ${COUNTED_TIME_SQL("f")} AS counted_at`,
-  );
-  if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
-  const { items, completeness } = page;
-  const after = completeness.state === "complete" ? NO_REPORTS : totalsAfter(db, knowledgeId, items.at(-1)!);
-  return {
-    page: { items: items.map(toKnowledgeFeedback), completeness },
-    totals: items.map(totalsOfRow).reduce(sumOfTotals, after),
-  };
+): { page: CountedPage<KnowledgeFeedbackRecord>; totals: ReportTotals } | InvalidCursor {
+  return runReadTransaction(db, () => {
+    const page = feedbackRows<CountedFeedbackRow>(
+      db,
+      knowledgeId,
+      request,
+      scope,
+      `, ${COUNTED_TIME_SQL("f")} AS counted_at`,
+    );
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+    const { items, completeness } = page;
+    const after = completeness.state === "complete" ? NO_REPORTS : totalsAfter(db, knowledgeId, items.at(-1)!);
+    const total = firstPageTotal(undefined, page, () => {
+      const counted = db.prepare(`SELECT COUNT(*) AS total ${FEEDBACK_ROWS_SQL}`).get(knowledgeId);
+      return (counted as { total: number }).total;
+    });
+    return {
+      page: { items: items.map(toKnowledgeFeedback), completeness, ...total },
+      totals: items.map(totalsOfRow).reduce(sumOfTotals, after),
+    };
+  });
 }
 
 export type HistoryCursorPage =

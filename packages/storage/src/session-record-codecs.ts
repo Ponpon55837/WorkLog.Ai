@@ -921,22 +921,28 @@ export function cleanList(values: readonly string[] | undefined): string[] {
   return [...new Set((values ?? []).map((value) => value.trim().replace(/\\/g, "/")).filter(Boolean))];
 }
 
-export function toKnowledgeAudit(row: KnowledgeAuditRow): KnowledgeAuditRecord {
-  const after = parseJson<KnowledgeRecord | undefined>(row.after_json, undefined);
-  if (!after) {
-    throw new Error(`Knowledge audit record ${row.id} has an invalid after snapshot.`);
-  }
+/** The names of the fields a change wrote; a stored value that is no list names none. */
+export function parseChangedFields(json: string): string[] {
+  const fields = parseJson<unknown>(json, []);
+  return Array.isArray(fields) ? (fields as string[]) : [];
+}
 
-  const before = parseJson<KnowledgeRecord | undefined>(row.before_json, undefined);
-  return {
+export function toKnowledgeAudit(row: KnowledgeAuditRow): KnowledgeAuditRecord {
+  const change = {
     id: row.id,
     knowledgeId: row.knowledge_id,
     projectId: row.project_id,
     action: row.action,
+    changedFields: parseChangedFields(row.changed_fields_json),
+    occurredAt: row.occurred_at,
+  };
+  const after = parseStoredObject<KnowledgeRecord>(row.after_json);
+  if (!after) return { ...change, unreadable: true };
+  const before = parseStoredObject<KnowledgeRecord>(row.before_json);
+  return {
+    ...change,
     ...(before ? { before: withKnowledgeDefaults(before) } : {}),
     after: withKnowledgeDefaults(after),
-    changedFields: parseJson<string[]>(row.changed_fields_json, []),
-    occurredAt: row.occurred_at,
   };
 }
 

@@ -348,14 +348,14 @@ describe("a value an import replaced", () => {
     const { here, there, knowledge } = pair();
     at(10);
     here.store.setKnowledgeConvention({ projectRoot: here.root, knowledgeId: knowledge, confirmed: true });
-    const confirmedAt = knowledgeHistory(here, knowledge)[0]!.after.conventionConfirmedAt;
+    const confirmedAt = knowledgeHistory(here, knowledge)[0]!.after?.conventionConfirmedAt;
     expect(confirmedAt).toBeTruthy();
     at(20);
     there.store.updateKnowledge({ projectRoot: there.root, knowledgeId: knowledge, status: "archived" }, "agent");
     take(here, there);
     const history = knowledgeHistory(here, knowledge);
     expect(history[0]).toMatchObject({ action: "archived" });
-    expect(history.map(({ after }) => after.conventionConfirmedAt)).toContain(confirmedAt);
+    expect(history.map(({ after }) => after?.conventionConfirmedAt)).toContain(confirmedAt);
   });
 
   it("is not noted when only the other computer changed it: the file's own note holds it", () => {
@@ -706,7 +706,7 @@ describe("a choice made on a preview that is out of date", () => {
         expect(apply(preview().planDigest).changed).toBe(true);
         for (const id of sessions) expect(noted(here, id, "title")).toContain(`here ${id}`);
         for (const id of rules) {
-          expect(knowledgeHistory(here, id).map(({ after }) => after.title)).toContain(`here ${id}`);
+          expect(knowledgeHistory(here, id).map(({ after }) => after?.title)).toContain(`here ${id}`);
         }
       },
     );

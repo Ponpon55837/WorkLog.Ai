@@ -1,5 +1,5 @@
 # 第四階段第三次疊合：登記總表（初稿）
-版本 50b7825df7ecabe878617304d9544ac80796bc54，基準 036b0724c。已併入匯入選擇與 core、備份分組、文件分支、#724 匯入英文、結案缺口的測試與讀檔形式、主幹「同一句話」（fb948129d）、介面用字（ff50d69a3）、網頁覆蓋率、來源狀態、清單總數、Agent 讀取缺口、決定清單、慣例標記、small-gaps、網頁核准項、決定後續（64fffc387）、讀不出的版本（6bc71cf62）、依據還算不算數（8fd8fd8b7）、匯入差異的同名資料（911ca15f7）、知識頁同一時刻的新工作（34d62040b）、清單與報告的真正總數（aa7c18687）、決定後續的匯入讀取（779a034f1）、匯入差異的標示（7dfa14e9f）、審查結果的頁面總數（6272b415e）、保留使用者的文字與結案規則（f675c4cff）、結案項目的去向（b7430d031）、使用者的決定清單（50ec5f117）、搜尋大小寫的統一（ab866ce16）、依舊畫面寫入的核對（88a9f5686）。之後的修正只重跑受影響的節。登記檔都還沒寫。
+版本 366ec586876fdab82de1886643530775d0c13fc9，基準 036b0724c。已併入匯入選擇與 core、備份分組、文件分支、#724 匯入英文、結案缺口的測試與讀檔形式、主幹「同一句話」（fb948129d）、介面用字（ff50d69a3）、網頁覆蓋率、來源狀態、清單總數、Agent 讀取缺口、決定清單、慣例標記、small-gaps、網頁核准項、決定後續（64fffc387）、讀不出的版本（6bc71cf62）、依據還算不算數（8fd8fd8b7）、匯入差異的同名資料（911ca15f7）、知識頁同一時刻的新工作（34d62040b）、清單與報告的真正總數（aa7c18687）、決定後續的匯入讀取（779a034f1）、匯入差異的標示（7dfa14e9f）、審查結果的頁面總數（6272b415e）、保留使用者的文字與結案規則（f675c4cff）、結案項目的去向（b7430d031）、使用者的決定清單（50ec5f117）、搜尋大小寫的統一（ab866ce16）、清單旁的總數（967b4774d）、依舊畫面寫入的核對（88a9f5686）。之後的修正只重跑受影響的節。登記檔都還沒寫。
 
 分類：**變好**＝執行、列、位元組、步四項都沒有變多，而且至少一項變少；有多有少就寫明拿什麼換什麼；**必要**＝換來正確總數或新功能；**放寬**＝上限變大或多一個例外；**待查**＝原因還沒查清，先不要核准。
 
@@ -17,7 +17,7 @@
 工作量登記（work-baseline.json）一律以 Node 26.15.1 量。0c1dee7ef 用 Node 24.24.0 量會多 160 行紅字（158 行是「沒有量到步數」），同時少掉 46 行真正的步數差異，兩份紅字不能互相比對；已寫進 docs/testing.md。
 
 ## 1. packages/storage/bench/work-baseline.json
-量測：50b7825df，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。
+量測：366ec5868，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。
 
 ### 1a 這次改變的案例
 | 案例 | 舊→新 | 原因｜分類 |
@@ -175,13 +175,13 @@
 | L | sqlite_autoindex_knowledge_waiting_1 | 389120→401408 | +3.2% |
 
 ## 3. packages/storage/bench/call-sites/（measured.json、ledger.json、maintenance.json）
-量測：50b7825df。
+量測：366ec5868。
 
 | 要登記幾條 | 要移除幾條 |
 |---|---|
-| 214（基準已有 29） | 125（基準已有 4） |
+| 215（基準已有 29） | 126（基準已有 4） |
 
-`tests/storage/call-sites.test.ts` 的紅字把兩欄加在一起，所以會看到 339 條。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變；明列欄位（f46f2974c）只換了既有查詢的指紋，沒有新查詢。Agent 清單加總數（4ea04ddd2）多 8 條、移除 6 條：只有 `request-lists.ts` 的 `countRequests` 是新的 SQL；其餘是同一段 SQL 搬到新函式（總數與頁面拆開）。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。
+`tests/storage/call-sites.test.ts` 的紅字把兩欄加在一起，所以會看到 341 條。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變；明列欄位（f46f2974c）只換了既有查詢的指紋，沒有新查詢。Agent 清單加總數（4ea04ddd2）多 8 條、移除 6 條：只有 `request-lists.ts` 的 `countRequests` 是新的 SQL；其餘是同一段 SQL 搬到新函式（總數與頁面拆開）。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。
 
 **要登記**（* 為基準已有）
 - apps/server/src/database-inspection.ts：*countForeignKeyViolations:ef61e4dcf0
@@ -212,6 +212,7 @@
 - knowledge-page-list.ts：KnowledgePageList.citing:fe4bd36132、KnowledgePageList.requested:97578832b4
 - knowledge-page-requests.ts：pendingRequestIds:4a59f109ce、insertRequest:d304c3b5bd、settleRequests:ec0bf09625
 - knowledge-page-service.ts：KnowledgePageService.requestUpdate.write:122440f60a、KnowledgePageService.requestUpdate.write:666460f850、KnowledgePageService.findPage:297c908e3d、KnowledgePageService.findPageById:741e670ac5、KnowledgePageService.versionsApartFrom:62836fe032、KnowledgePageService.insertVersion:1a93dce61a、KnowledgePageService.writeVersion:1334842127、KnowledgePageService.windowRows:54b47f5f60、KnowledgePageService.newestSessions:11e54e5720、KnowledgePageService.arrivedSessions:8527595bd7、KnowledgePageService.contextRows:4bc66f7f20、KnowledgePageService.newSessionRows:5f102d8b8e、KnowledgePageService.changedSourceRows:92b9d816cc
+- knowledge-page-versions.ts：countPageVersions:d28ae4f3c1
 - knowledge-repository.ts：KnowledgeRepository.countMatching.countWhere:030c7b258f
 - knowledge-service.ts：SupersedeChains.constructor:02855d861f、SupersedeChains.constructor:97f60f9c91、archiveBehind:1d6a51f439、showSupersession:5afee3d774、showSupersession:95858878dd、KnowledgeService.namedKnowledge:e6f4a42f65、KnowledgeService.withDoubt:8a17aaefe5、KnowledgeService.storeUpdate.write:4a129ac9d7、KnowledgeService.storeUpdate.write:325e840d85、KnowledgeService.countConventions:819d79d4b1
 - knowledge-undetermined.ts：unsettledOf:e52794cd83、liveSessions:32d5ce2e19、timesAfter:74fe5ae8d8、factsOf:2701b26976
@@ -314,6 +315,7 @@
 | 1 | 0054f91da | Leave a contradiction of Knowledge to a confirmation that saw it, not to a later use |
 | 1 | 30dbca8b0 | Find the Knowledge a changed Session's state is part of in one statement (#659) |
 | 1 | e86967ee7 | Compare two computers' Knowledge decisions by each item's own status (#659) |
+| 1 | 967b4774d | Say how many versions a Knowledge page has beside its list, not only how many are loaded (#659) |
 | 1 | bafd441a5 | Say on a metadata backfill receipt how many gaps the request did not take (#659) |
 | 1 | bf3571940 | Order two Sessions of the same millisecond by the one recorded first when closing an item (#659) |
 | 1 | 20be03b88 | Count what a cleanup review closed as done only while every Session it was closed on stands (#659) |
@@ -339,7 +341,7 @@
 - knowledge-doubt.ts：KnowledgeDoubtReader.rows:087e9defeb、KnowledgeDoubtReader.contradicted:066c578098
 - knowledge-feedback.ts：recordSessionReport:f2267633d1、insertPersonsReport:6fc32eb71f
 - knowledge-history-pages.ts：auditRows:e9323c43b1
-- knowledge-page-service.ts：KnowledgePageService.findPage:7e13ca6606、KnowledgePageService.newSessionRows:61840c3f5f、KnowledgePageService.windowRows:f40c799350、KnowledgePageService.arrivedSessions:5b848fe6a2、KnowledgePageService.changedSourceRows:484c300862、KnowledgePageService.findPageById:d69d95c468、KnowledgePageService.newestSessions:db34a76db2、KnowledgePageService.requestUpdate.write:ffa86713a7、KnowledgePageService.writeVersion:03985a0d18、KnowledgePageService.requestUpdate.write:ec2fa9c55a、KnowledgePageService.contextRows:8b698dbdf9
+- knowledge-page-service.ts：KnowledgePageService.countVersions:acf20d6e44、KnowledgePageService.findPage:7e13ca6606、KnowledgePageService.newSessionRows:61840c3f5f、KnowledgePageService.windowRows:f40c799350、KnowledgePageService.arrivedSessions:5b848fe6a2、KnowledgePageService.changedSourceRows:484c300862、KnowledgePageService.findPageById:d69d95c468、KnowledgePageService.newestSessions:db34a76db2、KnowledgePageService.requestUpdate.write:ffa86713a7、KnowledgePageService.writeVersion:03985a0d18、KnowledgePageService.requestUpdate.write:ec2fa9c55a、KnowledgePageService.contextRows:8b698dbdf9
 - outstanding-cleanup-service.ts：OutstandingCleanupService.listRequests:b94b1c1a4d、OutstandingCleanupService.completedAfterRequest:5953bd6f5c、OutstandingCleanupService.laterSessionPage:1145154ec1、OutstandingCleanupService.submit:2fe2f13878、OutstandingCleanupService.submit:fc3e1e129b、OutstandingCleanupService.listRequestsByCursor:60f6f43880
 - outstanding-item-service.ts：OutstandingItemService.nextStepStatuses:7ad174a5ee、OutstandingItemService.notNeededByActorSession:e25d4d41c3、OutstandingItemService.syncForSessionInTransaction:b320f528a5、OutstandingItemService.transitionPendingInTransaction:525c9ca939、OutstandingItemService.transitionPendingInTransaction:f606932bf0、OutstandingItemService.batchUpdateStatus:efdcee04e1、OutstandingItemService.transitionedByActorSession:09c7f6d96b、OutstandingItemService.updateStatus:efdcee04e1、OutstandingItemService.syncForSessionInTransaction:303c24fb43、OutstandingItemService.explainRejections:b7d0104ac5
 - report-service.ts：ReportReadService.getAgentAutonomousDecisions:291e553b90、*ReportReadService.getReportPeriodMetrics:ba4ddee04c
@@ -403,6 +405,7 @@
 | hotspots (date range)／changes of the range（**還沒寫，hotspot-projection 目前紅 2 項**） | 檔案 26→40、rankChanges 5→10、固定 42→176 | 排名旁邊附全部檔案數（併入 aa7c18687）：分組先存成一份，再數、再排。200 到 2,000 個 Session、1,001 到 8,001 個檔案的 6 種組合，照新數字算都一步不差 — 必要 |
 | read budget: knowledge.history／稽核筆數（**還沒寫，read-budgets 目前紅 1 項**） | 新增 6×稽核列＋14，列數＝稽核列數 | 第一頁附真正總數，只走索引（併入 aa7c18687）。41、101、201、401、1,001 列量得 260、620、1,220、2,420、6,020 步，全在直線上 — 必要 |
 | read budget: report.presentationHistory／版本數（**還沒寫，read-budgets 目前紅 2 項**） | 新案例：3×版本＋11，列數＝版本數；例外 growth（#659） | 同上。40、100、200、400、1,000 個版本量得 131、311、611、1,211、3,011 步，全在直線上；第二個紅是同一條路徑的頁面預算（列 57、限 18） — 必要 |
+| read budget: knowledgePage.versions／版本數（**還沒寫，read-budgets 目前紅 1 項（一條公式，兩句訊息）**） | 新案例：3×版本＋11，列數＝版本數；例外 growth（#659） | 第一頁附真正總數，只走清單的索引（併入 967b4774d，分支上沒有回報這一項）。20、200 個版本在測試裡量得 71、611 步；分支另報 1、50、500 個版本是 14、161、1,511 步，全在直線上；一頁列得完就不另外數，後續頁也不數 — 必要（執行 +1、步 +3×版本＋11，沒有一項變少） |
 | read budget: outstanding.ids（**還沒寫，read-budgets 目前紅 1 項**） | 10 筆的回應 926→1,361 位元組；預算 54×項目＋760＝1,300，差 61 | 每個 ID 附 `version`，全選後才能核對項目有沒有被改過（併入 88a9f5686）。隨項目數線性增加，不隨歷史增加 — 必要 |
 | session.detail／這筆工作的事件 | 步數不變（10×事件＋11，列數＝事件數）；新增位元組 ≤ 這些事件存的內容 | 原本是「一頁預算」的例外；多讀一欄或別筆的列就會紅 — 變好 |
 | session.detail／工作本身那一列 | 新增 50 步；位元組 ≤ 92×檔案＋600 | 每個檔案的路徑與來源各存一次 — 變好 |
@@ -485,6 +488,7 @@ S 級在 f17cf7b03 上跑；W、M 級與最後一版還要重跑。forbidden 為
 | 同上（**還沒寫，parse 與 sql 兩項都紅**） | decision-left.ts 的 storedLeft parse 0→1、storeDecisionsLeft sql 0→1；query/decision-follow-up.ts 的 readFollowUp parse 0→1、answerOf sql 0→1、partsOf sql 0→1 | decision-state 分支的新功能（併入 64fffc387），分支上就漏列。讀的都是決定留下了哪些未結項的欄（`left_json`）；欄位本身有 `json_valid` 的限制，存不進壞資料；readFollowUp 解析的是同一句 SQL 自己組的結果 — 必要 |
 | 同上（**還沒寫，parse 項紅**） | agent-review-service.ts 的 completionOf 1→0、withKnowledgePages 1→0、touchedPages 0→1 | true-totals 分支（併入 6272b415e）把兩處讀法合成一處，總數變少 — 變好 |
 | 同上（**還沒寫，sql 項紅**） | row-versions.ts 的 readableVersionSql sql 0→2 | broken-version 分支的新功能（併入 6bc71cf62），分支上就漏列。在 SQL 判斷一列的版本讀不讀得出；先問 `json_valid` 才解析，壞資料不會讓寫入失敗 — 必要 |
+| 同上（**還沒寫，parse 與 sql 兩項都紅**） | knowledge-history-pages.ts 的 isObjectSql sql 0→2；session-record-codecs.ts 的 parseChangedFields parse 0→1 | web-totals（併入 967b4774d）：一筆存壞的歷史不再讓整頁讀不出來，照列並標示讀不到。讀的仍是同一列的欄位，不多讀一列；五千個 Session 的 138 個工作量案例，四個 Δ 都是 0 — 必要 |
 | tests/scripts/interface-language.test.ts 的 LEFT，packages/core/src/index.ts | 7→8 | 預設知識頁以前的一句題目，只拿來和已存的資料比對，好讓英文畫面顯示英文；網頁分支漏改名單 — 放寬 |
 | runtime-gc 的 sleep 測試 | 比較毫秒→比較 10／20／30 毫秒的先後 | 原測法偶發失敗；不睡、忽略時間、睡太久仍會紅 — 必要 |
 
@@ -500,7 +504,7 @@ S 級在 f17cf7b03 上跑；W、M 級與最後一版還要重跑。forbidden 為
 分支上故意讓匯入跑兩次或多花一倍時間，倍數是 19.4–22.0，會紅；匯出是 4.0–4.5，也會紅。匯出離正常最高只有 18%，三者裡最緊。GitHub 上的倍數還沒量，等下一輪；機器型號不同，倍數可能不同。整庫匯出（`exportTo`）仍是 300 毫秒，沒有改。
 
 ## 9. MCP 啟動載入
-上限 4,450,000 位元組不變；4,496,157→4,295,674，餘 154,326 — 變好。
+上限 4,450,000 位元組不變；4,496,157→4,296,344，餘 153,656 — 變好。
 
 每次併入後的量（更早的合併沒有逐次量）：
 | 併入 | 多 | 之後 | 餘 |
@@ -524,6 +528,7 @@ S 級在 f17cf7b03 上跑；W、M 級與最後一版還要重跑。forbidden 為
 | closing-path b7430d031 | 5,005 | 4,292,168 | 157,832 |
 | decision-web 50ec5f117 | 506 | 4,292,674 | 157,326 |
 | search-fold ab866ce16 | 3,000 | 4,295,674 | 154,326 |
+| web-totals 967b4774d | 670 | 4,296,344 | 153,656 |
 
 ## 10. listThreads 第一頁的毫秒（不是登記值，供第 1 節參考）
 同一份合成資料各跑 20 次，資料每次都先變動一次，所以總數不能沿用；格內是中位數／p90。基準不給總數，標「空」的格子回的是空的第一頁：讀取額度用完就停。「同資料再讀」是總數可沿用時。

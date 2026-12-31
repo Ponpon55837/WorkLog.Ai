@@ -2,7 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { KEYSET_CURSOR_SHAPES, type Completeness, type KnowledgePageVersionSummary } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { decodeCursor } from "./query/cursor-codec.js";
-import { runKeyset, type KeysetSpec } from "./query/keyset.js";
+import { firstPageTotal, runKeyset, type KeysetSpec } from "./query/keyset.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 const VERSION_PAGE_DEFAULT = 50;
@@ -40,7 +40,7 @@ const PAGE_VERSIONS_BY_VERSION: KeysetSpec<Pick<SummaryRow, "version" | "walk_se
 };
 
 export type VersionSummaryPage =
-  | { versions: KnowledgePageVersionSummary[]; completeness: Completeness }
+  | { versions: KnowledgePageVersionSummary[]; completeness: Completeness; total?: number }
   | { outcome: "invalid_cursor"; reason: string }
   | { outcome: "not_found" };
 
@@ -55,8 +55,15 @@ export function readPreviousVersionId(db: DatabaseSync, pageId: string, version:
   return row?.id;
 }
 
+/** Every stored version of one page, as rows: an imported history may skip numbers. */
+export function countPageVersions(db: DatabaseSync, pageId: string): number {
+  const counted = db.prepare(`SELECT COUNT(*) AS count FROM ${VERSIONS_BY_LIST_INDEX} WHERE v.page_id = ?`).get(pageId);
+  return (counted as { count: number }).count;
+}
+
 /**
- * One page of a page's version summaries, from the list index alone. A later page first checks that the row its cursor
+ * One page of a page's version summaries, from the list index alone. The first page and the number of all versions
+ * are of one read transaction; a later page counts nothing. A later page first checks that the row its cursor
  * stood on still has its number; the check and the page are read in one transaction, so a renumbering that commits
  * between them (another process's import) cannot slip past it. When that row is gone because the page itself was
  * deleted after the caller found it, the answer is `not_found`, not a renumbered cursor.
@@ -66,7 +73,7 @@ export function readVersionSummaries(
   pageId: string,
   request: { cursor?: string; limit?: number },
 ): VersionSummaryPage {
-  if (request.cursor === undefined) return readSummaryPage(db, pageId, request);
+  if (request.cursor === undefined) return runReadTransaction(db, () => readSummaryPage(db, pageId, request));
   const decoded = decodeCursor(request.cursor, KEYSET_CURSOR_SHAPES.pageVersions);
   // A cursor that does not decode is refused by the keyset reader without reading a row.
   if (typeof decoded === "string") return readSummaryPage(db, pageId, request);
@@ -104,5 +111,6 @@ function readSummaryPage(
       createdAt: row.created_at,
     })),
     completeness: page.completeness,
+    ...firstPageTotal(request.cursor, page, () => countPageVersions(db, pageId)),
   };
 }

@@ -22,9 +22,11 @@ import {
   type WorkSessionRecord,
 } from "@work-intelligence/core";
 import { confirmAction } from "../../composables/useConfirm";
+import { useFirstNewRow } from "../../composables/useFirstNewRow";
 import { useReportPresentationStore } from "../../stores/report-presentation";
 import { useReportsStore } from "../../stores/reports";
 import { errorMessage, formatDate } from "../../utils/format";
+import { listCount } from "../../utils/list-count";
 import { noticesByReason, sourceReasonKeys } from "../../utils/report-sources";
 import { synthesisParts } from "../../utils/report-works";
 import type { MessageKey } from "../../i18n";
@@ -34,6 +36,7 @@ import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiLabel from "../ui/UiLabel.vue";
+import UiLoadMore from "../ui/UiLoadMore.vue";
 import ReportBlockEditor from "./ReportBlockEditor.vue";
 import ReportWorkNotes from "./ReportWorkNotes.vue";
 import ReportWorksLayout from "./ReportWorksLayout.vue";
@@ -52,13 +55,18 @@ const props = defineProps<{
 const emit = defineEmits<{ openSources: [sessionIds: string[], startId?: string] }>();
 defineSlots<{ between(): unknown }>();
 const presentation = useReportPresentationStore();
-const { data, state, error, saving, loading, history, historyHasMore, historyLoadingMore, historyError } =
+const { data, state, error, saving, loading, history, historyTotal, historyHasMore, historyLoadingMore, historyError } =
   storeToRefs(presentation);
 const reports = useReportsStore();
 const editor = ref<InstanceType<typeof ReportBlockEditor> | null>(null);
 const actionError = ref("");
 const executiveExpanded = ref(false);
 const controls = ref<HTMLElement | null>(null);
+const revisions = ref<HTMLElement | null>(null);
+const newRevisions = useFirstNewRow(
+  () => history.value.map((item) => String(item.revision)),
+  (revision) => revisions.value?.querySelector<HTMLElement>(`[data-revision="${revision}"]`)?.focus(),
+);
 const keys: Record<ReportSectionKey, MessageKey> = {
   themes: "reports.theme",
   highlights: "reports.keyOutcomes",
@@ -70,6 +78,9 @@ const keys: Record<ReportSectionKey, MessageKey> = {
 };
 const blockNoticesOf = computed(() => blockSourceNoticesOf(data.value?.sources ?? []));
 const sessionsById = computed(() => new Map(props.sessions.map((session) => [session.id, session])));
+const revisionsListed = computed(() =>
+  listCount({ listed: history.value.length, total: historyTotal.value, complete: !historyHasMore.value }),
+);
 const executiveIsLong = computed(() => props.summary.executiveSummary.length > 320);
 const sections = computed(() => projectReportSummary(props.summary, state.value));
 /** Only for a report written by work. */
@@ -106,6 +117,10 @@ function options(section: ProjectedReportSection) {
         icon: PhArrowCounterClockwise,
       })),
   ];
+}
+function loadMoreRevisions(): void {
+  newRevisions.expect();
+  void presentation.loadMoreHistory();
 }
 async function saveState(next: typeof state.value): Promise<void> {
   const current = data.value;
@@ -184,25 +199,25 @@ onBeforeUnmount(() => presentation.setSummary(""));
       flat
       heading
       :title="t('presentation.history')"
-      :count="history.length"
+      :count="revisionsListed.count"
       data-testid="presentation-history"
     >
       <p v-if="!history.length" class="synthesis-presentation__muted">{{ t("presentation.neverAdjusted") }}</p>
-      <ul v-else class="synthesis-presentation__history">
-        <li v-for="item in history" :key="item.revision">
+      <ul v-else ref="revisions" class="synthesis-presentation__history">
+        <li v-for="item in history" :key="item.revision" :data-revision="item.revision" tabindex="-1">
           {{ t("presentation.revision", { revision: item.revision }) }} · {{ formatDate(item.createdAt) }} · Web
         </li>
       </ul>
       <UiFlash v-if="historyError" tone="danger">{{ historyError }}</UiFlash>
-      <UiButton
+      <UiLoadMore
         v-if="historyHasMore"
-        size="sm"
-        variant="invisible"
-        data-testid="presentation-history-more"
-        :disabled="historyLoadingMore"
-        @click="presentation.loadMoreHistory()"
-        >{{ t("presentation.loadOlderRevisions") }}</UiButton
-      >
+        name="presentation-history"
+        :shown="history.length"
+        :total="revisionsListed.count"
+        :has-more="historyHasMore"
+        :loading="historyLoadingMore"
+        @more="loadMoreRevisions"
+      />
     </UiDisclosure>
     <slot name="between" />
     <div :hidden="!showBody" class="synthesis-presentation__body">

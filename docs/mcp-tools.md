@@ -252,7 +252,7 @@ MCP client 的 stdio 設定可使用：
 
 `recentDecisions` 不取 note／closing 事件，因為那些多半是 commit、工作區狀態等流程記錄。metadata 缺口指 verification 尚未回報／明確 `not_run`，或 changed-files metadata 缺漏的已完成 Session；Agent 應以 preview 取得明細、檢查對應 worktree、diff 或 handoff，再用 metadata tool 回填已確認的內容，系統不會自行猜測檔案變更。
 
-指定專案且該專案有使用者確認的專案慣例時，回應帶 `conventions: { readWith: "work_get_knowledge_history (view current)", items: [{ id, title }] }`（最多 5 筆，標題最多 60 字元，整塊最多 700 字元，依確認時間舊到新）。只有使用者能在 Web 把 active 且沒有 needsReview 的 Knowledge 設為慣例；封存、被取代或被指出矛盾時，旗標自動撤回，要使用者重新確認；慣例是使用者確認過的內容，Agent 不能就地改它的標題或內文（見「使用者確認過的 Knowledge」）。`conventions` 是不可裁切的固定段，不受 `omitted` 預算裁切影響；沒有慣例或未指定 `projectRoot` 時省略此鍵。慣例不會再列在 `recentKnowledge`；Agent 用 `readWith` 讀全文並引用 knowledgeId。MCP 沒有寫入慣例的工具。
+指定專案且該專案有使用者確認的專案慣例時，回應帶 `conventions: { readWith: "work_get_knowledge_history (view current)", items: [{ id, title }] }`（最多 5 筆，標題最多 60 字元，整塊最多 700 字元，依確認時間舊到新）。只有使用者能在 Web 把 active 且沒有 needsReview 的 Knowledge 設為慣例；封存、被取代或被指出矛盾時，旗標自動撤回。使用者恢復 Agent 封存或取代的那一筆，或撤銷那次審查時，標題與內文沒變、不需複查且還有名額就一起恢復；其他情形要使用者重新設定；慣例是使用者確認過的內容，Agent 不能就地改它的標題或內文（見「使用者確認過的 Knowledge」）。`conventions` 是不可裁切的固定段，不受 `omitted` 預算裁切影響；沒有慣例或未指定 `projectRoot` 時省略此鍵。慣例不會再列在 `recentKnowledge`；Agent 用 `readWith` 讀全文並引用 knowledgeId。MCP 沒有寫入慣例的工具。
 
 `pendingRequests.reportSynthesis`／`pendingRequests.metadataBackfill` 列出 pending 或 processing、等待 Agent 處理的請求（新到舊，各最多 5 筆）。指定專案時也包含「全部專案」範圍的請求。
 
@@ -786,7 +786,7 @@ Knowledge 會出現在「知識」頁的「條目」分頁，也會由 `work_get
 - **來源狀態**（1.8.0 起）：Knowledge 的來源 Session（`sessionId`）有異常時，每個列出 Knowledge 本身的讀取結果都帶 `sourceState`（圖與圖路徑的節點放在 `metadata`；時間軸列的是新增、使用、被取代這些事件，不帶）：`voided`（來源已作廢）或 `verification_failed`（來源的驗證是 `failed`）；兩者都成立時是 `voided`。來源正常、沒有來源、來源已永久刪除時不帶這個欄位。它在讀取時計算，不存進資料庫，也不改 Knowledge 的狀態；還原來源後自己消失。
   - 使用中、來源已作廢、沒有任何有效的確認、也不是專案慣例的 Knowledge 會列入待確認：完整記錄帶 `review: { reason: "source_voided", sessionId, at }`（`sessionId` 是來源，`at` 是作廢時間），精簡形狀帶 `needsReview: true`。它當初取代了另一筆、而那一筆還封存著時，`review` 另帶 `replaced: { id, title }`；不會自動恢復，要恢復時先封存新的，再恢復舊的（使用者在 Web 決定）。有效的確認是別的未作廢 Session 用過且沒有衝突，或使用者的手動確認，不限作廢之後；來源自己與其他已作廢 Session 的回報不算。
   - 同時被反駁時，`review` 只寫反駁（`contradicted`），`sourceState` 照帶，筆數只算一次。`verification_failed` 只是標示，不列入待確認。
-  - 匯入空的資料庫後，兩台的 `sourceState`、`needsReview` 與待確認總數相同。匯入已經有這筆 Knowledge 的電腦時，`sourceState` 相同，`needsReview` 只可能因為專案慣例而不同：慣例是各台自己的設定，匯入不會改。
+  - 匯入空的資料庫後，兩台的 `sourceState`、`needsReview` 與待確認總數相同。匯入已經有這筆 Knowledge 的電腦時，`sourceState` 相同，`needsReview` 只可能因為專案慣例而不同：匯入不會取消這台的慣例，也不會帶入使用者在這台取消過的慣例，所以兩台可以不同。
   - Agent 看到 `sourceState` 時，先用現在的程式碼或其他 Session 核對再引用，並告訴使用者來源有問題。
 - **證據強度**：每次 `appliedKnowledgeIds`、`contradictedKnowledgeIds` 與手動確認（`work_update_knowledge` 的 `confirm: true`）都另存一筆回饋。Knowledge 讀取結果帶 `evidence`（`confirmed`、`contradicted` 與各自最近的時間），`work_recall` 的 Knowledge hit 帶 `evidence: { confirmed, contradicted }`。排序時每次確認加 4%（最多 5 次），知識點待複查時分數乘 0.7。升級到 schema 17 時，只從 Knowledge audit 回填能確定的紀錄（Session 確認、Session 推翻與手動確認），其他變更不回填。撤回的確認（例如使用者推翻 Agent 的「仍成立」）保留為已撤回，不計入 `evidence` 與排序，匯入另一台電腦仍有的同一筆確認也不會讓它恢復。
 
@@ -895,14 +895,14 @@ Knowledge 會出現在「知識」頁的「條目」分頁，也會由 `work_get
 
 ## `work_get_knowledge_history`
 
-查詢單筆 Knowledge 的不可變 audit history。只需要 `knowledgeId`（Knowledge id 跨專案唯一）；`projectRoot`（或 `projectId`）可省略，給了不是這筆所屬的專案回 `not_found`。所屬專案的政策閘門在讀取任何 Knowledge 欄位前執行；結果會依最新到最舊回傳建立、更新、封存或恢復事件，包含 `before`、`after` 與 `changedFields`（`after.writer` 是寫入者：`user`、`agent` 或 `system`；只改狀態的事件與舊版本留下的沒有），另有 `feedback`（最新到最舊的確認與推翻，附 Session id 與標題；被撤回的確認也列出並帶 `reversedAt`，不計入 `evidence` 的確認數）。兩者都是分頁物件 `{ items, completeness }`，`limit` 為每頁筆數（1–200，預設 100）；還有下一頁時該清單帶 `completeness`（`partial` 與 `nextCursor`），讀完則省略。把 `nextCursor` 當 `cursor` 再呼叫一次，回傳 `outcome: "knowledge_history_page"`、`list`（`history` 或 `feedback`）與那份清單的下一頁。同一毫秒內的 audit 依寫入順序排列。既有 audit 功能加入前建立的 Knowledge 不會被猜測補造歷史，會從下一次變更開始留下快照；unregistered、paused、ignored 專案會安靜回傳 `outcome: "skipped"`。
+查詢單筆 Knowledge 的不可變 audit history。只需要 `knowledgeId`（Knowledge id 跨專案唯一）；`projectRoot`（或 `projectId`）可省略，給了不是這筆所屬的專案回 `not_found`。所屬專案的政策閘門在讀取任何 Knowledge 欄位前執行；結果會依最新到最舊回傳建立、更新、封存或恢復事件，包含 `before`、`after` 與 `changedFields`（`after.writer` 是寫入者：`user`、`agent` 或 `system`；只改狀態的事件與舊版本留下的沒有），另有 `feedback`（最新到最舊的確認與推翻，附 Session id 與標題；被撤回的確認也列出並帶 `reversedAt`，不計入 `evidence` 的確認數）。兩者都是分頁物件 `{ items, completeness }`，第一次讀取另帶 `total`（全部頁面合計的筆數，`feedback` 的含已撤回的），`limit` 為每頁筆數（1–200，預設 100）；還有下一頁時該清單帶 `completeness`（`partial` 與 `nextCursor`），讀完則省略。把 `nextCursor` 當 `cursor` 再呼叫一次，回傳 `outcome: "knowledge_history_page"`、`list`（`history` 或 `feedback`）與那份清單的下一頁。同一毫秒內的 audit 依寫入順序排列。既有 audit 功能加入前建立的 Knowledge 不會被猜測補造歷史，會從下一次變更開始留下快照；unregistered、paused、ignored 專案會安靜回傳 `outcome: "skipped"`。
 
 `view` 決定回傳多少（預設 `full`，即上一段的完整歷史；REST 只有完整歷史）：
 
 | `view` | 回傳 | 用在 |
 | --- | --- | --- |
 | `current` | `{ outcome: "knowledge_current", project: { id, name }, knowledge }`，`knowledge` 是現行一筆與可信度訊號；不讀任何稽核事件，讀取量與歷史長度無關。帶 `cursor` 會被拒絕 | 「現在的做法是什麼、適用在哪裡、要不要複查」 |
-| `changes` | `{ outcome: "knowledge_changes", knowledgeId, changes }`，新到舊；每個事件只有 `id`、`action`、`occurredAt`、`changedFields` 與這些欄位的 `before`、`after`（建立事件的 `after` 是初始完整內容）。沒有改到的欄位（例如只更新確認時間時的正文）不在回應裡。分頁與 cursor 和 `history` 相同；沒有歷史的舊資料回空清單。第一頁帶 `total`（全部事件數），之後的頁不帶 | 「上次改了什麼」（`limit: 1`） |
+| `changes` | `{ outcome: "knowledge_changes", knowledgeId, changes }`，新到舊；每個事件只有 `id`、`action`、`occurredAt`、`changedFields` 與這些欄位的 `before`、`after`（建立事件的 `after` 是初始完整內容）。沒有改到的欄位（例如只更新確認時間時的正文）不在回應裡。內容讀不出來的事件照列、照算，帶 `unreadable: true`，沒有 `before` 與 `after`。分頁與 cursor 和 `history` 相同；沒有歷史的舊資料回空清單。第一頁帶 `total`（全部事件數），之後的頁不帶 | 「上次改了什麼」（`limit: 1`） |
 
 ```json
 { "knowledgeId": "<Knowledge id>", "view": "current" }

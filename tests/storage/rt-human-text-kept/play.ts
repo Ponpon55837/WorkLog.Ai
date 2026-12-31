@@ -17,7 +17,7 @@ type Texts = Record<string, string[]>;
 type Row = Record<string, string | number | null>;
 /** Who gave an item its status: the Session, for an Agent. */
 interface Act {
-  by: "user" | "source_session" | "later_session" | "edit";
+  by: "user" | "source_session" | "self_reported" | "later_session" | "edit";
   actor?: string;
 }
 interface Item {
@@ -402,8 +402,8 @@ export class Play {
     const mine = item.status === status && act?.actor === actor;
     if (applied !== mine && !this.twins(side, item)) this.wrong("already applied", `${applied} for ${item.text}`);
     if (did) {
-      const own = this.isOwn(side, item.id, actor) && status === "not_needed";
-      side.acts.set(item.id, { by: own ? "source_session" : "later_session", actor });
+      const own = status === "completed" ? "self_reported" : "source_session";
+      side.acts.set(item.id, { by: this.isOwn(side, item.id, actor) ? own : "later_session", actor });
     }
   }
   private isVoided({ pc }: Side, id: string): boolean {
@@ -470,7 +470,7 @@ export class Play {
       const act = side.acts.get(id);
       const right = status === "pending" || !act ? undefined : act.by === "edit" ? "user" : act.by;
       const item = items.get(id)!;
-      if (closedBy === right || (this.twins(side, item) && closedBy === undefined)) continue;
+      if (closedBy === right || (this.twins(side, item) && closedBy === "unknown")) continue;
       if (this.twins(side, item)) this.seen.twinNamed = (this.seen.twinNamed ?? 0) + 1;
       this.wrong("closed by", `${item.text} ${status}: ${closedBy} for ${right}`);
     }
