@@ -3,8 +3,8 @@ import {
   outstandingTextSimilarity,
   pairRewordedItems,
   REWORD_SIMILARITY_THRESHOLD,
-} from "../../packages/storage/src/outstanding-item-matching.js";
-import { referencesIn, referencesWithin } from "../../packages/storage/src/outstanding-item-relevance.js";
+} from "../../packages/core/src/outstanding-item-matching.js";
+import { referencesIn, referencesWithin } from "../../packages/core/src/outstanding-item-relevance.js";
 
 describe("outstandingTextSimilarity", () => {
   it("is 1 for texts identical after normalization", () => {

@@ -25,7 +25,9 @@ const chosen = computed(() => props.options.find((option) => option.value === mo
 </script>
 
 <template>
+  <!-- A narrow toolbar cuts long words short: the tooltip holds them whole. -->
   <span
+    :title="chosen"
     :class="[
       'ui-select',
       `ui-select--${size}`,

@@ -233,7 +233,7 @@ assert.ok(part >= 1 && part <= parts, "--part is K/N with 1 <= K <= N.");
 const CHOSEN = MUTANTS.filter((_, index) => index === 0 || index % parts === part - 1);
 
 const directory = mkdtempSync(join(tmpdir(), "p20-mutants-"));
-const source = ["./world.mjs", "../../../packages/storage/dist/outstanding-item-relevance.js"].reduce(
+const source = ["./world.mjs", "../../../packages/core/dist/outstanding-item-relevance.js"].reduce(
   (text, path) => text.replace(JSON.stringify(path), JSON.stringify(new URL(path, import.meta.url).href)),
   readFileSync(new URL("./reference-driver.mjs", import.meta.url), "utf8"),
 );

@@ -57,8 +57,15 @@ async function firstRoundDriver(directory) {
   const file = join(directory, "first-round-driver.mjs");
   writeFileSync(
     file,
-    ["./world.mjs", "../../../packages/storage/dist/outstanding-item-relevance.js"].reduce(
-      (text, each) => text.replace(JSON.stringify(each), JSON.stringify(new URL(each, import.meta.url).href)),
+    // The first round imported the second module from storage, where it was then.
+    [
+      ["./world.mjs", "./world.mjs"],
+      [
+        "../../../packages/storage/dist/outstanding-item-relevance.js",
+        "../../../packages/core/dist/outstanding-item-relevance.js",
+      ],
+    ].reduce(
+      (text, [from, to]) => text.replace(JSON.stringify(from), JSON.stringify(new URL(to, import.meta.url).href)),
       source,
     ),
   );

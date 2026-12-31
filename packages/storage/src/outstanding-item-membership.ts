@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { projectListRow, type OutstandingItemStatus, type ProjectDataRow } from "@work-intelligence/core";
-import { rankBy } from "./outstanding-item-matching.js";
+import { projectListRow, rankBy, type OutstandingItemStatus, type ProjectDataRow } from "@work-intelligence/core";
 import { prepared } from "./prepared-statements.js";
 import { redactJsonText } from "./secret-redaction.js";
 import { parseJson } from "./stored-json.js";

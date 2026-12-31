@@ -9,7 +9,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { listTextOf, privateBlocksOf } from "../../packages/core/src/index.js";
 import { blockStretches, hideSessionCopies } from "../../packages/storage/src/database-redaction.js";
-import { pairSameWords } from "../../packages/storage/src/outstanding-item-matching.js";
+import { pairSameWords } from "../../packages/core/src/outstanding-item-matching.js";
 import { hiddenBlocks } from "../../packages/storage/src/session-text-writes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 

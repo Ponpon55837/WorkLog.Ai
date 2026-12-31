@@ -38,6 +38,7 @@ import {
 import { followUpLevelSql, followUpOfLevel, levelsOfState } from "./query/decision-follow-up.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { holdsWordSql } from "./search-fold.js";
 import { listedDecisionColumns, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
@@ -160,7 +161,7 @@ function decisionFilter(
     clauses: [
       ...(retired === "include" ? [] : [retired === "only" ? `NOT ${live}` : live]),
       ...(STATUS_SQL[status] ? [STATUS_SQL[status]] : []),
-      ...terms.map(() => "instr(LOWER(d.text), ?) > 0"),
+      ...terms.map(() => holdsWordSql("d.text")),
     ],
     parameters: terms,
     origin: input.origin,

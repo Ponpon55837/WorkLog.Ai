@@ -1,5 +1,6 @@
 import { parseListSearchTerms } from "@work-intelligence/core";
 import { SESSION_COLUMN_SQL } from "./query/single-candidate.js";
+import { holdsWordSql } from "./search-fold.js";
 
 /** The condition of an outstanding item search, for every read of the items. */
 export interface ItemTextFilter {
@@ -12,9 +13,8 @@ export interface ItemTextFilter {
   said: { warnings?: string[] };
 }
 
-const holdsWord = (text: string) => `instr(LOWER(${text}), ?) > 0`;
 /** The title is read only for a word the text lacks. */
-const WORD_SQL = `AND (${holdsWord("i.text")} OR ${holdsWord(SESSION_COLUMN_SQL("i", "title", "source_session_id"))})`;
+const WORD_SQL = `AND (${holdsWordSql("i.text")} OR ${holdsWordSql(SESSION_COLUMN_SQL("i", "title", "source_session_id"))})`;
 
 /**
  * An item matches when each word of `q`, by the rule of the other lists (`parseListSearchTerms`), is in its text or in

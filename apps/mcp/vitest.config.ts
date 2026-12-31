@@ -14,6 +14,10 @@ export const mcpAliases = [
     replacement: fileURLToPath(new URL("../../packages/core/src/day-boundaries.ts", import.meta.url)),
   },
   {
+    find: "@work-intelligence/core/fold-for-search",
+    replacement: fileURLToPath(new URL("../../packages/core/src/fold-for-search.ts", import.meta.url)),
+  },
+  {
     find: "@work-intelligence/core/instant",
     replacement: fileURLToPath(new URL("../../packages/core/src/instant.ts", import.meta.url)),
   },
