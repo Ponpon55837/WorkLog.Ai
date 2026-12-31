@@ -25,6 +25,8 @@ const LISTED_DECISIONS = 20;
 /** The newest Sessions a report lists, and the newest notes it names. */
 const LISTED_SESSIONS = 200;
 const NEWEST_NOTES = 8;
+/** A note `e` an Agent wrote: every seeded note the server wrote says so in `origin`. */
+const AGENT_NOTE = "e.type IN ('note', 'closing') AND e.origin IS NOT 'server'";
 
 /** The files of most changes a report lists. */
 const REPORT_FILES = 5;
@@ -301,8 +303,9 @@ function decisionFacts(db, [start, end]) {
 }
 
 /**
- * The notes of the period, which the report counts, and what the newest of them are found through. The newest listed Sessions are read, each from its last event
- * back to the first note that is no newer than the notes already kept, and set the time the rest is sought from.
+ * The notes an Agent wrote in the period, which the report counts, and what the newest of them are found through. The
+ * newest listed Sessions are read, each from its last event back to the first note that is no newer than the notes
+ * already kept, and set the time the rest is sought from. A note the server wrote is an event of another kind.
  * @param {DatabaseSync} db
  * @param {[start: string, end: string]} period
  * @returns {AnswerFacts}
@@ -314,8 +317,8 @@ function noteFacts(db, [start, end]) {
     .prepare(`SELECT s.id ${period} ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ${LISTED_SESSIONS}`)
     .all(start, end);
   const events = db.prepare(
-    `SELECT occurred_at AS at, type FROM work_events
-      WHERE session_id = ? ORDER BY occurred_at DESC, rowid DESC`,
+    `SELECT e.occurred_at AS at, e.type, ${AGENT_NOTE} AS byAgent FROM work_events e
+      WHERE e.session_id = ? ORDER BY e.occurred_at DESC, e.rowid DESC`,
   );
   /** @type {string[]} */
   let kept = [];
@@ -323,8 +326,8 @@ function noteFacts(db, [start, end]) {
   let otherEvents = 0;
   let refusedNotes = 0;
   for (const { id } of listed) {
-    for (const { at, type } of events.all(/** @type {string} */ (id))) {
-      if (type !== "note" && type !== "closing") {
+    for (const { at, type, byAgent } of events.all(/** @type {string} */ (id))) {
+      if (!byAgent) {
         otherEvents += 1;
         continue;
       }
@@ -351,7 +354,7 @@ function noteFacts(db, [start, end]) {
     notes: countOf(
       db,
       `SELECT COUNT(*) FROM work_events e
-        WHERE e.type IN ('note', 'closing') AND e.session_id IN (SELECT s.id ${period})`,
+        WHERE ${AGENT_NOTE} AND e.session_id IN (SELECT s.id ${period})`,
       start,
       end,
     ),
@@ -361,7 +364,7 @@ function noteFacts(db, [start, end]) {
     refusedNotes,
     keptNotes: kept.length,
     newestEvents: newest(""),
-    newestNotes: newest("AND e.type IN ('note', 'closing')"),
+    newestNotes: newest(`AND ${AGENT_NOTE}`),
   };
 }
 
