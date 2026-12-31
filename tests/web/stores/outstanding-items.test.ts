@@ -225,8 +225,12 @@ describe("outstanding items store", () => {
     expect(listReadCount).toBe(3);
   });
 
-  it("reads the pending total without activating the list", async () => {
+  it("reads the pending total only while it is shown, without activating the list", async () => {
     const store = useOutstandingItemsStore();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(harness.calls).toHaveLength(0);
+
+    store.setPendingTotalActive(true);
     expect(store.pendingTotal).toBeUndefined();
     await vi.waitFor(() => expect(store.pendingTotal).toBe(1));
     const read = harness.calls.find(isPendingTotalRead);

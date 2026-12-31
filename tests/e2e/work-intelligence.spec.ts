@@ -825,17 +825,13 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(toolbar).toBeHidden();
   });
 
-  test("shows the pending open items count in the tab and the sidebar before the list is opened", async ({
-    page,
-    request,
-  }) => {
+  test("shows the pending open items count in the tab before the list is opened", async ({ page, request }) => {
     const total = await getPendingOutstandingTotal(request);
     await page.goto("/sessions");
 
     await expect(page.getByRole("tab", { name: ttPattern("common.openItems") })).toContainText(wholeNumber(total));
-    // Open items is a tab of History in the navigation: its count is History's badge, and History stays current.
+    // Open items is a tab of History in the navigation, so History stays current.
     const entry = page.getByTestId("nav-sessions");
-    await expect(entry).toContainText(wholeNumber(total));
     await expect(entry).toHaveClass(/is-active/);
     await page.getByRole("tab", { name: ttPattern("common.openItems") }).click();
     await expect(page).toHaveURL(/\/sessions\/outstanding$/);

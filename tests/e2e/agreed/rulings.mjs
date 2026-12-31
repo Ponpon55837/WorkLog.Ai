@@ -13,24 +13,6 @@ export const RULINGS = [
     },
   },
   {
-    name: "nav-badges",
-    by: "裁定",
-    reason: "導覽徽章：歷程的未結項與知識的待確認各有筆數，數字用前景色才看得清楚。",
-    screens: "all",
-    after({ values, screen }) {
-      const counts = values.badges[screen === "graph" ? "graph" : "main"];
-      for (const [view, count] of Object.entries(counts)) {
-        if (!count) continue;
-        const link = document.querySelector(`.nav a[href="#${view}"]`);
-        link.style.position = "relative";
-        link.insertAdjacentHTML(
-          "beforeend",
-          `<span style="position:absolute;top:2px;left:calc(50% + 6px);display:inline-grid;place-items:center;min-width:22px;height:20px;padding:0 6px;border-radius:999px;background:rgba(187,128,9,.4);color:var(--fg);font-size:13px;font-weight:500;line-height:1">${count}</span>`,
-        );
-      }
-    },
-  },
-  {
     name: "refresh",
     by: "裁定",
     reason: "重新整理鈕：資料由別的程式寫入，要能不重開頁面就讀到。",

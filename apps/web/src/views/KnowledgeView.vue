@@ -159,7 +159,7 @@ watch(
   knowledgeProjectId,
   (projectId) => {
     knowledgeStore.setStaleKnowledgeActive(true, projectId);
-    pendingStore.tabProjectId = projectId;
+    pendingStore.scope = { projectId };
   },
   { immediate: true },
 );
@@ -189,7 +189,7 @@ onBeforeUnmount(() => {
   kindCountsStore.scope = null;
   knowledgeStore.setCandidatesActive(false);
   knowledgeStore.setStaleKnowledgeActive(false);
-  pendingStore.tabProjectId = "";
+  pendingStore.scope = null;
 });
 onBeforeUnmount(() => {
   decisionStore.setListActive(false);

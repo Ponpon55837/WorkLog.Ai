@@ -320,7 +320,7 @@ test.describe("Work knowledge entry", () => {
     await expect(page).toHaveURL(/\/knowledge$/);
   });
 
-  test("counts what waits for an answer and is not put away on the sidebar entry", async ({ page, request }) => {
+  test("counts what waits for an answer and is not put away on its tab", async ({ page, request }) => {
     await seed(request, 2);
     const decisions = (await (await request.get("/api/session-decisions?status=pending&limit=1")).json()) as {
       pendingCount: number;
@@ -341,8 +341,8 @@ test.describe("Work knowledge entry", () => {
     const total = decisions.pendingCount + candidates.total + stale.pageInfo.total - putAway;
     expect(total).toBeGreaterThanOrEqual(2);
 
-    await page.goto("/dashboard");
+    await page.goto("/knowledge/list");
 
-    await expect(page.getByTestId("nav-knowledge")).toContainText(String(total));
+    await expect(page.getByRole("tab", { name: tt("knowledge.pendingTab") })).toContainText(String(total));
   });
 });
