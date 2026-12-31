@@ -43,6 +43,7 @@ import { errorMessage, formatCount, formatDateRangeText, formatDayTime, formatSh
 import { outstandingItemStatusLabels } from "../../utils/labels";
 import { outstandingItemStatusVisual } from "../../utils/status";
 import { listTotalText } from "../../utils/list-position";
+import { withGone } from "../../utils/outstanding-message";
 import { filterChip } from "../../utils/filter-chips";
 import { t } from "../../i18n";
 
@@ -206,7 +207,7 @@ async function undoStatus(
   changedItems.value = result.changedItems;
   const updated = result.updated.length;
   const skipped = result.skippedItemIds.length;
-  if (skipped > 0) showToast(t("outstanding.undoneAndSkipped", { updated, skipped }), "default");
+  if (skipped > 0) showToast(withGone(t("outstanding.undoneAndSkipped", { updated, skipped }), result.gone), "default");
   else if (updated > 0) showToast(t("outstanding.undone", { count: updated }), "success");
   if (result.failure) showToast(errorMessage(result.failure, t("outstanding.couldNotUndoRefreshAnd")), "danger");
   await restoreFocus();
@@ -229,7 +230,7 @@ async function updateItemStatus(item: ShownOutstandingItem, nextStatus: Outstand
     }
     dropFromSelection([item.id]);
     if (result.skippedItemIds.length > 0) {
-      showToast(t("outstanding.itemNoLongerPending"), "default");
+      showToast(t(result.gone ? "outstanding.itemGone" : "outstanding.itemNoLongerPending"), "default");
     } else {
       const message =
         nextStatus === "pending"
@@ -277,7 +278,7 @@ async function updateBatch(nextStatus: "completed" | "not_needed"): Promise<void
       );
     } else if (result.skippedItemIds.length > 0) {
       const counts = { updated: updated.length, skipped: result.skippedItemIds.length };
-      showToast(t("outstanding.updatedAndSkipped", counts), "default", undo);
+      showToast(withGone(t("outstanding.updatedAndSkipped", counts), result.gone), "default", undo);
     } else {
       showToast(t("outstanding.updatedOpenItems", { length: updated.length }), "success", undo);
     }

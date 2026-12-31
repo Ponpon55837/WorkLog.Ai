@@ -28,6 +28,7 @@ import { useOutstandingCleanupStore, type OutstandingPendingProject } from "../.
 import { useProjectsStore } from "../../stores/projects";
 import { errorMessage, formatDate } from "../../utils/format";
 import { listPageSizeOptions } from "../../utils/labels";
+import { withGone } from "../../utils/outstanding-message";
 import {
   outstandingCleanupRequestVisual,
   outstandingCleanupVerdictVisual,
@@ -148,7 +149,7 @@ async function reopen(itemIds: string[]): Promise<void> {
   busy.value = true;
   try {
     const asked = new Set(itemIds);
-    const { reopened, skipped, changed, failure } = await cleanupStore.reopen(
+    const { reopened, skipped, gone, changed, failure } = await cleanupStore.reopen(
       closedProposals.value.filter((proposal) => asked.has(proposal.itemId)),
     );
     changedItems.value = changed;
@@ -161,7 +162,7 @@ async function reopen(itemIds: string[]): Promise<void> {
     // Items the Agent closed record `cleanup_review`, and an undo would rewrite that to the user, so there is none.
     showToast(
       skipped > 0
-        ? t("outstanding.updatedAndSkipped", { updated: reopened, skipped })
+        ? withGone(t("outstanding.updatedAndSkipped", { updated: reopened, skipped }), gone)
         : t("outstanding.restoredItemsToPending", { length: reopened }),
       "success",
     );

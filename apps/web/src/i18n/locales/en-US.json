@@ -1101,6 +1101,8 @@
     "changedSinceShown": "{count} item was changed after you saw it, so it was left as it is.|{count} items were changed after you saw them, so they were left as they are.",
     "changedItem": "{text} (now: {status})",
     "changedMore": "{count} more item.|{count} more items.",
+    "someGone": "{message} {count} of them no longer exists.|{message} {count} of them no longer exist.",
+    "itemGone": "This open item no longer exists, so nothing was changed.",
     "itemNoLongerPending": "This open item was changed elsewhere, so nothing was changed.",
     "cleanupCouldNotLoadProjects": "Could not load the pending counts for each project.",
     "cleanupNothingPending": "No project has pending open items.",

@@ -7,6 +7,7 @@ import type { KnowledgeRecord, ProjectListRecord, UpdateKnowledgeByPersonInput }
 import { useKnowledgeActions } from "../../../apps/web/src/composables/useKnowledge.js";
 import { useOutstandingItemsStore } from "../../../apps/web/src/stores/outstanding-items.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
+import { withGone } from "../../../apps/web/src/utils/outstanding-message.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 
@@ -47,7 +48,7 @@ describe("a write whose answer was lost, after somebody undid it", () => {
     ]);
   });
 
-  it.fails("archived again from the record shown active: it is archived, or nobody is told it was", async () => {
+  it("archived again from the record shown active: it is archived, or nobody is told it was", async () => {
     const { setKnowledgeStatus } = useKnowledgeActions();
     await setKnowledgeStatus(item, "archived");
     expect(stored.status).toBe("archived");
@@ -57,7 +58,7 @@ describe("a write whose answer was lost, after somebody undid it", () => {
     if (stored.status !== "archived") expect(said().join()).not.toContain(t("knowledge.knowledgeArchived"));
   });
 
-  it.fails("saved again: it is stored, or the editor stays open with the draft", async () => {
+  it("saved again: it is stored, or the editor stays open with the draft", async () => {
     const editor = useKnowledgeActions();
     editor.openKnowledgeEditor(item);
     editor.knowledgeEditorForm.value.body = "Mine.";
@@ -104,12 +105,22 @@ describe("all open items, sent in batches", () => {
     expect(result.failure).toBeUndefined();
   });
 
-  it.fails("does the rest too when one is gone and another changed", async () => {
+  it("does the rest too when one is gone and another changed", async () => {
     serve(["i-3"], ["i-4"]);
     const result = await complete();
     expect(result.failure).toBeUndefined();
     expect(result.updated).toHaveLength(248);
     expect(result.changedItems.map(({ id }) => id)).toEqual(["i-4"]);
+  });
+
+  it("tells the ones that are gone from the ones somebody changed", async () => {
+    serve(["i-3", "i-5"], ["i-4"]);
+    const result = await complete();
+    expect(result.gone).toBe(2);
+    const counts = { updated: result.updated.length, skipped: result.skippedItemIds.length };
+    const message = t("outstanding.updatedAndSkipped", counts);
+    expect(withGone(message, result.gone)).toBe(t("outstanding.someGone", { message, count: 2 }));
+    expect(withGone(message, 0)).toBe(message);
   });
 
   it("keeps what earlier batches stored when one of them fails, and says it failed", async () => {

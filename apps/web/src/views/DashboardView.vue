@@ -230,7 +230,7 @@ async function setItemStatus(
   if (result.failure) {
     showToast(errorMessage(result.failure, t("outstanding.couldNotUpdateTheOpenItemPleaseTry")), "danger");
   } else if (result.skippedItemIds.length) {
-    showToast(t("outstanding.itemNoLongerPending"), "default");
+    showToast(t(result.gone ? "outstanding.itemGone" : "outstanding.itemNoLongerPending"), "default");
   }
   return result.updated[0];
 }

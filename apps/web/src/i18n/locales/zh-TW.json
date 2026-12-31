@@ -1101,6 +1101,8 @@
     "changedSinceShown": "有 {count} 筆在你看到之後被改過，這次沒有更新它們。",
     "changedItem": "{text}（目前：{status}）",
     "changedMore": "還有 {count} 筆。",
+    "someGone": "{message}其中 {count} 項已經不存在。",
+    "itemGone": "這項未結項已經不存在，未做變更。",
     "itemNoLongerPending": "這項未結項已在別處改過，未做變更。",
     "cleanupCouldNotLoadProjects": "無法載入各專案還沒做的數量。",
     "cleanupNothingPending": "目前沒有專案有還沒做的未結項。",
