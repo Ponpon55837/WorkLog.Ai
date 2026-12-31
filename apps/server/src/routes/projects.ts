@@ -155,7 +155,7 @@ async function updateProject({ store, request, response, params }: RouteContext)
     sendError(
       response,
       409,
-      "Repository 網址在你打開表單後已經改過，沒有寫入。",
+      "The repository URL was changed after the form was opened; nothing was written.",
       { repositoryUrl: error.current },
       "project_repository_url_changed",
     );
