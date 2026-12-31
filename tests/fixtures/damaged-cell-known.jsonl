@@ -1,3 +1,11 @@
+{"finding":"H1","column":"knowledge_feedback.seen_json","damage":"null","row":"first","entry":"takes in a file beside its own bad text (bundle)","result":"TypeError: JSON.parse is not a function or its return value is not iterable"}
+{"finding":"H1","column":"knowledge_feedback.seen_json","damage":"the other container","row":"first","entry":"takes in a file beside its own bad text (bundle)","result":"TypeError: JSON.parse is not a function or its return value is not iterable"}
+{"finding":"H1","column":"knowledge_feedback.seen_json","damage":"null","row":"first","entry":"takes in a file beside its own bad text (stream)","result":"TypeError: JSON.parse is not a function or its return value is not iterable"}
+{"finding":"H1","column":"knowledge_feedback.seen_json","damage":"the other container","row":"first","entry":"takes in a file beside its own bad text (stream)","result":"TypeError: JSON.parse is not a function or its return value is not iterable"}
+{"finding":"H1","column":"knowledge_feedback.seen_json","damage":"null","row":"first","entry":"takes in a use of a convention (bundle)","result":"TypeError: JSON.parse is not a function or its return value is not iterable"}
+{"finding":"H1","column":"knowledge_feedback.seen_json","damage":"the other container","row":"first","entry":"takes in a use of a convention (bundle)","result":"TypeError: JSON.parse is not a function or its return value is not iterable"}
+{"finding":"H1","column":"knowledge_feedback.seen_json","damage":"null","row":"first","entry":"takes in a use of a convention (stream)","result":"TypeError: JSON.parse is not a function or its return value is not iterable"}
+{"finding":"H1","column":"knowledge_feedback.seen_json","damage":"the other container","row":"first","entry":"takes in a use of a convention (stream)","result":"TypeError: JSON.parse is not a function or its return value is not iterable"}
 {"finding":"H1","column":"knowledge_page_versions.sections_json","damage":"a text","row":"first","entry":"GET /api/knowledge-pages/:pageId/versions/:versionId","result":"throws status 500"}
 {"finding":"H1","column":"knowledge_page_versions.sections_json","damage":"the other container","row":"first","entry":"GET /api/knowledge-pages/:pageId/versions/:versionId","result":"throws status 500"}
 {"finding":"H1","column":"knowledge_page_versions.sections_json","damage":"members of another type","row":"first","entry":"GET /api/knowledge-pages/:pageId/versions/:versionId","result":"throws status 500"}
@@ -67,10 +75,16 @@
 {"finding":"H1","column":"report_synthesis_requests.source_session_ids_json","damage":"the other container","row":"last","entry":"work_get_report_context","result":"throws object is not iterable (cannot read property Symbol(Symbol.iterator))"}
 {"finding":"H1","column":"report_synthesis_requests.source_session_ids_json","damage":"the other container","row":"last","entry":"work_get_report_context of every project","result":"throws object is not iterable (cannot read property Symbol(Symbol.iterator))"}
 {"finding":"H1","column":"report_synthesis_requests.source_session_ids_json","damage":"the other container","row":"last","entry":"work_save_report_summary","result":"throws object is not iterable (cannot read property Symbol(Symbol.iterator))"}
+{"finding":"H1","column":"schema_migrations.report","damage":"not JSON","row":"first","entry":"repairs a stored time","result":"SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"}
+{"finding":"H1","column":"schema_migrations.report","damage":"null","row":"first","entry":"repairs a stored time","result":"TypeError: Cannot read properties of null (reading 'rewritten')"}
 {"finding":"H1","column":"session_decisions.left_json","damage":"a text","row":"first","entry":"takes in a file beside its own bad text (bundle)","result":"TypeError: Cannot read properties of undefined (reading 'some')"}
 {"finding":"H1","column":"session_decisions.left_json","damage":"the other container","row":"first","entry":"takes in a file beside its own bad text (bundle)","result":"TypeError: Cannot read properties of undefined (reading 'some')"}
 {"finding":"H1","column":"session_decisions.left_json","damage":"a text","row":"first","entry":"takes in a file beside its own bad text (stream)","result":"TypeError: Cannot read properties of undefined (reading 'some')"}
 {"finding":"H1","column":"session_decisions.left_json","damage":"the other container","row":"first","entry":"takes in a file beside its own bad text (stream)","result":"TypeError: Cannot read properties of undefined (reading 'some')"}
+{"finding":"H1","column":"session_paths.stored_as","damage":"not JSON","row":"first","entry":"work_get_graph_path from a file","result":"throws Expected property name or '}' in JSON at position 1 (line 1 column 2)"}
+{"finding":"H1","column":"session_paths.stored_as","damage":"null","row":"first","entry":"work_get_graph_path from a file","result":"throws Cannot read properties of null (reading 'filter')"}
+{"finding":"H1","column":"session_paths.stored_as","damage":"a text","row":"first","entry":"work_get_graph_path from a file","result":"throws listedNames(...).filter is not a function"}
+{"finding":"H1","column":"session_paths.stored_as","damage":"the other container","row":"first","entry":"work_get_graph_path from a file","result":"throws listedNames(...).filter is not a function"}
 {"finding":"H2","column":"session_diagrams.source","damage":"not JSON","row":"first","entry":"exports the project","result":"Error: Invalid architecture diagram."}
 {"finding":"H2","column":"session_diagrams.source","damage":"null","row":"first","entry":"exports the project","result":"Error: Invalid architecture diagram."}
 {"finding":"H2","column":"session_diagrams.source","damage":"a text","row":"first","entry":"exports the project","result":"Error: Invalid architecture diagram."}
@@ -106,6 +120,10 @@
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"a text","row":"each","entry":"POST /api/work/finalize","result":"misses 2 other records"}
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"the other container","row":"each","entry":"POST /api/work/finalize","result":"misses 2 other records"}
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"members of another type","row":"each","entry":"POST /api/work/finalize","result":"answers as if it was empty"}
+{"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"not JSON","row":"first","entry":"brings a later Session to its readers after another was voided","result":"Error: paths 0, behind 1, found 1; session_paths changes: SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"}
+{"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"null","row":"first","entry":"brings a later Session to its readers after another was voided","result":"Error: paths 0, behind 1, found 1; session_paths changes: TypeError: Cannot read properties of null (reading 'map')"}
+{"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"a text","row":"first","entry":"brings a later Session to its readers after another was voided","result":"Error: paths 0, behind 1, found 1; session_paths changes: TypeError: patterns.map is not a function"}
+{"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"the other container","row":"first","entry":"brings a later Session to its readers after another was voided","result":"Error: paths 0, behind 1, found 1; session_paths changes: TypeError: patterns.map is not a function"}
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"not JSON","row":"first","entry":"brings a later Session to its readers in the background","result":"Error: paths 0, behind 1, found 1; session_paths changes: SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"}
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"null","row":"first","entry":"brings a later Session to its readers in the background","result":"Error: paths 0, behind 1, found 1; session_paths changes: TypeError: Cannot read properties of null (reading 'map')"}
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"a text","row":"first","entry":"brings a later Session to its readers in the background","result":"Error: paths 0, behind 1, found 1; session_paths changes: TypeError: patterns.map is not a function"}
@@ -115,6 +133,10 @@
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"a text","row":"each","entry":"work_finalize_session","result":"misses 2 other records"}
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"the other container","row":"each","entry":"work_finalize_session","result":"misses 2 other records"}
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"members of another type","row":"each","entry":"work_finalize_session","result":"answers as if it was empty"}
+{"finding":"H3","column":"session_paths.stored_as","damage":"not JSON","row":"first","entry":"brings a later Session to its readers after another was voided","result":"Error: paths 0, behind 1, found 1; session_paths changes: SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"}
+{"finding":"H3","column":"session_paths.stored_as","damage":"null","row":"first","entry":"brings a later Session to its readers after another was voided","result":"Error: paths 0, behind 1, found 1; session_paths changes: TypeError: Cannot read properties of null (reading 'length')"}
+{"finding":"H3","column":"session_paths.stored_as","damage":"the other container","row":"first","entry":"brings a later Session to its readers after another was voided","result":"Error: paths 0, behind 1, found 1; session_paths changes: TypeError: listed is not iterable"}
+{"finding":"H3","column":"session_paths.stored_as","damage":"members of another type","row":"first","entry":"brings a later Session to its readers after another was voided","result":"Error: paths 0, behind 1, found 1; session_paths changes: TypeError: path.endsWith is not a function"}
 {"finding":"H4","column":"agent_read_audit.knowledge_ids_json","damage":"not JSON","row":"each","entry":"GET /api/agent-reads","result":"answers as if it was empty"}
 {"finding":"H4","column":"agent_read_audit.knowledge_ids_json","damage":"null","row":"each","entry":"GET /api/agent-reads","result":"answers as if it was empty"}
 {"finding":"H4","column":"agent_read_audit.knowledge_ids_json","damage":"a text","row":"each","entry":"GET /api/agent-reads","result":"answers as if it was empty"}
@@ -378,6 +400,7 @@
 {"finding":"H4","column":"report_synthesis_requests.source_session_ids_json","damage":"null","row":"each","entry":"work_list_report_synthesis_requests","result":"answers as if it was empty"}
 {"finding":"H4","column":"report_synthesis_requests.source_session_ids_json","damage":"a text","row":"each","entry":"work_list_report_synthesis_requests","result":"answers as if it was empty"}
 {"finding":"H4","column":"report_synthesis_requests.source_session_ids_json","damage":"the other container","row":"each","entry":"work_list_report_synthesis_requests","result":"answers as if it was empty"}
+{"finding":"H4","column":"session_paths.stored_as","damage":"members of another type","row":"first","entry":"work_get_graph_path from a file","result":"misses 1 other records; answers as if it was empty"}
 {"finding":"H4","column":"sessions.changed_file_changes_json","damage":"not JSON","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.changed_file_changes_json","damage":"null","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.changed_file_changes_json","damage":"not JSON","row":"last","entry":"GET /api/backfill/metadata/preview","result":"answers as if it was empty"}
@@ -686,6 +709,10 @@
 {"finding":"H4","column":"sessions.verification_json","damage":"a text","row":"each","entry":"work_get_graph_path","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.verification_json","damage":"the other container","row":"each","entry":"work_get_graph_path","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.verification_json","damage":"members of another type","row":"each","entry":"work_get_graph_path","result":"answers as if it was empty"}
+{"finding":"H4","column":"sessions.verification_json","damage":"not JSON","row":"first","entry":"work_get_graph_path from a file","result":"answers as if it was empty"}
+{"finding":"H4","column":"sessions.verification_json","damage":"a text","row":"first","entry":"work_get_graph_path from a file","result":"answers as if it was empty"}
+{"finding":"H4","column":"sessions.verification_json","damage":"the other container","row":"first","entry":"work_get_graph_path from a file","result":"answers as if it was empty"}
+{"finding":"H4","column":"sessions.verification_json","damage":"members of another type","row":"first","entry":"work_get_graph_path from a file","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.verification_json","damage":"not JSON","row":"each","entry":"work_get_knowledge_history","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.verification_json","damage":"a text","row":"each","entry":"work_get_knowledge_history","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.verification_json","damage":"the other container","row":"each","entry":"work_get_knowledge_history","result":"answers as if it was empty"}
@@ -970,13 +997,9 @@
 {"finding":"H6","column":"knowledge.references_json","damage":"not JSON","row":"first","entry":"work_update_knowledge that archives","result":"loses the bad text"}
 {"finding":"H6","column":"knowledge.tags_json","damage":"not JSON","row":"first","entry":"work_update_knowledge","result":"loses the bad text"}
 {"finding":"H6","column":"knowledge.tags_json","damage":"not JSON","row":"first","entry":"work_update_knowledge that archives","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge_feedback.seen_json","damage":"null","row":"first","entry":"takes in a file beside its own bad text (bundle)","result":"TypeError: JSON.parse is not a function or its return value is not iterable"}
 {"finding":"H6","column":"knowledge_feedback.seen_json","damage":"a text","row":"first","entry":"takes in a file beside its own bad text (bundle)","result":"replaced the bad text"}
-{"finding":"H6","column":"knowledge_feedback.seen_json","damage":"the other container","row":"first","entry":"takes in a file beside its own bad text (bundle)","result":"TypeError: JSON.parse is not a function or its return value is not iterable"}
 {"finding":"H6","column":"knowledge_feedback.seen_json","damage":"members of another type","row":"first","entry":"takes in a file beside its own bad text (bundle)","result":"replaced the bad text"}
-{"finding":"H6","column":"knowledge_feedback.seen_json","damage":"null","row":"first","entry":"takes in a file beside its own bad text (stream)","result":"TypeError: JSON.parse is not a function or its return value is not iterable"}
 {"finding":"H6","column":"knowledge_feedback.seen_json","damage":"a text","row":"first","entry":"takes in a file beside its own bad text (stream)","result":"replaced the bad text"}
-{"finding":"H6","column":"knowledge_feedback.seen_json","damage":"the other container","row":"first","entry":"takes in a file beside its own bad text (stream)","result":"TypeError: JSON.parse is not a function or its return value is not iterable"}
 {"finding":"H6","column":"knowledge_feedback.seen_json","damage":"members of another type","row":"first","entry":"takes in a file beside its own bad text (stream)","result":"replaced the bad text"}
 {"finding":"H6","column":"sessions.verification_json","damage":"not JSON","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"loses the bad text"}
 {"finding":"H6","column":"sessions.verification_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"loses the bad text"}
@@ -1607,8 +1630,6 @@
 {"finding":"M1","column":"report_synthesis_requests.calendar_json","damage":"a text","row":"last","entry":"work_retry_report_synthesis","result":"throws Invalid time value"}
 {"finding":"M1","column":"report_synthesis_requests.calendar_json","damage":"the other container","row":"last","entry":"work_retry_report_synthesis","result":"throws stored.instants is not iterable"}
 {"finding":"M1","column":"report_synthesis_requests.calendar_json","damage":"members of another type","row":"last","entry":"work_retry_report_synthesis","result":"throws Invalid time value"}
-{"finding":"M1","column":"schema_migrations.report","damage":"not JSON","row":"first","entry":"repairs a stored time","result":"SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"}
-{"finding":"M1","column":"schema_migrations.report","damage":"null","row":"first","entry":"repairs a stored time","result":"TypeError: Cannot read properties of null (reading 'rewritten')"}
 {"finding":"M1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"throws status 500"}
 {"finding":"M1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"throws status 500"}
 {"finding":"M1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"throws status 500"}

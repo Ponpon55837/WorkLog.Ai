@@ -22,6 +22,8 @@ export interface Operation<Opened extends Subject> {
   readonly open: () => Opened;
   /** Runs it, and returns the records it leaves. Throws where it does not do its work. */
   readonly run: (opened: Opened) => Rows;
+  /** Those to damage, where it is not every JSON column. */
+  readonly columns?: readonly Column[];
 }
 
 const failureOf = (error: unknown) => {
@@ -59,7 +61,7 @@ function resultOf<Opened extends Subject>(operation: Operation<Opened>, cell: Ce
 export function tryOnEveryColumn<Opened extends Subject>(title: string, operation: Operation<Opened>): void {
   it(`${title} with one bad text`, { timeout: 1_200_000 }, async () => {
     const start = operation.open();
-    const columns = jsonColumns(start.db);
+    const columns = operation.columns ?? jsonColumns(start.db);
     let whole: Rows;
     try {
       whole = operation.run(start);

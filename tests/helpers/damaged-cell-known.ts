@@ -1,11 +1,12 @@
 /*
  * What one bad text breaks today: a line of `tests/fixtures/damaged-cell-known.jsonl` for each column, damage and entry,
  * with the wrong result that is seen. Every run tries these cells, and is red for a line whose result is another now:
- * the line of a fault that was mended goes. No line is ever added.
+ * the line of a fault that was mended goes. No line is ever added. Only `DAMAGED_CELLS=every` is sure to try the cell of
+ * a line that went, so run its test file so once.
  *
  *   H1  a stored text is used as the type it should have, and a call about other records too throws
  *   H2  a diagram that cannot be read stops whatever masks the whole database or project
- *   H3  the patterns of one Knowledge item stop the projection that reads the files of new Sessions
+ *   H3  one derived text stops the projection that brings the files of new Sessions, or hides Knowledge a Session touched
  *   H4  the answer cannot be told from the one of an empty text, or misses other records
  *   H5  a write or an import acts on a text that cannot be read as if it was empty
  *   H6  a write replaces the bad text, and nothing keeps it

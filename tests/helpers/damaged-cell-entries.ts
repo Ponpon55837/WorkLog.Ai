@@ -34,6 +34,13 @@ export const MCP_READS: Entries = {
   work_get_graph_path: {
     input: ({ root, ids }) => ({ projectRoot: root, from: `session:${ids.first}`, to: `session:${ids.second}` }),
   },
+  "work_get_graph_path from a file": {
+    input: ({ root, ids, projectId }) => ({
+      projectRoot: root,
+      from: `file:${projectId}:src/first.ts`,
+      to: `session:${ids.first}`,
+    }),
+  },
   work_get_report: { input: () => MONTH },
   work_export_report: { input: () => ({ ...MONTH, format: "markdown" }) },
   work_list_report_synthesis_requests: inProject,
