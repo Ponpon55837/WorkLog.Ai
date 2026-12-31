@@ -1,0 +1,110 @@
+[
+  {
+    "column": "sessions.verification_json",
+    "damage": "not JSON",
+    "entry": "GET /api/sessions/:sessionId",
+    "result": "nothing"
+  },
+  {
+    "column": "sessions.verification_json",
+    "damage": "members of another type",
+    "entry": "GET /api/sessions/:sessionId",
+    "result": "{\"status\":[7],\"summary\":[7]}"
+  },
+  {
+    "column": "sessions.changed_files_json",
+    "damage": "not JSON",
+    "entry": "GET /api/sessions/:sessionId",
+    "result": "[]"
+  },
+  {
+    "column": "sessions.changed_files_json",
+    "damage": "members of another type",
+    "entry": "GET /api/sessions/:sessionId",
+    "result": "[]"
+  },
+  {
+    "column": "knowledge.tags_json",
+    "damage": "not JSON",
+    "entry": "GET /api/knowledge?projectRoot=:projectRoot",
+    "result": "[[]]"
+  },
+  {
+    "column": "knowledge.tags_json",
+    "damage": "members of another type",
+    "entry": "GET /api/knowledge?projectRoot=:projectRoot",
+    "result": "[[7]]"
+  },
+  {
+    "column": "knowledge_page_versions.sections_json",
+    "damage": "not JSON",
+    "entry": "GET /api/knowledge-pages/:pageId/versions/:versionId",
+    "result": "{\"sections\":0}"
+  },
+  {
+    "column": "knowledge_page_versions.sections_json",
+    "damage": "members of another type",
+    "entry": "GET /api/knowledge-pages/:pageId/versions/:versionId",
+    "result": "{\"sections\":0}"
+  },
+  {
+    "column": "sessions.changed_files_json",
+    "damage": "not JSON",
+    "entry": "GET /api/graph?projectRoot=:projectRoot",
+    "result": "0"
+  },
+  {
+    "column": "sessions.changed_files_json",
+    "damage": "members of another type",
+    "entry": "GET /api/graph?projectRoot=:projectRoot",
+    "result": "0"
+  },
+  {
+    "column": "sessions.verification_json",
+    "damage": "not JSON",
+    "entry": "work_get_context",
+    "result": "1"
+  },
+  {
+    "column": "knowledge_pages.sections_json",
+    "damage": "not JSON",
+    "entry": "work_get_context",
+    "result": "[{\"content\":\"\"}]"
+  },
+  {
+    "column": "knowledge_pages.sections_json",
+    "damage": "members of another type",
+    "entry": "work_get_context",
+    "result": "[{\"content\":\"\"}]"
+  },
+  {
+    "column": "knowledge.tags_json",
+    "damage": "not JSON",
+    "entry": "work_search_knowledge",
+    "result": "[[]]"
+  },
+  {
+    "column": "knowledge.tags_json",
+    "damage": "members of another type",
+    "entry": "work_search_knowledge",
+    "result": "[[7]]"
+  },
+  {
+    "column": "knowledge.tags_json",
+    "damage": "not JSON",
+    "entry": "POST /api/import",
+    "result": "\"the whole file is refused\""
+  },
+  {
+    "column": "knowledge.tags_json",
+    "damage": "members of another type",
+    "entry": "POST /api/import",
+    "result": "\"the whole file is refused\""
+  },
+  {
+    "column": "sessions.work_summary_json",
+    "damage": "not JSON",
+    "entry": "POST /api/import of a newer copy",
+    "result": "{\"outcome\":\"project_data_imported\",\"now\":[\"Pruned twice\"],\"kept\":false}"
+  }
+]
