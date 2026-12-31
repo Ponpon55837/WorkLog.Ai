@@ -254,6 +254,8 @@ All notable changes to Work Intelligence are documented here. The project follow
   只寫標題、或完全沒寫是哪一筆的確認視窗，現在會附上時間：移除關聯、作廢、還原與永久刪除記錄、拒絕知識候選、刪除知識頁、移除報告版本（#614）。
 - Projects of one name are told apart wherever one is chosen, by the end of their folder and, where that reads the same, a short ID (#614; Web, REST): the import scope and difference filter, export, permanent deletion and the other project pickers. The header of a staged import gives each project's `rootPath`.
   同名的專案在每個要挑選的地方都分得出來，用資料夾路徑的最後幾層，仍一樣才加短 ID（#614；Web、REST）：匯入範圍與差異篩選、匯出、永久刪除，以及其他挑專案的地方。暫存匯入的 header 多了每個專案的 `rootPath`。
+- A Knowledge page lists every new Session that finished at the very instant the page is reviewed through (#659). Handoffs that give only a date all count as noon of that day, so after a page was updated, some of that day's files imported later were left out as unrelated, a different number each time. Importing the page from another computer no longer passes over such a Session either. After the update the state of the pages is worked out again once.
+  完成時間和知識頁檢查到的時間完全相同的新工作，現在全部列為新工作（#659）。只寫日期的交接檔一律算當天中午；頁面更新後再匯入同一天的檔案時，以前會有幾筆被當成無關而沒列出，每次筆數還不同。從另一台電腦匯入同一頁時，也不會再略過這種還沒看過的工作。更新後會重新整理一次知識頁的狀態。
 - The dates under the usage chart no longer overlap on a phone.
   手機上，用量圖底下的日期不再疊在一起。
 - The chosen result in Work history is labelled "Result", not "Verification", which "Next step still open" is not.

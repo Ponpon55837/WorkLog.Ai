@@ -3967,7 +3967,7 @@ export interface KnowledgePageRecord {
   status: KnowledgePageStatus;
   /** Sessions finished after the review cursor, plus the late ones. */
   newSessionCount: number;
-  /** Sessions that reached this machine after the page was last reviewed but finished before the cursor, and map to a section. Included in newSessionCount. */
+  /** Sessions that reached this machine after the page was last reviewed, finished no later than the cursor and wait for the page. Included in newSessionCount. */
   lateSessionCount?: number;
   checkedThrough?: { sessionId: string; completedAt: string };
   needsReview?: boolean;
@@ -4171,7 +4171,7 @@ export interface KnowledgePageContextSessionStub {
   previewSeen: true;
 }
 
-/** late: it reached this machine after the page was last reviewed, though it finished before the review cursor. */
+/** late: it reached this machine after the page was last reviewed, though it finished no later than the review cursor. */
 export type KnowledgePageContextSessionReason = "new" | "late" | "source_changed";
 
 export type KnowledgePageSectionReviewReason =
