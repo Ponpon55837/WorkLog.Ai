@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { PhPlus, PhTrash } from "@phosphor-icons/vue";
 import { KNOWLEDGE_PAGE_INSUFFICIENT, type KnowledgePageRecord } from "@work-intelligence/core";
-import { useClipboard } from "../../composables/useClipboard";
+import { useDraftCopy } from "../../composables/useDraftCopy";
 import { mayDiscard, useDraftGuard } from "../../composables/useDraftGuard";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
@@ -66,6 +66,7 @@ const latestFieldKeys = {
 
 const pagesStore = useKnowledgePagesStore();
 const { showToast } = useToast();
+const { copyFallback, copyDraft, selectAll } = useDraftCopy(() => draftText());
 useDraftGuard({ dirty: () => isDirty(), discard: () => emit("close") });
 
 const title = ref("");
@@ -85,7 +86,6 @@ const loadError = ref(false);
 const preMerge = ref<PreMergeDraft | null>(null);
 const mergeNotice = ref<MergeNotice | null>(null);
 const unmatchedVersion = ref<number | null>(null);
-const copyFallback = ref("");
 /** Counts every time the dialog opens, so a response from an earlier edit session can tell it is stale. */
 let editSession = 0;
 /** Identifies the newest "view latest" request; only that request may write its result back. */
@@ -293,21 +293,6 @@ async function loadLatest(): Promise<void> {
   } finally {
     if (!isStale()) loadingLatest.value = false;
   }
-}
-
-async function copyDraft(): Promise<void> {
-  const text = draftText();
-  try {
-    await useClipboard().copyText(text);
-    copyFallback.value = "";
-    showToast(t("knowledge.draftCopied"), "success");
-  } catch {
-    copyFallback.value = text;
-  }
-}
-
-function selectAll(event: Event): void {
-  (event.target as HTMLTextAreaElement).select();
 }
 
 async function close(): Promise<void> {
