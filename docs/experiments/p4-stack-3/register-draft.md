@@ -1,5 +1,5 @@
 # 第四階段第三次疊合：登記總表（初稿）
-版本 f7f5a5b3a926d539d41d3fc461deb2c743574003，基準 036b0724c。已併入匯入選擇與 core、備份分組、文件分支、#724 匯入英文、結案缺口的測試與讀檔形式、主幹「同一句話」（fb948129d）、介面用字（ff50d69a3）、網頁覆蓋率、來源狀態、清單總數、Agent 讀取缺口、決定清單、慣例標記、small-gaps、網頁核准項、決定後續（64fffc387）、讀不出的版本（6bc71cf62）、依據還算不算數（8fd8fd8b7）、匯入差異的同名資料（911ca15f7）、知識頁同一時刻的新工作（34d62040b）、清單與報告的真正總數（aa7c18687）、決定後續的匯入讀取（779a034f1）、匯入差異的標示（7dfa14e9f）、審查結果的頁面總數（6272b415e）、保留使用者的文字與結案規則（f675c4cff）、結案項目的去向（b7430d031）、使用者的決定清單（50ec5f117）、搜尋大小寫的統一（ab866ce16）、清單旁的總數（967b4774d、9f2419c43）、慣例標記的回答（cf303edc0）、人寫的字被換掉時的說明（0f361fa85）、依舊畫面寫入的核對（88a9f5686）、長文字遮蔽的上限（0f2843bb0）。之後的修正只重跑受影響的節。登記檔都還沒寫。
+版本 b5b7ecd4adb736212059d00c6c66afb8452dca72，基準 036b0724c。已併入匯入選擇與 core、備份分組、文件分支、#724 匯入英文、結案缺口的測試與讀檔形式、主幹「同一句話」（fb948129d）、介面用字（ff50d69a3）、網頁覆蓋率、來源狀態、清單總數、Agent 讀取缺口、決定清單、慣例標記、small-gaps、網頁核准項、決定後續（64fffc387）、讀不出的版本（6bc71cf62）、依據還算不算數（8fd8fd8b7）、匯入差異的同名資料（911ca15f7）、知識頁同一時刻的新工作（34d62040b）、清單與報告的真正總數（aa7c18687）、決定後續的匯入讀取（779a034f1）、匯入差異的標示（7dfa14e9f）、審查結果的頁面總數（6272b415e）、保留使用者的文字與結案規則（f675c4cff）、結案項目的去向（b7430d031）、使用者的決定清單（50ec5f117）、搜尋大小寫的統一（ab866ce16）、清單旁的總數（967b4774d、9f2419c43）、慣例標記的回答（cf303edc0）、人寫的字被換掉時的說明（0f361fa85）、依舊畫面寫入的核對（88a9f5686）、長文字遮蔽的上限（0f2843bb0）。之後的修正只重跑受影響的節。登記檔都還沒寫。
 
 分類：**變好**＝執行、列、位元組、步四項都沒有變多，而且至少一項變少；有多有少就寫明拿什麼換什麼；**必要**＝換來正確總數或新功能；**放寬**＝上限變大或多一個例外；**待查**＝原因還沒查清，先不要核准。
 
@@ -504,7 +504,7 @@ agentReview.pending：候選的索引沒有來源工作，知道作廢與否一�
 | session.detail 的預算，M、L 級 | 例外結束（各追加一筆 `retired`，已提交，仍請核准）；原上限 17,063、112,245 位元組，現在 17,055、112,237 | 變長的是這筆工作自己的內容，不是清單，改由上面的公式判定；名單從此沒有有效的例外 — 變好 |
 
 ## 6. packages/storage/bench/equivalence/
-S 級在 f7f5a5b3a 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；不合項目基準 10 個案例、這條分支 32 個。**目前都判為「預期」，沒有「要修」**。前 22 個用舊版（3028c80aa）、基準（036b0724c）、這條分支各自對同一份 S 資料作答，逐欄比對過；後來併入的分支再多 10 個案例，另有已列案例多了新的不同，都列在第一張表最後幾列，依據是「列出的項目與筆數和純 SQL 的對照式一致」加上讀提交，還沒逐欄比。對照式改過一處：來源已作廢的待確認候選不算在等（f7f5a5b3a；改之前 S 級有 6 個 forbidden，都是這 4 筆候選）。
+S 級在 f7f5a5b3a 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；不合項目基準 10 個案例、這條分支 32 個。**全部是「預期」，沒有「要修」，也沒有「待查」**。核對方法：舊版（3028c80aa）、基準（036b0724c）、這條分支各自對同一份 S 資料作答，逐欄比對；後來多的 10 個案例，和已列案例裡新的不同，是在 b5b7ecd4a 上比的。對照式改過一處：來源已作廢的待確認候選不算在等（f7f5a5b3a；改之前 S 級有 6 個 forbidden，都是這 4 筆候選）。
 
 ### 這條分支才有的不同
 | 案例 | 不同在哪 | 判定與依據 |
@@ -517,14 +517,17 @@ S 級在 f7f5a5b3a 上跑；W、M 級與最後一版還要重跑。forbidden 為
 | attention、(grouped) | 知識頁提醒的 sourceRevision 換新 | 預期。它只供畫面送回這次選擇時核對，不存進資料庫。列出的提醒、順序、筆數相同（第 5 組） |
 | listSessionsForAgent、searchKnowledgeCompactForAgent、knowledge.appliesTo (search) | 新欄位 total | 預期。第一頁附真正總數，列出的項目與順序都相同（4ea04ddd2） |
 | previewProjectDataImport | 五處 knowledge_page_update_requests: 0；新欄位 deletedAlone | 預期。新資料表的筆數（第 5 組）；單獨刪除過而不匯入的筆數另列一欄（匯入選擇） |
-| candidates.pending | old_extra 0→4 | 預期。來源已作廢的 4 筆不再列出，還原後回來（bb219ef41） |
-| agentReview.pending | fact_corrected 1→2；candidateCount、knowledgeCount | 預期。候選筆數扣掉上面那 4 筆；Knowledge 筆數與對照式一致 |
-| attention | old_dropped 87→95、order_corrected 670→668；completeness、groups 的 total、total | 預期。列出的提醒與筆數和對照式一致；多出的 8 則來自來源作廢與知識判斷的新規則（推論） |
-| knowledge.list、graph | 新欄位 sourceState；knowledge.list 的 review | 預期。說出來源已作廢或驗證失敗（a7ed6cfe9） |
-| knowledgePage.versions、getSessionDetail 與 Agent 讀法的 links、hotspots 三種 | 新欄位 total；hotspots 的 completeness | 預期。附真正總數（true-totals） |
-| listSessionDecisions (pending) | 新欄位 total、completeness、projectName、sessionOpenItemCount、unspecifiedOriginCount | 預期。列出的決定與順序相同 |
-| report 三種 | decisions 與 notes 分開 | 預期。結語與備註改名 notes（47ed2e1fc） |
-| matchingProjects | 陣列改成 { items, total } | 預期。說出總共對到幾個（ab60a579d），列出的專案相同 |
+| candidates.pending | old_extra 0→4；total 264→260 | 預期。少的 4 筆來源都已作廢，還原後回來；其餘的筆數與內容相同（bb219ef41） |
+| agentReview.pending | fact_corrected 1→2；一個專案的 candidateCount 200→196；8 個專案的 knowledgeCount 各多 1（例：170→171） | 預期。前者是上面那 4 筆；後者是來源已作廢的 8 筆 Knowledge，現在要人確認（bb219ef41、a7ed6cfe9） |
+| attention | old_dropped 87→95、order_corrected 670→668；total 1,305→1,313；12 則多了 sourceVoided: true | 預期。逐則比過：沒有一則消失，多出的 8 則就是那 8 筆；另 4 則原本就在，原因由「可能過時」改成「要確認」。順序的變動都由這 12 則引起（a7ed6cfe9） |
+| attention (grouped) | total 1,305→1,313、Knowledge 那組 670→678；專案的先後、筆數、預覽，12 則預覽多了 sourceVoided | 預期。同一批 12 則，最近更新時間變新的專案排到前面（a7ed6cfe9） |
+| knowledge.list | 2 筆多了 sourceState: voided 與 review（source_voided） | 預期。只有這 2 筆的來源已作廢，其餘 249 筆相同（a7ed6cfe9） |
+| graph (first page to last page) | 1 個節點多了 metadata.sourceState | 預期。同一規則；節點與連線都相同（a7ed6cfe9） |
+| hotspots 三種 | 新欄位 total（60,448、1,819、1,165）；completeness 由 complete 改成 partial | 預期。列出的 20 個與順序相同；以前只列前 20 個卻說完整，現在說只列了 20 個（aa7c18687） |
+| knowledgePage.versions、knowledge.history、getSessionDetail 與 Agent 讀法的 links | 新欄位 total（10；150 與 1；0） | 預期。其他欄位相同（true-totals） |
+| listSessionDecisions (pending) | 新欄位 total、completeness、projectName、sessionOpenItemCount、unspecifiedOriginCount | 預期。50 筆的內容與順序相同；以前沒有說後面還有（決定清單的分頁與說明） |
+| report 三種 | decisions 由 8 筆事件改成期間內的決定（年 113 筆列 20、月 10、週 2）；原來那 8 筆移到 notes，附總數 | 預期。原來的內容本來就不是決定（47ed2e1fc） |
+| matchingProjects | 陣列改成 { items, total } | 預期。同一個專案，total 1（ab60a579d） |
 
 升級後藏起來的提醒會不會回來，實際試過：基準版把 11 則全部藏起來，再用這條分支打開，9 則仍藏著，2 則「已要求更新」的知識頁會再出現一次，因為請求改用編號辨認。基準版沒有發行過；從 1.7.36 升級的人本來就會看到每則提醒再出現一次，更新紀錄已寫明。
 
