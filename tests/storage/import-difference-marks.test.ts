@@ -68,8 +68,8 @@ describe("what tells the records of import differences apart", () => {
     const [tie] = markedTies(
       [
         {
-          waiting: [{ table: "session_decisions", id: "decision-1", name: "Round up." }],
-          on: [{ table: "sessions", id: ids[0]!, name: "Fix the login" }],
+          waiting: [{ projectId: "p", table: "session_decisions", id: "decision-1", newer: "file" }],
+          on: [{ projectId: "p", table: "sessions", id: ids[0]!, newer: "file", name: "Fix the login" }],
         },
       ],
       differences,
