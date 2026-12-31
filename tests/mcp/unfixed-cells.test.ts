@@ -1,24 +1,48 @@
-// The cells whose damage still gives a wrong result, each asked every time. A fault that is mended, or that becomes
-// another one, turns its row red: the row is taken off the list, and `MOST` goes down with it. It never goes up.
-import { readFileSync } from "node:fs";
+// Two wrong results of a bad text that `damaged-cell-known.jsonl` has no entry for. As there, a result that is another
+// now is red, and the test of a fault that was mended goes.
 import { expect, it } from "vitest";
-import { damageColumn, ENTRIES, unfixedWorld, type UnfixedCell } from "../helpers/unfixed-cells.js";
+import { carry, editSession, entryComputer, tick, workSummary, type EntryComputer } from "../helpers/entry-computer.js";
 
-const MOST = 18;
-const LIST = new URL("../fixtures/unfixed-cells.json", import.meta.url);
-const rows = JSON.parse(readFileSync(LIST, "utf8")) as UnfixedCell[];
-const nameOf = ({ column, damage, entry }: UnfixedCell) => `${column} | ${damage} | ${entry}`;
+async function oneSession() {
+  const c = await entryComputer();
+  const sessionId = await c.finalize("work", {
+    ...workSummary({ outcomes: ["Pruned"], decisions: ["Use blue"], nextSteps: ["Paint"] }),
+    verification: { status: "passed", summary: "Looked at it" },
+  });
+  return { c, sessionId };
+}
 
-it("lists as many rows as it may, each once", () => {
-  expect(rows).toHaveLength(MOST);
-  expect(new Set(rows.map(nameOf)).size).toBe(rows.length);
+/** Damages the text as nobody's edit: the count of the record stays. */
+function damage(c: EntryComputer, sessionId: string, column: string): void {
+  const db = c.store.databaseHandle;
+  const { vv } = db.prepare("SELECT vv FROM sessions WHERE id = ?").get(sessionId)!;
+  db.prepare(`UPDATE sessions SET ${column} = '{damaged' WHERE id = ?`).run(sessionId);
+  db.prepare("UPDATE sessions SET vv = ? WHERE id = ?").run(vv!, sessionId);
+}
+
+it("counts a verification nobody can read as one that is missing", async () => {
+  const { c, sessionId } = await oneSession();
+  const missing = async () =>
+    (await c.agent("work_get_context", { projectRoot: c.root })).metadataFollowUps?.verificationMissing ?? 0;
+  expect(await missing()).toBe(0);
+  damage(c, sessionId, "verification_json");
+  expect(await missing()).toBe(1);
 });
 
-it.each(rows.map((row) => [nameOf(row), row] as const))("still shows what the list says: %s", async (_name, row) => {
-  const ask = ENTRIES[row.entry]![row.column]!;
-  const whole = await ask(await unfixedWorld(row.entry));
-  const world = await unfixedWorld(row.entry);
-  damageColumn(world, row.column, row.damage);
-  expect(await ask(world)).toBe(row.result);
-  expect(row.result, "the list says what a cell that is not damaged shows").not.toBe(whole);
+it("keeps no text of an unreadable summary that a newer copy replaces", async () => {
+  const importNewer = async (isDamaged: boolean) => {
+    const { c, sessionId } = await oneSession();
+    const other = await entryComputer({ tracked: false });
+    await carry(c, other);
+    await editSession(other, sessionId, workSummary({ outcomes: ["Pruned twice"] }));
+    tick();
+    if (isDamaged) damage(c, sessionId, "work_summary_json");
+    const file = { bundle: await other.file(), remap: [{ from: other.root, to: c.root }], strategy: "newer-wins" };
+    await c.person("POST", "/import", file);
+    const { session, events } = await c.person("GET", `/sessions/${sessionId}`);
+    const isKept = /damaged|"previous":\["Pruned"\]/u.test(JSON.stringify(events));
+    return { outcomes: session.workSummary?.outcomes, isKept };
+  };
+  expect(await importNewer(false)).toEqual({ outcomes: ["Pruned twice"], isKept: true });
+  expect(await importNewer(true)).toEqual({ outcomes: ["Pruned twice"], isKept: false });
 });

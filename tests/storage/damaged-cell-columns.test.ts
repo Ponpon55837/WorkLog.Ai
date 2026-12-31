@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { STORED_JSON_SHAPES } from "../../packages/storage/src/stored-json-shapes.js";
+import { CELLS } from "../../packages/storage/src/stored-cells.js";
 import { DAMAGES, DamagedWorlds, columnsHoldingJson, damageCell, jsonColumns, parts } from "../helpers/damaged-cell.js";
 
 let worlds: DamagedWorlds;
@@ -29,7 +29,7 @@ it("lists every column that holds JSON, each with a value to damage", () => {
   const listed = jsonColumns(open());
   expect(listed).toHaveLength(69);
   expect(new Set(listed).size).toBe(69);
-  const shaped = Object.entries(STORED_JSON_SHAPES).flatMap(([table, columns]) =>
+  const shaped = Object.entries(CELLS).flatMap(([table, columns]) =>
     Object.keys(columns).map((name) => `${table}.${name}`),
   );
   expect(shaped.filter((column) => !listed.includes(column))).toEqual([]);
