@@ -202,7 +202,8 @@ export const useSessionsStore = defineStore("sessions", () => {
     onSuccess: async (result, input) => {
       placeSession(result.session);
       const invalidations = [
-        queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.sessionId], exact: true }),
+        // Any other Session's detail may name this one as what closed its next step.
+        queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
         queryCache.invalidateQueries({ key: queryKeys.attention.list }),
         queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
         queryCache.invalidateQueries({ key: queryKeys.sessions.related }),
@@ -218,11 +219,12 @@ export const useSessionsStore = defineStore("sessions", () => {
       if (input.title || input.summary || input.workSummary || input.verification) {
         invalidations.push(queryCache.invalidateQueries({ key: queryKeys.views.reports }));
       }
+      // A closed item says the title and the verification of the Session that closed it.
+      if (input.title || input.workSummary || input.verification) {
+        invalidations.push(queryCache.invalidateQueries({ key: queryKeys.outstandingItems.list }));
+      }
       if (input.workSummary) {
-        invalidations.push(
-          queryCache.invalidateQueries({ key: queryKeys.outstandingItems.list }),
-          queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }),
-        );
+        invalidations.push(queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }));
       }
       // Refresh failures belong to the reading views; the write above has already succeeded.
       await Promise.allSettled(invalidations);
@@ -256,11 +258,12 @@ export const useSessionsStore = defineStore("sessions", () => {
   });
   const setSessionVoidMutation = useMutation({
     mutation: (input: SetSessionVoidInput) => useApi().client.setSessionVoid(input),
-    onSuccess: async (result, input) => {
+    onSuccess: async (result) => {
       if (result.outcome !== "session_void_updated") return;
       placeSession(result.session);
       await Promise.allSettled([
-        queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.sessionId], exact: true }),
+        // Any other Session's detail may name this one as what closed its next step.
+        queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
         queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
         queryCache.invalidateQueries({ key: queryKeys.sessions.related }),
         queryCache.invalidateQueries({ key: queryKeys.sessions.agents, exact: true }),
@@ -290,6 +293,7 @@ export const useSessionsStore = defineStore("sessions", () => {
         queryCache.invalidateQueries({ key: queryKeys.outstandingCleanup.requests }),
         queryCache.invalidateQueries({ key: queryKeys.outstandingCleanup.proposals }),
         queryCache.invalidateQueries({ key: queryKeys.agentReads.list }),
+        queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
         queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
         queryCache.invalidateQueries({ key: queryKeys.sessions.related }),
         queryCache.invalidateQueries({ key: queryKeys.sessions.agents, exact: true }),

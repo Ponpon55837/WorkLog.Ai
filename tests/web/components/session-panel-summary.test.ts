@@ -1,4 +1,5 @@
 import { createSSRApp, h, type Component } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { renderToString } from "vue/server-renderer";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { NextStepStatus, SessionDetail, WorkSessionRecord } from "../../../packages/core/src/index.js";
@@ -38,7 +39,12 @@ async function render(value: SessionDetail, narrow = false, part: Component = Se
   vi.stubGlobal("window", {
     matchMedia: () => ({ matches: narrow, addEventListener: () => {}, removeEventListener: () => {} }),
   });
-  return renderToString(createSSRApp({ render: () => h(part, { detail: value }) }));
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/", component: { render: () => null } }],
+  });
+  await router.push("/?session=session-0001&view=list");
+  return renderToString(createSSRApp({ render: () => h(part, { detail: value }) }).use(router));
 }
 
 beforeAll(async () => {
@@ -68,6 +74,22 @@ describe("SessionPanelSummary next steps", () => {
     }
     expect(statusLabels(html)).toBe(3);
     expect(html).not.toContain(t("common.pending"));
+  });
+
+  it("links the later Session that closed a step, in the same panel, with what its checks say", async () => {
+    const value = withNextSteps(["Done step"], ["completed"]);
+    value.nextStepStatuses = [
+      {
+        status: "completed",
+        closedBy: "later_session",
+        closedBySession: { id: "session-0002", title: "Finish it", completedAt: COMPLETED_AT, verification: "failed" },
+      },
+    ];
+    const html = await render(value);
+
+    expect(html).toContain('href="/?session=session-0002&amp;view=list"');
+    expect(html).toContain(t("outstanding.closedBySession", { title: "Finish it" }));
+    expect(html).toContain(t("outstanding.closerFailed"));
   });
 
   it("writes the status in a list long enough to be windowed", async () => {

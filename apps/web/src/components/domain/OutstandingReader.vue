@@ -5,11 +5,13 @@ import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/
 import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useSourceSessionStore } from "../../stores/source-session";
 import { formatDayTime, formatReadableSummary, weekdayLabel } from "../../utils/format";
+import { closingMarks, closingSentence, laterCloser } from "../../utils/item-closing";
 import { listPosition } from "../../utils/list-position";
 import { outstandingItemStatusVisual } from "../../utils/status";
 import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import ReaderBackButton from "../layout/ReaderBackButton.vue";
 import UiButton from "../ui/UiButton.vue";
+import UiLabel from "../ui/UiLabel.vue";
 import UiStepButtons from "../ui/UiStepButtons.vue";
 import { useProjectsStore } from "../../stores/projects";
 import { t } from "../../i18n";
@@ -17,8 +19,6 @@ import { t } from "../../i18n";
 /** The open item chosen in the list, with what can be done about it. */
 const props = defineProps<{
   item: OutstandingItem;
-  /** Who closed it, when that was not the user. */
-  closedBy?: string;
   /** Place among all matching items, from 0; the total is unset while it is being counted. */
   position: { index: number; total?: number; hasNext: boolean };
   changing: boolean;
@@ -40,11 +40,15 @@ const summary = computed(() => (source.value ? formatReadableSummary(source.valu
 const place = computed(() => listPosition(props.position.index + 1, props.position.total));
 
 const status = computed(() => outstandingItemStatusVisual[props.item.status]);
-// "December 19 Sat": the day the source Session left this behind.
-const leftDay = computed(() => {
-  const date = new Date(props.item.sourceSessionCompletedAt);
+const closer = computed(() => laterCloser(props.item));
+const closing = computed(() => closingSentence(props.item));
+const marks = computed(() => closingMarks(props.item));
+
+/** "December 19 Sat". */
+function dayOf(time: string): string {
+  const date = new Date(time);
   return `${t("common.monthDay", { month: date.getMonth() + 1, day: date.getDate() })} ${weekdayLabel(date)}`;
-});
+}
 
 watch(
   () => props.item.sourceSessionId,
@@ -100,12 +104,11 @@ watch(
     </div>
     <div class="outstanding-reader__body">
       <p class="outstanding-reader__muted">{{ status.label }}</p>
-      <span v-if="closedBy" class="outstanding-reader__muted">{{ closedBy }}</span>
       <h2 class="reader-title outstanding-reader__title">{{ item.text }}</h2>
       <p class="outstanding-reader__muted">
         {{ projectsStore.displayName(item.projectId, item.projectName) }} ·
         <time :datetime="item.sourceSessionCompletedAt" :title="formatDayTime(item.sourceSessionCompletedAt)">{{
-          t("outstanding.leftOn", { date: leftDay })
+          t("outstanding.leftOn", { date: dayOf(item.sourceSessionCompletedAt) })
         }}</time>
       </p>
       <h3 class="outstanding-reader__heading">{{ t("outstanding.readerSource") }}</h3>
@@ -115,6 +118,23 @@ watch(
       <UiButton variant="link" class="outstanding-reader__source" @click="emit('openSession', item.sourceSessionId)">{{
         t("outstanding.readWholeSession", { title: item.sourceSessionTitle })
       }}</UiButton>
+      <template v-if="closing">
+        <h3 class="outstanding-reader__heading">{{ t("outstanding.readerCloser") }}</h3>
+        <p class="outstanding-reader__muted outstanding-reader__closing" data-testid="outstanding-closing">
+          <time v-if="closer" :datetime="closer.completedAt" :title="formatDayTime(closer.completedAt)">{{
+            t("outstanding.closedOn", { date: dayOf(closer.completedAt) })
+          }}</time>
+          <template v-else>{{ closing }}</template>
+          <UiLabel v-for="mark in marks" :key="mark.label" :tone="mark.tone">{{ mark.label }}</UiLabel>
+        </p>
+        <UiButton
+          v-if="closer"
+          variant="link"
+          class="outstanding-reader__source"
+          @click="emit('openSession', closer.id)"
+          >{{ t("outstanding.readWholeSession", { title: closer.title }) }}</UiButton
+        >
+      </template>
     </div>
   </div>
 </template>
@@ -170,6 +190,14 @@ watch(
   -webkit-line-clamp: 4;
   line-clamp: 4;
   overflow-wrap: anywhere;
+}
+
+.outstanding-reader__closing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  margin: 0 0 var(--space-2);
 }
 
 .outstanding-reader__source {

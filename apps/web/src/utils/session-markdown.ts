@@ -1,6 +1,7 @@
 import { reportMarkdownText, type NextStepStatus, type SessionDetail } from "@work-intelligence/core";
 import { t } from "../i18n";
 import { formatDate } from "./format";
+import { closingText } from "./item-closing";
 import { markdownCode, markdownInline } from "./knowledge-page-markdown";
 import { workSummarySectionLabels } from "./labels";
 import { sessionGitSource } from "./session-git";
@@ -21,7 +22,9 @@ function summaryMarkdown(summary: string): string {
 }
 
 function withStatus(item: string, status: NextStepStatus | undefined): string {
-  return status ? `${item} — ${nextStepStatusVisual[status.status].label}` : item;
+  if (!status) return item;
+  const closing = closingText(status);
+  return [item, nextStepStatusVisual[status.status].label, ...(closing ? [markdownInline(closing)] : [])].join(" — ");
 }
 
 export function sessionMarkdown(detail: SessionDetail): string {

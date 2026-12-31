@@ -92,8 +92,17 @@ describe("sessionMarkdown", () => {
     const markdown = sessionMarkdown({
       ...detail({ workSummary: { outcomes: ["Shipped"], scope: [], decisions: [], verification: [], nextSteps } }),
       nextStepStatuses: [
-        { status: "completed" },
-        { status: "not_needed" },
+        {
+          status: "completed",
+          closedBy: "later_session",
+          closedBySession: {
+            id: "s2",
+            title: "Fix *it*",
+            completedAt: "2030-01-02T00:00:00.000Z",
+            verification: "failed",
+          },
+        },
+        { status: "not_needed", closedBy: "user" },
         { status: "pending" },
         { status: "unknown" },
       ],
@@ -102,8 +111,11 @@ describe("sessionMarkdown", () => {
     expect(markdown).toContain(
       [
         `## ${t("session.nextUp")}`,
-        `- Done step — ${t("common.completedStatus")}`,
-        `- Dropped step — ${t("common.noLongerNeeded")}`,
+        `- Done step — ${t("common.completedStatus")} — ${t("outstanding.closingWithMark", {
+          sentence: t("outstanding.closedBySession", { title: "Fix \\*it\\*" }),
+          mark: t("outstanding.closerFailed"),
+        })}`,
+        `- Dropped step — ${t("common.noLongerNeeded")} — ${t("outstanding.closedByHandNotNeeded")}`,
         `- Open step — ${t("outstanding.notDone")}`,
         `- Old step — ${t("session.nextStepStatusUnknown")}`,
       ].join("\n"),
