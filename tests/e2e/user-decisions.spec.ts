@@ -278,9 +278,11 @@ test("the list is used from the keyboard and the focus is never lost @cross-brow
   const previous = reader(page).getByRole("button", { name: tt("followUp.previous") });
   const title = reader(page).getByRole("heading", { level: 2 });
   const first = await title.textContent();
+  await expect(reader(page)).toContainText(tt("attention.position", { index: 1, total: 3 }));
   await next.focus();
   await page.keyboard.press("Enter");
   await expect(title).not.toHaveText(first!);
+  await expect(reader(page)).toContainText(tt("attention.position", { index: 2, total: 3 }));
   await page.keyboard.press("Enter");
   await expect(next).toBeDisabled();
   await expect(previous).toBeFocused();
@@ -292,6 +294,30 @@ test("the list is used from the keyboard and the focus is never lost @cross-brow
   await subjectMenu(page).selectOption("items");
   await expect(page.getByTestId("outstanding-item")).toHaveCount(1);
   await expect(subjectMenu(page)).toBeFocused();
+  await page.getByRole("button", { name: tt("outstanding.selectItems") }).click();
+  await page.getByRole("checkbox", { name: tt("outstanding.selectOpenItem", { text: LEFT }) }).check();
+  await expect(page.getByRole("button", { name: tt("outstanding.markDone"), exact: true })).toBeVisible();
+});
+
+test("on a phone a decision and an open item are read in place of the list, and back leads to it @cross-browser", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const project = addProject("Pocket shop");
+  withStore((store) => save(store, project, { title: "訂單匯出", decisions: [left(DECISION)], nextSteps: [LEFT] }));
+  const items = `${server.url}/sessions/outstanding?itemProject=${project.id}`;
+  for (const [address, row, read] of [
+    [listOf(project), "user-decision", "user-decision-reader"],
+    [items, "outstanding-item", "outstanding-reader"],
+  ] as const) {
+    await page.goto(address);
+    await page.getByTestId(row).getByRole("button").first().click();
+    await expect(page.getByTestId(read)).toBeVisible();
+    await expect(page.getByTestId(row)).toBeHidden();
+    await page.getByRole("button", { name: tt("session.backToList") }).click();
+    await expect(page.getByTestId(read)).toHaveCount(0);
+    await expect(page.getByTestId(row)).toBeInViewport();
+  }
 });
 
 test("another tab closes the open item and this one shows it when it is looked at again @cross-browser", async ({
