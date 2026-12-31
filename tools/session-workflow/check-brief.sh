@@ -32,12 +32,15 @@ else
   fi
 fi
 # v4（12-19 使用者：顧問要讀完參考資料）：顧問任務書（檔名 prompt-adv-*）要有「## 必讀清單」，並要求報告有「## 參考資料對照」。
-case "$(basename "$f")" in prompt-adv-*)
+# v32（12-31 使用者：「不是要經過規則要求嗎 而且也要四問阿 怎麼會沒抓到同類問題」）：以前只看檔名，雲端任務書不叫 prompt-impl-* 就整批繞過。
+# 種類改看內容：輪次行寫「產品改動：有」的都是實作任務書，不論檔名。
+kind=$(basename "$f"); case "$kind" in prompt-impl-*|prompt-adv-*|prompt-advisor-*|prompt-research-*|prompt-rt-*) : ;; *) head -5 "$f" | grep -qE '^輪次：.*產品改動：有' && kind="prompt-impl-${kind#prompt-}" ;; esac
+case "$kind" in prompt-adv-*)
   grep -qF "## 必讀清單" "$f" || { echo "缺：顧問任務書要有「## 必讀清單」"; fail=1; }
   grep -qF "## 參考資料對照" "$f" || { echo "缺：要求顧問報告有「## 參考資料對照」"; fail=1; } ;;
 esac
 # v5：紅隊之後的實作輪，研究與顧問要在該紅隊報告之後才產生（mtime 比較）；「不做前例研究」不能抵。
-case "$(basename "$f")" in prompt-impl-*)
+case "$kind" in prompt-impl-*)
   d=$(dirname "$0")
   rts=$(grep -oE "redesign/rt-[A-Za-z0-9._-]+\.md" "$f" | sort -u)
   if [ -n "$rts" ] && [ -n "${n:-}" ] && [ "$n" -ge 2 ]; then
@@ -53,10 +56,10 @@ case "$(basename "$f")" in prompt-impl-*)
   fi ;;
 esac
 # v6：顧問與研究不得搶 CPU，除非明寫理由（主 session 要確認當時沒有在量效能的實作者）。
-case "$(basename "$f")" in prompt-adv-*|prompt-research-*)
+case "$kind" in prompt-adv-*|prompt-research-*)
   grep -qE "資源：(不安裝依賴、不跑建置與測試|可跑測試：.{4,})" "$f" || { echo "缺：「資源：不安裝依賴、不跑建置與測試」或「資源：可跑測試：<理由>」"; fail=1; } ;;
 esac
-case "$(basename "$f")" in prompt-adv-*|prompt-research-*)
+case "$kind" in prompt-adv-*|prompt-research-*)
   grep -qF "主張分級" "$f" && grep -qF "反例嘗試" "$f" || { echo "缺：任務書要要求報告有「## 主張分級」（實測／讀碼／前例／推論；第三方工具行為要附 ≤5 秒最小實驗）與「## 反例嘗試」"; fail=1; } ;;
 esac
 
@@ -88,7 +91,7 @@ prior_ok() { local r; for r in $(grep -oE "redesign/research-[A-Za-z0-9._-]+\.md
   [[ "$r" =~ (inventory|exits|writes) ]] && continue; [ -f "$d0/$r" ] && return 0; done; return 1; }
 inv_ok() { local r; r=$(grep -oE "redesign/research-[A-Za-z0-9._-]*(inventory|exits|writes)[A-Za-z0-9._-]*\.md" "$f" | head -1); [ -n "$r" ] && [ -f "$d0/$r" ]; }
 allx() { grep -vF '四問' "$f" | grep -qE '(所有|全部|每一個|每個)(出口|寫入路徑|寫入|讀取|讀者|呼叫點|入口)|不變式'; }
-case "$(basename "$f")" in
+case "$kind" in
   prompt-research-*inventory*|prompt-research-*exits*|prompt-research-*writes*)
     wi_ok || { echo "擋（連貫 1）：盤點任務書要引用 WI 查詢輸出 S/wi-q/*.out（先用 wi-send.sh 跑 work_get_context）"; fail=1; }
     prior_ok || { echo "擋（連貫 2）：盤點任務書要引用一份存在的前例研究 redesign/research-*.md"; fail=1; } ;;
@@ -106,8 +109,17 @@ case "$(basename "$f")" in
       inv_ok || { echo "擋（連貫 3）：守全部的任務書要先派盤點研究（redesign/research-*-inventory|exits|writes.md）並引用"; fail=1; }
     fi ;;
 esac
+# v33（12-31，同上）：範圍寫小了，實作的人只會在範圍裡找同類，照樣過關。所以劃在外面的要逐項寫出來：「範圍外：<哪一類>＝<理由>；…」。
+# 單點也要引用盤點。沒有東西在範圍外時寫「範圍外：無（怎麼查的，≥10 字）」。
+case "$kind" in prompt-impl-*)
+  out=$(grep -oE '^範圍外：.+' "$f" | head -1)
+  if [ -z "$out" ]; then echo "擋（同類範圍）：缺「範圍外：<哪一類>＝<理由>；…」；先找同樣的錯還會出現在哪些資料表、入口、畫面，不處理的逐項寫理由"; fail=1
+  elif [[ "$out" == 範圍外：無* ]]; then echo "$out" | grep -qE '^範圍外：無（.{10,}）' || { echo "擋（同類範圍）：「範圍外：無」要寫怎麼查的（≥10 字）"; fail=1; }
+  elif ! python3 -c 'import sys;b=sys.argv[1][4:].strip("；。").split("；");sys.exit(any("＝" not in x or len(x.split("＝",1)[1].strip())<4 for x in b))' "$out"; then echo "擋（同類範圍）：範圍外每一項都要寫成「哪一類＝理由（≥4 字）」"; fail=1; fi
+  inv_ok || { echo "擋（同類範圍）：要引用盤點 redesign/research-*-inventory|exits|writes.md（單點也要）"; fail=1; } ;;
+esac
 # v12b：盤點研究的任務書（prompt-research-*，寫到「盤點」）要要求報告附 ```inv 查詢區塊與「基準：<SHA>」，讓 inv-refresh.sh 可重算。
-case "$(basename "$f")" in prompt-research-*) if grep -qF "盤點" "$f" && ! grep -qF '```inv' "$f"; then
+case "$kind" in prompt-research-*) if grep -qF "盤點" "$f" && ! grep -qF '```inv' "$f"; then
   echo "缺（盤點刷新）：盤點研究要要求報告附「基準：<40 位 SHA>」與 \`\`\`inv 區塊（每列：ID<TAB>預期筆數<TAB>查詢指令），格式見 S/inv-refresh.sh 開頭"; fail=1; fi;; esac
 # v12（12-21）：盤點是查詢，不是快照。引用的研究檔若含 ```inv 區塊（基準 SHA＋查詢列），就要有 inv-refresh.sh 的輸出
 # <檔名>.refresh.out：它記的 head 必須等於該 worktree 現在的 HEAD（派工前剛刷新），且每個 CHANGED 列的 ID 都要在任務書裡出現（寫明處置）。
@@ -129,11 +141,11 @@ done
 # （附查詢指令，例如 git grep -nE "SELECT [a-z]+\.\*|SELECT \*" HEAD -- packages/storage/src）與處置：
 # 改成列出欄位，或說明為何該讀者需要新欄位。
 # v28（12-26，使用者：「要確保agent真的理解 而不是你認為她能理解」）：會改到 Agent 看得到的回應的實作任務書，要附理解測試的結果或把它列為驗收，或寫明回應形狀不變。
-case "$(basename "$f")" in prompt-impl-*) if grep -qE 'apps/mcp|work_(list|get|search|recall|finalize|describe)' "$f"; then
+case "$kind" in prompt-impl-*) if grep -qE 'apps/mcp|work_(list|get|search|recall|finalize|describe)' "$f"; then
   grep -qE 'agent-comprehension\.md|Agent 看得到的回應：不變（.{4,}）' "$f" || { echo "擋：這份會碰到給 Agent 的回應；附 redesign/agent-comprehension.md 的理解測試，或寫「Agent 看得到的回應：不變（理由）」"; fail=1; }; fi ;; esac
 # v27（12-26，使用者：「派出的平行也要讓他們做好程式碼品質 不是只有寫好數學式 演算法 功能能用就叫做好」）
-case "$(basename "$f")" in prompt-impl-*) grep -q '整潔關卡' "$f" && grep -q '## 程式碼品質' "$f" || { echo "擋：實作任務書要附 redesign/quality-block.md 全文（## 程式碼品質、整潔關卡）"; fail=1; } ;; esac
-case "$(basename "$f")" in prompt-impl-*|prompt-advisor-*|prompt-adv-*)
+case "$kind" in prompt-impl-*) grep -q '整潔關卡' "$f" && grep -q '## 程式碼品質' "$f" || { echo "擋：實作任務書要附 redesign/quality-block.md 全文（## 程式碼品質、整潔關卡）"; fail=1; } ;; esac
+case "$kind" in prompt-impl-*|prompt-advisor-*|prompt-adv-*)
   if grep -qE 'ADD COLUMN|ALTER TABLE|migration ?[0-9]+|新增欄位|新欄位|加欄位' "$f"; then
     grep -qE '欄位讀者：' "$f" || { echo "缺（欄位讀者）：任務書提到新增欄位或 migration，要有一行「欄位讀者：<表> …」，列出該表的 SELECT *／<別名>.* 讀者（附 git grep 指令）與處置；A3 r3 的 origin 欄就是被 SELECT e.* 讀進才讓 Scale 紅"; fail=1; }
   fi;;
@@ -150,7 +162,7 @@ fi
 # v16（12-22，使用者：「儘量在設計階段就先掃除這些障礙 不然實作時來回很容易歪掉而且測試會消耗非常多時間」）
 # 守「全部」且有產品改動的實作任務書，第一輪開工前設計要先過紅隊：引用 redesign/rt-*-design*.md，報告有一行
 # 「設計結論：H <n> M <n>」。H>0 要改設計後再審一次；只剩 M 時，要引用比該報告新的 redesign/advice-*.md（處置過才開工），不必再審，避免無限輪。
-case "$(basename "$f")" in prompt-impl-*)
+case "$kind" in prompt-impl-*)
   if [ "${n:-0}" = 1 ] && [ "${p:-}" = "有" ] && grep -qE '不變式範圍：全部' "$f"; then
     v=0; vf=
     for r in $(grep -oE "redesign/rt-[A-Za-z0-9._-]*-design[A-Za-z0-9._-]*\.md" "$f" | sort -u); do
@@ -171,7 +183,7 @@ esac
 #   (1) 一份 redesign/*.md，含「## 入口對照表」，每個入口一列：判斷用什麼、存下什麼（至少兩列）；
 #   (2) 一份窮舉輸出 redesign/**/*.model.out，含「窮舉結果：反例 0｜狀態 <n>」（n ≥ 1000）與「錯版：紅 <k>」（k ≥ 1，證明判準有作用），
 #       而且不比同名 .mjs 舊（改了模型就要重跑）。
-case "$(basename "$f")" in prompt-impl-*) if [ "${p:-}" = "有" ]; then
+case "$kind" in prompt-impl-*) if [ "${p:-}" = "有" ]; then
   if grep -qE '共用狀態：無（.{6,}）' "$f"; then
     grep -vF '共用狀態：' "$f" | grep -qE '已審閱|看過的|游標推進|推進(進度|位置|修訂)|水位' && { echo "擋（共用狀態）：任務書提到進度或游標的推進，卻聲明「共用狀態：無」"; fail=1; }
   elif grep -qE '共用狀態：有（.{4,}）' "$f"; then
@@ -186,7 +198,7 @@ case "$(basename "$f")" in prompt-impl-*) if [ "${p:-}" = "有" ]; then
   else echo "缺（共用狀態）：「共用狀態：有（哪一個存下的狀態、哪些入口）」或「共用狀態：無（理由）」"; fail=1; fi
 fi;; esac
 # v18（12-25 使用者：「作廢前預覽那個雲端平行怎麼沒做好四問啊」）：實作任務書的 ```sql 要在現在的 schema 上 prepare 得過，提到的檔案要在基準裡
-case "$(basename "$f")" in prompt-impl-*) S0=$(cd "$(dirname "$0")" && pwd); b=$(grep -oE '^基準：[0-9a-f]{40}' "$f" | head -1 | grep -oE '[0-9a-f]{40}')
+case "$kind" in prompt-impl-*) S0=$(cd "$(dirname "$0")" && pwd); b=$(grep -oE '^基準：[0-9a-f]{40}' "$f" | head -1 | grep -oE '[0-9a-f]{40}')
   grep -q '^```sql' "$f" && { "$S0/nodes/node-v26.15.1-linux-x64/bin/node" --no-warnings "$S0/check-brief-sql.mjs" "$f" || fail=1; }
   # v19（12-25）：標題列出的功能 issue（#659 以外）要在任務書逐條帶入原文的驗收清單
   for i in $(head -1 "$f" | grep -oE '#[0-9]+' | tr -d '#' | sort -u); do [ "$i" = 659 ] && continue
@@ -197,18 +209,19 @@ case "$(basename "$f")" in prompt-impl-*) S0=$(cd "$(dirname "$0")" && pwd); b=$
     for p in $(grep -oE '`(packages|apps)/[A-Za-z0-9_./-]+\.(ts|mjs|vue|json)`' "$f" | tr -d '`' | sort -u); do
       git -C "$S0/w-ci" cat-file -e "$b:$p" 2>/dev/null || { echo "擋（檔案不在基準）：$p"; fail=1; }; done; fi ;; esac
 # v24（12-29）：page-requests 撞到 12-26 同名的舊分支，新會話推不上去。第 1 輪的任務書，分支名在遠端必須還沒有。
-case "$(basename "$f")" in prompt-impl-*) if grep -qE '^輪次：.*第 1 輪' "$f"; then
+case "$kind" in prompt-impl-*) if grep -qE '^輪次：.*第 1 輪' "$f"; then
   nb=$(grep -oE '分支：claude/[A-Za-z0-9._-]+' "$f" | head -1 | sed 's/分支：//')
-  if [ -n "$nb" ] && [ -n "$(git -C "$(dirname "$0")/full-clone" ls-remote origin "refs/heads/$nb" 2>/dev/null)" ]; then echo "擋（分支撞名）：$nb 在遠端已經有了，第 1 輪要換一個名字"; fail=1; fi; fi;; esac
+  # v33：登記在 cloud-branches.tsv 的分支，是同一個會話在補充自己的任務書，不算撞名。
+  if [ -n "$nb" ] && ! awk -F'\t' -v b="$nb" '$2==b{x=1} END{exit !x}' "$d0/cloud-branches.tsv" 2>/dev/null && [ -n "$(git -C "$(dirname "$0")/full-clone" ls-remote origin "refs/heads/$nb" 2>/dev/null)" ]; then echo "擋（分支撞名）：$nb 在遠端已經有了，第 1 輪要換一個名字"; fail=1; fi; fi;; esac
 # v20（12-25 使用者：「UI也做錯太多次了吧」）：改頁面的介面任務書要以使用者核准的畫面為準，不能只寫換版面；並要求去處對照表與並排截圖
-case "$(basename "$f")" in prompt-impl-ui-*) if ! grep -q '^畫面改動：無（' "$f"; then
+case "$kind" in prompt-impl-ui-*) if ! grep -q '^畫面改動：無（' "$f"; then
   grep -qE '以(定案|核准)畫面為準' "$f" && grep -qE '內容順序' "$f" && grep -qE '標題' "$f" || { echo "擋（介面）：要寫「版面、內容順序、標題與文字都以定案畫面為準」（真的不動畫面才寫「畫面改動：無（理由）」）"; fail=1; }
   grep -qE 'workbench\.html|preview\.html' "$f" || { echo "擋（介面）：要寫出定案畫面的檔案"; fail=1; }
   grep -qE '對照表|列一張表' "$f" || { echo "擋（介面）：要求開工先列「現有欄位、按鈕、提示各到新畫面哪裡」的表"; fail=1; }
   grep -qE '並排截圖' "$f" || { echo "擋（介面）：要求交回和定案畫面的並排截圖，並逐條列差異"; fail=1; }
 fi ;; esac
 # v21（12-26 使用者：「擴大先看五行」）：一般實作任務交回五行＋報告檔；介面與資料安全的任務讀全文，要寫明是哪一種
-case "$(basename "$f")" in prompt-impl-ui-*) : ;; prompt-impl-*) grep -qE '^## 交回方式（(五行|全文：(資料安全|介面))' "$f" || { echo "擋（交回方式）：附上 five-lines.md，或寫「## 交回方式（全文：資料安全）」"; fail=1; } ;; esac
+case "$kind" in prompt-impl-ui-*) : ;; prompt-impl-*) grep -qE '^## 交回方式（(五行|全文：(資料安全|介面))' "$f" || { echo "擋（交回方式）：附上 five-lines.md，或寫「## 交回方式（全文：資料安全）」"; fail=1; } ;; esac
 # v22（12-26 使用者：「以第一性原理出發思考 不要疊床架屋 能用數學式就用數學式 再來才是演算法 然後才是一般程式碼」「審查四問」）：
 # 雲端會話讀不到 S/，只寫「照 brief-principles.md」等於沒給。原則的優先順序與四問都要寫在任務書本文裡。
 for k in "第一性原理" "疊床架屋" "數學式.*演算法.*一般程式碼" "從根因處理" "同類的地方" "資料不變式" "為了過關"; do
@@ -219,8 +232,8 @@ S0=${S0:-$(cd "$(dirname "$0")" && pwd)}; UI=3a9ea585ed088b613574f871d44f6ce516b
 if grep -qE '截圖|螢幕畫面' "$f" && ! grep -qE '^畫面基準：不適用（.+）' "$f"; then
   git -C "$S0/w-ui" merge-base --is-ancestor $UI "${ub:-0}" 2>/dev/null || { echo "擋（畫面基準）：任務會產生畫面，基準要包含新版介面 ${UI:0:9}，或另寫「畫面基準：<SHA>」"; fail=1; }; fi
 # v29（12-27，第二階段預跑：storage 全套在 Node 24 有 4 個紅，開發時只跑 Node 26 沒人看到，CI 的 storage 腿會擋合併）
-if [[ "$(basename "$f")" == prompt-impl-* ]] && grep -qE 'storage.{0,40}全套' "$f"; then
+if [[ "$kind" == prompt-impl-* ]] && grep -qE 'storage.{0,40}全套' "$f"; then
   grep -qF '24.24.0' "$f" && grep -qF '26.15.1' "$f" || { echo "擋（Node 版本）：storage 全套要在 24.24.0 與 26.15.1 各跑一次（24 沒有 VM 步數，只略過步數斷言）"; fail=1; }; fi
 # v30（12-28 使用者：後端系統的四問，補上規則）：有產品改動、而且會碰後端的實作任務書，要先寫不變式並附後端四問全文；純介面的不用。
-case "$(basename "$f")" in prompt-impl-ui-*) : ;; prompt-impl-*) if [ "${p_item:-}" = "有" ]; then bash "$d0/check-backend.sh" brief "$f" || fail=1; fi ;; esac
+case "$kind" in prompt-impl-ui-*) : ;; prompt-impl-*) if [ "${p_item:-}" = "有" ]; then bash "$d0/check-backend.sh" brief "$f" || fail=1; fi ;; esac
 [ $fail = 0 ] && echo "通過：$f"; exit $fail
