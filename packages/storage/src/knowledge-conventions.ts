@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import { KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
+import { conventionAnswer, KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
 import type {
   KnowledgeConventionActor,
+  KnowledgeConventionAnswer,
   KnowledgeConventionRefusal,
   KnowledgeConventionWithdrawalReason,
   KnowledgeRecord,
@@ -10,20 +11,32 @@ import type {
 import { nowIso } from "@work-intelligence/shared";
 import type { WithdrawnMark } from "./agent-verdicts.js";
 import { throughIndex } from "./database-schema.js";
-import { IN_DOUBT_SQL, markedInDoubtIds } from "./knowledge-feedback.js";
+import { conventionsInDoubt, IN_DOUBT_SQL } from "./knowledge-feedback.js";
 import { insertKnowledgeAuditRow, knowledgeRowById } from "./knowledge-rows.js";
 import { CONFIRMED_CONVENTION_SQL } from "./query/knowledge-index-sql.js";
 import { toKnowledge } from "./session-record-codecs.js";
 
+/** Which answer a later one takes the place of: a person's stands over a doubt, and both over a consequence. */
+const ANSWER_WEIGHT: Record<KnowledgeConventionAnswer, number> = { consequence: 0, doubt: 1, person: 2 };
+
+/**
+ * Takes a record's mark away. A record that lost its mark earlier has the answer noted where it says more than the one
+ * that stands, so nothing brings the mark back past it; one that never was a convention has nothing to answer. Whether
+ * the record changed: only `conventionConfirmedAt` before it tells that a mark went.
+ */
 export function withdrawConvention(
   record: KnowledgeRecord,
   reason: KnowledgeConventionWithdrawalReason,
   by: KnowledgeConventionActor,
   at: string,
 ): boolean {
-  if (!record.conventionConfirmedAt) return false;
+  const { conventionConfirmedAt, conventionWithdrawal: earlier } = record;
+  const withdrawal = { at, by, reason };
+  const saysMore = () =>
+    earlier !== undefined && ANSWER_WEIGHT[conventionAnswer(withdrawal)] > ANSWER_WEIGHT[conventionAnswer(earlier)];
+  if (!conventionConfirmedAt && !saysMore()) return false;
   delete record.conventionConfirmedAt;
-  record.conventionWithdrawal = { at, by, reason };
+  record.conventionWithdrawal = withdrawal;
   return true;
 }
 
@@ -41,19 +54,20 @@ export const conventionEffects = (
 });
 
 /**
- * A record with a convention mark is not in doubt: every write that can add or bring back a contradiction, or take away
- * what settled one, calls this. A mark is no content of the record (`mark` in `PROJECT_DATA_FIELDS`), so no version moves.
+ * A record with a convention mark is not in doubt, and one that lost its mark keeps the doubt noted: every write that
+ * can add or bring back a contradiction, or take away what settled one, calls this. A mark is no content of the record (`mark` in `PROJECT_DATA_FIELDS`), so no version moves.
  * Returns those it took the mark from.
  */
 export function withdrawConventionsInDoubt(db: DatabaseSync, knowledgeIds: readonly string[], at: string): string[] {
-  const inDoubt = markedInDoubtIds(db, knowledgeIds);
-  for (const id of inDoubt) {
+  const taken: string[] = [];
+  for (const id of conventionsInDoubt(db, knowledgeIds)) {
     const before = toKnowledge(knowledgeRowById(db, id)!);
     const after = { ...before };
-    withdrawConvention(after, "needs_review", "system", at);
+    if (!withdrawConvention(after, "needs_review", "system", at)) continue;
     storeConventionChange(db, before, after, at);
+    if (before.conventionConfirmedAt) taken.push(id);
   }
-  return inDoubt;
+  return taken;
 }
 
 /** Stores a change of the mark alone, with its audit row. */

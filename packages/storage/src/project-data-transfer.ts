@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  conventionAnswer,
   isMissingProjectRoot,
   isSafeRepositoryUrl,
   countedVersion,
@@ -21,6 +22,7 @@ import {
   type ImportDifferencesPage,
   type ImportDifferencesQuery,
   type ImportSide,
+  type KnowledgeConventionAnswer,
   type KnowledgeConventionWithdrawal,
   type KnowledgeConventionWithdrawalReason,
   type ProjectDataCarriedTable,
@@ -151,9 +153,9 @@ import { importForks } from "./knowledge-forks.js";
 import {
   convertFileReports,
   dropDeletedSeen,
+  conventionsInDoubt,
   IN_DOUBT_SQL,
   joinReports,
-  markedInDoubtIds,
   reportedKnowledgeIds,
   sameReportRow,
   standsInDoubt,
@@ -1989,6 +1991,14 @@ const hasVersion = (row: ProjectDataRow): row is ProjectDataRow & { vv: string }
 const withdrawnFor = (row: ProjectDataRow, reason: KnowledgeConventionWithdrawalReason): boolean =>
   parseStoredObject<KnowledgeConventionWithdrawal>(String(row.convention_withdrawal_json ?? ""))?.reason === reason;
 
+/** `conventionAnswer` of a row; none for one that never lost a mark. */
+const withdrawalAnswer = ({
+  convention_withdrawal_json: json,
+}: ProjectDataRow): KnowledgeConventionAnswer | undefined =>
+  (json ?? null) === null
+    ? undefined
+    : conventionAnswer(parseStoredObject<KnowledgeConventionWithdrawal>(String(json)) ?? {});
+
 /** Whether nobody answered here for the mark of a rule: it never had one, or only the limit took it. */
 const opensToMark = (row: ProjectDataRow): boolean =>
   !hasMark(row) && ((row.convention_withdrawal_json ?? null) === null || withdrawnFor(row, "import_cap"));
@@ -3039,8 +3049,9 @@ function planChosen(db: DatabaseSync, validated: ValidatedProjectDataImport): Tr
 }
 
 /**
- * The records with a convention mark that the planned rows leave in doubt, by the rule over the reports and Sessions as
- * they will be: the records written, those a written report names and those a written Session reported.
+ * The records with a convention mark, or that lost one with nobody's answer, that the planned rows leave in doubt, by
+ * the rule over the reports and Sessions as they will be: the records written, those a written report names and those a
+ * written Session reported.
  */
 function plannedDoubts(
   db: DatabaseSync,
@@ -3056,8 +3067,11 @@ function plannedDoubts(
     ]),
   ].sort();
   const stored = new Map(rowsByIds(db, "knowledge", "id", affected).map((row) => [String(row.id), row]));
-  const marked = affected.filter((id) => hasMark(written.get(id) ?? stored.get(id)));
-  return inDoubtAfter(db, marked, feedback, sessions);
+  const losing = affected.filter((id) => {
+    const row = written.get(id) ?? stored.get(id);
+    return hasMark(row) || (row && withdrawalAnswer(row) === "consequence");
+  });
+  return inDoubtAfter(db, losing, feedback, sessions);
 }
 
 /** Those of `knowledgeIds` in doubt by the reports and Sessions here with the written ones over them. */
@@ -3179,7 +3193,7 @@ function planKnowledgeTail(
 
   const ids = [...new Set([...superseded, ...doubts])].sort();
   const stored = new Map(rowsByIds(db, "knowledge", "id", ids).map((row) => [String(row.id), row]));
-  const storedDoubts = new Set(markedInDoubtIds(db, ids));
+  const storedDoubts = new Set(conventionsInDoubt(db, ids));
   const supersededIds = new Set(superseded);
   const effects = ids.map((id) => {
     const current = stored.get(id);

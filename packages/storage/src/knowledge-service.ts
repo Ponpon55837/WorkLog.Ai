@@ -683,7 +683,10 @@ export class KnowledgeService {
       const conventionWithdrawn =
         after.review !== undefined && withdrawConvention(after, "needs_review", "system", completedAt);
       if (conventionWithdrawn) writeConventionMark(this.db, after);
-      if (conventionWithdrawn || (applied && said === "corrected" && lostToDoubt(after)))
+      if (
+        (conventionWithdrawn && before.conventionConfirmedAt) ||
+        (applied && said === "corrected" && lostToDoubt(after))
+      )
         (applied ? stillWithdrawn : withdrawn).push(id);
       this.insertKnowledgeAudit({
         id: auditId,
