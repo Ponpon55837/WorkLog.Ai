@@ -42,12 +42,12 @@ import { advancedAtSql } from "./version-rank.js";
 import { pairRewordedItems } from "./outstanding-item-matching.js";
 import {
   applyMembership,
-  closedByLeaving,
   listItems,
   membership,
   rankListed,
   type MemberRow,
   readAsStored,
+  turnedByList,
 } from "./outstanding-item-membership.js";
 import { itemTextFilter, type ItemTextFilter } from "./outstanding-item-text.js";
 import { relatedPendingAnswer, type RelatedPendingAnswer } from "./related-pending.js";
@@ -919,15 +919,27 @@ export class OutstandingItemService {
     );
   }
 
-  /** An Agent's compatibility-array edit must not close obligations awaiting human cleanup review. */
-  private underCleanupReview(sessionId: string, projectId: string): Set<string> {
-    const rows = this.db
+  /**
+   * The items of the Session that an Agent's list does not close by leaving them out: `inReview` await a person's
+   * cleanup review, and `byPerson` a person added, so the Agent may never have read them.
+   */
+  private keptOpen(sessionId: string, projectId: string): { inReview: Set<string>; byPerson: Set<string> } {
+    const idsOf = (rows: unknown[]) => new Set((rows as Array<{ id: string }>).map(({ id }) => id));
+    const inReview = this.db
       .prepare(
-        `SELECT ci.item_id FROM ${OPEN_CLEANUP_SNAPSHOTS}
+        `SELECT ci.item_id AS id FROM ${OPEN_CLEANUP_SNAPSHOTS}
                    WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = ? AND ci.source_session_id = ?`,
       )
-      .all(projectId, sessionId) as Array<{ item_id: string }>;
-    return new Set(rows.map((row) => row.item_id));
+      .all(projectId, sessionId);
+    const byPerson = this.db
+      .prepare(
+        `SELECT i.id FROM outstanding_items i
+         WHERE i.source_session_id = ? AND i.status = 'pending' AND EXISTS (
+           SELECT 1 FROM outstanding_item_events e
+           WHERE e.item_id = i.id AND e.from_status IS NULL AND e.source = 'web')`,
+      )
+      .all(sessionId);
+    return { inReview: idsOf(inReview), byPerson: idsOf(byPerson) };
   }
 
   /** Call inside the caller's transaction. */
@@ -952,10 +964,10 @@ export class OutstandingItemService {
                 created_at AS createdAt
          FROM outstanding_items WHERE source_session_id = ? ORDER BY position, id`,
     ).all(sessionId) as unknown as Array<MemberRow & { updatedAt: string; createdAt: string }>;
-    const heldIds =
+    const { inReview, byPerson } =
       source === "agent" && existing.some((row) => row.status === "pending")
-        ? this.underCleanupReview(sessionId, projectId)
-        : new Set<string>();
+        ? this.keptOpen(sessionId, projectId)
+        : { inReview: new Set<string>(), byPerson: new Set<string>() };
     const words = listItems(asSent);
     const stored = listItems(nextSteps);
     if (words.length !== stored.length) throw new Error("A masked list keeps its length.");
@@ -965,7 +977,7 @@ export class OutstandingItemService {
       // Only an open item still in the list can have been reworded.
       adopt: (open, unused) => {
         const candidates = unused.filter(
-          (row) => row.retiredAt === null && row.status === "pending" && !heldIds.has(row.id),
+          (row) => row.retiredAt === null && row.status === "pending" && !inReview.has(row.id),
         );
         const byId = new Map(candidates.map((row) => [row.id, row]));
         return pairRewordedItems(candidates, open).map((pair) => [pair.index, byId.get(pair.id)!]);
@@ -981,19 +993,19 @@ export class OutstandingItemService {
       // A row behind the list keeps the words it is stored with.
       const next = placement.retiredAt === null ? placement : { ...placement, text: row.text };
       place.set(row.id, next);
-      const [was, is] = [row.retiredAt === null, next.retiredAt === null];
-      const leaves = was && !is && row.status === "pending";
-      const closes = leaves && !heldIds.has(row.id);
-      held += Number(leaves && !closes);
-      if (!closes && !(!was && is && closedByLeaving(row))) continue;
-      const to = closes ? "not_needed" : "pending";
+      const to = turnedByList(row, next.retiredAt === null);
+      if (to === undefined) continue;
+      if (to === "not_needed" && (inReview.has(row.id) || byPerson.has(row.id))) {
+        held += 1;
+        continue;
+      }
       const at = moveItem(this.db, { id: row.id, projectId, from: row.status }, to, {
         source,
         actorSessionId,
         at: updatedAt,
       });
       // The row left at the version that closed it: that is how leaving is told from a choice (`closedByLeaving`).
-      if (closes) place.set(row.id, { ...next, retiredAt: at });
+      if (to === "not_needed") place.set(row.id, { ...next, retiredAt: at });
       turned.push({ id: row.id, to });
     }
     applyMembership(this.db, "outstanding_items", existing, place);

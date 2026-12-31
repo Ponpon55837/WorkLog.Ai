@@ -66,6 +66,7 @@ import {
   type Leaf,
   type Shape,
 } from "./receipt-shape.js";
+import { WRITE_NOTES, putNotes } from "./write-notes.js";
 
 // The receipts of the writes that take a list. Each is counts and, for what needs a look, code → positions: a position
 // is the 0-based index in the list the request sent, so nothing the request holds is sent back. Only an id the server
@@ -684,6 +685,7 @@ export const NOTICE_KEYS = {
   privateTagWarnings: "written",
   changedFileChangesFollowUp: "written",
   redactions: "written",
+  replaced: "written",
   // The sentences of timestampWarningCodes.
   timestampWarnings: "restated",
   // An update of a batch takes no appliedKnowledgeIds or contradictedKnowledgeIds.
@@ -710,6 +712,9 @@ const BACKFILL_SHAPES = {
     gitOmitted: oneUpdate([...GIT_OMITTED_CODES, UNKNOWN_CODE]),
     privateTagWarnings: eachUpdate(PRIVATE_TAG_COUNTS),
     changedFileChangesFollowUp: oneUpdate([FOLLOW_UP]),
+    // The one text field an update of a batch writes.
+    replaced: oneUpdate(["verification"]),
+    notes: WRITE_NOTES.notes,
     redactions: REDACTIONS,
     request: BACKFILL_REQUEST_AFTER,
     remaining: COUNT,
@@ -779,6 +784,7 @@ export function toBackfillApplyReceipt(
   const git: Position[] = [];
   const tags: Position[] = [];
   const followUps: Position[] = [];
+  const replaced: Position[] = [];
   sessionIds.forEach((sessionId, index) => {
     if (first.get(sessionId) !== index) return void failures.push(["duplicate_session", index]);
     const code = failed.get(sessionId);
@@ -793,6 +799,7 @@ export function toBackfillApplyReceipt(
       if (count(notice.privateTagWarnings?.[kind]) > 0) tags.push([kind, index]);
     }
     if (notice.changedFileChangesFollowUp) followUps.push([FOLLOW_UP, index]);
+    for (const { field } of notice.replaced ?? []) replaced.push([field, index]);
   });
   receipt.put("outcome", result.outcome);
   receipt.put("requested", count(result.requestedCount));
@@ -803,6 +810,8 @@ export function toBackfillApplyReceipt(
   receipt.put("gitOmitted", groupBy(shape.gitOmitted, git));
   receipt.put("privateTagWarnings", groupBy(shape.privateTagWarnings, tags));
   receipt.put("changedFileChangesFollowUp", groupBy(shape.changedFileChangesFollowUp, followUps));
+  receipt.put("replaced", groupBy(shape.replaced, replaced));
+  putNotes(receipt, { replaced: result.notices.flatMap((notice) => notice.replaced ?? []) });
   putRedactions(receipt, totalRedactions(result.notices));
   if (result.request) putRequestAfter(receipt, result.request);
   if (result.remainingItems) {

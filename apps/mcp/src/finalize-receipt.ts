@@ -49,6 +49,7 @@ import {
   type Shape,
   everyCode,
 } from "./receipt-shape.js";
+import { NOTE_ITEM, REPLACED_ITEM, notesOf, replacedItems } from "./write-notes.js";
 
 type FinalizeResult = ReturnType<AgentStore["finalizeSession"]>;
 type FinalizedResult = Extract<FinalizeResult, { outcome: "finalized" }>;
@@ -87,13 +88,13 @@ const NEXT_ACTIONS = {
     "check the diff, then work_update_session_metadata { sessionId, changedFiles } ([] only if none changed)",
   change_status_missing:
     'work_update_session_metadata { sessionId, changedFilesMode: "merge", changedFileChanges } from the diff',
-  summary_sections_missing: "work_update_session_work_summary { sessionId, mode: replace } with all five sections",
+  summary_sections_missing: "work_update_session_work_summary { sessionId, mode: replace }, all five sections",
   decisions_unsaid: "work_update_session_work_summary { sessionId, mode: patch, decisions with places, nextSteps }",
   verification_gaps_missing:
     "unverified scope named: resend verification whole with gaps via work_update_session_metadata",
   gaps_without_next_steps: "work_update_session_work_summary { sessionId, mode: patch, nextSteps }",
   knowledge_page_maintenance:
-    "work_get_knowledge_page_context with reviewOnly: true (slugs: pendingRequests.knowledgePages of work_get_context)",
+    "work_get_knowledge_page_context with reviewOnly: true (slugs: work_get_context pendingRequests.knowledgePages)",
 } as const;
 type NextCode = keyof typeof NEXT_ACTIONS;
 const NEXT_CODES = Object.keys(NEXT_ACTIONS) as NextCode[];
@@ -103,9 +104,9 @@ const WIDEST_NEXT = NEXT_CODES.filter((code) => code !== "gaps_without_next_step
 /** What each non-zero `counts` key says, for the same table; the detail is one read away. */
 const COUNT_MEANINGS = {
   redacted: "values masked",
-  notNeeded: "pending items closed as not_needed",
-  held: "items off your nextSteps left pending",
-  changeStatusMissing: "changed files without a status",
+  notNeeded: "items closed as not_needed",
+  held: "see notes",
+  changeStatusMissing: "files without status",
   serverObservedChanges: "statuses added from Git",
   baselineExcluded: "baseline paths left out",
   baselineReattributed: "baseline paths you edited again",
@@ -149,8 +150,8 @@ export const GIT_OMITTED_CODES = Object.keys(GIT_OMITTED.causes) as GitOmittedCo
 const KEY_QUESTION_ACTIONS = {
   which_record:
     "`candidates` used this key (madeHere: on this computer; deleted: more, gone). One is this work: finalize with its idempotencyKey; none: a new key",
-  record_not_here: "not on this computer: ask the user to import the other computer's file; new work: your own key",
-  record_deleted: "the user deleted it for good: do not record it again; other work: a new key",
+  record_not_here: "not on this computer: ask the user to import it; new work: your own key",
+  record_deleted: "the user deleted it for good: never record it again; other work: a new key",
 } as const satisfies Record<FinalizeKeyQuestion, string>;
 
 const ONE_LIST = "an id is in both lists of its kind: keep it in one";
@@ -200,8 +201,8 @@ const ITEM_ACTIONS = {
   not_found: "see work_list_outstanding_items",
   other_project: NOTHING_TO_DO,
   already_completed: NOTHING_TO_DO,
-  already_not_needed: "closed as not needed: if this work did it, tell the user",
-  reopened: "you closed it, the user opened it again: ask them before closing it",
+  already_not_needed: "if this work did it, tell the user",
+  reopened: "the user reopened it: ask first",
   source_voided: NOTHING_TO_DO,
   held_by_cleanup:
     "answer its request (requestId) via work_submit_outstanding_cleanup_proposals or ask the user to cancel it",
@@ -257,6 +258,8 @@ const NAMED_BY_PLACE: ReadonlySet<string> = new Set([
 
 /** The key every list may hold beside its items. */
 const LIST = { omitted: COUNT } as const satisfies Shape;
+/** A list of at most 9 items: one for each text field, one for each note. */
+const SHORT_LIST = { omitted: { width: 1 } } as const satisfies Shape;
 /** A list whose search may have stopped before the end says that too. */
 const SEARCHED_LIST = { ...LIST, partial: TRUE } as const satisfies Shape;
 
@@ -306,6 +309,8 @@ const FINALIZED = {
   counts: Object.fromEntries(COUNT_KEYS.map((key) => [key, COUNT])) as Record<CountKey, Leaf>,
   server: SERVER,
   // Lists: the skeleton of each is part of the fixed bound, the items are not.
+  replaced: SHORT_LIST,
+  notes: SHORT_LIST,
   unresolved: LIST,
   timestampWarnings: LIST,
   nextStepsFlags: LIST,
@@ -368,6 +373,8 @@ const ITEMS = {
     madeHere: TRUE,
     checkout: oneOf(...CHECKOUT_KINDS),
   },
+  replaced: REPLACED_ITEM,
+  notes: NOTE_ITEM,
   unresolved: {
     id: ID,
     index: COUNT,
@@ -677,6 +684,9 @@ function finalizedReceipt(
   const unreported = ids(result.unreportedKnowledge?.items);
   const fixed = JSON.stringify(receipt.value).length;
   fill(receipt.value, FINALIZE_RECEIPT_BUDGET - STRUCTURED_EXTRA - fixed, [
+    // The sentences first: a field left out is found in the history they name.
+    { key: "notes", candidates: notesOf({ ...result, held: result.heldItems }) },
+    { key: "replaced", candidates: replacedItems(result) },
     { key: "unresolved", ...unresolvedEntries(input, result) },
     { key: "timestampWarnings", candidates: (result.timestampWarningCodes ?? []).map((code) => ({ code })) },
     {

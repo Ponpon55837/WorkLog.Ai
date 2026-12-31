@@ -1146,14 +1146,14 @@ export interface UpdateSessionTitleInput {
 }
 
 export type UpdateSessionTitleResult =
-  | {
+  | (SessionSideEffects & {
       outcome: "title_updated";
       duplicate: boolean;
       session: WorkSessionRecord;
       previousTitle: string;
       redactions?: RedactionSummary;
       privateTagWarnings?: PrivateTagWarnings;
-    }
+    })
   | { outcome: "not_found"; sessionId: string }
   | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });
 
@@ -2864,7 +2864,20 @@ export interface DecisionQuestions {
   placesAllChanged?: number[];
 }
 
-export interface FinalizedSessionResult extends DecisionQuestions {
+/** A text field of a Session that an Agent's write replaced and someone else wrote. */
+export interface ReplacedText {
+  /** `title`, `summary`, `workSummary.<section>` or `verification`. */
+  field: string;
+  /** Absent for the user. */
+  author?: "unknown";
+}
+
+/** What a write of an Agent did to a Session beside what it was asked, as far as it depends on what the Session held. */
+export interface SessionSideEffects {
+  replaced?: readonly ReplacedText[];
+}
+
+export interface FinalizedSessionResult extends DecisionQuestions, SessionSideEffects {
   outcome: "finalized";
   duplicate: boolean;
   session: WorkSessionRecord;
@@ -3422,7 +3435,7 @@ export const KNOWLEDGE_FEEDBACK_WARNING_CODES = [
 ] as const;
 export type KnowledgeFeedbackWarningCode = (typeof KNOWLEDGE_FEEDBACK_WARNING_CODES)[number];
 
-export interface UpdatedSessionMetadataResult {
+export interface UpdatedSessionMetadataResult extends SessionSideEffects {
   outcome: "updated";
   session: WorkSessionRecord;
   redactions?: RedactionSummary;
@@ -3545,7 +3558,7 @@ export interface UpdateSessionSummaryInput {
   privateSelection?: PrivateSelection;
 }
 
-export interface UpdatedSessionSummaryResult {
+export interface UpdatedSessionSummaryResult extends SessionSideEffects {
   outcome: "summary_updated";
   duplicate: boolean;
   session: WorkSessionRecord;
@@ -3625,7 +3638,7 @@ export interface OutstandingItemSyncSummary {
   held?: number;
 }
 
-export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions {
+export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions, SessionSideEffects {
   outcome: "work_summary_updated";
   duplicate: boolean;
   session: WorkSessionRecord;

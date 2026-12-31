@@ -54,6 +54,7 @@ import {
   type Shape,
   everyCode,
 } from "./receipt-shape.js";
+import { WRITE_NOTES, putReplaced } from "./write-notes.js";
 
 type MetadataResult = ReturnType<AgentStore["updateSessionMetadata"]>;
 type SummaryResult = ReturnType<AgentStore["updateSessionSummary"]>;
@@ -90,14 +91,20 @@ const UPDATED = {
   hint: oneOf(IN_PROGRESS_HINT),
   redactions: REDACTIONS,
   privateTagWarnings: PRIVATE_TAGS,
+  ...WRITE_NOTES,
   server: SERVER,
 } as const satisfies Shape;
 
 function putUpdated(
   receipt: Pick<Receipt<typeof UPDATED>, "put">,
-  result: Pick<Extract<MetadataResult, { outcome: "updated" }>, "session" | "redactions" | "privateTagWarnings">,
+  result: Pick<
+    Extract<MetadataResult, { outcome: "updated" }>,
+    "session" | "redactions" | "privateTagWarnings" | "replaced"
+  >,
+  held?: number,
 ): void {
   putSession(receipt, result.session);
+  putReplaced(receipt, { ...result, held });
   if (result.session.verification?.status === "in_progress") receipt.put("hint", IN_PROGRESS_HINT);
   putRedactions(receipt, result.redactions);
   putPrivateTags(receipt, result.privateTagWarnings);
@@ -375,7 +382,7 @@ export function toSessionWorkSummaryReceipt(
     receipt.put(`${key}.question`, DECISION_QUESTIONS[key]);
     receipt.put(`${key}.items`, askedDecisions(result, key));
   }
-  putUpdated(receipt, result);
+  putUpdated(receipt, result, result.outstandingItems?.held);
   putServer(receipt, around.server);
   return receipt.value;
 }

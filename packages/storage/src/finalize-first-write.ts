@@ -290,6 +290,7 @@ const ANSWER: {
   // Kept.
   redactions: (_request, { redactions }) => redactions ?? { total: 0, byKind: {} },
   privateTagWarnings: (_request, { warnings }) => warnings,
+  replaced: (_request, { replaced }) => replaced,
   gitOmitted: (_request, { first }, record) => (record.commitSha === undefined ? first?.gitOmitted : undefined),
   changedFileChangesSource: (_request, { first }) =>
     first?.observedChanges === undefined ? undefined : { serverObservedGit: first.observedChanges },

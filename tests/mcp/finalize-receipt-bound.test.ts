@@ -179,6 +179,10 @@ function everything(overrides: Record<string, unknown> = {}): Result {
       message: WIDE,
     },
     verificationGapsHint: WIDE,
+    replaced: Array.from({ length: 8 }, (_, index) => ({
+      field: "workSummary.verification",
+      ...(index % 2 ? { author: "unknown" } : {}),
+    })),
     decisionsUnsaid: [18],
     originUnsaid: Array.from({ length: 10 }, (_, index) => index),
     placesAllChanged: Array.from({ length: 8 }, (_, index) => 10 + index),
@@ -200,7 +204,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect({ fixed, structuredExtra, questions, item }).toMatchInlineSnapshot(`
       {
         "fixed": {
-          "finalized": 1666,
+          "finalized": 1713,
           "idempotency_conflict": 449,
           "private_selection_rejected": 365,
           "rejected": 261,
@@ -211,9 +215,11 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
           "continued": 208,
           "knowledgeToReview": 73,
           "nextStepsFlags": 50,
+          "notes": 228,
           "originUnsaid": 92,
           "placesAllChanged": 92,
           "related": 208,
+          "replaced": 55,
           "timestampWarnings": 34,
           "unreportedKnowledge": 73,
           "unresolved": 301,
@@ -258,6 +264,8 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       const { items = [], omitted = 0 } = list as { items?: unknown[]; omitted?: number };
       return items.length + omitted;
     };
+    expect(total(text.replaced)).toBe(8);
+    expect(total(text.notes)).toBe(1);
     expect(total(text.unresolved)).toBe(881);
     expect(total(text.continued)).toBe(17);
     expect(total(text.related)).toBe(12);
@@ -287,9 +295,19 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       timestampWarnings: undefined,
       timestampWarningCodes: undefined,
     });
+    const read = { changedFiles: ["a.ts", "b.ts"] };
+    // What the write replaced is told before anything else: the sentences, then the fields.
+    const told = holds("finalized, every text replaced", toFinalizeReceipt(read, { ...plain, heldItems: 1 }, {}));
+    const { items: named, omitted = 0 } = told.text.replaced as { items: unknown[]; omitted?: number };
+    expect(named).toEqual(plain.replaced!.slice(0, named.length));
+    expect(named.length + omitted).toBe(8);
+    expect((told.text.notes as { items: Array<{ code: string }> }).items.map(({ code }) => code)).toEqual([
+      "text_replaced",
+      "held",
+    ]);
     const { text, measured } = holds(
       "finalized, ordinary record, every list full",
-      toFinalizeReceipt({ changedFiles: ["a.ts", "b.ts"] }, plain, {}),
+      toFinalizeReceipt(read, { ...plain, replaced: undefined }, {}),
     );
     const unresolved = text.unresolved as { items: Array<{ id: string }>; omitted: number };
     // 681 of the 881 ids left out are too wide to show; the others are shown in the store's order until room ends.
@@ -506,6 +524,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
         { resolvedOutstandingItemIds: ["ok-1", UNKNOWN_ID, UUID(5)], supersededOutstandingItemIds: [UUID(6), "other"] },
         everything({
           session: session({ verification: { status: "passed" } }),
+          replaced: undefined,
           outstandingItemWarnings: {
             unresolvedIds: [UNKNOWN_ID, UUID(5)],
             unsupersededIds: ["other"],

@@ -22,6 +22,8 @@ API 預設綁定 `127.0.0.1:3210`，只給本機 Web UI 與本機 client 使用�
 
 沿用的改名若舊路徑這次已涵蓋，只記為新增檔案；`changedFileChanges` 只送部分檔案時照送的存；`verification` 以完成時送的為準，沒帶 `gaps` 就沒有。取代檔案清單而沒送 `changedFileChanges` 時，仍列出的改名也保留舊路徑。
 
+Session 的標題、摘要、工作摘要被別人換掉時（人改 Agent 寫的，或 Agent 改人寫的），原本的內容留成一筆 `note` 事件，`details` 是 `{ field, previous, source }`：`field` 為 `title`、`summary` 或 `workSummary.<段落>`，`source` 是換掉它的一方（`agent`、`web`、`import`）；標題的事件另有 `next`，而且每次修改都留。`POST /api/work/finalize` 的結果可帶 `replaced`（`{ field, author? }[]`），意思同 [MCP](mcp-tools.md#work_finalize_session)。
+
 `POST /api/work/finalize` 與 `PATCH /api/sessions/:id/work-summary` 的結果也可帶選填的 `decisionsUnsaid`（0 起算的位置）：使用者決定裡還有一部分沒交代做了沒的那幾筆，格式與補法同 [MCP](mcp-tools.md#work_finalize_session)；全部交代了就不出現，也不會擋下存檔。`originUnsaid` 與 `placesAllChanged` 是這次送來的決定裡可能漏交代的位置（沒註明來源、列出的地方全是改過的檔案），意思相同，這裡只有位置，沒有問句。
 
 `POST /api/work/finalize` 的結果另可帶選填的 `verificationGapsHint`（一行字串）：`passed` 且有 `verification.gaps` 但 `nextSteps` 為空，或 `passed` 沒有 `gaps` 而驗證文字提到未執行、未驗證時出現；只提示，不拒絕，冪等重播不帶。

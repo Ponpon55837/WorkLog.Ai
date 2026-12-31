@@ -445,7 +445,8 @@ describe("project deletion", () => {
       deletedCounts: {
         projects: 1,
         sessions: 1,
-        workEvents: 2,
+        // The finalized event, its own, and the section that the Web edit replaced.
+        workEvents: 3,
         rawSnapshots: 2,
         evidence: 2,
         knowledge: 1,

@@ -8,6 +8,7 @@ import type {
   LinkSessionsInput,
   LinkSessionsResult,
   OutstandingItemEventSource,
+  SessionSideEffects,
   KnowledgeRecord,
   PendingCompleteness,
   AllowedDecision,
@@ -48,6 +49,7 @@ import type {
 } from "@work-intelligence/core";
 import { prepared } from "./prepared-statements.js";
 import type { RequestedLink } from "./finalize-first-write.js";
+import { keepReplacedText, sectionChanges, verificationChange, type TextSource } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { automaticLink, putLink, readPairLink, type LinkRow } from "./session-link-merge.js";
 import { LINK_REFUSALS, pairRelation, readSessionLinks, requestedLink } from "./session-links.js";
@@ -141,6 +143,7 @@ import {
   hiddenBlocks,
   type HiddenBlock,
   leavesTagsAsText,
+  loggedEffects,
   privateSelectionRejected,
   readSessionRevision,
   sessionRevision,
@@ -249,7 +252,9 @@ function stillThere<T>(value: T | undefined): T {
   return value as T;
 }
 
-type TextWriteSource = Exclude<OutstandingItemEventSource, "migration">;
+/** The text a write stores with nothing selected: a write that only hides a block replaces no words. */
+const unhidden = (sent: string, applied: { value: string }, hidden: readonly HiddenBlock[]) =>
+  hidden.length > 0 ? redactUpdatedText(sent).value : applied.value;
 const prefixed = (prefix: string, tags: readonly UnpairedTags[]): UnpairedTags[] =>
   tags.map((tag) => ({ ...tag, path: tag.path ? `${prefix}.${tag.path}` : prefix }));
 const WORK_SUMMARY_KEYS = ["outcomes", "scope", "decisions", "verification", "nextSteps"] as const;
@@ -440,6 +445,7 @@ export class SessionRecordService {
     );
     const next = result.value;
     const unchanged = sameVerification(previous, next);
+    const effects = keepReplacedText(this.db, sessionId, verificationChange(previous, next), source, updatedAt);
     if (!unchanged) {
       this.db
         .prepare(
@@ -461,6 +467,7 @@ export class SessionRecordService {
       previous,
       next,
       unchanged,
+      effects,
       redactions: result.redactions,
       tags: prefixed("verification", result.tags),
       hidden: [
@@ -701,6 +708,7 @@ export class SessionRecordService {
   public updateSessionMetadata(
     input: UpdateSessionMetadataInput,
     observed: MetadataObservation = this.observeMetadata(input),
+    source: TextSource = "agent",
   ): UpdateSessionMetadataResult {
     if ("answer" in observed) return observed.answer;
     const { decision, project, label, standing, pathResolver, incomingChangedFileChanges, commitRead, headBefore } =
@@ -828,7 +836,7 @@ export class SessionRecordService {
               project.id,
               input.verification,
               new Map(),
-              "agent",
+              source,
               updatedAt,
               () =>
                 (completion = completionFacts(standing, sentGit, completedAtFromServerClock, () =>
@@ -990,6 +998,7 @@ export class SessionRecordService {
       ...(knowledgeFeedback.warningItems.length > 0 ? { knowledgeWarningItems: knowledgeFeedback.warningItems } : {}),
       ...(knowledgeFeedback.counts ? { knowledgeFeedback: knowledgeFeedback.counts } : {}),
       ...(completionOmitted ? { gitOmitted: completionOmitted } : {}),
+      ...verificationWritten?.effects,
     };
   }
 
@@ -1005,7 +1014,8 @@ export class SessionRecordService {
     sentBlocks: SelectedByField | undefined,
     projectId: string,
     createdAt: string,
-    viaWeb = false,
+    /** `editor`: the save is already made against the version its editor read (baseVersion), whatever it selects. */
+    { source, editor }: { source: TextSource; editor?: true },
   ) {
     const held = this.readSessionRow(input.sessionId);
     if (!held) return { refused: { outcome: "not_found" as const, sessionId: input.sessionId } };
@@ -1017,6 +1027,7 @@ export class SessionRecordService {
     const storedSummary = held.summary ?? "";
     let applied;
     let hidden: HiddenBlock[];
+    let effects: SessionSideEffects = {};
     if (mode === "append") {
       // The field will hold the stored text and the sent one: a selected block may begin in the stored text.
       const head = `${storedSummary.trim()}\n\n`;
@@ -1026,9 +1037,10 @@ export class SessionRecordService {
       hidden = hiddenBlocks("summary", [head + sent], checked.blocks.get("summary"));
     } else {
       applied = redactUpdatedText(sent, sentBlocks?.get("summary"));
-      // The Web save is already made against the version its editor read (baseVersion), whatever it selects.
-      if (!viaWeb && leavesTagsAsText(input.privateSelection, [applied])) return refuse("version_required");
+      if (!editor && leavesTagsAsText(input.privateSelection, [applied])) return refuse("version_required");
       hidden = hiddenBlocks("summary", [sent], sentBlocks?.get("summary"));
+      const change = { field: "summary", previous: storedSummary, next: unhidden(sent, applied, hidden) };
+      effects = keepReplacedText(this.db, input.sessionId, [change], source, createdAt);
     }
     this.db
       .prepare("UPDATE sessions SET summary = ?, redaction_count = redaction_count + ? WHERE id = ?")
@@ -1043,6 +1055,7 @@ export class SessionRecordService {
       redactions: applied.redactions,
       tags: [{ path: "summary", unclosed: applied.unclosed, stray: applied.stray }],
       hidden,
+      effects,
     };
   }
 
@@ -1089,6 +1102,7 @@ export class SessionRecordService {
       maskedRequest: printed.value,
       redactions: logged?.redactions ?? printed.redactions,
       ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
+      ...loggedEffects(logged),
     };
   }
 
@@ -1131,7 +1145,7 @@ export class SessionRecordService {
     return privateSelectionRejected(sessionId, idempotencyKey, reason, readSessionRevision(this.db, sessionId) ?? "");
   }
 
-  public updateSessionSummary(input: UpdateSessionSummaryInput): UpdateSessionSummaryResult {
+  public updateSessionSummary(input: UpdateSessionSummaryInput, source: TextSource): UpdateSessionSummaryResult {
     const admit = () => this.admitSummaryUpdate(input);
     const replay = (asked: AskedSummaryUpdate) => this.repeatedSummaryUpdate(input, asked.mode, asked);
     return runSessionWrite(this.db, input.sessionId, (checked) =>
@@ -1143,7 +1157,7 @@ export class SessionRecordService {
           const { project, mode, sent, sentBlocks, fingerprint, printed } = asked;
           const createdAt = nowIso();
           const dateContent = holdSessionContent(this.db, input.sessionId);
-          const applied = this.applySummary(input, mode, sent, sentBlocks, project.id, createdAt);
+          const applied = this.applySummary(input, mode, sent, sentBlocks, project.id, createdAt, { source });
           if (applied.refused) return applied.refused;
           hideSessionCopies(this.db, input.sessionId, applied.hidden);
           dateContent(createdAt);
@@ -1163,6 +1177,8 @@ export class SessionRecordService {
                 fingerprint,
                 redactions: applied.redactions,
                 ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
+                source,
+                ...applied.effects,
               }),
               createdAt,
             });
@@ -1182,6 +1198,7 @@ export class SessionRecordService {
             maskedRequest: printed.value,
             redactions: applied.redactions,
             ...(privateTagWarnings ? { privateTagWarnings } : {}),
+            ...applied.effects,
           };
         }),
       ),
@@ -1193,17 +1210,28 @@ export class SessionRecordService {
    * keeps the earlier title. Both writes that call it have read the Session in this same immediate transaction, which
    * holds the write lock, so the row is there.
    */
-  private applyTitle(sessionId: string, projectId: string, sent: string, selected: SelectedByField, updatedAt: string) {
+  private applyTitle(
+    sessionId: string,
+    projectId: string,
+    sent: string,
+    selected: SelectedByField,
+    source: TextSource,
+    updatedAt: string,
+  ) {
     const current = this.db.prepare("SELECT title FROM sessions WHERE id = ?").get(sessionId) as { title: string };
     const applied = redactUpdatedText(sent, selected.get("title"));
     const title = applied.value;
     const duplicate = current.title === title;
+    const hidden = hiddenBlocks("title", [sent], selected.get("title"));
     let redactions = applied.redactions;
+    let effects: SessionSideEffects = {};
     if (!duplicate) {
+      const change = { field: "title", previous: current.title, next: unhidden(sent, applied, hidden), noted: true };
+      effects = keepReplacedText(this.db, sessionId, [change], source, updatedAt);
       // The note copies two values already stored or about to be: each stays its own string of the details, and the
       // summary names no title, so no stored string is put together from both. A copy authorises nothing.
       const eventDetails = redactStoredValue(
-        { field: "title", previous: current.title, next: title },
+        { field: "title", previous: current.title, next: title, source },
         storedShape("work_events", "details_json"),
       );
       redactions = combineRedactionSummaries(applied.redactions, eventDetails.redactions);
@@ -1229,11 +1257,12 @@ export class SessionRecordService {
       previousTitle: current.title,
       redactions,
       tags: [{ path: "title", unclosed: applied.unclosed, stray: applied.stray }],
-      hidden: hiddenBlocks("title", [sent], selected.get("title")),
+      hidden,
+      effects,
     };
   }
 
-  public updateSessionTitle(input: UpdateSessionTitleInput): UpdateSessionTitleResult {
+  public updateSessionTitle(input: UpdateSessionTitleInput, source: TextSource): UpdateSessionTitleResult {
     const admit = () => this.writeAdmission(input.sessionId);
     return runSessionWrite(this.db, input.sessionId, (checked) =>
       writeAdmitted(
@@ -1258,7 +1287,7 @@ export class SessionRecordService {
           }
           const at = nowIso();
           const dateContent = holdSessionContent(this.db, input.sessionId);
-          const applied = this.applyTitle(input.sessionId, project.id, sent, new Map(), at);
+          const applied = this.applyTitle(input.sessionId, project.id, sent, new Map(), source, at);
           dateContent(at);
           const session = this.dependencies.getSessionById(input.sessionId);
           if (!session) {
@@ -1272,6 +1301,7 @@ export class SessionRecordService {
             previousTitle: applied.previousTitle,
             redactions: applied.redactions,
             ...(privateTagWarnings ? { privateTagWarnings } : {}),
+            ...applied.effects,
           };
         }),
       ),
@@ -1289,7 +1319,7 @@ export class SessionRecordService {
     sentPatch: Partial<WorkSummarySections>,
     decisionInputs: ReturnType<typeof normalizeWorkSummaryDecisions> | undefined,
     selected: SelectedByField,
-    source: TextWriteSource,
+    source: TextSource,
     createdAt: string,
   ) {
     const held = this.readSessionRow(sessionId);
@@ -1309,6 +1339,8 @@ export class SessionRecordService {
     );
     // The document with nothing selected: what each item was before this write hid anything in it.
     const asSent = hidden.length > 0 ? redactUpdatedValue(merged).value : appliedWorkSummary;
+    const changes = sectionChanges(storedWorkSummary, asSent);
+    const effects = keepReplacedText(this.db, sessionId, changes, source, createdAt);
     this.db
       .prepare("UPDATE sessions SET work_summary_json = ?, redaction_count = redaction_count + ? WHERE id = ?")
       .run(JSON.stringify(appliedWorkSummary), redactions.total, sessionId);
@@ -1346,6 +1378,7 @@ export class SessionRecordService {
       ),
       outstandingSummary,
       toldBefore,
+      effects,
     };
   }
 
@@ -1393,6 +1426,7 @@ export class SessionRecordService {
       maskedRequest: printed.value,
       redactions: logged?.redactions ?? printed.redactions,
       ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
+      ...loggedEffects(logged),
       ...decisionQuestions(this.db, input.sessionId, {
         entries: input.workSummary.decisions,
         words: printed.value.decisions,
@@ -1449,7 +1483,7 @@ export class SessionRecordService {
 
   public updateSessionWorkSummary(
     input: UpdateSessionWorkSummaryInput,
-    source: TextWriteSource,
+    source: TextSource,
   ): UpdateSessionWorkSummaryResult {
     const admit = () => this.admitWorkSummaryUpdate(input);
     const replay = (asked: AskedWorkSummaryUpdate) => this.repeatedWorkSummaryUpdate(input, asked.mode, asked);
@@ -1499,6 +1533,8 @@ export class SessionRecordService {
                 fingerprint,
                 redactions: applied.redactions,
                 ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
+                source,
+                ...applied.effects,
               }),
               createdAt,
             });
@@ -1520,6 +1556,7 @@ export class SessionRecordService {
             redactions: applied.redactions,
             ...(privateTagWarnings ? { privateTagWarnings } : {}),
             ...(changedItems(outstandingSummary) ? { outstandingItems: outstandingSummary } : {}),
+            ...applied.effects,
             ...decisionQuestions(this.db, input.sessionId, {
               entries: input.workSummary.decisions,
               words: applied.appliedWorkSummary.decisions,
@@ -1574,7 +1611,7 @@ export class SessionRecordService {
    * write. A refusal leaves the Session, its outstanding items, decision rows, events, revision and the key as they
    * were. The key is kept with the summary updates, which is the ledger of text update requests.
    */
-  public saveSessionEdits(input: SaveSessionEditsInput, source: TextWriteSource): SaveSessionEditsResult {
+  public saveSessionEdits(input: SaveSessionEditsInput, source: TextSource): SaveSessionEditsResult {
     const row = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(input.sessionId) as
       { project_id: string } | undefined;
     if (!row) {
@@ -1671,7 +1708,7 @@ export class SessionRecordService {
           const counts: RedactionSummary[] = [];
           const hidden: HiddenBlock[] = [];
           if (title) {
-            const applied = this.applyTitle(input.sessionId, project.id, title, selected, at);
+            const applied = this.applyTitle(input.sessionId, project.id, title, selected, source, at);
             hidden.push(...applied.hidden);
             tags.push(...applied.tags);
             counts.push(applied.redactions);
@@ -1687,7 +1724,7 @@ export class SessionRecordService {
               selected,
               project.id,
               at,
-              true,
+              { source, editor: true },
             ) as Exclude<ReturnType<SessionRecordService["applySummary"]>, { refused: object }>;
             hidden.push(...applied.hidden);
             tags.push(...applied.tags);
@@ -1702,7 +1739,7 @@ export class SessionRecordService {
             counts.push(applied.redactions);
           }
           if (verification) {
-            const applied = this.applyVerification(input.sessionId, project.id, verification, selected, "web", at);
+            const applied = this.applyVerification(input.sessionId, project.id, verification, selected, source, at);
             hidden.push(...applied.hidden);
             tags.push(...applied.tags);
             if (!applied.unchanged) counts.push(applied.redactions);
@@ -1727,6 +1764,7 @@ export class SessionRecordService {
                 fingerprint,
                 redactions,
                 ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
+                source,
               }),
               createdAt: at,
             });

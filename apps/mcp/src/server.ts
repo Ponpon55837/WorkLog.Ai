@@ -236,6 +236,7 @@ import type { DisplayLanguage } from "../../../scripts/entry/display-language.mj
 import { serverLanguage } from "./server-language.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
 import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
+import { WRITE_NOTES_CONTRACT } from "./write-notes.js";
 import { McpStoreAccess, type McpStartupFailure, type StoreResolution } from "./store-access.js";
 import {
   toSessionLinkReceipt,
@@ -1111,9 +1112,11 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_finalize_session", {
     title: "Finalize a work session",
     description:
-      "Finalize after execution, verification, and closing are complete. An in_progress finalize is a start record; the same idempotencyKey completes it. " +
+      "Finalize after execution, verification and closing. in_progress is a start record; the same idempotencyKey completes it." +
+      WRITE_NOTES_CONTRACT +
+      " " +
       privateSelectionContract +
-      " Sensitive values are masked before storage. finalized wrote the Session (duplicate: already stored); rejected, idempotency_conflict (cause content_differs: sessionId is done with other content, use an update tool; unconfirmed: no request kept to compare; read it, add what it lacks with an update tool; key_held_elsewhere: a new key) and skipped (untracked project) wrote nothing. matchingProjects counts registered projects possibly meant: see work_get_project_status, ask the user, never switch yourself. session.idOmitted, sessionIdOmitted: an id over 64 characters; see work_list_sessions. changedFilesDiffer: see work_get_session. Lists (omitted: not shown, partial: incomplete): unresolved, continued, related, knowledgeToReview, unreportedKnowledge, nextStepsFlags (transient-looking), originUnsaid (decisions sent as text), placesAllChanged (placed only in changed files): answer the question. Read a pointer's source with work_get_session and its item with work_list_outstanding_items before work_resolve_outstanding_items; possiblyDone: verify first; possibleDuplicateOf: a nextSteps index; Knowledge that still holds: work_update_knowledge confirm: true; used Knowledge: work_update_session_metadata appliedKnowledgeIds/contradictedKnowledgeIds. " +
+      " Sensitive values are masked. finalized wrote the Session (duplicate: already stored); rejected, idempotency_conflict (cause content_differs: sessionId is done with other content, use an update tool; unconfirmed: nothing kept to compare: read it, add what it lacks; key_held_elsewhere: a new key) and skipped (untracked project) wrote nothing. matchingProjects: projects possibly meant (work_get_project_status): ask the user, never switch yourself. idOmitted, sessionIdOmitted: id over 64 characters (work_list_sessions). changedFilesDiffer: see work_get_session. Lists (omitted: not shown, partial: incomplete): continued, related, knowledgeToReview, unreportedKnowledge, nextStepsFlags (transient-looking), originUnsaid and placesAllChanged: answer the question. Read a pointer's source (work_get_session) and item (work_list_outstanding_items) before work_resolve_outstanding_items; possiblyDone: verify first; possibleDuplicateOf: a nextSteps index; Knowledge still true: work_update_knowledge confirm: true; used Knowledge: work_update_session_metadata appliedKnowledgeIds/contradictedKnowledgeIds. " +
       FINALIZE_RECEIPT_GUIDE +
       " " +
       workRecordContract(language),
@@ -1591,7 +1594,8 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_update_session_metadata", {
     title: "Update session metadata",
     description:
-      "Backfill confirmed verification and changed-files metadata on an existing session without creating a duplicate. verification replaces the stored object, so resend status, summary and gaps together; it takes no privateSelection, so never send private content in it. To change changed files, inspect the worktree/diff first and provide the confirmed changedFiles list ([] only when the work intentionally changed no files); omit changedFiles to leave the stored files, provenance, and changes untouched (for example when only correcting startedAt or completedAt). By default changedFilesMode is replace; use changedFilesMode=merge for a separately verified stage or later commit so paths and provenance are safely unioned and deduplicated. Optionally provide changedFilesProvenance and changedFileChanges. It can also correct startedAt and completedAt from evidence (never estimates): a startedAt or completedAt correction is kept as a note event on the Session, and a value that would put startedAt after completedAt is not applied and is reported in timestampWarnings. If you continued this same Session and it has now finished, pass completedAtNow=true instead of completedAt (server time). Send git.commitSha and git.branch together: a different value replaces both. appliedKnowledgeIds and contradictedKnowledgeIds report recalled Knowledge this Session actually used after its save (for example a finalize receipt's unreportedKnowledge); repeating a report changes nothing, the opposite report replaces the earlier one (once), and knowledgeFeedback counts the ids the Session now records. The receipt holds no content, read it with work_get_session; session.changedFilesDiffer: from your list; knowledgeWarnings: 0-based places in your id lists. Non-tracked projects are skipped quietly.",
+      "Backfill confirmed verification and changed-files metadata on an existing session without creating a duplicate. verification replaces the stored object, so resend status, summary and gaps together; it takes no privateSelection, so never send private content in it. To change changed files, inspect the worktree/diff first and provide the confirmed changedFiles list ([] only when the work intentionally changed no files); omit changedFiles to leave the stored files, provenance, and changes untouched (for example when only correcting startedAt or completedAt). By default changedFilesMode is replace; use changedFilesMode=merge for a separately verified stage or later commit so paths and provenance are safely unioned and deduplicated. Optionally provide changedFilesProvenance and changedFileChanges. It can also correct startedAt and completedAt from evidence (never estimates): a startedAt or completedAt correction is kept as a note event on the Session, and a value that would put startedAt after completedAt is not applied and is reported in timestampWarnings. If you continued this same Session and it has now finished, pass completedAtNow=true instead of completedAt (server time). Send git.commitSha and git.branch together: a different value replaces both. appliedKnowledgeIds and contradictedKnowledgeIds report recalled Knowledge this Session actually used after its save (for example a finalize receipt's unreportedKnowledge); repeating a report changes nothing, the opposite report replaces the earlier one (once), and knowledgeFeedback counts the ids the Session now records. The receipt holds no content, read it with work_get_session; session.changedFilesDiffer: from your list; knowledgeWarnings: 0-based places in your id lists. Non-tracked projects are skipped quietly." +
+      WRITE_NOTES_CONTRACT,
     inputShape: updateSessionMetadataInputSchemaBase.shape,
     schema: updateSessionMetadataInputSchema,
     validationNotes: [
@@ -1612,7 +1616,8 @@ export function createWorkIntelligenceMcpServer(
     description:
       "Update the primary summary text of an existing finalized Session without creating a new Session. mode=replace replaces the complete summary; mode=append adds a clearly separated follow-up paragraph. changedFiles, verification, events, evidence, handoff snapshots, and the Session id are preserved. It has its own idempotencyKey; retrying the same payload never appends twice. mode=append hides the <private> blocks it sends. mode=replace: " +
       privateSelectionContract +
-      " Sensitive values are masked; the result reports counts by type only and never returns a token fragment. The receipt holds no content: masked means the stored text is not what you sent; read it with work_get_session. Non-tracked projects are skipped quietly.",
+      " Sensitive values are masked; the result reports counts by type only and never returns a token fragment. The receipt holds no content: masked means the stored text is not what you sent; read it with work_get_session. Non-tracked projects are skipped quietly." +
+      WRITE_NOTES_CONTRACT,
     inputShape: updateSessionSummaryInputSchema.shape,
     schema: updateSessionSummaryInputSchema,
     annotations: OVERWRITE_IDEMPOTENT,
@@ -1626,7 +1631,8 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_update_session_title", {
     title: "Correct a finalized session title",
     description:
-      "Correct the title of an existing finalized Session when the user asks or confirms the new wording. The previous title is kept as a note event on the Session; nothing else changes. Setting the same title again is a no-op (duplicate: true). It takes no privateSelection, so a <private> block in a title is stored as text: never send private content in one. Voided Sessions are skipped (cause session_voided); restore them in the Web UI first. Sensitive values are masked; results report counts by type only. The receipt shows the replaced title, and the stored one when masked, both cut at 200 characters (...Truncated); work_get_session has them whole. Non-tracked projects are skipped quietly.",
+      "Correct the title of an existing finalized Session when the user asks or confirms the new wording. The previous title is kept as a note event on the Session; nothing else changes. Setting the same title again is a no-op (duplicate: true). It takes no privateSelection, so a <private> block in a title is stored as text: never send private content in one. Voided Sessions are skipped (cause session_voided); restore them in the Web UI first. Sensitive values are masked; results report counts by type only. The receipt shows the replaced title, and the stored one when masked, both cut at 200 characters (...Truncated); work_get_session has them whole. Non-tracked projects are skipped quietly." +
+      WRITE_NOTES_CONTRACT,
     inputShape: updateSessionTitleInputSchema.shape,
     schema: updateSessionTitleInputSchema,
     annotations: OVERWRITE_IDEMPOTENT,
@@ -1640,7 +1646,9 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_update_session_work_summary", {
     title: "Update a finalized session work summary",
     description:
-      "Update the structured five-section workSummary of an existing finalized Session. mode=replace needs all five sections; mode=patch merges one or more confirmed sections (a legacy missing workSummary starts from empty arrays). The Session id, idempotencyKey, changedFiles, verification, events, evidence, handoff snapshots, and Git metadata are preserved. It has its own idempotencyKey; retries never repeat a change. An item taken off nextSteps is stored as not_needed (outstandingItems.notNeeded), not completed: close a finished one with work_resolve_outstanding_items first, then take it off; one already off, put it back first. outstandingItems.held counts items taken off that stay pending. " +
+      "Update the structured five-section workSummary of an existing finalized Session. mode=replace needs all five sections; mode=patch merges one or more confirmed sections (a legacy missing workSummary starts from empty arrays). The Session id, idempotencyKey, changedFiles, verification, events, evidence, handoff snapshots, and Git metadata are preserved. It has its own idempotencyKey; retries never repeat a change. An item taken off nextSteps is stored as not_needed (outstandingItems.notNeeded), not completed: close a finished one with work_resolve_outstanding_items first, then take it off; one already off, put it back first. outstandingItems.held counts items taken off that stay pending." +
+      WRITE_NOTES_CONTRACT +
+      " " +
       privateSelectionContract +
       " The receipt holds no content (see work_get_session) but the first words of a decision it asks about: originUnsaid and placesAllChanged each have a question and its items; answer it. masked and nextStepsWarnings give 0-based places, by section or category; decisionsUnsaid those of user_requested decisions with a part nobody spoke for: send decisions and nextSteps again. Non-tracked projects are skipped quietly. " +
       "Sensitive values are masked before storage; the result reports redaction counts by type only and never returns a token fragment. " +
@@ -2234,7 +2242,9 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_apply_metadata_backfill", {
     title: "Apply session metadata backfill",
     description:
-      "Apply explicit changed-files, verification, and optional Git metadata updates to existing Sessions, with the context's requestId; it completes once no gap is left. Updates are policy-gated and create no Session; duplicate sessionIds are returned as failures after the first occurrence is processed. Receipt: code → 0-based places in updates (project_changed: resend). outcome skipped: the whole batch, nothing written. " +
+      "Apply explicit changed-files, verification, and optional Git metadata updates to existing Sessions, with the context's requestId; it completes once no gap is left. Updates are policy-gated and create no Session; duplicate sessionIds are returned as failures after the first occurrence is processed. Receipt: code → 0-based places in updates (project_changed: resend). outcome skipped: the whole batch, nothing written." +
+      WRITE_NOTES_CONTRACT +
+      " " +
       implementationDetail +
       " " +
       metadataBackfillContract,
