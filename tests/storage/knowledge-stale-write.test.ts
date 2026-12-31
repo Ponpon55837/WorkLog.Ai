@@ -59,6 +59,13 @@ function anotherRecord(): string {
   return expectOutcome(world.store.recordKnowledge(input, "agent"), "knowledge_recorded").knowledge.id;
 }
 
+/** Records what takes the record's place, which archives it. */
+function replaced(): string {
+  records += 1;
+  const input = { ...rule(world, "newer", { supersedesId: knowledgeId }), idempotencyKey: `newer-${records}` };
+  return expectOutcome(world.store.recordKnowledge(input, "agent"), "knowledge_recorded").knowledge.id;
+}
+
 const target = () => ({ projectRoot: world.root, knowledgeId });
 const database = () => fingerprintConnection(world.store.databaseHandle);
 const count = (sql: string) => (world.store.databaseHandle.prepare(sql).get(knowledgeId) as { n: number }).n;
@@ -200,10 +207,19 @@ describe("an edit", () => {
     expect(edit({ title: "Rule, renamed", status: "archived" })).toMatchObject({ outcome: "version_conflict" });
   });
 
+  it("restores no record whose successor is in force, whether it says what was seen or not", () => {
+    const successor = replaced();
+    const refused = { outcome: "rejected", reason: "superseded_by_active", successorId: successor };
+    expect(edit({ status: "active", basedOn: seen(world, knowledgeId) })).toMatchObject(refused);
+    expect(world.store.updateKnowledgeByPerson({ ...target(), status: "active" })).toMatchObject(refused);
+    elsewhere(world, successor, { status: "archived" });
+  });
+
   it("says a stale write is stale before it says a replaced record cannot be restored", () => {
-    elsewhere(world, knowledgeId, { status: "archived" });
+    const successor = replaced();
     const basedOn = seen(world, knowledgeId);
     elsewhere(world, knowledgeId, { body: "Rewritten elsewhere." });
     expect(edit({ status: "active", basedOn })).toMatchObject({ outcome: "version_conflict" });
+    elsewhere(world, successor, { status: "archived" });
   });
 });
