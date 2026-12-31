@@ -100,7 +100,7 @@ for (const [width, locale] of [
       );
       if (process.env.WI_SHOTS) {
         // As tall as the list, which a screenshot would else scroll and cut.
-        await page.setViewportSize({ width, height: 3200 });
+        await page.setViewportSize({ width, height: 4400 });
         await box.screenshot({ path: `${process.env.WI_SHOTS}/links-${width}-${locale}.png` });
       }
     });
