@@ -2299,8 +2299,7 @@ class ImportPlanner {
     const here = this.stored(table, row);
     if (disposition === "add" && taken && hasVersion(row)) row.vv = this.countedHere(row.vv);
     if (!this.isSettled(table, planned) || !here || !isVersionedTable(table) || !hasVersion(row)) return;
-    if (taken && table === "outstanding_items")
-      this.settleChosenItem(disposition === "update" ? row : here, disposition);
+    if (taken && table === "outstanding_items") this.settleChosenItem(here, row, disposition);
     const version = this.mergedVersion(table, { here: this.countable(here), row, taken, disposition });
     if (disposition === "update") row.vv = version;
     else if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
@@ -2344,11 +2343,13 @@ class ImportPlanner {
   /**
    * An item somebody chose to keep closed is closed by them from now on, not by the list it left. Its time moves by the
    * least there is and from the row alone, not to now: where both computers choose this copy, both write the same row.
+   * Only a choice against an open copy says that they keep it closed; between two closed ones it says nothing of that.
    */
-  private settleChosenItem(chosen: ProjectDataRow, disposition: PlannedRow["disposition"]): void {
+  private settleChosenItem(here: ProjectDataRow, row: ProjectDataRow, disposition: PlannedRow["disposition"]): void {
+    const [chosen, other] = disposition === "update" ? [row, here] : [here, row];
     if (!closedByLeaving(closedCopy(chosen))) return;
     const at = rankSuccessor("outstanding_items", chosen);
-    this.itemSets.choices.push(keptClosedEvent(chosen, at));
+    if (other.status === "pending") this.itemSets.choices.push(keptClosedEvent(chosen, at));
     if (disposition === "update") chosen.updated_at = at;
     else this.itemSets.keptClosed.set(String(chosen.id), at);
   }

@@ -110,6 +110,15 @@ describe("an item its list closed, where the other computer has it open", () => 
     expect(events(a).filter(({ from_status }) => from_status === "not_needed")).toEqual([]);
   });
 
+  it("says as before who closed it where the other copy is closed too, and only its status was chosen", () => {
+    changedApart();
+    b.store.updateOutstandingItemStatus(item, "completed", "web");
+    const written = [...events(a), ...events(b)].map(({ id }) => id);
+    expect(take(b, fileOf(a), "file").asked).toEqual(["outstanding_items"]);
+    expect(closing(b)).toEqual(["source_session", "source_session"]);
+    expect(written).toEqual(expect.arrayContaining(events(b).map(({ id }) => id)));
+  });
+
   it("gets no second event from the same file", () => {
     changedApart();
     const file = fileOf(b);
