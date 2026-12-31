@@ -944,7 +944,7 @@ export interface SessionDetail {
   diagrams: SessionDiagramRecord[];
   /** Present only when what later work says of `knowledge` could not be told in full. */
   completeness?: PendingCompleteness;
-  /** Web and REST only: the status now of each `session.workSummary.nextSteps` item, by position. */
+  /** The status now of each `session.workSummary.nextSteps` item and who gave it, by position. */
   nextStepStatuses?: NextStepStatus[];
 }
 
@@ -5846,11 +5846,16 @@ export type RawSnapshotSummary = Omit<RawSnapshotRecord, "content"> & { contentL
 /** A linked Session as an Agent is given it: REST keeps `SessionLinkRecord`. */
 export type AgentSessionLink = SessionLinkRecord & { checkout: SessionSource };
 
+/** What an Agent is told of each next step: it reads a cleanup review by its request. */
+export type AgentNextStepStatus = Omit<NextStepStatus, "closedByReview">;
+
 export interface SessionDetailResult extends Omit<
   SessionDetail,
   "session" | "rawSnapshots" | "nextStepStatuses" | "links"
 > {
   outcome: "session_detail";
+  /** Absent when the Session left no next step. */
+  nextStepStatuses?: AgentNextStepStatus[];
   session: Omit<WorkSessionRecord, "checkout"> & AgentSessionRevision & { checkout: SessionSource };
   links: CountedPage<AgentSessionLink>;
   rawSnapshots: Array<RawSnapshotRecord | RawSnapshotSummary>;
@@ -5918,6 +5923,8 @@ export interface SessionProjectionResult {
         | "gitBranch"
       >
     > & { checkout: SessionSource; workSummary?: Partial<WorkSummarySections>; files?: SessionFileEntry[] };
+  /** With `session.workSummary.nextSteps`, by position; absent when it holds none. */
+  nextStepStatuses?: AgentNextStepStatus[];
   decisions?: SessionDecisionRecord[];
   links?: CountedPage<AgentSessionLink>;
   verificationHistory?: VerificationUpdateRecord[];

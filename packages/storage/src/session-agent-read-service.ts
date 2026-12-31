@@ -2,8 +2,10 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
   SESSION_READ_FIELDS,
+  type AgentNextStepStatus,
   type ChangedFileChange,
   type ChangedFileProvenance,
+  type NextStepStatus,
   type PolicyDecision,
   type ProjectRecord,
   type SessionAgentReadQuery,
@@ -35,6 +37,7 @@ interface SessionAgentReadDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   /** Of a Session of a project the caller's snapshot has admitted. */
   getSessionDetail(sessionId: string, admitted: ProjectRecord): SessionDetail | undefined;
+  nextStepStatuses(sessionId: string, nextSteps: readonly string[]): NextStepStatus[];
 }
 
 type SelectedRow = {
@@ -166,10 +169,17 @@ export function sameSessionRevision(known: string | undefined, current: string):
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-function toAgentSessionDetail(detail: SessionDetail, sources: SessionSources): SessionDetailResult {
+function toAgentSessionDetail(
+  detail: SessionDetail,
+  statuses: readonly NextStepStatus[],
+  sources: SessionSources,
+): SessionDetailResult {
+  const nextStepStatuses = statuses.map(({ closedByReview: _review, ...told }): AgentNextStepStatus => told);
   const body = {
     outcome: "session_detail" as const,
     ...detail,
+    // Left out, not empty, so the revision of a Session that left nothing is what it was.
+    ...(nextStepStatuses.length > 0 ? { nextStepStatuses } : {}),
     rawSnapshots: detail.rawSnapshots.map(({ content, ...snapshot }) => ({
       ...snapshot,
       contentLength: content.length,
@@ -178,6 +188,14 @@ function toAgentSessionDetail(detail: SessionDetail, sources: SessionSources): S
     links: { ...detail.links, items: sources.mark(detail.links.items, ({ sessionId }) => sessionId) },
   };
   return { ...body, session: { ...body.session, revision: sessionDetailRevision(body) } };
+}
+
+/** The statuses go where the list they are of goes, whichever view or field brought it. */
+function withNextStepStatuses(
+  result: SessionProjectionResult,
+  { nextStepStatuses }: SessionDetailResult,
+): SessionProjectionResult {
+  return result.session.workSummary?.nextSteps && nextStepStatuses ? { ...result, nextStepStatuses } : result;
 }
 
 function sessionUnchanged(
@@ -213,10 +231,12 @@ export class SessionAgentReadService {
       if ("outcome" in found) return found;
       const { detail } = found;
       // The revision is always that of the whole detail, whatever this read projects.
-      const full = toAgentSessionDetail(detail, new SessionSources(this.db));
+      const nextSteps = detail.session.workSummary?.nextSteps ?? [];
+      const statuses = nextSteps.length > 0 ? this.dependencies.nextStepStatuses(query.sessionId, nextSteps) : [];
+      const full = toAgentSessionDetail(detail, statuses, new SessionSources(this.db));
       const { revision } = full.session;
       if (sameSessionRevision(query.knownRevision, revision)) return sessionUnchanged(full.session, revision);
-      if (projected) return this.projected(query, detail, full);
+      if (projected) return withNextStepStatuses(this.projected(query, detail, full), full);
       return query.includeRawSnapshots ? { ...full, rawSnapshots: detail.rawSnapshots } : full;
     });
   }

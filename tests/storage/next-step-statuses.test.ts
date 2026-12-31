@@ -130,16 +130,29 @@ describe("the status of each next step in a Session's detail", () => {
     );
   });
 
-  it("leaves the Agent reads as they were", () => {
-    const sessionId = finalize([DONE]);
-    const before = store.getSessionDetailForAgent({ sessionId });
+  it("gives an Agent the statuses wherever it gives the list, and changes the revision with them", () => {
+    const sessionId = finalize([DONE, OPEN]);
+    const read = (more: object = {}) => {
+      const result = store.getSessionDetailForAgent({ sessionId, ...more });
+      if (result.outcome !== "session_detail") throw new Error(result.outcome);
+      return result;
+    };
+    const { revision } = read().session;
     close(itemId(DONE), "completed");
-    const after = store.getSessionDetailForAgent({ sessionId });
+    const told = [{ status: "completed", closedBy: "user" }, { status: "pending" }];
+    for (const more of [
+      { knownRevision: revision },
+      { view: "handoff" },
+      { view: "completion", knownRevision: revision },
+      { select: ["session.workSummary.nextSteps"] },
+    ])
+      expect(read(more).nextStepStatuses).toEqual(told);
+    expect(read({ select: ["session.workSummary.outcomes", "links"] })).not.toHaveProperty("nextStepStatuses");
+  });
 
-    expect(after).not.toHaveProperty("nextStepStatuses");
-    expect(after).toEqual(before);
-    expect(store.getSessionDetailForAgent({ sessionId, includeRawSnapshots: false })).not.toHaveProperty(
-      "nextStepStatuses",
-    );
+  it("gives an Agent none for a Session that left no next step", () => {
+    const sessionId = finalize([]);
+    for (const more of [{}, { view: "handoff" as const }])
+      expect(store.getSessionDetailForAgent({ sessionId, ...more })).not.toHaveProperty("nextStepStatuses");
   });
 });

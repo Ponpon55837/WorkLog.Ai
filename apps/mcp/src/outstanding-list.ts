@@ -8,6 +8,7 @@ import {
   listFrameLength,
   WIDEST_INTEGER,
   type AgentOutstandingItem,
+  type ClosingSession,
   type OutstandingItem,
   type OutstandingItemFrame,
   type SessionSource,
@@ -22,8 +23,8 @@ const OUTSTANDING_ITEM_TEXT_LENGTH = 4_000;
 
 /**
  * An outstanding item as the Agent's list shows it: its text up to 4,000 characters (`textTruncated` when cut; storage
- * keeps the whole text), without the status the answer says once, the Session fields its page's dictionary says once
- * (`agentOutstandingSession`) and the project fields, which are the answer's or the Session's.
+ * keeps the whole text), without the status the answer says once, the fields of its Sessions the page's dictionary says
+ * once (`sessionsOf`) and the project fields, which are the answer's or the Session's.
  * @internal test-only: exported for the test that holds it to the lightest item `limit` is derived from.
  */
 export function agentOutstandingItem(item: OutstandingItem): AgentOutstandingItem {
@@ -33,7 +34,7 @@ export function agentOutstandingItem(item: OutstandingItem): AgentOutstandingIte
     sourceSessionCompletedAt: _completedAt,
     projectId: _projectId,
     projectName: _projectName,
-    closedBySession: _closedBySession,
+    closedBySession,
     closedByReview: _closedByReview,
     updatedAt,
     ...rest
@@ -41,6 +42,7 @@ export function agentOutstandingItem(item: OutstandingItem): AgentOutstandingIte
   const boundedText = truncateAtCodeUnitLimit(rest.text, OUTSTANDING_ITEM_TEXT_LENGTH);
   return {
     ...rest,
+    ...(closedBySession ? { closedBySessionId: closedBySession.id } : {}),
     ...(updatedAt === rest.createdAt ? {} : { updatedAt }),
     text: boundedText.text,
     ...(boundedText.truncated ? { textTruncated: true as const } : {}),
@@ -50,14 +52,60 @@ export function agentOutstandingItem(item: OutstandingItem): AgentOutstandingIte
 /** No source is wider: Git names a worktree by one directory's name, at most 255 characters that JSON writes as they are. */
 const WIDEST_SOURCE: SessionSource = `linked:${"x".repeat(255)}`;
 
-/** What every item of one source Session shares, said once a page under the Session's id. */
-function agentOutstandingSession(item: OutstandingItem, projectAtTop: boolean, checkout: SessionSource) {
-  return {
+/** What a page says once of a Session: of a source its checkout and project, of a closer its verification now. */
+type SessionEntry = {
+  title: string;
+  completedAt: string;
+  checkout?: SessionSource;
+  projectId?: string;
+  projectName?: string;
+  verification?: ClosingSession["verification"];
+};
+type NamedSession = { id: string } & SessionEntry;
+
+/** The Sessions an item names: its source, and the one that closed it where that is another. */
+function sessionsOf(
+  item: OutstandingItem,
+  projectAtTop: boolean,
+  checkout: SessionSource,
+): { session: NamedSession; closer?: NamedSession } {
+  const { closedBySession: closer, sourceSessionId: id } = item;
+  const session = {
+    id,
     title: item.sourceSessionTitle,
     completedAt: item.sourceSessionCompletedAt,
     checkout,
     ...(projectAtTop ? {} : { projectId: item.projectId, projectName: item.projectName }),
   };
+  if (!closer) return { session };
+  return closer.id === id
+    ? { session: { ...session, verification: closer.verification } }
+    : { session, closer: { ...closer } };
+}
+
+/**
+ * The dictionary of a page: an entry for each Session, by its stored id, under the id its first row shows. `add` puts
+ * the fields an entry lacks and answers how many characters the page grows by, so what a page is weighed with is what
+ * it is written with.
+ */
+class SessionDictionary {
+  private readonly entries = new Map<string, { shownId: string; entry: SessionEntry }>();
+
+  public add(storedId: string, { id, ...entry }: NamedSession): number {
+    const held = this.entries.get(storedId);
+    const next = { shownId: held?.shownId ?? id, entry: { ...held?.entry, ...entry, ...held?.entry } };
+    this.entries.set(storedId, next);
+    return this.width(next) - (held ? this.width(held) : 0);
+  }
+
+  /** Built from entries, not assigned: an imported Session may be named `__proto__`. */
+  public toObject(): Record<string, SessionEntry> {
+    return Object.fromEntries([...this.entries.values()].map(({ shownId, entry }) => [shownId, entry]));
+  }
+
+  private width({ shownId, entry }: { shownId: string; entry: SessionEntry }): number {
+    return addedLength({ [shownId]: entry });
+  }
 }
 
 /** The answer of `work_list_outstanding_items`, each page filled up to the answer's size with its Sessions said once. */
@@ -73,8 +121,8 @@ export function listOutstandingItems(store: AgentStore, input: z.output<typeof m
     // The dictionary's braces: each entry counts the separator before it, which the first one does not take.
     addedLength({ sessions: {} }) -
     1;
-  // A row is fitted as the item with its own Session's entry, which is never narrower than the two apart: so the
-  // first row of a page fits with its dictionary, however wide the Session's title is. The entry's id is a text of
+  // A row is fitted as the item with the entries of its own Sessions, which is never narrower than the parts: so the
+  // first row of a page fits with its dictionary, however wide the Sessions' titles are. An entry's id is a text of
   // the row too: an imported id too wide to show is cut as the item's `sourceSessionId` is, and so is its key.
   const { budget, row } = fittedBudget({
     capacity: AGENT_ANSWER_CHARACTERS,
@@ -83,53 +131,45 @@ export function listOutstandingItems(store: AgentStore, input: z.output<typeof m
     rowFrame: (framed) => frame({ ...framed, total: WIDEST_INTEGER }),
     row: ({ item, checkout }: { item: OutstandingItem; checkout: SessionSource }) => ({
       ...agentOutstandingItem(item),
-      session: { id: item.sourceSessionId, ...agentOutstandingSession(item, projectAtTop, checkout) },
+      ...sessionsOf(item, projectAtTop, checkout),
     }),
     form: TEXT_ROW,
   });
-  const parts = (stored: OutstandingItem, checkout: SessionSource) => {
-    const { session, ...item } = row({ item: stored, checkout });
-    const { id, ...entry } = session;
-    return { item, dictionary: { [id]: entry } };
-  };
   const sources = store.sessionSources();
-  // Every row of a page with its Session's source, which the page reads once.
-  const partsOf = (page: readonly OutstandingItem[]) => {
+  /** The rows of a page and its dictionary, with the source of each Session, which the page reads once. */
+  const pageOf = (page: readonly OutstandingItem[]) => {
     const checkouts = sources.of(page.map((stored) => stored.sourceSessionId));
-    return page.map((stored) => ({ stored, ...parts(stored, checkouts.get(stored.sourceSessionId)!) }));
+    const sessions = new SessionDictionary();
+    const rows = page.map((stored) => {
+      const { session, closer, ...item } = row({ item: stored, checkout: checkouts.get(stored.sourceSessionId)! });
+      const added =
+        sessions.add(stored.sourceSessionId, session) + (closer ? sessions.add(stored.closedBySession!.id, closer) : 0);
+      return { item, weight: itemWeight(item) + added };
+    });
+    return { rows, sessions };
   };
   const result = store.walkOutstandingItems({
     ...input,
     budget: {
       ...budget,
-      // A lower bound of a row: without the dictionary entry, which only a Session's first item of a page brings, and
+      // A lower bound of a row: without the dictionary entries, which only a Session's first item of a page brings, and
       // cut as beside the widest source, which is known only once the page is read.
-      weigh: (stored) => itemWeight(parts(stored, WIDEST_SOURCE).item),
-      exact: (items) => {
-        const seen = new Set<string>();
-        return partsOf(items).map(({ stored, item, dictionary }) => {
-          const entry = seen.has(stored.sourceSessionId) ? 0 : addedLength(dictionary);
-          seen.add(stored.sourceSessionId);
-          return itemWeight(item) + entry;
-        });
+      weigh: (stored) => {
+        const { session: _session, closer: _closer, ...item } = row({ item: stored, checkout: WIDEST_SOURCE });
+        return itemWeight(item);
       },
+      exact: (items) => pageOf(items).rows.map(({ weight }) => weight),
     },
   });
   if (result.outcome !== "outstanding_items") return result;
   const { outcome, project, items, completeness, total, warnings } = result;
-  // The first item of each Session gives the page's entry, as `exact` counted it.
-  const entries = new Map<string, ReturnType<typeof parts>["dictionary"]>();
-  const shown = partsOf(items).map(({ stored, item, dictionary }) => {
-    if (!entries.has(stored.sourceSessionId)) entries.set(stored.sourceSessionId, dictionary);
-    return item;
-  });
+  const { rows, sessions } = pageOf(items);
   const answer = {
     outcome,
     status,
     ...(projectAtTop && project ? { project } : {}),
-    // Built from entries, not assigned: an imported Session may be named `__proto__`.
-    sessions: Object.fromEntries([...entries.values()].flatMap((entry) => Object.entries(entry))),
-    items: shown,
+    sessions: sessions.toObject(),
+    items: rows.map(({ item }) => item),
     completeness,
     ...(total === undefined ? {} : { total }),
     warnings,

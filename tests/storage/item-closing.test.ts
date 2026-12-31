@@ -1,10 +1,12 @@
 // Who closed an outstanding item and what that work verified, alike wherever it is told (#745). Each scenario makes one
 // closed item; every exit reads it, and the filter finds it under the closer its field names and no other.
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listOutstandingItems } from "../../apps/mcp/src/outstanding-list.js";
 import {
   OUTSTANDING_ITEM_CLOSED_BY,
   type ItemClosing,
   type OutstandingItemStatus,
+  type SessionAgentReadQuery,
   type SessionVerificationFilter,
 } from "../../packages/core/src/index.js";
 import { importChoosing } from "../helpers/import-choices.js";
@@ -120,6 +122,27 @@ const EXITS: Record<string, (pc: Pc, status: OutstandingItemStatus) => ItemClosi
     return result.items[0]!;
   },
 };
+/** An Agent's list says a closer's fields in its page's dictionary. */
+function listedForAgent(pc: Pc, status: OutstandingItemStatus): ItemClosing {
+  const page = listOutstandingItems(pc.store, { projectRoot: pc.root, status, limit: 50 });
+  if (page.outcome !== "outstanding_items") throw new Error(page.outcome);
+  const item = page.items.find(({ text }) => text === STEP)!;
+  const id = item.closedBySessionId;
+  if (id === undefined) return closingOf(item);
+  const { title, completedAt, verification } = page.sessions[id]!;
+  return closingOf({ ...item, closedBySession: { id, title, completedAt, verification: verification! } });
+}
+const AGENT_READS: Record<string, Omit<SessionAgentReadQuery, "sessionId">> = {
+  whole: {},
+  handoff: { view: "handoff" },
+  completion: { view: "completion" },
+  "one field": { select: ["session.workSummary.nextSteps"] },
+};
+function readByAgent(pc: Pc, query: Omit<SessionAgentReadQuery, "sessionId">) {
+  const result = pc.store.getSessionDetailForAgent({ sessionId: sourceOf(pc), ...query });
+  if (result.outcome !== "session_detail") throw new Error(result.outcome);
+  return result;
+}
 
 type Scenario = (pc: Pc) => { at?: Pc; closer?: string };
 type Expected = Omit<ItemClosing, "closedBySession"> & { verification?: SessionVerificationFilter; left?: true };
@@ -352,12 +375,21 @@ describe.each(Object.entries(SCENARIOS))("an item closed by %s", (_, [scenario, 
     for (const [exit, read] of Object.entries(EXITS))
       expect([exit, closingOf(read(pc, status))]).toEqual([exit, closing]);
 
+    // An Agent reads what a review rests on by the review's own request.
+    const { closedByReview: _review, ...forAgent } = closing;
+    expect(listedForAgent(pc, status)).toEqual(forAgent);
+
     const detail = pc.store.getSessionDetail(sourceOf(pc))!;
     const place = detail.session.workSummary!.nextSteps.indexOf(STEP);
     expect(place === -1).toBe(left === true);
     if (place !== -1) {
       const { status: told, ...of } = detail.nextStepStatuses![place]!;
       expect([told, of]).toEqual([status, closing]);
+      for (const [read, query] of Object.entries(AGENT_READS)) {
+        const { nextStepStatuses, session: of } = readByAgent(pc, query);
+        expect([read, of.workSummary!.nextSteps![place]]).toEqual([read, STEP]);
+        expect([read, nextStepStatuses![place]]).toEqual([read, { status, ...forAgent }]);
+      }
       const part = detail.decisions[0]!.followUp!.parts[0]!;
       // The decision tells the same closer, of the same rows, and no more of it than its name.
       const named = closing.closedBySession;
@@ -411,9 +443,20 @@ describe("the closers an item can have", () => {
     const before = row(pc, "outstanding_items", `text = '${STEP}'`);
     const told = () => EXITS["the list of a project"]!(pc, "completed").closedBySession!.verification;
     expect(told()).toBe("failed");
+    const { revision } = readByAgent(pc, {}).session;
+    expect(pc.store.getSessionDetailForAgent({ sessionId: sourceOf(pc), knownRevision: revision }).outcome).toBe(
+      "session_unchanged",
+    );
     later();
     pc.store.updateSessionVerification(closer, { status: "passed", summary: "Passed." }, "agent");
     expect(told()).toBe("passed");
+    for (const query of Object.values(AGENT_READS))
+      expect(
+        readByAgent(pc, { ...query, knownRevision: revision }).nextStepStatuses![0]!.closedBySession,
+      ).toMatchObject({
+        id: closer,
+        verification: "passed",
+      });
     expect(row(pc, "outstanding_items", `text = '${STEP}'`)).toEqual(before);
   });
 
