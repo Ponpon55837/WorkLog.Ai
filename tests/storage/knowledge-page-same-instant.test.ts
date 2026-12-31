@@ -157,7 +157,7 @@ describe("a file with the same page, reviewed further on another machine (#659)"
     here.load(there.dump());
 
     expect(here.row()).toMatchObject({ i: next });
-    expect(apart(here)).toBe(1);
+    expect([here.state(), apart(here)]).toEqual(["fresh/0", 2]);
   });
 
   it("is not held by a cited Session of that instant, which the page's sources account for", () => {

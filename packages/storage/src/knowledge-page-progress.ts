@@ -254,8 +254,8 @@ export function candidateUnder(basis: ReviewBasis): (id: string, files: Readonly
 
 /**
  * Whether an arrival at or before the position that the page has not reviewed waits for it:
- * `candidate(x, N) ∨ (x ∉ N.cited ∧ t(x) = t(p))`. Ids do not tell which of two Sessions of one instant came first, so
- * nothing shows that the page has passed the second one. `arrivalFilter` is the same as SQL.
+ * `candidate(x, N) ∨ (x ∉ N.cited ∧ t(x) = t(p) ∧ x ≠ p)`. Ids do not tell which of two Sessions of one instant came
+ * first, so nothing shows that the page has passed the other one; p itself it has. `arrivalFilter` is the same as SQL.
  */
 export function arrivalWaits(
   basis: ReviewBasis,
@@ -264,7 +264,7 @@ export function arrivalWaits(
   const cited = new Set(basis.cited);
   const isCandidate = candidateUnder(basis);
   return ({ id, completedAt }, files) =>
-    isCandidate(id, files) || (completedAt === position.completedAt && !cited.has(id));
+    isCandidate(id, files) || (completedAt === position.completedAt && id !== position.id && !cited.has(id));
 }
 
 /**
@@ -448,7 +448,7 @@ export function arrivalFilter(
   // an id list read first: an `OR` of two `IN` lists left the choice between the two link indexes, or a scan of the
   // links, to the planner statistics (docs/architecture.md, "資料庫沒有規劃器統計").
   const related = `(
-           s.completed_at = ?
+           (s.completed_at = ? AND s.id IS NOT ?)
            OR ${LINKED_TO_LISTED_SQL}
            OR NOT (${changedFilesConfirmedSql("s.changed_files_json", "s.changed_files_confirmed")})
            OR EXISTS (
@@ -460,6 +460,6 @@ export function arrivalFilter(
     range,
     rangeValues,
     related,
-    relatedValues: [after.completedAt, citedJson, citedJson, JSON.stringify(basis.files)],
+    relatedValues: [after.completedAt, after.id ?? null, citedJson, citedJson, JSON.stringify(basis.files)],
   };
 }
