@@ -116,7 +116,9 @@ const openIn = (db: DatabaseSync, table: (typeof REQUEST_TABLES)[number]) =>
   idsOf(db, `SELECT id FROM ${table} WHERE status IN ${openStatusSql(table)} ORDER BY id`);
 const workable = (db: DatabaseSync) => REQUEST_TABLES.flatMap((table) => openIn(db, table));
 
-const auditsOf = (db: DatabaseSync) => db.prepare("SELECT id FROM knowledge_audit").all();
+/** The tables in which an import notes what it replaced. */
+const NOTED_BY_IMPORTS: readonly string[] = ["knowledge_audit", "work_events"];
+const notesIn = (db: DatabaseSync) => NOTED_BY_IMPORTS.flatMap((table) => idsOf(db, `SELECT id FROM ${table}`));
 
 /** The rows whose merge does not depend on the strategy: requests and what is done in them. */
 const MERGED_ALIKE = /^(agent_review|outstanding_cleanup|knowledge_candidate_requests)/;
@@ -125,18 +127,20 @@ const MERGED_ALIKE = /^(agent_review|outstanding_cleanup|knowledge_candidate_req
  * What a computer holds after its imports by `strategy`: every row of a file of all its projects, and the references it
  * keeps for rows it has not. `merge` changes no row that is here, so of two files with one row the first gives its
  * content: only that it is here is told. So it is with a project under either strategy, and with the `updated_at` of a
- * Session, which is no part of its version. `isKnownAudit` leaves out the notes the imports themselves wrote when they
- * archived a Knowledge that a file's one replaces: each import writes its own.
+ * Session, which is no part of its version. `isKnown` leaves out the notes the imports themselves wrote when they
+ * archived a Knowledge that a file's one replaces, or replaced a value of a Session: each import writes its own, and
+ * how many values it replaces is a matter of which file came first.
  */
-function contents({ store, db }: Computer, strategy: ProjectDataImportStrategy, isKnownAudit: (id: string) => boolean) {
+function contents({ store, db }: Computer, strategy: ProjectDataImportStrategy, isKnown: (id: string) => boolean) {
   const { projectIds } = everyProject(store);
   if (projectIds.length === 0) return {};
   const { tables } = store.exportProjectData({ projectIds });
   const told = (table: (typeof PROJECT_DATA_CARRIED_TABLES)[number]) => {
     const whole = table !== "projects" && (strategy === "newer-wins" || MERGED_ALIKE.test(table));
     const local = table === "sessions" ? { updated_at: null } : {};
-    const rows =
-      table === "knowledge_audit" ? tables[table].filter(({ id }) => isKnownAudit(String(id))) : tables[table];
+    const rows = NOTED_BY_IMPORTS.includes(table)
+      ? tables[table].filter(({ id }) => isKnown(String(id)))
+      : tables[table];
     return rows.map((row) => (whole ? JSON.stringify({ ...row, ...local }) : row.id)).sort();
   };
   return {
@@ -471,11 +475,10 @@ function history(seed: number) {
     holds();
   }
 
-  const audits = new Set(
-    [...files.map(({ tables }) => tables.knowledge_audit), ...computers.map(({ db }) => auditsOf(db))]
-      .flat()
-      .map(({ id }) => String(id)),
-  );
+  const known = new Set([
+    ...files.flatMap(({ tables }) => [...tables.knowledge_audit, ...tables.work_events].map(({ id }) => String(id))),
+    ...computers.flatMap(({ db }) => notesIn(db)),
+  ]);
   const target = pick(computers);
   target.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
   for (const [name, from] of Object.entries({ used: target.path, new: join(folder, "empty.sqlite") })) {
@@ -484,7 +487,7 @@ function history(seed: number) {
       const results = [files, [...files].reverse()].map((order, index) => {
         const copy = open(from, join(place, `${name}-${strategy}-${index}.sqlite`));
         for (const file of order) importInto(copy, file, strategy);
-        return contents(copy, strategy, (id) => audits.has(id));
+        return contents(copy, strategy, (id) => known.has(id));
       });
       path.push(`all files into a ${name} computer by ${strategy}`);
       expect(results[1], told()).toEqual(results[0]);

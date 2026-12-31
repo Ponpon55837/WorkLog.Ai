@@ -68,6 +68,7 @@ import {
   type Leaf,
   type Shape,
 } from "./receipt-shape.js";
+import { notesLeaf, putNotes } from "./write-notes.js";
 
 // The receipts of the writes that take a list. Each is counts and, for what needs a look, code → positions: a position
 // is the 0-based index in the list the request sent, so nothing the request holds is sent back. Only an id the server
@@ -117,7 +118,9 @@ const TOO_WIDE = oneOf("too_wide");
 const REJECTION_CODES = everyCode<OutstandingItemRejectionCode>({
   not_found: true,
   other_project: true,
-  not_pending: true,
+  already_completed: true,
+  already_not_needed: true,
+  reopened: true,
   source_voided: true,
   held_by_cleanup: true,
   not_earlier: true,
@@ -691,9 +694,12 @@ export const NOTICE_KEYS = {
   privateTagWarnings: "written",
   changedFileChangesFollowUp: "written",
   redactions: "written",
+  replaced: "written",
+  conventionsWithdrawn: "written",
   // The sentences of timestampWarningCodes.
   timestampWarnings: "restated",
-  // An update of a batch takes no appliedKnowledgeIds or contradictedKnowledgeIds.
+  // An update of a batch takes no appliedKnowledgeIds or contradictedKnowledgeIds, so it takes back no report.
+  conventionsStillWithdrawn: "unreachable",
   knowledgeWarningItems: "unreachable",
   knowledgeFeedback: "unreachable",
 } as const satisfies Record<keyof MetadataBackfillNotice, "written" | "restated" | "unreachable">;
@@ -717,6 +723,9 @@ const BACKFILL_SHAPES = {
     gitOmitted: oneUpdate([...GIT_OMITTED_CODES, UNKNOWN_CODE]),
     privateTagWarnings: eachUpdate(PRIVATE_TAG_COUNTS),
     changedFileChangesFollowUp: oneUpdate([FOLLOW_UP]),
+    // The one text field an update of a batch writes.
+    replaced: oneUpdate(["verification"]),
+    notes: notesLeaf(["text_replaced", "text_replaced_unknown", "convention_withdrawn", "voided"]),
     redactions: REDACTIONS,
     request: BACKFILL_REQUEST_AFTER,
     remaining: COUNT,
@@ -787,6 +796,7 @@ export function toBackfillApplyReceipt(
   const git: Position[] = [];
   const tags: Position[] = [];
   const followUps: Position[] = [];
+  const replaced: Position[] = [];
   sessionIds.forEach((sessionId, index) => {
     if (first.get(sessionId) !== index) return void failures.push(["duplicate_session", index]);
     const code = failed.get(sessionId);
@@ -801,6 +811,7 @@ export function toBackfillApplyReceipt(
       if (count(notice.privateTagWarnings?.[kind]) > 0) tags.push([kind, index]);
     }
     if (notice.changedFileChangesFollowUp) followUps.push([FOLLOW_UP, index]);
+    for (const { field } of notice.replaced ?? []) replaced.push([field, index]);
   });
   receipt.put("outcome", result.outcome);
   receipt.put("requested", count(result.requestedCount));
@@ -811,6 +822,13 @@ export function toBackfillApplyReceipt(
   receipt.put("gitOmitted", groupBy(shape.gitOmitted, git));
   receipt.put("privateTagWarnings", groupBy(shape.privateTagWarnings, tags));
   receipt.put("changedFileChangesFollowUp", groupBy(shape.changedFileChangesFollowUp, followUps));
+  receipt.put("replaced", groupBy(shape.replaced, replaced));
+  putNotes(receipt, {
+    replaced: result.notices.flatMap((notice) => notice.replaced ?? []),
+    // A moved completion can bring back a contradiction (one Knowledge is withdrawn once).
+    conventionsWithdrawn: result.notices.flatMap((notice) => notice.conventionsWithdrawn ?? []),
+    voided: result.updated.some((session) => session.voided),
+  });
   putRedactions(receipt, totalRedactions(result.notices));
   if (result.request) putRequestAfter(receipt, result.request);
   if (result.remainingItems) {

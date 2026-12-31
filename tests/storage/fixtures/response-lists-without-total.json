@@ -193,6 +193,7 @@
     "SessionProjectionResult.session.files",
     "SessionProjectionResult.verificationHistory",
     "SessionProjectionResult.voidHistory",
+    "SessionSideEffects.replaced",
     "SubmitAgentReviewVerdictsResult.results",
     "SubmitKnowledgeCandidatesResult.candidates",
     "SubmitKnowledgeCandidatesResult.skippedCandidates",

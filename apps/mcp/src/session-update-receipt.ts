@@ -5,6 +5,7 @@ import {
   TIMESTAMP_WARNING_CODES,
   type KeyConflictCause,
   type GitRejectionCode,
+  type SessionSideEffects,
 } from "@work-intelligence/core";
 import type { AgentStore } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
@@ -54,6 +55,7 @@ import {
   type Shape,
   everyCode,
 } from "./receipt-shape.js";
+import { WRITE_NOTES, notesLeaf, putNotes, putReplaced } from "./write-notes.js";
 
 type MetadataResult = ReturnType<AgentStore["updateSessionMetadata"]>;
 type SummaryResult = ReturnType<AgentStore["updateSessionSummary"]>;
@@ -90,14 +92,20 @@ const UPDATED = {
   hint: oneOf(IN_PROGRESS_HINT),
   redactions: REDACTIONS,
   privateTagWarnings: PRIVATE_TAGS,
+  ...WRITE_NOTES,
   server: SERVER,
 } as const satisfies Shape;
 
 function putUpdated(
   receipt: Pick<Receipt<typeof UPDATED>, "put">,
-  result: Pick<Extract<MetadataResult, { outcome: "updated" }>, "session" | "redactions" | "privateTagWarnings">,
+  result: Pick<
+    Extract<MetadataResult, { outcome: "updated" }>,
+    "session" | "redactions" | "privateTagWarnings" | keyof SessionSideEffects
+  >,
+  held?: number,
 ): void {
   putSession(receipt, result.session);
+  putReplaced(receipt, { ...result, held, voided: Boolean(result.session.voided) });
   if (result.session.verification?.status === "in_progress") receipt.put("hint", IN_PROGRESS_HINT);
   putRedactions(receipt, result.redactions);
   putPrivateTags(receipt, result.privateTagWarnings);
@@ -320,7 +328,7 @@ const WORK_SUMMARY_SHAPES = {
     outcome: oneOf("work_summary_updated"),
     duplicate: BOOL,
     masked: MASKED_ITEMS,
-    outstandingItems: { created: COUNT, retained: COUNT, reworded: COUNT, notNeeded: COUNT },
+    outstandingItems: { created: COUNT, retained: COUNT, reworded: COUNT, notNeeded: COUNT, held: COUNT },
     nextStepsWarnings: NEXT_STEPS_WARNINGS,
     decisionsUnsaid: listOf(POSITION, MAX_SECTION_ITEMS),
     originUnsaid: askedOf(DECISION_QUESTIONS.originUnsaid),
@@ -362,8 +370,10 @@ export function toSessionWorkSummaryReceipt(
     ["retained", "retained"],
     ["reworded", "reworded"],
     ["notNeeded", "closed"],
+    ["held", "held"],
   ] as const) {
-    if (result.outstandingItems) receipt.put(`outstandingItems.${key}`, count(result.outstandingItems[counted]));
+    const items = result.outstandingItems?.[counted];
+    if (items !== undefined) receipt.put(`outstandingItems.${key}`, count(items));
   }
   const flagged = (result.nextStepsWarnings?.items ?? []).map((item) => [item.category, count(item.index)] as const);
   receipt.put("nextStepsWarnings", groupBy(NEXT_STEPS_WARNINGS, flagged));
@@ -373,7 +383,7 @@ export function toSessionWorkSummaryReceipt(
     receipt.put(`${key}.question`, DECISION_QUESTIONS[key]);
     receipt.put(`${key}.items`, askedDecisions(result, key));
   }
-  putUpdated(receipt, result);
+  putUpdated(receipt, result, result.outstandingItems?.held);
   putServer(receipt, around.server);
   return receipt.value;
 }
@@ -383,6 +393,8 @@ const VOID_SHAPES = {
     outcome: oneOf("session_void_updated"),
     duplicate: BOOL,
     session: SESSION,
+    outstandingItems: { pending: COUNT, closed: COUNT },
+    notes: notesLeaf(["convention_withdrawn", "convention_stays_withdrawn", "closed_items_stay"]),
     redactions: REDACTIONS,
     server: SERVER,
   },
@@ -398,6 +410,11 @@ export function toSessionVoidReceipt(result: VoidResult, around: ReceiptSurround
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
   putSession(receipt, result.session);
+  if (result.outstandingItems) {
+    receipt.put("outstandingItems.pending", count(result.outstandingItems.pending));
+    receipt.put("outstandingItems.closed", count(result.outstandingItems.closed));
+  }
+  putNotes(receipt, { ...result, closedStay: result.outstandingItems?.closed });
   putRedactions(receipt, result.redactions);
   putServer(receipt, around.server);
   return receipt.value;
@@ -409,6 +426,7 @@ const LINK_SHAPES = {
     duplicate: BOOL,
     relation: oneOf("continues", "continued_by", "related"),
     links: COUNT,
+    notes: notesLeaf(["voided"]),
     server: SERVER,
   },
   invalid_link: {
@@ -438,6 +456,7 @@ export function toSessionLinkReceipt(result: LinkResult, around: ReceiptSurround
   receipt.put("duplicate", result.duplicate);
   if (result.relation) receipt.put("relation", result.relation);
   receipt.put("links", count(result.links.total));
+  putNotes(receipt, { voided: result.voided });
   putServer(receipt, around.server);
   return receipt.value;
 }

@@ -1995,7 +1995,7 @@ describe("Work Intelligence MCP server", () => {
       resolvedOutstandingItemIds: [ownItemId],
     });
     expect(nonPending.unresolved.items).toEqual([
-      { id: ownItemId, list: "resolvedOutstandingItemIds", code: "not_pending" },
+      { id: ownItemId, list: "resolvedOutstandingItemIds", code: "already_completed" },
     ]);
     expect(JSON.stringify(nonPending)).not.toContain(ownText);
     expect(JSON.stringify(nonPending)).not.toContain("Private project follow-up");

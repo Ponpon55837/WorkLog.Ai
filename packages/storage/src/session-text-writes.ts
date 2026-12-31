@@ -11,9 +11,11 @@ import {
   type PrivateSelectionRejectedResult,
   type PrivateTagWarnings,
   type RedactionSummary,
+  type SessionSideEffects,
 } from "@work-intelligence/core";
 import { hashDatabase } from "./query/cursor-codec.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
+import type { TextSource } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { ONE_MARKER, ruledItems, type SelectedBlocks } from "./secret-redaction.js";
 
@@ -131,6 +133,9 @@ export interface UpdateLogEntry {
   legacy?: string;
   redactions?: RedactionSummary;
   warnings?: PrivateTagWarnings;
+  /** Who made the update; absent in a row written before 1.8 kept it. */
+  source?: TextSource;
+  replaced?: SessionSideEffects["replaced"];
 }
 
 const ENTRY_MARK = "wiUpdateLog";
@@ -178,6 +183,11 @@ export function replayVerdict(
     return "replay";
   }
   return "unconfirmed";
+}
+
+/** What the write did beside what it was asked, for a repeat of it. */
+export function loggedEffects({ replaced }: UpdateLogEntry): SessionSideEffects {
+  return replaced ? { replaced } : {};
 }
 
 const UNCONFIRMED_KEY_REASON = REASON_ZH.updateKeyUnconfirmed;

@@ -1,14 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
-import { privateStretchesOf, type ProjectDataRow } from "@work-intelligence/core";
+import { cutToItems, listTextOf, privateStretchesOf, type ProjectDataRow } from "@work-intelligence/core";
 import { importedForm } from "./project-data-stored-lists.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { byIdList, idListJson, SESSION_EVENTS_FROM } from "./query/single-candidate.js";
+import { NOTED_TEXT_FIELDS, textNote } from "./replaced-text.js";
 import { redactJsonText, redactStoredText, redactStoredValue, type CopiedBlocks } from "./secret-redaction.js";
 import { HISTORY_EVENT_SQL, insertServerFacts, serverFact, type ServerFact } from "./server-facts.js";
+import { parseStoredObject } from "./stored-json.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { keptCopy } from "./stored-value-limits.js";
 
 type Details = Record<string, unknown>;
+const SECTION = "workSummary.";
 
 /** A Session before and after the import, both as an import stores them. */
 interface Replaced {
@@ -26,12 +29,22 @@ interface NotedValue {
   held: (details: Details) => readonly unknown[];
 }
 
+/** The sections of a work summary (`workSummary.x`), each read as a column of the Session: its list as JSON text. */
+const SECTION_COLUMNS = [...NOTED_TEXT_FIELDS.keys()].filter((field) => field.startsWith(SECTION));
+const listIn = (row: ProjectDataRow, column: string) =>
+  row[column] === null ? [] : (JSON.parse(String(row[column])) as string[]);
+
 const replacedAndNext = ({ previous, next }: Details) => [previous, next];
 
 /** Where a commit was seen is each computer's own, so the same commit and branch are the same value. */
 const commitAndBranch = (git: unknown) => {
   const { commitSha, branch } = (git ?? {}) as { commitSha?: unknown; branch?: unknown };
   return [commitSha ?? null, branch ?? null];
+};
+
+const IMPORTED_NOTE = {
+  "zh-TW": (name: string) => `匯入時${name}改為檔案的內容；原本的內容保留在此事件。`,
+  "en-US": (name: string) => `The import replaced the ${name} with the file's; this event keeps the earlier text.`,
 };
 
 /** The notes are those of a correction made on this computer (`SessionRecordService`), with the import as their source. */
@@ -43,6 +56,20 @@ const NOTED_VALUES: readonly NotedValue[] = [
     details: ({ was, is }) => ({ previous: was.title, next: is.title }),
     held: replacedAndNext,
   },
+  {
+    field: "summary",
+    columns: ["summary"],
+    summary: textNote("summary", IMPORTED_NOTE),
+    details: ({ was }) => ({ previous: was.summary }),
+    held: ({ previous }) => [previous],
+  },
+  ...SECTION_COLUMNS.map((field) => ({
+    field,
+    columns: [field],
+    summary: textNote(field, IMPORTED_NOTE),
+    details: ({ was }: Replaced) => ({ previous: listIn(was, field) }),
+    held: ({ previous }: Details) => [previous],
+  })),
   {
     field: "completedAt",
     columns: ["completed_at"],
@@ -72,6 +99,7 @@ const NOTED_VALUES: readonly NotedValue[] = [
 const VALUE_OF_FIELD = new Map(NOTED_VALUES.map((value) => [value.field, value]));
 const NOTED_FIELDS = JSON.stringify([...VALUE_OF_FIELD.keys()]);
 const NOTED_COLUMNS = NOTED_VALUES.flatMap((value) => value.columns);
+const STORED_COLUMNS = [...NOTED_COLUMNS.filter((column) => !SECTION_COLUMNS.includes(column)), "work_summary_json"];
 
 /** The completion time of a start record is only when it was written, so such a record has none to tell. */
 const valueOf = (column: string) =>
@@ -79,7 +107,7 @@ const valueOf = (column: string) =>
     ? `CASE WHEN ${sessionNotInProgressSql("s.")} THEN s.completed_at END AS completed_at`
     : `s.${column}`;
 
-const SESSIONS_SQL = `SELECT s.id, s.checkout, ${NOTED_COLUMNS.map(valueOf).join(", ")}
+const SESSIONS_SQL = `SELECT s.id, s.checkout, ${STORED_COLUMNS.map(valueOf).join(", ")}
   FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`;
 
 const readSessions = (db: DatabaseSync, ids: Iterable<string>) =>
@@ -88,32 +116,52 @@ const readSessions = (db: DatabaseSync, ids: Iterable<string>) =>
 const differs = ({ was, is }: Replaced, columns: readonly string[]) =>
   columns.some((column) => was[column] !== null && was[column] !== is[column]);
 
+/** The row with each section of its work summary as a column; an empty one holds no text, so it is NULL. */
+function withSections(row: ProjectDataRow): ProjectDataRow {
+  const summary = parseStoredObject<Details>(row.work_summary_json as string | null) ?? {};
+  const sections = SECTION_COLUMNS.map((column) => {
+    const items = summary[column.slice(SECTION.length)];
+    return [column, Array.isArray(items) && items.length > 0 ? JSON.stringify(items) : null];
+  });
+  return { ...row, ...Object.fromEntries(sections) };
+}
+
 /**
- * What a history may not show beside a Session titled `title`: with S the stretches the private tags of a text may cover
- * (`privateStretchesOf`), { s ∈ S : s does not occur in `title` }. Whether such a stretch was hidden or worded anew cannot
- * be told from the two texts, so it counts as hidden. What is left of a tag is in the title as it stands.
+ * What the history of a text may not show beside `shown`, the text as the Session has it: with S the stretches the
+ * private tags of an old text may cover (`privateStretchesOf`), { s ∈ S : s does not occur in `shown` }. Whether such a
+ * stretch was hidden or worded anew cannot be told from the two texts, so it counts as hidden. What is left of a tag is
+ * in the text as it stands. A list is read as one text, as its editor shows it.
  */
 const unseenBeside =
-  (title: string): CopiedBlocks =>
-  (items) =>
-    items.map((item) =>
-      privateStretchesOf(item)
-        .filter(({ start, end }) => !title.includes(item.slice(start, end)))
-        .map(({ start, end }) => [start, end] as const),
+  (shown: string): CopiedBlocks =>
+  (items) => {
+    const text = listTextOf(items);
+    const unseen = privateStretchesOf(text).filter(({ start, end }) => !shown.includes(text.slice(start, end)));
+    return cutToItems(
+      items,
+      unseen.map(({ start, end }) => [start, end] as const),
     );
+  };
 
 /** The Session before the import as a note of it may tell it: masked as an import masks it, and hidden where `is` hides. */
 function tellable(was: ProjectDataRow, is: ProjectDataRow): ProjectDataRow {
-  const { row } = importedForm("sessions", was);
-  return { ...row, title: redactStoredText(String(row.title), undefined, unseenBeside(String(is.title))).value };
+  const row = withSections(importedForm("sessions", was).row);
+  for (const column of ["title", "summary"])
+    row[column] = redactStoredText(String(row[column]), undefined, unseenBeside(String(is[column]))).value;
+  for (const column of SECTION_COLUMNS) {
+    if (row[column] !== null)
+      row[column] = redactJsonText(String(row[column]), undefined, unseenBeside(listTextOf(listIn(is, column)))).value;
+  }
+  return row;
 }
 
 /** The Sessions with a replaced value; text that only masking or hiding changes was not replaced. */
 function replacedSessions(db: DatabaseSync, before: ReadonlyMap<string, ProjectDataRow>): Replaced[] {
   const replaced: Replaced[] = [];
-  for (const is of readSessions(db, before.keys())) {
-    const was = before.get(String(is.id))!;
-    if (!differs({ was, is }, NOTED_COLUMNS)) continue;
+  for (const stored of readSessions(db, before.keys())) {
+    const was = before.get(String(stored.id))!;
+    if (!differs({ was, is: stored }, STORED_COLUMNS)) continue;
+    const is = withSections(stored);
     const pair = { was: tellable(was, is), is };
     if (differs(pair, NOTED_COLUMNS)) replaced.push(pair);
   }
@@ -157,24 +205,37 @@ export function sessionsBeforeImport(db: DatabaseSync, ids: Iterable<string>): R
 }
 
 /**
- * Hides in the title history of these Sessions what their title shows no more, whichever write left the entry e: every
- * stretch the private tags of e's texts may cover then occurs in the title. `ids` are the Sessions the import updates or
- * adds an event to: a title or an entry of the file can each hide what the other still shows. A write on this computer
+ * Hides in the text history of these Sessions what the text shows no more, whichever write left the entry e: every
+ * stretch the private tags of e's texts may cover then occurs in the text. `ids` are the Sessions the import updates or
+ * adds an event to: a text or an entry of the file can each hide what the other still shows. A write on this computer
  * never calls this, since a block it only worded anew would go too; it hides the blocks its user selected
  * (`hideSessionCopies`). O(events of those Sessions).
  */
-export function hideInTitleHistory(db: DatabaseSync, ids: Iterable<string>): void {
+export function hideInTextHistory(db: DatabaseSync, ids: Iterable<string>): void {
   const entries = db
     .prepare(
-      `SELECT e.id, e.details_json AS details, s.title FROM ${SESSION_EVENTS_FROM}
-       WHERE ${HISTORY_EVENT_SQL} AND json_extract(e.details_json, '$.field') = 'title'`,
+      `SELECT id, details, CASE field WHEN 'title' THEN title WHEN 'summary' THEN summary
+              ELSE (SELECT json_group_array(value) FROM json_each(work_summary_json, '$' || substr(field, ${SECTION.length})))
+              END AS shown, field
+       FROM (SELECT e.id, e.details_json AS details, json_extract(e.details_json, '$.field') AS field,
+                    s.title, s.summary, s.work_summary_json
+             FROM ${SESSION_EVENTS_FROM} WHERE ${HISTORY_EVENT_SQL})
+       WHERE field IN (SELECT value FROM json_each(?))`,
     )
-    .all(idListJson(ids)) as Array<{ id: string; details: string; title: string }>;
-  const update = db.prepare("UPDATE work_events SET details_json = ? WHERE id = ?");
-  for (const { id, details, title } of entries) {
-    const hidden = redactJsonText(details, storedShape("work_events", "details_json"), unseenBeside(title)).value;
-    if (hidden !== details) update.run(hidden, id);
+    .iterate(idListJson(ids), JSON.stringify([...NOTED_TEXT_FIELDS.keys()])) as Iterable<{
+    id: string;
+    details: string;
+    shown: string;
+    field: string;
+  }>;
+  const changed: Array<[details: string, id: string]> = [];
+  for (const { id, details, shown, field } of entries) {
+    const text = field.startsWith(SECTION) ? listTextOf(JSON.parse(shown) as string[]) : shown;
+    const hidden = redactJsonText(details, storedShape("work_events", "details_json"), unseenBeside(text)).value;
+    if (hidden !== details) changed.push([hidden, id]);
   }
+  const update = db.prepare("UPDATE work_events SET details_json = ? WHERE id = ?");
+  for (const [details, id] of changed) update.run(details, id);
 }
 
 /**
@@ -197,9 +258,9 @@ export function noteReplacedValues(db: DatabaseSync, before: ReadonlyMap<string,
     const sessionId = String(pair.was.id);
     for (const value of NOTED_VALUES) {
       if (!differs(pair, value.columns)) continue;
-      const details = maskedDetails({ field: value.field, ...value.details(pair), source: "import" });
+      const details = keptCopy(maskedDetails({ field: value.field, ...value.details(pair), source: "import" }));
       if (held.has(heldKey(sessionId, value.field, value.held(details)[0]))) continue;
-      notes.push({ sessionId, fact: serverFact({ type: "note", summary: value.summary, details: keptCopy(details) }) });
+      notes.push({ sessionId, fact: serverFact({ type: "note", summary: value.summary, details }) });
     }
   }
   insertServerFacts(db, notes, at);

@@ -146,7 +146,15 @@ const entries = (receipt: Receipt) => receipt.unresolved?.items ?? [];
 const told = (receipt: Receipt) => entries(receipt).length + (receipt.unresolved?.omitted ?? 0);
 
 describe("an entry of each list, for every code", () => {
-  const ITEM_CODES = ["not_pending", "source_voided", "held_by_cleanup", "not_earlier", "not_saved"];
+  const ITEM_CODES = [
+    "already_completed",
+    "already_not_needed",
+    "reopened",
+    "source_voided",
+    "held_by_cleanup",
+    "not_earlier",
+    "not_saved",
+  ];
   // Written out apart from the code: which codes give a place and which an id.
   const ITEMS = { placed: ["not_found", "other_project"], named: ITEM_CODES };
   const LINKS = {
@@ -365,7 +373,7 @@ describe("the call an entry or the guide names for a code", () => {
     const input = request(here.root, "k", { completedAt: day(5), resolvedOutstandingItemIds });
     const first = await finalize(input);
     const same = [
-      { id: closed, list: "resolvedOutstandingItemIds", code: "not_pending" },
+      { id: closed, list: "resolvedOutstandingItemIds", code: "already_completed" },
       { id: voided.items[0], list: "resolvedOutstandingItemIds", code: "source_voided" },
     ];
     expect(entries(first)).toEqual(
@@ -373,7 +381,7 @@ describe("the call an entry or the guide names for a code", () => {
     );
     expect(await finalize(input)).toEqual({ ...first, duplicate: true });
     const answer = await resolve({ sessionId: first.session.id, resolvedOutstandingItemIds });
-    expect(JSON.stringify(answer)).toContain("not_pending");
+    expect(JSON.stringify(answer)).toContain("already_completed");
     expect(JSON.stringify(answer)).toContain("source_voided");
     expect(JSON.stringify(answer)).toContain("other_project");
   });
@@ -471,7 +479,7 @@ describe("whatever others do between two calls", () => {
     type Cause = { list: List; id: string; code?: string; since?: () => string | undefined };
     const causes: Cause[] = [
       { list: "resolvedOutstandingItemIds", id: own.items[0]! },
-      { list: "resolvedOutstandingItemIds", id: own.items[1]!, code: "not_pending" },
+      { list: "resolvedOutstandingItemIds", id: own.items[1]!, code: "already_completed" },
       {
         list: "resolvedOutstandingItemIds",
         id: voided.items[0]!,

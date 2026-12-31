@@ -14,6 +14,7 @@ const empty: Impact = {
   pages: { items: [], total: 0 },
   reports: { items: [], count: 0 },
   knowledge: { items: [], total: 0 },
+  outstandingItems: { pending: 0, closed: 0 },
 };
 
 const cited: Impact = {

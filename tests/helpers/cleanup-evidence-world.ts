@@ -59,8 +59,8 @@ export class Computer {
     return result.session.id;
   }
 
-  /** A decision that leaves one part, and `evidence` Sessions a review closes the part on; their ids. */
-  public closeOn(evidence: number, status: VerdictStatus = "completed"): string[] {
+  /** A decision that leaves one part. */
+  public leavePart(): void {
     this.finalize({
       workSummary: {
         outcomes: [],
@@ -76,13 +76,22 @@ export class Computer {
         nextSteps: [PART],
       },
     });
+  }
+
+  /** `leavePart`, and `evidence` Sessions a review closes the part on; their ids. */
+  public closeOn(evidence: number, status: VerdictStatus = "completed"): string[] {
+    this.leavePart();
     const sessions = Array.from({ length: evidence }, () => this.finalize());
     this.review(sessions, status);
     return sessions;
   }
 
+  public get part(): string {
+    return String(this.db.prepare("SELECT id FROM outstanding_items").get()!.id);
+  }
+
   public review(evidenceSessionIds: string[], status: VerdictStatus = "completed"): void {
-    const itemId = String(this.db.prepare("SELECT id FROM outstanding_items").get()!.id);
+    const itemId = this.part;
     const made = this.store.createOutstandingCleanupRequest({ projectId: this.project, idempotencyKey: "ask" });
     if (made.outcome !== "outstanding_cleanup_request_created") throw new Error(made.outcome);
     const result = this.store.submitOutstandingCleanupProposals({

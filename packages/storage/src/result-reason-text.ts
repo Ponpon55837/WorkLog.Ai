@@ -55,9 +55,6 @@ export const REASON_ZH = {
     "這台電腦沒有這筆證據，這次沒有寫入。要更正請先匯入另一台電腦的資料；若是新的觀察，請拿掉 correctsVoidedAt。",
   voidedTakesNoEvidence: "已作廢的 Session 不可附加證據；請先還原。",
   voidedTakesNoDiagram: "已作廢的 Session 不可附加圖表；請先還原。",
-  voidedTakesNoTitle: "已作廢的 Session 不可修改標題；請先還原。",
-  voidedTakesNoWorkSummary: "已作廢的 Session 不可更新 workSummary。",
-  voidedTakesNoEdits: "已作廢的 Session 不可修改；請先還原。",
   updateKeyUnconfirmed:
     "這個 idempotencyKey 是舊版留下的紀錄，無法確認這次請求與當時是同一筆，這次沒有寫入任何內容；請改用新的 idempotencyKey。",
   summaryKeyTaken: "這個摘要更新 idempotencyKey 已經用於不同的 Session、模式或內容；請使用新的 idempotencyKey。",
@@ -123,9 +120,6 @@ export const REASON_EN: Readonly<Record<ReasonName, string>> = {
     "This evidence is not on this computer. Nothing was written. Import the other computer's data before correcting it, or leave out correctsVoidedAt for a new observation.",
   voidedTakesNoEvidence: "Evidence cannot be attached to a voided Session. Restore it first.",
   voidedTakesNoDiagram: "A diagram cannot be attached to a voided Session. Restore it first.",
-  voidedTakesNoTitle: "The title of a voided Session cannot be changed. Restore it first.",
-  voidedTakesNoWorkSummary: "The workSummary of a voided Session cannot be updated.",
-  voidedTakesNoEdits: "A voided Session cannot be edited. Restore it first.",
   updateKeyUnconfirmed:
     "An earlier version left the record of this idempotencyKey, so it cannot be confirmed that this is the same request. Nothing was written. Use a new idempotencyKey.",
   summaryKeyTaken:
@@ -168,14 +162,7 @@ export const REASONS_OF_OUTCOME: Readonly<Record<string, readonly ReasonName[]>>
   report_synthesis_retry_rejected: ["synthesisRetryRejected"],
   session_edits_idempotency_conflict: ["editsKeyTaken", "updateKeyUnconfirmed"],
   // The other reasons of `skipped` are the policy's, in English.
-  skipped: [
-    "knowledgeSourceVoided",
-    "voidedTakesNoEvidence",
-    "voidedTakesNoDiagram",
-    "voidedTakesNoTitle",
-    "voidedTakesNoWorkSummary",
-    "voidedTakesNoEdits",
-  ],
+  skipped: ["knowledgeSourceVoided", "voidedTakesNoEvidence", "voidedTakesNoDiagram"],
   skipped_source_voided: ["candidateSourceVoided"],
   summary_update_idempotency_conflict: ["summaryKeyTaken", "updateKeyUnconfirmed"],
   work_summary_update_idempotency_conflict: ["workSummaryKeyTaken", "updateKeyUnconfirmed"],

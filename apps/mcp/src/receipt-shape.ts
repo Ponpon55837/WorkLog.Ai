@@ -143,7 +143,7 @@ export class Receipt<S extends Shape> {
       | number
       | boolean
       | null
-      | readonly (string | number | Readonly<Record<string, string | number>>)[]
+      | readonly (string | number | Readonly<Record<string, string | number | readonly string[]>>)[]
       | Groups<string | number>
       | undefined,
   ): void {

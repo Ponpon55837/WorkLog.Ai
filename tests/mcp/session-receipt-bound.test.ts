@@ -159,10 +159,12 @@ describe("static bounds", () => {
 const EVERY_TAG = { fields: times(12, () => "a".repeat(40)), unclosed: 9_999_999, stray: 9_999_999 };
 const EVERY_TAG_RECEIPT = { ...EVERY_TAG, fields: EVERY_TAG.fields.slice(0, 10), fieldsOmitted: 2 };
 const widestUpdate = { session: WIDEST_SESSION, redactions: EVERY_KIND, privateTagWarnings: EVERY_TAG } as any;
+const VOIDED_NOTE = { items: [{ code: "voided", say: expect.any(String) }] };
 const WIDEST_UPDATE_RECEIPT = {
   session: WIDEST_SESSION_RECEIPT,
   redactions: EVERY_KIND,
   privateTagWarnings: EVERY_TAG_RECEIPT,
+  notes: VOIDED_NOTE,
   server: SERVER,
 };
 const STARTED = { ...(WIDEST_SESSION as object), verification: { status: "in_progress" } };
@@ -489,7 +491,7 @@ describe("work_update_session_title", () => {
     expect(renamed).not.toHaveProperty("title");
   });
 
-  it("each refusal has its own shape, and a voided Session its own cause", async () => {
+  it("each refusal has its own shape, and a voided Session is written and said to be voided", async () => {
     const receipt = (result: Any) =>
       made("work_update_session_title", toSessionTitleReceipt({ title: "x" }, result as any, AROUND));
     expect(receipt(skipped)).toEqual(SKIPPED_RECEIPT);
@@ -498,9 +500,8 @@ describe("work_update_session_title", () => {
     const id = world.seedSession("voided").id;
     world.store.setSessionVoid({ sessionId: id, voided: true, reason: "Test" });
     expect(await call(world, "work_update_session_title", { sessionId: id, title: "New" })).toMatchObject({
-      outcome: "skipped",
-      projectStatus: "tracked",
-      cause: "session_voided",
+      outcome: "title_updated",
+      notes: VOIDED_NOTE,
     });
     world.store.updateProject(world.projectId, { status: "paused" });
     const paused = await call(world, "work_update_session_title", { sessionId: id, title: "New" });
@@ -612,32 +613,52 @@ describe("work_update_session_work_summary", () => {
       currentVersion: world.store.getSessionById(id)!.writeRevision,
     });
     world.store.setSessionVoid({ sessionId: id, voided: true, reason: "Test" });
-    expect(await update(other)).toMatchObject({ outcome: "skipped", cause: "session_voided" });
+    expect(await update(other)).toMatchObject({ ...conflict, cause: "unconfirmed" });
+    expect(await update({ ...other, idempotencyKey: "voided" })).toMatchObject({
+      outcome: "work_summary_updated",
+      // The log the statement above emptied no longer says who wrote the text.
+      notes: { items: [{ code: "text_replaced_unknown" }, { code: "voided" }] },
+    });
   });
 });
 
 describe("work_void_session", () => {
   it("writes every leaf at its widest, and no text of the record", () => {
+    const rules = Array.from({ length: 12 }, (_, index) => String(index).padStart(64, "k"));
     const result = {
       outcome: "session_void_updated",
       duplicate: false,
       session: WIDEST_SESSION,
+      conventionsWithdrawn: rules,
+      conventionsStillWithdrawn: rules,
+      outstandingItems: { pending: 9_999_999, closed: 9_999_999 },
       redactions: EVERY_KIND,
     } as const;
+    const named = { say: expect.any(String), knowledgeIds: rules.slice(0, 3), more: 9 };
     expect(made("work_void_session", toSessionVoidReceipt(result, AROUND))).toEqual({
       outcome: "session_void_updated",
       duplicate: false,
       session: WIDEST_SESSION_RECEIPT,
+      outstandingItems: { pending: 9_999_999, closed: 9_999_999 },
+      notes: {
+        items: [
+          { code: "convention_withdrawn", ...named },
+          { code: "convention_stays_withdrawn", ...named },
+          { code: "closed_items_stay", say: named.say },
+        ],
+      },
       redactions: EVERY_KIND,
       server: SERVER,
     });
-    // Exactly the widest answer: every leaf is at its width but the codes, whose widest member excludes another key.
+    // Exactly the widest answer: every leaf is at its width but the codes, whose widest member excludes another key,
+    // and the two counts of one digit.
     const bound = SESSION_RECEIPT_BOUNDS.work_void_session.session_void_updated;
     const [text] = textResult(toSessionVoidReceipt(result, AROUND)).content;
     const idOmitted = `,"idOmitted":"too_wide"`.length;
     const structured = JSON.stringify(textResult(toSessionVoidReceipt(result, AROUND)).structuredContent).length;
     const partial = `,"partiallyVerified":true`.length;
-    expect(bound - structured).toBe(idOmitted + partial + 2 * ("in_progress".length - "not_run".length));
+    const counts = 2 * ("9999999".length - "9".length);
+    expect(bound - structured).toBe(idOmitted + partial + 2 * ("in_progress".length - "not_run".length) + counts);
     expect(text!.text.length).toBeLessThan(structured);
   });
 

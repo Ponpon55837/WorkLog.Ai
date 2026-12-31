@@ -217,7 +217,7 @@ describe("finalize completing a start record whose nextSteps are removed", () =>
     const again = save(store, root, "rewrite-invalid-2", ["Next work"], { resolved: [own.id, "missing-item-id"] });
 
     expect(again.outstandingItemWarnings?.reasons).toEqual([
-      { id: own.id, list: "resolvedOutstandingItemIds", code: "not_pending" },
+      { id: own.id, list: "resolvedOutstandingItemIds", code: "already_completed" },
       { id: "missing-item-id", list: "resolvedOutstandingItemIds", code: "not_found" },
     ]);
     expect(start.session.id).not.toBe(again.session.id);

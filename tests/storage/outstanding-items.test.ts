@@ -967,7 +967,7 @@ describe("outstanding items", () => {
     expect(store.exportProjectData({ projectIds: [project.id] }).tables).toEqual(before);
   });
 
-  it("blocks workSummary synchronization and idempotent retries for a voided source Session", () => {
+  it("syncs the items of a voided source Session with its workSummary, and lists them once it is restored", () => {
     const { store, root, projectId } = createTrackedProject("Outstanding voided workSummary fixture");
     const result = finalize(store, root, "outstanding-voided-work-summary", ["Keep pending", "Remove after void"]);
     if (result.outcome !== "finalized") throw new Error("Expected Session.");
@@ -980,12 +980,9 @@ describe("outstanding items", () => {
     expect(store.updateSessionWorkSummary(existingUpdate, "web").outcome).toBe("work_summary_updated");
 
     store.setSessionVoid({ sessionId: result.session.id, voided: true, reason: "Synthetic source correction." });
-    const before = store.exportProjectData({ projectIds: [projectId] });
-
     expect(store.updateSessionWorkSummary(existingUpdate, "web")).toMatchObject({
-      outcome: "skipped",
-      sessionId: result.session.id,
-      projectStatus: "tracked",
+      outcome: "work_summary_updated",
+      duplicate: true,
     });
     expect(
       store.updateSessionWorkSummary(
@@ -993,19 +990,19 @@ describe("outstanding items", () => {
           sessionId: result.session.id,
           idempotencyKey: "outstanding-voided-work-summary-remove",
           mode: "patch",
-          workSummary: { nextSteps: [] },
+          workSummary: { nextSteps: ["Keep pending", "Publish the synthetic changelog"] },
         },
         "web",
       ),
-    ).toMatchObject({
-      outcome: "skipped",
-      sessionId: result.session.id,
-      projectStatus: "tracked",
-    });
-
-    const after = store.exportProjectData({ projectIds: [projectId] });
-    expect(after.tables.outstanding_items).toEqual(before.tables.outstanding_items);
-    expect(after.tables.outstanding_item_events).toEqual(before.tables.outstanding_item_events);
+    ).toMatchObject({ outcome: "work_summary_updated", outstandingItems: { created: 1, closed: 1, retained: 1 } });
+    const pending = () => {
+      const page = store.listOutstandingItems({ projectId });
+      if (page.outcome !== "outstanding_items") throw new Error("Expected items.");
+      return page.items.map(({ text }) => text).sort();
+    };
+    expect(pending()).toEqual([]);
+    store.setSessionVoid({ sessionId: result.session.id, voided: false });
+    expect(pending()).toEqual(["Keep pending", "Publish the synthetic changelog"]);
   });
 
   it("ranks direct text, changed paths, and recalled source items beyond the recall window", () => {

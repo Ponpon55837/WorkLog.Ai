@@ -143,7 +143,7 @@ describe("outstandingItemWarnings reasons", () => {
     expect(result.outstandingItemWarnings?.reasons).toEqual([
       { id: "missing-id", list: "resolvedOutstandingItemIds", code: "not_found" },
       { id: foreign, list: "resolvedOutstandingItemIds", code: "other_project" },
-      { id: done, list: "resolvedOutstandingItemIds", code: "not_pending" },
+      { id: done, list: "resolvedOutstandingItemIds", code: "already_completed" },
     ]);
     expect(result.outstandingItemWarnings?.message).toContain("維持原狀");
   });

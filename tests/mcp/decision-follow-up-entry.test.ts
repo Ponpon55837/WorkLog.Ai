@@ -169,7 +169,7 @@ describe("a next step taken off the list", () => {
     expect((await itemOf(WEB)).status).toBe("completed");
 
     await list([]);
-    expect(JSON.stringify(await resolve(AGENT))).toContain("not_pending");
+    expect(JSON.stringify(await resolve(AGENT))).toContain("already_not_needed");
     expect((await itemOf(AGENT)).status).toBe("not_needed");
     await list([AGENT]);
     await resolve(AGENT);
