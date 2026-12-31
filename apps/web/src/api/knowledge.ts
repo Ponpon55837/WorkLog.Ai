@@ -6,8 +6,9 @@ import type {
   KnowledgeCandidateListResult,
   CancelKnowledgeCandidateRequestResult,
   RequestKnowledgeCandidatesResult,
-  UpdateKnowledgeInput,
-  UpdateKnowledgeResult,
+  UpdateKnowledgeByPersonInput,
+  UpdateKnowledgeByPersonResult,
+  SetKnowledgeConventionInput,
   RecordKnowledgeInput,
   RecordKnowledgeResult,
   SetKnowledgeConventionResult,
@@ -53,12 +54,12 @@ export interface KnowledgeApi {
   ): Promise<KnowledgeHistoryResult>;
   updateKnowledge(
     knowledgeId: string,
-    input: Omit<UpdateKnowledgeInput, "knowledgeId">,
+    input: Omit<UpdateKnowledgeByPersonInput, "knowledgeId">,
     signal?: AbortSignal,
-  ): Promise<UpdateKnowledgeResult>;
+  ): Promise<UpdateKnowledgeByPersonResult>;
   setKnowledgeConvention(
     knowledgeId: string,
-    input: { projectRoot: string; confirmed: boolean },
+    input: Omit<SetKnowledgeConventionInput, "knowledgeId">,
     signal?: AbortSignal,
   ): Promise<SetKnowledgeConventionResult>;
   getKnowledgeFork(knowledgeId: string, projectRoot: string, signal?: AbortSignal): Promise<KnowledgeForkQueryResult>;
@@ -153,10 +154,10 @@ export function createKnowledgeApi(client: ApiTransport): KnowledgeApi {
 
     updateKnowledge(
       knowledgeId: string,
-      input: Omit<UpdateKnowledgeInput, "knowledgeId">,
+      input: Omit<UpdateKnowledgeByPersonInput, "knowledgeId">,
       signal?: AbortSignal,
-    ): Promise<UpdateKnowledgeResult> {
-      return client.write<UpdateKnowledgeResult>(
+    ): Promise<UpdateKnowledgeByPersonResult> {
+      return client.write<UpdateKnowledgeByPersonResult>(
         `/api/knowledge/${encodeURIComponent(knowledgeId)}`,
         "PATCH",
         { ...input, knowledgeId },
@@ -166,7 +167,7 @@ export function createKnowledgeApi(client: ApiTransport): KnowledgeApi {
 
     setKnowledgeConvention(
       knowledgeId: string,
-      input: { projectRoot: string; confirmed: boolean },
+      input: Omit<SetKnowledgeConventionInput, "knowledgeId">,
       signal?: AbortSignal,
     ): Promise<SetKnowledgeConventionResult> {
       return client.write<SetKnowledgeConventionResult>(

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeRecord, WorkSessionRecord } from "@work-intelligence/core";
+import { knowledgeContentOf } from "../../../packages/core/src/index.js";
 import { useRecordVoid } from "../../../apps/web/src/composables/useRecordVoid.js";
 import { useSessionLinks } from "../../../apps/web/src/composables/useSessionLinks.js";
 import { useKnowledgeRecordAction } from "../../../apps/web/src/composables/useKnowledgeRecordAction.js";
@@ -262,7 +263,12 @@ describe("useKnowledgeRecordAction", () => {
       .mockResolvedValue({ outcome: "knowledge_updated", knowledge: record } as never);
     useKnowledgeRecordAction()(action as never, record as KnowledgeRecord);
     await vi.waitFor(() =>
-      expect(write).toHaveBeenCalledWith({ knowledgeId: "k-1", projectRoot: "/orchard", ...change }),
+      expect(write).toHaveBeenCalledWith({
+        knowledgeId: "k-1",
+        projectRoot: "/orchard",
+        ...change,
+        basedOn: knowledgeContentOf(record as KnowledgeRecord),
+      }),
     );
   });
 
@@ -275,7 +281,12 @@ describe("useKnowledgeRecordAction", () => {
       .mockResolvedValue({ outcome: "knowledge_updated" } as never);
     useKnowledgeRecordAction()("convention", { ...item, conventionConfirmedAt });
     await vi.waitFor(() =>
-      expect(write).toHaveBeenCalledWith({ knowledgeId: "k-1", projectRoot: "/orchard", confirmed }),
+      expect(write).toHaveBeenCalledWith({
+        knowledgeId: "k-1",
+        projectRoot: "/orchard",
+        confirmed,
+        basedOn: knowledgeContentOf(item),
+      }),
     );
   });
 });

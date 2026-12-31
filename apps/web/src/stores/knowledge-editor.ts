@@ -1,22 +1,7 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import type {
-  KnowledgeKind,
-  KnowledgeRecord,
-  KnowledgeStatus,
-  ProjectRecord,
-  SessionDecisionRecord,
-} from "@work-intelligence/core";
-
-export interface KnowledgeEditorForm {
-  kind: KnowledgeKind;
-  title: string;
-  body: string;
-  tags: string;
-  references: string;
-  appliesTo: string;
-  status: KnowledgeStatus;
-}
+import type { KnowledgeRecord, ProjectRecord, SessionDecisionRecord } from "@work-intelligence/core";
+import type { KnowledgeEditorForm, KnowledgeFormField } from "../utils/knowledge-form";
 
 export interface AgentDecisionDraft {
   decision: SessionDecisionRecord;
@@ -38,7 +23,20 @@ export const useKnowledgeEditorStore = defineStore("knowledge-editor", () => {
   const knowledgeEditorCreating = ref(false);
   const agentDecisionDraft = ref<AgentDecisionDraft | null>(null);
 
+  /** The record as a save found it changed, until the writer of the draft looks at it. */
+  const knowledgeEditorNewer = ref<KnowledgeRecord | null>(null);
+  /** The record and the draft from before the latest version took the record's place. */
+  const knowledgeEditorBeforeLatest = ref<{ item: KnowledgeRecord; form: KnowledgeEditorForm } | null>(null);
+  /** The fields where the draft and the latest version differ and nobody chose yet. */
+  const knowledgeEditorUndecided = ref<KnowledgeFormField[]>([]);
+
   const knowledgeEditorOpen = computed(() => Boolean(knowledgeEditor.value || knowledgeEditorCreating.value));
+
+  function forgetConflict(): void {
+    knowledgeEditorNewer.value = null;
+    knowledgeEditorBeforeLatest.value = null;
+    knowledgeEditorUndecided.value = [];
+  }
 
   function $reset(): void {
     knowledgeEditor.value = null;
@@ -48,6 +46,7 @@ export const useKnowledgeEditorStore = defineStore("knowledge-editor", () => {
     knowledgeEditorProject.value = null;
     knowledgeEditorCreating.value = false;
     agentDecisionDraft.value = null;
+    forgetConflict();
   }
 
   return {
@@ -58,7 +57,11 @@ export const useKnowledgeEditorStore = defineStore("knowledge-editor", () => {
     knowledgeEditorProject,
     knowledgeEditorCreating,
     agentDecisionDraft,
+    knowledgeEditorNewer,
+    knowledgeEditorBeforeLatest,
+    knowledgeEditorUndecided,
     knowledgeEditorOpen,
+    forgetConflict,
     $reset,
   };
 });

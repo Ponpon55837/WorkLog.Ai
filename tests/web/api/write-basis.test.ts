@@ -71,13 +71,13 @@ const WRITES = {
   },
   updateKnowledge: {
     basis: "an edit: the fields it writes over; a confirmation, an archive or a restore: the whole record",
-    changedFirst: "writes the form's old text over the new one, or confirms text nobody read",
-    gap: true,
+    sends: ["basedOn", "operationId"],
+    changedFirst: "version_conflict, nothing written",
   },
   setKnowledgeConvention: {
     basis: "the whole record",
-    changedFirst: "marks text nobody read as a convention",
-    gap: true,
+    sends: ["basedOn", "operationId"],
+    changedFirst: "version_conflict, nothing written",
   },
   keepKnowledgeFork: {
     basis: "the rules shown and their text",
@@ -225,12 +225,6 @@ describe("what a web write rests on", () => {
 
   it("is compared by every write that would touch somebody's words, but for these", () => {
     const gaps = Object.entries(declared).filter(([, { gap }]) => gap);
-    expect(gaps.map(([name]) => name)).toEqual([
-      "updateKnowledge",
-      "setKnowledgeConvention",
-      "keepKnowledgeFork",
-      "updateProject",
-      "reviewSessionDecision",
-    ]);
+    expect(gaps.map(([name]) => name)).toEqual(["keepKnowledgeFork", "updateProject", "reviewSessionDecision"]);
   });
 });

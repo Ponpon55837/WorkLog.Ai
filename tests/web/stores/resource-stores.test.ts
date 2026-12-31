@@ -1,6 +1,7 @@
 import { useQueryCache } from "@pinia/colada";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
+import { knowledgeContentOf } from "../../../packages/core/src/index.js";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useBackupsStore } from "../../../apps/web/src/stores/backups.js";
@@ -585,7 +586,12 @@ describe("resource stores", () => {
     await vi.waitFor(() => expect(store.knowledgeItems[0]?.title).toBe("Pattern"));
     const before = harness.count("/api/knowledge");
     await expect(
-      store.setKnowledgeConvention({ knowledgeId: "knowledge-1", projectRoot: "/projects/alpha", confirmed: true }),
+      store.setKnowledgeConvention({
+        knowledgeId: "knowledge-1",
+        projectRoot: "/projects/alpha",
+        confirmed: true,
+        basedOn: knowledgeContentOf(store.knowledgeItems[0]!),
+      }),
     ).rejects.toBeTruthy();
     await vi.waitFor(() => expect(harness.count("/api/knowledge")).toBeGreaterThan(before));
   });

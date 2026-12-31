@@ -1,5 +1,5 @@
 import { storeToRefs } from "pinia";
-import { contradictionsShown } from "@work-intelligence/core";
+import { contradictionsShown, knowledgeContentOf } from "@work-intelligence/core";
 import type {
   KnowledgeAuditRecord,
   KnowledgeRecord,
@@ -7,13 +7,20 @@ import type {
   ProjectRecord,
   SessionDecisionRecord,
   UpdatedKnowledgeResult,
+  UpdateKnowledgeByPersonResult,
 } from "@work-intelligence/core";
 import { useKnowledgeStore, type KnowledgeChanges } from "../stores/knowledge";
 import { useProjectsStore } from "../stores/projects";
 import { useSessionsStore } from "../stores/sessions";
 import { useSessionDecisionsStore } from "../stores/session-decisions";
-import { useKnowledgeEditorStore, type AgentDecisionDraft, type KnowledgeEditorForm } from "../stores/knowledge-editor";
+import { useKnowledgeEditorStore, type AgentDecisionDraft } from "../stores/knowledge-editor";
 import { errorMessage } from "../utils/format";
+import {
+  knowledgeFieldLabels,
+  knowledgeFormWords,
+  knowledgeFormOf,
+  type KnowledgeEditorForm,
+} from "../utils/knowledge-form";
 import { appliesToBreadthNotice } from "../utils/knowledge-trust";
 import { ownEntry } from "../utils/own-entry";
 import { useApi } from "./useApi";
@@ -26,9 +33,25 @@ function knowledgeProject(item: KnowledgeRecord): ProjectRecord | undefined {
   return useProjectsStore().projects.find((project) => project.id === item.projectId);
 }
 
+/** Why nothing was written. */
+function unwritten(result: Exclude<UpdateKnowledgeByPersonResult, { outcome: "knowledge_updated" }>): string {
+  switch (result.outcome) {
+    case "version_conflict":
+      return t("knowledge.changedSinceRead");
+    case "rejected":
+      return t("knowledge.thisKnowledgeWasReplaced");
+    case "not_found":
+      return t("knowledge.thisKnowledgeNoLongerExists");
+    default:
+      return result.reason;
+  }
+}
+
+/** Writes changes of a record as `item` shows it; one changed since goes to `onNewer`, or is only told of. */
 async function patchKnowledge(
   item: KnowledgeRecord,
   changes: KnowledgeChanges,
+  onNewer?: (latest: KnowledgeRecord) => void,
 ): Promise<UpdatedKnowledgeResult | null> {
   const { showToast } = useToast();
   const project = knowledgeProject(item);
@@ -41,33 +64,16 @@ async function patchKnowledge(
       knowledgeId: item.id,
       projectRoot: project.rootPath,
       ...changes,
+      basedOn: knowledgeContentOf(item),
     });
-    if (result.outcome !== "knowledge_updated") {
-      showToast(
-        result.outcome === "skipped"
-          ? result.reason
-          : result.outcome === "rejected"
-            ? t("knowledge.thisKnowledgeWasReplaced")
-            : t("knowledge.thisKnowledgeNoLongerExists"),
-      );
-      return null;
-    }
-    return result;
+    if (result.outcome === "knowledge_updated") return result;
+    if (result.outcome === "version_conflict" && onNewer) onNewer(result.knowledge);
+    else showToast(unwritten(result));
+    return null;
   } catch (error) {
     showToast(errorMessage(error, t("knowledge.couldNotUpdateKnowledge")));
     return null;
   }
-}
-
-function splitKnowledgeValues(value: string): string[] {
-  return [
-    ...new Set(
-      value
-        .split(/[\n,]/)
-        .map((item) => item.trim())
-        .filter(Boolean),
-    ),
-  ];
 }
 
 function openKnowledgeEditor(item: KnowledgeRecord): void {
@@ -75,16 +81,9 @@ function openKnowledgeEditor(item: KnowledgeRecord): void {
   useKnowledgeEditorStore().knowledgeEditorProject = knowledgeProject(item) ?? null;
   useKnowledgeEditorStore().knowledgeEditorCreating = false;
   useKnowledgeEditorStore().agentDecisionDraft = null;
-  useKnowledgeEditorStore().knowledgeEditorForm = {
-    kind: item.kind,
-    title: item.title,
-    body: item.body,
-    tags: item.tags.join(", "),
-    references: item.references.join("\n"),
-    appliesTo: item.appliesTo.join("\n"),
-    status: item.status,
-  };
+  useKnowledgeEditorStore().knowledgeEditorForm = knowledgeFormOf(item);
   useKnowledgeEditorStore().knowledgeEditorError = "";
+  useKnowledgeEditorStore().forgetConflict();
 }
 
 /**
@@ -146,6 +145,7 @@ function closeKnowledgeEditor(): void {
   useKnowledgeEditorStore().knowledgeEditorCreating = false;
   useKnowledgeEditorStore().agentDecisionDraft = null;
   useKnowledgeEditorStore().knowledgeEditorError = "";
+  useKnowledgeEditorStore().forgetConflict();
 }
 
 /** The status shown can be one nobody chose (a newer version hides the item), so only a changed one is sent. */
@@ -161,12 +161,7 @@ async function promoteDecision(draft: AgentDecisionDraft, form: KnowledgeEditorF
       projectRoot: draft.project.rootPath,
       idempotencyKey: draft.idempotencyKey,
       sessionId: draft.decision.sessionId,
-      kind: form.kind,
-      title: form.title.trim(),
-      body: form.body.trim(),
-      tags: splitKnowledgeValues(form.tags),
-      references: splitKnowledgeValues(form.references),
-      appliesTo: splitKnowledgeValues(form.appliesTo),
+      ...knowledgeFormWords(form),
     });
     if (recorded.outcome !== "knowledge_recorded") {
       useKnowledgeEditorStore().knowledgeEditorError =
@@ -195,14 +190,8 @@ async function promoteDecision(draft: AgentDecisionDraft, form: KnowledgeEditorF
 
 async function saveEdit(item: KnowledgeRecord, form: KnowledgeEditorForm): Promise<void> {
   const change = statusChange(item, form.status);
-  const saved = await patchKnowledge(item, {
-    kind: form.kind,
-    title: form.title.trim(),
-    body: form.body.trim(),
-    tags: splitKnowledgeValues(form.tags),
-    references: splitKnowledgeValues(form.references),
-    appliesTo: splitKnowledgeValues(form.appliesTo),
-    ...change,
+  const saved = await patchKnowledge(item, { ...knowledgeFormWords(form), ...change }, (latest) => {
+    useKnowledgeEditorStore().knowledgeEditorNewer = latest;
   });
   if (!saved) return;
   useToast().showToast(
@@ -268,11 +257,13 @@ async function setKnowledgeConvention(item: KnowledgeRecord, confirmed: boolean)
       knowledgeId: item.id,
       projectRoot: project.rootPath,
       confirmed,
+      basedOn: knowledgeContentOf(item),
     });
     if (result.outcome === "knowledge_updated") {
       showToast(confirmed ? t("knowledge.conventionSetDone") : t("knowledge.conventionUnsetDone"));
     } else {
-      showToast(result.outcome === "skipped" ? result.reason : t("knowledge.couldNotUpdateConvention"));
+      const noReason = result.outcome === "rejected" || result.outcome === "not_found";
+      showToast(noReason ? t("knowledge.couldNotUpdateConvention") : unwritten(result));
     }
   } catch (error) {
     showToast(errorMessage(error, t("knowledge.couldNotUpdateConvention")));
@@ -281,13 +272,7 @@ async function setKnowledgeConvention(item: KnowledgeRecord, confirmed: boolean)
 
 function knowledgeAuditFields(entry: KnowledgeAuditRecord): string {
   const labels: Record<string, string> = {
-    kind: t("common.kind"),
-    title: t("knowledge.title"),
-    body: t("common.body"),
-    tags: t("knowledge.tags"),
-    references: t("knowledge.references"),
-    status: t("common.status"),
-    appliesTo: t("knowledge.appliesToPaths"),
+    ...knowledgeFieldLabels(),
     lastConfirmedAt: t("knowledge.confirmedValid"),
     review: t("knowledge.reviewMarker"),
     supersedesId: t("knowledge.supersededKnowledge"),

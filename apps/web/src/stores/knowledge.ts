@@ -19,10 +19,13 @@ import type {
   PendingReason,
   RecordKnowledgeResult,
   SetKnowledgeConventionResult,
-  UpdateKnowledgeInput,
-  UpdateKnowledgeResult,
+  UpdateKnowledgeByPersonInput,
+  UpdateKnowledgeByPersonResult,
+  KnowledgePersonWrite,
+  SetKnowledgeConventionInput,
 } from "@work-intelligence/core";
 import { errorMessage } from "../utils/format";
+import { createOperationIds } from "../utils/operation-ids";
 import { useApi } from "../composables/useApi";
 import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
 import { useGrowingList } from "../composables/useGrowingList";
@@ -36,6 +39,8 @@ export type KnowledgeChanges = Partial<
   Pick<KnowledgeRecord, "kind" | "title" | "body" | "tags" | "references" | "status" | "appliesTo">
 > & { confirm?: true; seenContradictions?: string[] };
 
+/** A person's write says what their screen showed; the store says which operation it is. */
+type OnScreen<Input extends KnowledgePersonWrite> = Omit<Input, "operationId"> & Required<Pick<Input, "basedOn">>;
 type KnowledgeCandidateDecision = { input: DecideKnowledgeCandidateInput; projectRoot?: string };
 type KnowledgeCandidateRequestInput = { projectRoot: string; refreshProjectRoot?: string };
 type KnowledgeHistoryList = "history" | "feedback";
@@ -45,6 +50,7 @@ const CONVENTION_PAGE = 100;
 
 export const useKnowledgeStore = defineStore("knowledge", () => {
   const queryCache = useQueryCache();
+  const sendOnce = createOperationIds();
   const listEnabled = ref(false);
   const conventionsEnabled = ref(false);
   const knowledgeQuery = ref("");
@@ -190,9 +196,10 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   });
 
   const updateKnowledgeMutation = useMutation({
-    mutation: (input: UpdateKnowledgeInput) => useApi().client.updateKnowledge(input.knowledgeId, input),
+    mutation: (input: OnScreen<UpdateKnowledgeByPersonInput>) =>
+      sendOnce(input, (operationId) => useApi().client.updateKnowledge(input.knowledgeId, { ...input, operationId })),
     onSuccess: async (result, input) => {
-      if (result.outcome !== "knowledge_updated") return;
+      if (result.outcome !== "knowledge_updated" && result.outcome !== "version_conflict") return;
       // A read refresh must not turn a committed write into an editor failure.
       await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.attention.list }),
@@ -207,11 +214,10 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     },
   });
   const setConventionMutation = useMutation({
-    mutation: (input: { knowledgeId: string; projectRoot: string; confirmed: boolean }) =>
-      useApi().client.setKnowledgeConvention(input.knowledgeId, {
-        projectRoot: input.projectRoot,
-        confirmed: input.confirmed,
-      }),
+    mutation: ({ knowledgeId, ...input }: OnScreen<SetKnowledgeConventionInput>) =>
+      sendOnce({ knowledgeId, ...input }, (operationId) =>
+        useApi().client.setKnowledgeConvention(knowledgeId, { ...input, operationId }),
+      ),
     onSettled: async (_result, _error, input) => {
       await Promise.allSettled([
         queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
@@ -427,15 +433,15 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     }
   }
 
-  async function updateKnowledge(input: UpdateKnowledgeInput): Promise<UpdateKnowledgeResult> {
+  async function updateKnowledge(
+    input: OnScreen<UpdateKnowledgeByPersonInput>,
+  ): Promise<UpdateKnowledgeByPersonResult> {
     return await updateKnowledgeMutation.mutateAsync(input);
   }
 
-  async function setKnowledgeConvention(input: {
-    knowledgeId: string;
-    projectRoot: string;
-    confirmed: boolean;
-  }): Promise<SetKnowledgeConventionResult> {
+  async function setKnowledgeConvention(
+    input: OnScreen<SetKnowledgeConventionInput>,
+  ): Promise<SetKnowledgeConventionResult> {
     return await setConventionMutation.mutateAsync(input);
   }
 

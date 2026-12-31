@@ -1,0 +1,92 @@
+import type { KnowledgeKind, KnowledgeRecord, KnowledgeStatus } from "@work-intelligence/core";
+import { knowledgeKindLabels, knowledgeStatusLabels } from "./labels";
+import { t } from "../i18n";
+
+/** What the Knowledge editor's fields hold: the lists as the text a person types. */
+export interface KnowledgeEditorForm {
+  kind: KnowledgeKind;
+  title: string;
+  body: string;
+  tags: string;
+  references: string;
+  appliesTo: string;
+  status: KnowledgeStatus;
+}
+
+export type KnowledgeFormField = keyof KnowledgeEditorForm;
+
+const KNOWLEDGE_FORM_FIELDS = [
+  "title",
+  "kind",
+  "status",
+  "body",
+  "tags",
+  "references",
+  "appliesTo",
+] as const satisfies readonly KnowledgeFormField[];
+
+function splitKnowledgeValues(value: string): string[] {
+  return [
+    ...new Set(
+      value
+        .split(/[\n,]/)
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+export function knowledgeFormOf(item: KnowledgeRecord): KnowledgeEditorForm {
+  return {
+    kind: item.kind,
+    title: item.title,
+    body: item.body,
+    tags: item.tags.join(", "),
+    references: item.references.join("\n"),
+    appliesTo: item.appliesTo.join("\n"),
+    status: item.status,
+  };
+}
+
+/** The words of the form as a save sends them. */
+export function knowledgeFormWords(form: KnowledgeEditorForm) {
+  return {
+    kind: form.kind,
+    title: form.title.trim(),
+    body: form.body.trim(),
+    tags: splitKnowledgeValues(form.tags),
+    references: splitKnowledgeValues(form.references),
+    appliesTo: splitKnowledgeValues(form.appliesTo),
+  };
+}
+
+/** The fields in which two forms would store something else. */
+export function differingFields(one: KnowledgeEditorForm, other: KnowledgeEditorForm): KnowledgeFormField[] {
+  const sent = (form: KnowledgeEditorForm) => ({ ...knowledgeFormWords(form), status: form.status });
+  const [first, second] = [sent(one), sent(other)];
+  return KNOWLEDGE_FORM_FIELDS.filter((field) => JSON.stringify(first[field]) !== JSON.stringify(second[field]));
+}
+
+export function knowledgeFieldLabels(): Record<KnowledgeFormField, string> {
+  return {
+    kind: t("common.kind"),
+    title: t("knowledge.title"),
+    body: t("common.body"),
+    tags: t("knowledge.tags"),
+    references: t("knowledge.references"),
+    status: t("common.status"),
+    appliesTo: t("knowledge.appliesToPaths"),
+  };
+}
+
+/** A field's value as its control shows it. */
+export function knowledgeFieldText(form: KnowledgeEditorForm, field: KnowledgeFormField): string {
+  if (field === "kind") return knowledgeKindLabels[form.kind];
+  if (field === "status") return knowledgeStatusLabels[form.status];
+  return form[field];
+}
+
+export function knowledgeDraftText(form: KnowledgeEditorForm): string {
+  const labels = knowledgeFieldLabels();
+  return KNOWLEDGE_FORM_FIELDS.map((field) => `${labels[field]}\n${knowledgeFieldText(form, field)}`).join("\n\n");
+}
