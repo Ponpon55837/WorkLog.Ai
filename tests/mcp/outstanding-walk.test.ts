@@ -16,7 +16,8 @@ import {
   listFrameLength,
 } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { agentOutstandingItem, createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+import { agentOutstandingItem } from "../../apps/mcp/src/outstanding-list.js";
+import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 
 const cleanups: Array<() => unknown> = [];
 
