@@ -1,34 +1,25 @@
-import {
-  KNOWLEDGE_CONVENTION_LIMIT,
-  type AgentReviewedKnowledge,
-  type AgentReviewItemKind,
-  type AgentReviewUnchecked,
-  type OverturnAgentReviewResult,
+import type {
+  AgentReviewedKnowledge,
+  AgentReviewItemKind,
+  AgentReviewUnchecked,
+  OverturnAgentReviewResult,
 } from "@work-intelligence/core";
 import { ApiError } from "../api/client";
 import { useAgentReviewStore } from "../stores/agent-review";
 import { errorMessage } from "../utils/format";
+import { withConventionPutBack } from "../utils/knowledge-trust";
 import { confirmAction } from "./useConfirm";
 import { useToast } from "./useToast";
 import { t, type MessageKey } from "../i18n";
 
 type OverturnedResult = Extract<OverturnAgentReviewResult, { outcome: "agent_review_overturned" }>;
 type KnowledgeVerdict = AgentReviewedKnowledge["verdict"];
-type ConventionPutBack = NonNullable<NonNullable<OverturnedResult["reviewedKnowledge"]>["convention"]>;
 
 const OVERTURN_KNOWLEDGE_MESSAGES: Record<KnowledgeVerdict, MessageKey> = {
   confirm: "knowledge.overturnKnowledgeConfirmMessage",
   archive: "knowledge.overturnKnowledgeArchiveMessage",
   supersede: "knowledge.overturnKnowledgeSupersedeMessage",
 };
-
-const CONVENTION_MESSAGES = {
-  restored: "knowledge.overturnedConventionRestored",
-  convention_limit_reached: "knowledge.overturnedConventionLimit",
-  needs_review: "knowledge.overturnedConventionNeedsReview",
-  text_changed: "knowledge.overturnedConventionChanged",
-  not_active: "knowledge.overturnedConventionChanged",
-} as const satisfies Record<ConventionPutBack, MessageKey>;
 
 function overturnConfirmMessage(itemKind: AgentReviewItemKind, verdict: KnowledgeVerdict | undefined): string {
   if (itemKind === "decision") return t("knowledge.overturnDecisionMessage");
@@ -55,9 +46,7 @@ function undoneMessage(result: OverturnedResult): string {
 }
 
 function overturnedMessage(result: OverturnedResult): string {
-  const message = undoneMessage(result);
-  const convention = result.reviewedKnowledge?.convention;
-  return convention ? t(CONVENTION_MESSAGES[convention], { message, limit: KNOWLEDGE_CONVENTION_LIMIT }) : message;
+  return withConventionPutBack(undoneMessage(result), result.reviewedKnowledge?.convention);
 }
 
 const UNCHECKED_MESSAGES = {

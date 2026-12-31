@@ -24,7 +24,7 @@ import {
   holdsContent,
   type KnowledgeEditorForm,
 } from "../utils/knowledge-form";
-import { appliesToBreadthNotice } from "../utils/knowledge-trust";
+import { appliesToBreadthNotice, withConventionPutBack } from "../utils/knowledge-trust";
 import { decisionPromotedText, decisionReviewLabels } from "../utils/labels";
 import { ownEntry } from "../utils/own-entry";
 import { useApi } from "./useApi";
@@ -203,9 +203,9 @@ async function saveEdit(item: KnowledgeRecord, form: KnowledgeEditorForm): Promi
       useKnowledgeEditorStore().knowledgeEditorNewer = latest;
     });
     if (!saved) return;
-    useToast().showToast(
-      changes.status === "archived" ? t("knowledge.knowledgeUpdatedAndArchived") : t("knowledge.knowledgeUpdated"),
-    );
+    const message =
+      changes.status === "archived" ? t("knowledge.knowledgeUpdatedAndArchived") : t("knowledge.knowledgeUpdated");
+    useToast().showToast(withConventionPutBack(message, saved.convention));
     const notice = appliesToBreadthNotice(saved);
     if (notice) useToast().showToast(notice);
   }
@@ -239,8 +239,10 @@ async function saveKnowledge(): Promise<void> {
 }
 
 async function setKnowledgeStatus(item: KnowledgeRecord, status: KnowledgeStatus): Promise<void> {
-  if (!(await patchKnowledge(item, { status }))) return;
-  useToast().showToast(status === "archived" ? t("knowledge.knowledgeArchived") : t("knowledge.knowledgeRestored"));
+  const saved = await patchKnowledge(item, { status });
+  if (!saved) return;
+  const message = status === "archived" ? t("knowledge.knowledgeArchived") : t("knowledge.knowledgeRestored");
+  useToast().showToast(withConventionPutBack(message, saved.convention));
 }
 
 /** False also when a report the person was not shown leaves the record waiting. */

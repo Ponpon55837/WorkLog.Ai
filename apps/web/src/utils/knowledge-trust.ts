@@ -1,10 +1,22 @@
-import type { KnowledgeRecord } from "@work-intelligence/core";
-import { t } from "../i18n";
+import {
+  KNOWLEDGE_CONVENTION_LIMIT,
+  type KnowledgeConventionPutBack,
+  type KnowledgeRecord,
+} from "@work-intelligence/core";
+import { t, type MessageKey } from "../i18n";
 
 export type TrustCell = "confirmed" | "contradicted";
 
 /** The most cells one trust bar draws; larger counts are scaled down to fit. */
 const MAX_TRUST_CELLS = 12;
+
+const PUT_BACK_MESSAGES = {
+  restored: "knowledge.overturnedConventionRestored",
+  convention_limit_reached: "knowledge.overturnedConventionLimit",
+  needs_review: "knowledge.overturnedConventionNeedsReview",
+  text_changed: "knowledge.overturnedConventionChanged",
+  not_active: "knowledge.overturnedConventionChanged",
+} as const satisfies Record<KnowledgeConventionPutBack, MessageKey>;
 
 export function trustCells(confirmed: number, contradicted: number, max = MAX_TRUST_CELLS): TrustCell[] {
   const total = confirmed + contradicted;
@@ -29,6 +41,11 @@ export function broadAppliesToNote({ possiblyStale }: Pick<KnowledgeRecord, "pos
     sessions: breadth.sessions,
     percent: Math.round(breadth.share * 100),
   });
+}
+
+/** The message of a restore or an overturn with what became of the convention mark, when there was one to put back. */
+export function withConventionPutBack(message: string, putBack: KnowledgeConventionPutBack | undefined): string {
+  return putBack ? t(PUT_BACK_MESSAGES[putBack], { message, limit: KNOWLEDGE_CONVENTION_LIMIT }) : message;
 }
 
 /** What is wrong with the Session a record came from, unless its review already says so; no closing period. */
