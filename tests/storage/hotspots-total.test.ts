@@ -46,6 +46,12 @@ describe("the hotspots", () => {
     for (const [name, query] of EVERY_READ) expect(read(query), name).toEqual(expected);
   });
 
+  it("say how many there are past the most one answer lists", () => {
+    const { read } = world(103);
+    const expected = { listed: 100, total: 103, completeness: cutAt(100) };
+    for (const [name, query] of EVERY_READ) expect(read({ ...query, limit: 100 }), name).toEqual(expected);
+  });
+
   it("count one project or every tracked one, whatever the limit", () => {
     const { store, orchard, read } = world(23);
     const others = (query: HotspotQuery) => (query.q ? 0 : query.groupBy ? 2 : 3);

@@ -182,18 +182,20 @@ const HOTSPOT_SESSIONS: KeysetSpec<MemberRow> = {
 const RANK_SQL = "session_count DESC, failed_count DESC, last_changed_at DESC, path_key ASC, project_id ASC";
 /**
  * The counts of the rows of `touched` per (project, path). A row's `status` is the Session's state with `outcomes`, else
- * the path index's number for it; `total` is counted over the groups, before the reader's LIMIT.
+ * the path index's number for it.
  */
-function topSql(outcomes: boolean): string {
+function countsSql(outcomes: boolean): string {
   const count = (state: SessionVerificationFilter, indexed: number) =>
     `COUNT(*) FILTER (WHERE status = ${outcomes ? `'${state}'` : indexed})`;
   const passes = `COUNT(*) FILTER (WHERE status = 'passed') AS passed_count,
-    COUNT(*) FILTER (WHERE status = 'partial') AS partial_count, COUNT(*) OVER () AS total,`;
+    COUNT(*) FILTER (WHERE status = 'partial') AS partial_count,`;
   return `SELECT project_id, path_key, COUNT(*) AS session_count, ${outcomes ? passes : ""}
     ${count("failed", FAILED)} AS failed_count, ${count("not_run", NOT_RUN)} AS not_run_count,
     MAX(completed_at) AS last_changed_at
   FROM touched GROUP BY project_id, path_key`;
 }
+/** The first paths of the groups `counted`, each with how many groups there are: kept once, for the count and the rank. */
+const COUNTED_TOP_SQL = `SELECT *, (SELECT COUNT(*) FROM counted) AS total FROM counted ORDER BY ${RANK_SQL} LIMIT ?`;
 const HINT_MIN_SESSIONS = 3;
 const HINT_DAYS = 30;
 const HINT_EXPLICIT_PATHS = 3;
@@ -419,8 +421,12 @@ export class HotspotRepository {
   private rangeFiles(options: HotspotOptions): Ranking {
     const { outcomes = true } = options;
     const source = this.sessionRows(options, "sp.path_key");
+    const counts = countsSql(outcomes);
+    const top = outcomes
+      ? `, counted AS MATERIALIZED (${counts}) ${COUNTED_TOP_SQL}`
+      : ` ${counts} ORDER BY ${RANK_SQL} LIMIT ?`;
     const rows = this.db
-      .prepare(`WITH touched AS NOT MATERIALIZED (${source.sql}) ${topSql(outcomes)} ORDER BY ${RANK_SQL} LIMIT ?`)
+      .prepare(`WITH touched AS NOT MATERIALIZED (${source.sql})${top}`)
       .all(...source.parameters, options.limit) as unknown as CountRow[];
     return { paths: rows.map(rankedPath), ...(outcomes ? { total: rows[0]?.total ?? 0 } : {}) };
   }
@@ -431,7 +437,8 @@ export class HotspotRepository {
     const rows = this.db
       .prepare(
         `WITH touched AS (${source.sql.replace("SELECT", "SELECT DISTINCT")}),
-         top AS (${topSql(true)} ORDER BY ${RANK_SQL} LIMIT ?),
+         counted AS MATERIALIZED (${countsSql(true)}),
+         top AS (${COUNTED_TOP_SQL}),
          recent AS (
            SELECT t.project_id, t.path_key, t.session_walk_seq,
                   ROW_NUMBER() OVER (PARTITION BY t.project_id, t.path_key

@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
-import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import { all } from "../helpers/projector-toy.js";
+import { observeReads } from "../helpers/observe-reads.js";
 import { capture, planFacts } from "../helpers/query-plan.js";
 import { closeStore, openStore, settle, type Opened } from "../helpers/session-paths-world.js";
 
@@ -107,19 +108,29 @@ describe("the all-time hotspots' merge", () => {
     );
   });
 
-  it.skipIf(!vmStepsAvailable())("costs the same steps with 50 and 5,000 paths in a project", () => {
-    const stepsAt = (paths: number) => {
-      const made = world(3);
-      const at = (index: number) => 1_000 + (index % 7);
-      putStats(
-        made,
-        made.projects.flatMap(({ id }) =>
-          Array.from({ length: paths }, (_, i) => [id, `k${i}`, 1 + (i % 9), i % 2, at(i)] as const),
-        ),
-      );
-      const { totals } = withReadProbe(made.db, () => made.ranked(20));
-      return totals.vmSteps!;
-    };
-    expect(stepsAt(5_000)).toBeLessThan(1.05 * stepsAt(50));
-  });
+  it.skipIf(!vmStepsAvailable())(
+    "costs the same steps with 50 and 5,000 paths in a project, beside a count of them",
+    () => {
+      const stepsAt = (paths: number) => {
+        const made = world(3);
+        const at = (index: number) => 1_000 + (index % 7);
+        putStats(
+          made,
+          made.projects.flatMap(({ id }) =>
+            Array.from({ length: paths }, (_, i) => [id, `k${i}`, 1 + (i % 9), i % 2, at(i)] as const),
+          ),
+        );
+        const { reads } = observeReads(made.db, () => made.ranked(20));
+        const counts = reads.filter(({ sql }) => sql.startsWith("SELECT COUNT("));
+        const total = reads.reduce((sum, { vmSteps }) => sum + vmSteps!, 0);
+        const counting = counts.reduce((sum, { vmSteps }) => sum + vmSteps!, 0);
+        expect(counts).toHaveLength(1);
+        return { ranking: total - counting, counting };
+      };
+      const [few, many] = [stepsAt(50), stepsAt(5_000)];
+      expect(many.ranking).toBeLessThan(1.05 * few.ranking);
+      // One index entry a path: 3 steps each, over the three projects.
+      expect(many.counting - few.counting).toBeLessThanOrEqual(3 * 3 * (5_000 - 50));
+    },
+  );
 });
