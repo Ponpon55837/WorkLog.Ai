@@ -168,12 +168,16 @@ export class SameWords {
     this.file = { session_decisions: there("session_decisions"), outstanding_items: there("outstanding_items") };
     const here = (table: ListedTable, ids: Iterable<string>) =>
       rowsBy(db.prepare(KINDS[table].read).all(JSON.stringify([...ids])) as ProjectDataRow[], KINDS[table].owner);
-    // A Session can list steps the file holds no item for, and an item can come without its Session.
-    const ofItems = new Set([...this.fileSessions.keys(), ...this.file.outstanding_items.keys()]);
-    this.here = {
-      session_decisions: here("session_decisions", this.fileSessions.keys()),
-      outstanding_items: here("outstanding_items", ofItems),
-    };
+    const decisions = here("session_decisions", this.fileSessions.keys());
+    // What is left of a decision can be an item here that the file does not hold, though its Session lists the step.
+    const saying = [...decisions.values(), ...this.file.session_decisions.values()]
+      .flat()
+      .filter((row) => row.left_json);
+    const ofItems = new Set([
+      ...this.file.outstanding_items.keys(),
+      ...saying.map((row) => String(row[KINDS.session_decisions.owner])),
+    ]);
+    this.here = { session_decisions: decisions, outstanding_items: here("outstanding_items", ofItems) };
   }
 
   /** Who made each decision a Session here lists, and what is left of it. */
