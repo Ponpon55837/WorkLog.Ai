@@ -50,6 +50,10 @@ describe("a general tool cannot step around a person's confirmation (#698)", () 
       if (how === "archive") w.update(id, { status: "archived", review }, "agent");
       else w.record("Other", id, review);
       expect([w.status(id), w.listed()]).toEqual(["archived", [id]]);
+      // It is a finished review of its own, which touched no page.
+      expect(w.store.listAgentReviewRequests({})).toMatchObject({
+        requests: [{ status: "completed", knowledgePages: [], knowledgePagesTotal: 0 }],
+      });
       tick();
       expect(w.overturn("knowledge", id).outcome).toBe("agent_review_overturned");
       expect(w.status(id)).toBe("active");

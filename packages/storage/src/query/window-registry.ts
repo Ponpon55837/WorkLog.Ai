@@ -288,6 +288,17 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
       "The command menu's text search of the current Knowledge pages reads them row by row on one meter (characters read, tokenized text 12 more each); past it the answer is `work_budget` partial and lists what it found. A menu read has nowhere to continue from: another word narrows it.",
   },
   {
+    id: "agentReview.completionPages",
+    file: "packages/storage/src/agent-review-service.ts",
+    constant: "MAX_COMPLETION_PAGES",
+    limit: 12,
+    signal: "completeness",
+    resumable: false,
+    removedIn: "kept",
+    reason:
+      "The first pages a finished Agent review touched, stored with the total of them when it finished. What waits later is another list, so this one has no next page: the pages that still wait are in `pendingRequests.knowledgePages` and on the Web's Pages tab (#659).",
+  },
+  {
     id: "insights.hotspots",
     file: "packages/storage/src/hotspot-repository.ts",
     constant: "HOTSPOT_LIST_LIMIT",

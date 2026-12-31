@@ -3,6 +3,9 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   PolicyDecision,
   ProjectDataRow,
+  PromoteDecisionToNewKnowledge,
+  RecordKnowledgeInput,
+  RecordKnowledgeResult,
   ReviewSessionDecisionInput,
   ReviewActor,
   ReviewSessionDecisionResult,
@@ -22,7 +25,9 @@ import { rowsBy } from "./project-data-file-versions.js";
 import { UNDER_LOCK, writeFor } from "./observation-stamp.js";
 import { moveAside, readAsStored } from "./outstanding-item-membership.js";
 import { openStatusSql } from "./request-statuses.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { selectList } from "./session-record-codecs.js";
+import type { RecordOrigin } from "./knowledge-service.js";
 
 export interface SessionDecisionDraft {
   text: string;
@@ -139,7 +144,10 @@ function normalizeDecisionText(text: string): string {
 
 interface SessionDecisionDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
+  recordKnowledge(input: RecordKnowledgeInput, origin: RecordOrigin): RecordKnowledgeResult;
 }
+
+type PromotionToNew = Extract<ReviewSessionDecisionInput, PromoteDecisionToNewKnowledge>;
 
 export function toDecision(row: SessionDecisionRow): SessionDecisionRecord {
   return {
@@ -343,6 +351,20 @@ export class SessionDecisionService {
     ).count;
   }
 
+  /** Why another verdict than the one that stands is not written, in the caller's write transaction. */
+  private reviewRefused(
+    row: SessionDecisionRow,
+    expectedStatus: SessionDecisionReviewStatus | undefined,
+  ): ReviewSessionDecisionResult | undefined {
+    if (expectedStatus !== undefined && expectedStatus !== row.review_status) {
+      return { outcome: "version_conflict", decision: toDecision(row) };
+    }
+    const inForce = this.db.prepare("SELECT 1 FROM knowledge WHERE id = ? AND status = 'active'").get(row.knowledge_id);
+    if (row.review_status !== "promoted" || !inForce) return undefined;
+    const reason = row.reviewed_by === "agent" ? REASON_ZH.decisionPromotedByAgent : REASON_ZH.decisionPromotedByUser;
+    return { outcome: "decision_promoted", reason, decision: toDecision(row) };
+  }
+
   public review(input: ReviewSessionDecisionInput): ReviewSessionDecisionResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!policy.allowed || !policy.project) {
@@ -357,6 +379,7 @@ export class SessionDecisionService {
       if (!row || row.origin !== "agent_autonomous") {
         return { outcome: "not_found", decisionId: input.decisionId };
       }
+      if ("knowledge" in input) return this.promoteToNew(row, input, policy);
       if (input.reviewStatus === "promoted") {
         const knowledge = this.db
           .prepare("SELECT id FROM knowledge WHERE id = ? AND project_id = ? AND session_id = ?")
@@ -373,20 +396,54 @@ export class SessionDecisionService {
       ) {
         return { outcome: "session_decision_reviewed", decision: toDecision(row), duplicate: true };
       }
-      const reviewedAt = nowIso();
-      this.db
-        .prepare(
-          `UPDATE session_decisions
+      const refused = this.reviewRefused(row, input.expectedStatus);
+      if (refused) return refused;
+      return this.storeReview(row.id, input.reviewStatus, nextKnowledgeId);
+    });
+  }
+
+  /** Writes a person's verdict over whatever stood, in the caller's write transaction. */
+  private storeReview(
+    decisionId: string,
+    reviewStatus: ReviewSessionDecisionInput["reviewStatus"],
+    knowledgeId: string | null,
+  ): Extract<ReviewSessionDecisionResult, { outcome: "session_decision_reviewed" }> {
+    this.db
+      .prepare(
+        `UPDATE session_decisions
          SET review_status = ?, reviewed_at = ?, knowledge_id = ?, reviewed_by = 'user',
              review_reason = NULL, review_request_id = NULL
          WHERE id = ?`,
-        )
-        .run(input.reviewStatus, reviewedAt, nextKnowledgeId ?? null, input.decisionId);
-      const updated = this.db
-        .prepare(`SELECT ${decisionColumns("d")} FROM session_decisions d WHERE d.id = ?`)
-        .get(input.decisionId) as SessionDecisionRow | undefined;
-      if (!updated) return { outcome: "not_found", decisionId: input.decisionId };
-      return { outcome: "session_decision_reviewed", decision: toDecision(updated), duplicate: false };
-    });
+      )
+      .run(reviewStatus, nowIso(), knowledgeId, decisionId);
+    const updated = this.db
+      .prepare(`SELECT ${decisionColumns("d")} FROM session_decisions d WHERE d.id = ?`)
+      .get(decisionId) as SessionDecisionRow;
+    return { outcome: "session_decision_reviewed", decision: toDecision(updated), duplicate: false };
+  }
+
+  /**
+   * Records the Knowledge of a decision and links it, in the caller's write transaction. Sent again, it finds the
+   * decision linked to the Knowledge of its key, and `recordKnowledge` tells whether that was made of the same content.
+   */
+  private promoteToNew(
+    row: SessionDecisionRow,
+    input: PromotionToNew,
+    decision: PolicyDecision,
+  ): ReviewSessionDecisionResult {
+    const stored =
+      row.reviewed_by === "user" &&
+      this.db
+        .prepare("SELECT 1 FROM knowledge WHERE id = ? AND project_id = ? AND idempotency_key = ?")
+        .get(row.knowledge_id, row.project_id, input.knowledge.idempotencyKey) !== undefined;
+    const refused = stored ? undefined : this.reviewRefused(row, input.expectedStatus);
+    if (refused) return refused;
+    const recorded = this.dependencies.recordKnowledge(
+      { ...input.knowledge, projectRoot: input.projectRoot, sessionId: row.session_id },
+      { actor: "user", decision },
+    );
+    if (recorded.outcome !== "knowledge_recorded") return recorded;
+    if (stored) return { outcome: "session_decision_reviewed", decision: toDecision(row), duplicate: true, recorded };
+    return { ...this.storeReview(row.id, "promoted", recorded.knowledge.id), recorded };
   }
 }

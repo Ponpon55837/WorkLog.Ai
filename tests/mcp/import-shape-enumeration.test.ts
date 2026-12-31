@@ -305,7 +305,7 @@ function edgeOf(columns: Column[], turn: number): ProjectDataExport {
   return bundle;
 }
 
-const TURNS = 16;
+const TURNS = 29;
 
 /** The project data of a store, with one time for all projects in place of when `imported` began to track them. */
 function projectRows(store: WorkIntelligenceStore): Tables {

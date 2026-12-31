@@ -1,4 +1,3 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import type {
@@ -24,6 +23,7 @@ import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { evidenceKindLabels } from "../utils/labels";
+import { useWrite } from "./api-write";
 import { trendBars, trendPeriods, trendRequests, type TrendBar } from "../utils/report-trend";
 import { queryKeys } from "./query-keys";
 import { useTodayStore } from "./today";
@@ -47,7 +47,6 @@ type ReportSynthesisInput = {
 const MAX_CUSTOM_DAYS = 366;
 
 export const useReportsStore = defineStore("reports", () => {
-  const queryCache = useQueryCache();
   const reportsActive = ref(false);
   /** Only the trend chapter reads the earlier periods. */
   const reportTrendActive = ref(false);
@@ -221,44 +220,17 @@ export const useReportsStore = defineStore("reports", () => {
     },
   });
 
-  // A failed reload is the report view's to show: rejecting here would report a saved write as failed.
-  const createSynthesisMutation = useMutation({
-    mutation: (input: ReportSynthesisInput) => useApi().client.createReportSynthesisRequest(input),
-    onSuccess: async (result) => {
-      if (result.outcome !== "report_synthesis_request") return;
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.reports.synthesis }),
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-      ]);
-    },
+  const createSynthesisMutation = useWrite("createReportSynthesisRequest", {
+    send: (write, input: ReportSynthesisInput) => write(input),
   });
-  const retrySynthesisMutation = useMutation({
-    mutation: (requestId: string) => useApi().client.retryReportSynthesisRequest(requestId),
-    onSuccess: async (result) => {
-      if (result.outcome !== "report_synthesis_request_retried") return;
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.reports.synthesis }),
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-      ]);
-    },
+  const retrySynthesisMutation = useWrite("retryReportSynthesisRequest", {
+    send: (write, requestId: string) => write(requestId),
   });
-  const cancelSynthesisMutation = useMutation({
-    mutation: (requestId: string) => useApi().client.cancelReportSynthesisRequest(requestId),
-    onSuccess: async (result) => {
-      if (result.outcome !== "report_synthesis_request_cancelled") return;
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.reports.synthesis }),
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-      ]);
-    },
+  const cancelSynthesisMutation = useWrite("cancelReportSynthesisRequest", {
+    send: (write, requestId: string) => write(requestId),
   });
-  const deleteSynthesisMutation = useMutation({
-    mutation: (summaryId: string) => useApi().client.deleteReportSummary(summaryId),
-    onSuccess: async (result) => {
-      // Not found: another window removed it, and the list here still shows it.
-      if (result.outcome === "skipped") return;
-      await Promise.allSettled([queryCache.invalidateQueries({ key: queryKeys.reports.synthesis })]);
-    },
+  const deleteSynthesisMutation = useWrite("deleteReportSummary", {
+    send: (write, summaryId: string) => write(summaryId),
   });
 
   /**

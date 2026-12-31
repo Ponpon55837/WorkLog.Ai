@@ -151,7 +151,9 @@ test("says in English why a record stays out, and imports and exports", async ({
   expect(answers.some(({ url, text }) => url.includes("/preview") && text.includes("The imported data is newer"))).toBe(
     true,
   );
-  for (const { url, text } of answers) expect(text, url).not.toMatch(CHINESE);
+  // The exported file holds the note of the replaced summary as it is stored: in both languages, for whoever reads it.
+  const notes = /"summary":"匯入時[^"]+。 The import replaced the summary [^"]+"/g;
+  for (const { url, text } of answers) expect(text.replace(notes, ""), url).not.toMatch(CHINESE);
 });
 
 test("chooses a side for each record, and reads the list again after a change here, in English", async ({ page }) => {

@@ -1,18 +1,14 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import type {
-  DatabaseBackup,
-  DatabaseBackupDeleteResult,
-  DatabaseBackupList,
-  DatabaseBackupListData,
-} from "@work-intelligence/core";
+import type { DatabaseBackup, DatabaseBackupList, DatabaseBackupListData } from "@work-intelligence/core";
 import { confirmAction } from "../composables/useConfirm";
 import { useApi } from "../composables/useApi";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { databaseBackupKindLabels } from "../utils/labels";
+import { useWrite } from "./api-write";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -28,13 +24,6 @@ export const useBackupsStore = defineStore("backups", () => {
     query: ({ signal }): Promise<DatabaseBackupList> => useApi().client.listBackups(signal),
   });
 
-  async function invalidateBackupQueries(): Promise<void> {
-    await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.projects.backups, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.views.systemStatus, exact: true }),
-    ]);
-  }
-
   function setBackupQueryData(data: DatabaseBackupListData): void {
     queryCache.setQueryData(queryKeys.projects.backups, {
       outcome: "database_backups",
@@ -42,20 +31,17 @@ export const useBackupsStore = defineStore("backups", () => {
     } satisfies DatabaseBackupList);
   }
 
-  const createBackupMutation = useMutation({
-    mutation: () => useApi().client.createBackup(),
-    onSuccess: (result) => {
-      setBackupQueryData(result);
-      void invalidateBackupQueries().catch(() => undefined);
-    },
+  const createBackupMutation = useWrite("createBackup", {
+    send: (write) => write(),
+    place: setBackupQueryData,
+    background: true,
   });
-  const deleteBackupMutation = useMutation({
-    mutation: (fileName: string): Promise<DatabaseBackupDeleteResult> => useApi().client.deleteBackup(fileName),
-    onSuccess: (result) => {
-      if (result.outcome !== "backup_deleted") return;
-      setBackupQueryData(result);
-      void invalidateBackupQueries().catch(() => undefined);
+  const deleteBackupMutation = useWrite("deleteBackup", {
+    send: (write, fileName: string) => write(fileName),
+    place: (result) => {
+      if (result.outcome === "backup_deleted") setBackupQueryData(result);
     },
+    background: true,
   });
 
   const backups = computed(() => backupsQuery.data.value?.backups ?? []);

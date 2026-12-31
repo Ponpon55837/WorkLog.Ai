@@ -3,9 +3,10 @@ import UiSelect from "../ui/UiSelect.vue";
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { PhClockCounterClockwise, PhListChecks, PhMagnifyingGlass, PhSquare } from "@phosphor-icons/vue";
-import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/core";
+import type { OutstandingItemStatus, ShownOutstandingItem } from "@work-intelligence/core";
 import Workbench from "../layout/Workbench.vue";
 import PageHeader from "../layout/PageHeader.vue";
+import ChangedItemsNotice from "./ChangedItemsNotice.vue";
 import GrowingListFoot from "./GrowingListFoot.vue";
 import ItemClosingLabel from "./ItemClosingLabel.vue";
 import OutstandingCleanupPanel from "./OutstandingCleanupPanel.vue";
@@ -32,18 +33,23 @@ import { useMediaQuery } from "../../composables/useMediaQuery";
 import { useProjectChip } from "../../composables/useProjectChip";
 import { useRowSelection } from "../../composables/useRowSelection";
 import { useToast } from "../../composables/useToast";
-import { useOutstandingItemsStore, type OutstandingClosedFilter } from "../../stores/outstanding-items";
+import {
+  useOutstandingItemsStore,
+  type OutstandingClosedFilter,
+  type OutstandingItemTarget,
+} from "../../stores/outstanding-items";
 import { useSessionsStore } from "../../stores/sessions";
 import { errorMessage, formatCount, formatDateRangeText, formatDayTime, formatShortDate } from "../../utils/format";
 import { outstandingItemStatusLabels } from "../../utils/labels";
 import { outstandingItemStatusVisual } from "../../utils/status";
 import { listTotalText } from "../../utils/list-position";
+import { withGone } from "../../utils/outstanding-message";
 import { filterChip } from "../../utils/filter-chips";
 import { useProjectsStore } from "../../stores/projects";
 import { t } from "../../i18n";
 
 const props = defineProps<{
-  items: OutstandingItem[];
+  items: ShownOutstandingItem[];
   /** Names the list and what narrows it: another one starts at its top, and with its first item in the reader. */
   listId: string;
   foot: ListFoot;
@@ -91,12 +97,16 @@ const opened = ref(false);
 const readingAt = ref(0);
 /** Every matching item was selected, those not listed yet among them. */
 const selectedBeyondList = ref(false);
+/** What that selection was read as; an item the list shows goes by what the list shows. */
+const matching = ref<OutstandingItemTarget[]>([]);
+/** The items the last write left alone, somebody having changed them. */
+const changedItems = ref<ShownOutstandingItem[]>([]);
 const selectingAll = ref(false);
 const batchBusy = ref(false);
 let selectionEpoch = 0;
 let selectAbort: AbortController | undefined;
 
-const reading = computed<OutstandingItem | undefined>(
+const reading = computed<ShownOutstandingItem | undefined>(
   () =>
     props.items.find((item) => item.id === readingId.value) ??
     props.items[Math.min(readingAt.value, props.items.length - 1)],
@@ -183,35 +193,36 @@ function resetSelectionScope(): void {
   selectionEpoch += 1;
   selectAbort?.abort();
   selectedBeyondList.value = false;
+  matching.value = [];
 }
 
 async function undoStatus(
-  itemIds: string[],
+  items: OutstandingItemTarget[],
   applied: OutstandingItemStatus,
   previous: OutstandingItemStatus,
 ): Promise<void> {
   const result = await outstandingItemsStore.batchUpdateStatusInChunks({
-    itemIds,
+    items,
     status: previous,
     expectedStatus: applied,
   });
-  const updated = result.updatedItemIds.length;
+  changedItems.value = result.changedItems;
+  const updated = result.updated.length;
   const skipped = result.skippedItemIds.length;
-  if (skipped > 0) showToast(t("outstanding.undoneAndSkipped", { updated, skipped }), "default");
+  if (skipped > 0) showToast(withGone(t("outstanding.undoneAndSkipped", { updated, skipped }), result.gone), "default");
   else if (updated > 0) showToast(t("outstanding.undone", { count: updated }), "success");
   if (result.failure) showToast(errorMessage(result.failure, t("outstanding.couldNotUndoRefreshAnd")), "danger");
   await restoreFocus();
 }
 
-async function updateItemStatus(item: OutstandingItem, nextStatus: OutstandingItemStatus): Promise<void> {
+async function updateItemStatus(item: ShownOutstandingItem, nextStatus: OutstandingItemStatus): Promise<void> {
   if (changingItemIds.value.includes(item.id)) return;
   const previous = item.status;
   const nextItemId = props.items[props.items.findIndex((candidate) => candidate.id === item.id) + 1]?.id;
   changingItemIds.value = [...changingItemIds.value, item.id];
   try {
-    // The batch endpoint is the one that checks the status the row was showing.
     const result = await outstandingItemsStore.batchUpdateStatusInChunks({
-      itemIds: [item.id],
+      items: [item],
       status: nextStatus,
       expectedStatus: previous,
     });
@@ -221,7 +232,7 @@ async function updateItemStatus(item: OutstandingItem, nextStatus: OutstandingIt
     }
     dropFromSelection([item.id]);
     if (result.skippedItemIds.length > 0) {
-      showToast(t("outstanding.itemNoLongerPending"), "default");
+      showToast(t(result.gone ? "outstanding.itemGone" : "outstanding.itemNoLongerPending"), "default");
     } else {
       const message =
         nextStatus === "pending"
@@ -234,7 +245,7 @@ async function updateItemStatus(item: OutstandingItem, nextStatus: OutstandingIt
       showToast(
         message,
         "success",
-        undoable ? { label: t("common.undo"), run: () => undoStatus([item.id], nextStatus, previous) } : undefined,
+        undoable ? { label: t("common.undo"), run: () => undoStatus(result.updated, nextStatus, previous) } : undefined,
       );
     }
     await restoreFocus(nextItemId);
@@ -245,31 +256,33 @@ async function updateItemStatus(item: OutstandingItem, nextStatus: OutstandingIt
 
 async function updateBatch(nextStatus: "completed" | "not_needed"): Promise<void> {
   if (selectionBusy.value || status.value !== "pending" || selectedIds.value.length === 0) return;
-  const itemIds = [...selectedIds.value];
+  const shown = new Map([...matching.value, ...props.items].map((item) => [item.id, item]));
+  const items = selectedIds.value.flatMap((id) => shown.get(id) ?? []);
   batchBusy.value = true;
   try {
     const result = await outstandingItemsStore.batchUpdateStatusInChunks({
-      itemIds,
+      items,
       status: nextStatus,
       expectedStatus: "pending",
     });
-    dropFromSelection([...result.updatedItemIds, ...result.skippedItemIds]);
-    const { updatedItemIds } = result;
-    const undo = updatedItemIds.length
-      ? { label: t("common.undo"), run: () => undoStatus(updatedItemIds, nextStatus, "pending") }
+    const { updated } = result;
+    dropFromSelection([...updated.map(({ id }) => id), ...result.skippedItemIds]);
+    changedItems.value = result.changedItems;
+    const undo = updated.length
+      ? { label: t("common.undo"), run: () => undoStatus(updated, nextStatus, "pending") }
       : undefined;
     if (result.failure) {
       const reason = errorMessage(result.failure, t("outstanding.couldNotUpdateTheOpen"));
       showToast(
-        t("outstanding.partiallyUpdated", { updated: updatedItemIds.length, total: itemIds.length, reason }),
+        t("outstanding.partiallyUpdated", { updated: updated.length, total: items.length, reason }),
         "danger",
         undo,
       );
     } else if (result.skippedItemIds.length > 0) {
-      const counts = { updated: updatedItemIds.length, skipped: result.skippedItemIds.length };
-      showToast(t("outstanding.updatedAndSkipped", counts), "default", undo);
+      const counts = { updated: updated.length, skipped: result.skippedItemIds.length };
+      showToast(withGone(t("outstanding.updatedAndSkipped", counts), result.gone), "default", undo);
     } else {
-      showToast(t("outstanding.updatedOpenItems", { length: updatedItemIds.length }), "success", undo);
+      showToast(t("outstanding.updatedOpenItems", { length: updated.length }), "success", undo);
     }
     await restoreFocus();
   } finally {
@@ -283,9 +296,10 @@ async function selectAllMatching(): Promise<void> {
   selectAbort = new AbortController();
   selectingAll.value = true;
   try {
-    const ids = await outstandingItemsStore.listAllPendingIds(selectAbort.signal);
+    const found = await outstandingItemsStore.listAllPending(selectAbort.signal);
     if (epoch !== selectionEpoch) return;
-    selectedIds.value = ids;
+    matching.value = found;
+    selectedIds.value = found.map(({ id }) => id);
     selectedBeyondList.value = true;
   } catch (error) {
     if (epoch === selectionEpoch) showToast(errorMessage(error, t("outstanding.couldNotLoadOpenItems")), "danger");
@@ -294,7 +308,7 @@ async function selectAllMatching(): Promise<void> {
   }
 }
 
-function read(item: OutstandingItem): void {
+function read(item: ShownOutstandingItem): void {
   refusal.value = "";
   readingId.value = item.id;
   opened.value = true;
@@ -305,11 +319,11 @@ function togglePicking(): void {
   if (!picking.value) clearSelection();
 }
 
-function statusIcon(item: OutstandingItem) {
+function statusIcon(item: ShownOutstandingItem) {
   return item.status === "pending" ? PhSquare : outstandingItemStatusVisual[item.status].icon;
 }
 
-function isChanging(item: OutstandingItem): boolean {
+function isChanging(item: ShownOutstandingItem): boolean {
   return batchBusy.value || changingItemIds.value.includes(item.id);
 }
 
@@ -480,6 +494,7 @@ onBeforeUnmount(() => {
     </template>
 
     <section id="sessions-panel-outstanding" role="tabpanel" aria-labelledby="sessions-tab-outstanding">
+      <ChangedItemsNotice :items="changedItems" @dismiss="changedItems = []" />
       <UiFlash v-if="error" tone="danger" data-testid="outstanding-items-error">
         {{ error }}
         <template #actions

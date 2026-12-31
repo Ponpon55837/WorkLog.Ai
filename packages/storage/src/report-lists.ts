@@ -4,7 +4,6 @@ import {
   KEYSET_CURSOR_SHAPES,
   type AttentionCursorRefusal,
   type Hotspot,
-  type ReportDecisions,
   type ReportEvidenceKind,
   type ReportHeadList,
   type ReportInsight,
@@ -16,27 +15,20 @@ import {
   type ReportPageRisk,
   type ReportSource,
   type ReportSpanningList,
-  type SessionDecisionRecord,
   type TimelineDayTotal,
   type WorkReport,
   type WorkSessionRecord,
-  type ClosedCalendarRange,
 } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
-import { rowsOf } from "./prepared-statements.js";
-import { OPEN_DECISION_SQL } from "./query/attention-index-sql.js";
 import {
-  keyBoundsSql,
   keysetFilterOf,
   keysetScope,
-  mergeInKeyOrder,
   readKeysetCursor,
   resumeCursor,
   type KeysetQuery,
   type KeysetSpec,
 } from "./query/keyset.js";
 import type { SessionKeyRow } from "./query/keyset-specs.js";
-import { byIdList, idListJson, perTrackedProject, TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
 import {
   continuedLaterSql,
   countSpanning,
@@ -45,53 +37,32 @@ import {
   updatedInPeriodSql,
   type SpanningRead,
 } from "./query/spanning-sessions.js";
-import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
-import { digestSpanningSession, NO_FILES_SQL, NO_HANDOFF_SQL, reportSessionFilter } from "./report-service.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import type { ReportDecisionReader } from "./report-decisions.js";
+import {
+  periodSessions,
+  sessionsRead,
+  SHORT_PAGE,
+  STEP,
+  sumOfSessions,
+  type ListRead,
+  type ReportListScope,
+  type WalkedScope,
+} from "./report-period-reads.js";
+import { digestSpanningSession, NO_FILES_SQL, NO_HANDOFF_SQL } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
 import type { ReportRiskFact } from "./report-wording.js";
-import { toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { currentDataRevision } from "./session-receipt.js";
-import {
-  SESSION_NOT_IN_PROGRESS_SQL,
-  type SessionKey,
-  type SessionRepository,
-  type SessionStep,
-  type WalkReads,
-} from "./session-repository.js";
-
-/** The finished Sessions of a period: what every list of a report is made of. */
-export interface ReportListScope {
-  readonly range: ClosedCalendarRange;
-  readonly projectId?: string;
-}
+import type { SessionKey, SessionRepository, SessionStep } from "./session-repository.js";
 
 export interface ReportListFilter {
   readonly evidenceKind?: ReportEvidenceKind;
   readonly evidenceQuery?: string;
 }
 
-/** `scope`, with what the steps of one answer's walk have read of its projects. */
-interface WalkedScope extends ReportListScope {
-  readonly reads: WalkReads;
-}
-
 interface ListPlace extends SessionKeyRow {
   readonly revision: number;
 }
-
-interface ListRead<Item> {
-  page(after: SessionKey | undefined): SessionStep<Item>;
-  /** How many the whole list has; `first` is its first page. */
-  total(first: SessionStep<Item>): number;
-}
-
-/** The Sessions one step of a walk reads. */
-const STEP = 100;
-/** A page of a list made of a period's Sessions ends after the step that brings it to so many items. */
-const PAGE = 50;
-/** The most Sessions a page examines, however few of them have an item. */
-const EXAMINE = 2_000;
-const SHORT_PAGE = 20;
 
 const REPORT_LIST: KeysetSpec<ListPlace> = {
   ...KEYSET_CURSOR_SHAPES.reportLists,
@@ -105,8 +76,6 @@ const REPORT_LIST: KeysetSpec<ListPlace> = {
   maxLimit: STEP,
 };
 
-const WAITS_SQL = `(${OPEN_DECISION_SQL("d.")})`;
-const DECIDED_SQL = `${LIVE_DECISION_SQL("d")} AND NOT ${WAITS_SQL}`;
 const HAS_FILES_SQL = `NOT (${NO_FILES_SQL})`;
 
 /** How many pieces of evidence of each kind a Session `s` has without a text query (`filterReportEvidence`). */
@@ -119,21 +88,6 @@ const EVIDENCE_COUNT_SQL: Record<ReportEvidenceKind, string> = {
   attached: `(SELECT COUNT(*) FROM ${throughIndex("idx_evidence_session_live", "e")}
     WHERE e.session_id = s.id AND e.voided_at IS NULL)`,
 };
-
-/** The first `limit` items of a list, or all it has when fewer, and how many it has. */
-function firstItems<Item>(read: ListRead<Item>, limit: number): { items: Item[]; total: number } {
-  const items: Item[] = [];
-  const total = read.total({ items });
-  const wanted = Math.min(limit, total);
-  let after: SessionKey | undefined;
-  while (items.length < wanted) {
-    const page = read.page(after);
-    items.push(...page.items);
-    if (!page.next) break;
-    after = page.next;
-  }
-  return { items, total };
-}
 
 /** The Session changed files and did not verify all of it: `unverified` in SQL is the total of what this keeps. */
 function isUnverified({ changedFiles, verification }: WorkSessionRecord): boolean {
@@ -165,7 +119,8 @@ function pageRisks(
 export class ReportListReader {
   public constructor(
     private readonly db: DatabaseSync,
-    private readonly sessions: Pick<SessionRepository, "keyOf" | "listAfter" | "idsAfter" | "listSpanningReport">,
+    private readonly sessions: Pick<SessionRepository, "keyOf" | "listAfter" | "listSpanningReport">,
+    private readonly decisions: ReportDecisionReader,
   ) {}
 
   /** `report`, read with `rows: "page"` and what was read beside it, with where each of its lists goes on. */
@@ -227,20 +182,6 @@ export class ReportListReader {
     };
   }
 
-  /**
-   * The decisions of the period, `limit` of them, newest work first: the lists `pendingDecisions` and
-   * `decidedDecisions` together, which share no decision and leave none out. Each is in the order of its Sessions, so
-   * the first `limit` of both hold the first `limit` of the two merged.
-   */
-  public decisions(scope: ReportListScope, limit = Infinity): ReportDecisions {
-    const reads = this.reads({ ...scope, reads: { names: new Map() } }, {});
-    const pending = firstItems(reads.pendingDecisions(), limit);
-    const decided = firstItems(reads.decidedDecisions(), limit);
-    const completed = (decision: SessionDecisionRecord) => Date.parse(decision.sessionCompletedAt!);
-    const items = [...pending.items, ...decided.items].sort((left, right) => completed(right) - completed(left));
-    return { total: pending.total + decided.total, items: items.slice(0, limit) };
-  }
-
   private queryOf(list: ReportListName, { range, projectId }: ReportListScope, filter: ReportListFilter): KeysetQuery {
     return {
       filter: keysetFilterOf({ list, projectId, ...filter }),
@@ -273,34 +214,24 @@ export class ReportListReader {
     const whole = (after?: SessionKey) => this.walk(scope, after, STEP);
     const kinds = evidenceKind ? [EVIDENCE_COUNT_SQL[evidenceKind]] : Object.values(EVIDENCE_COUNT_SQL);
     return {
-      sessions: () => this.made(scope, whole, (sessions) => [...sessions], "1"),
+      sessions: () => sessionsRead(this.db, scope, whole, (sessions) => [...sessions], "1"),
       unverified: () =>
-        this.made(
+        sessionsRead(
+          this.db,
           scope,
           whole,
           (sessions) => sessions.filter(isUnverified),
           `(${SESSION_VERIFICATION_SQL("s")} <> 'passed' AND ${HAS_FILES_SQL})`,
         ),
-      decidedDecisions: () =>
-        this.made(
-          scope,
-          (after) => this.sessions.idsAfter(this.walked(scope), after, STEP, scope.reads),
-          (sessions) =>
-            this.decisionsOf(
-              sessions.map(({ id }) => id),
-              DECIDED_SQL,
-            ),
-          `(SELECT COUNT(*) FROM ${throughIndex("idx_session_decisions_session_position", "d")}
-            WHERE d.session_id = s.id AND ${DECIDED_SQL})`,
-        ),
+      decidedDecisions: () => this.decisions.decided(scope),
       evidence: () => {
-        const read = this.made(scope, whole, evidenceOf, `(${kinds.join(" + ")})`);
+        const read = sessionsRead(this.db, scope, whole, evidenceOf, `(${kinds.join(" + ")})`);
         // The text is compared in Node.js (`filterReportEvidence`), so only reading the period tells how much holds it.
         return evidenceQuery?.trim()
           ? { ...read, total: (first) => this.countEvidence(scope, evidenceOf, first) }
           : read;
       },
-      pendingDecisions: () => this.pendingDecisions(scope),
+      pendingDecisions: () => this.decisions.pending(scope),
       startedEarlier: () => this.spanning((after) => startedEarlierSql(range, projectId, after)),
       continuedLater: () => this.spanning((after) => continuedLaterSql(range, projectId, after)),
       updatedInPeriod: () => this.spanning((after) => updatedInPeriodSql(range, projectId, after)),
@@ -309,51 +240,13 @@ export class ReportListReader {
           const { items, next } = this.walk(scope, after, SHORT_PAGE, "only");
           return { items: items.map(digestSpanningSession), next };
         },
-        total: () => this.sum(scope, "1", "in_progress"),
+        total: () => sumOfSessions(this.db, scope, "1", "in_progress"),
       }),
     };
   }
 
-  /**
-   * A list made of the period's Sessions: `step` reads as much of the next of them as `itemsOf` needs to make its items,
-   * and `countSql` is how many that is for one `s`.
-   */
-  private made<Session, Item>(
-    scope: ReportListScope,
-    step: (after?: SessionKey) => SessionStep<Session>,
-    itemsOf: (sessions: readonly Session[]) => Item[],
-    countSql: string,
-  ): ListRead<Item> {
-    return {
-      page: (after) => {
-        const items: Item[] = [];
-        let next = after;
-        for (let examined = 0; examined < EXAMINE && items.length < PAGE; examined += STEP) {
-          const found = step(next);
-          items.push(...itemsOf(found.items));
-          next = found.next;
-          if (!next) break;
-        }
-        return { items, next };
-      },
-      total: () => this.sum(scope, countSql),
-    };
-  }
-
-  private walked({ range, projectId }: ReportListScope, inProgress: "exclude" | "only" = "exclude") {
-    return { completedIn: range, projectId, trackedOnly: true, inProgress };
-  }
-
   private walk(scope: WalkedScope, after: SessionKey | undefined, limit: number, inProgress?: "only") {
-    return this.sessions.listAfter(this.walked(scope, inProgress), after, limit, scope.reads);
-  }
-
-  private sum({ range, projectId }: ReportListScope, sql: string, state?: "in_progress"): number {
-    const filter = reportSessionFilter(range, projectId, state);
-    const row = this.db
-      .prepare(`SELECT COALESCE(SUM(${sql}), 0) AS total FROM ${filter.from} WHERE ${filter.sql}`)
-      .get(...filter.parameters) as { total: number };
-    return row.total;
+    return this.sessions.listAfter(periodSessions(scope, inProgress), after, limit, scope.reads);
   }
 
   private countEvidence(
@@ -382,82 +275,5 @@ export class ReportListReader {
       },
       total: () => countSpanning(this.db, read()),
     };
-  }
-
-  /**
-   * Each project's Sessions with a decision that waits are a range of `idx_open_sessions_order` in the list's order, so
-   * a page reads the Sessions it lists and one more per project, not the period.
-   */
-  private pendingDecisions({ range, projectId }: ReportListScope): ListRead<SessionDecisionRecord> {
-    const given = projectId !== undefined;
-    const period = { from: range.start, before: range.end };
-    const columns = [
-      { sql: "o.completed_at", direction: "desc", kind: "timestamp" },
-      { sql: "o.walk_seq", direction: "desc", kind: "integer" },
-    ] as const;
-    const finished = `CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = +o.session_id
-      WHERE o.kind = 'decision' AND ${SESSION_NOT_IN_PROGRESS_SQL}`;
-    return {
-      page: (after) => {
-        const projects = given
-          ? [projectId]
-          : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map(({ id }) => id);
-        const bounds = keyBoundsSql([...columns], period, after);
-        const found = mergeInKeyOrder(
-          projects.map((project) =>
-            rowsOf<SessionKeyRow & { id: string }>(
-              this.db,
-              `SELECT o.session_id AS id, o.completed_at, o.walk_seq
-               FROM ${throughIndex("idx_open_sessions_order", "o")} ${finished} AND o.project_id = ? ${bounds.sql}
-               ORDER BY o.completed_at DESC, o.walk_seq DESC LIMIT ?`,
-              [project, ...bounds.parameters, SHORT_PAGE + 1],
-            ),
-          ),
-          (left, right) =>
-            left.completed_at === right.completed_at
-              ? right.walk_seq - left.walk_seq
-              : left.completed_at < right.completed_at
-                ? 1
-                : -1,
-          SHORT_PAGE + 1,
-        );
-        const listed = found.slice(0, SHORT_PAGE);
-        const last = listed.at(-1);
-        return {
-          items: this.decisionsOf(
-            listed.map(({ id }) => id),
-            WAITS_SQL,
-          ),
-          ...(last && found.length > listed.length ? { next: [last.completed_at, last.walk_seq] } : {}),
-        };
-      },
-      total: () => {
-        const bounds = keyBoundsSql([...columns], period, undefined);
-        const row = this.db
-          .prepare(
-            `SELECT COALESCE(SUM((SELECT COUNT(*) FROM ${throughIndex("idx_session_decisions_open", "d")}
-                WHERE d.session_id = o.session_id AND ${WAITS_SQL})), 0) AS total
-             FROM ${perTrackedProject("idx_open_sessions_order", "o", given)} ${finished} ${bounds.sql}`,
-          )
-          .get(...(given ? [projectId] : []), ...bounds.parameters);
-        return (row as { total: number }).total;
-      },
-    };
-  }
-
-  /** The decisions `kept` takes of the Sessions `ids`, in the order of `ids` and then their own. */
-  private decisionsOf(ids: readonly string[], kept: string): SessionDecisionRecord[] {
-    if (ids.length === 0) return [];
-    const rows = this.db
-      .prepare(
-        `SELECT d.id, d.session_id, d.project_id, d.position, d.text, d.origin, d.review_status, d.reviewed_at,
-                d.knowledge_id, d.reviewed_by, d.review_reason, d.review_request_id,
-                s.title AS session_title, s.completed_at AS session_completed_at
-         FROM ${byIdList("idx_session_decisions_session_position", "d")} ON d.session_id = ids.value
-         CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = +d.session_id
-         WHERE ${kept} ORDER BY ids.key, d.position`,
-      )
-      .all(idListJson(ids)) as unknown as SessionDecisionRow[];
-    return rows.map(toDecision);
   }
 }

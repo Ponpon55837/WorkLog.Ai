@@ -162,8 +162,10 @@ import type {
   ProjectRecord,
   RecordKnowledgeInput,
   RecordKnowledgeResult,
+  KeepKnowledgeForkInput,
   KeepKnowledgeForkResult,
   KnowledgeForkQueryResult,
+  SetKnowledgeConventionInput,
   SetKnowledgeConventionResult,
   ReportExportFormat,
   ReportExportResult,
@@ -216,6 +218,7 @@ import type {
   ListOutstandingItemWalkInput,
   ListOutstandingItemsInput,
   OutstandingItemEventSource,
+  OutstandingItemSeen,
   OutstandingItemIdsResult,
   OutstandingItemWalkResult,
   OutstandingItemListQueryResult,
@@ -254,6 +257,8 @@ import type {
   UpdateSessionWorkSummaryInput,
   UpdateSessionWorkSummaryResult,
   UpdateSessionVerificationResult,
+  UpdateKnowledgeByPersonInput,
+  UpdateKnowledgeByPersonResult,
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
   VerificationSummary,
@@ -374,6 +379,7 @@ import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
 import { ProjectGitSourceService, type ProjectWithGitSource } from "./project-git-source-service.js";
 import { MetadataBackfillService, type MetadataBackfillObservation } from "./metadata-backfill-service.js";
+import { ReportDecisionReader } from "./report-decisions.js";
 import { ReportListReader } from "./report-lists.js";
 import { ReportReadService, type ReportReadOptions } from "./report-service.js";
 import { reportSources, type ReportEvidenceRows } from "./report-source-evidence.js";
@@ -892,31 +898,29 @@ function placementOf(standing: Standing, stored: string | undefined) {
 }
 
 /**
- * Everything an MCP server answers from. It leaves out what no MCP call does, which is carrying projects to and from a
- * file and laying a report out, so the bundled server does not load that code at every start
- * (standalone-mcp-bundle.test.ts).
+ * Everything an MCP server answers from. It leaves out what no MCP call does (carrying projects to and from a file,
+ * laying a report out, backups, deletion, reminders, threads and the timeline), so the bundled server does not load
+ * that code at every start (standalone-mcp-bundle.test.ts).
  */
 export class AgentStore {
   protected readonly db: DatabaseSync;
   private readonly schemaWriteGate: SchemaWriteGate;
   protected readonly backupOptions: BackupWriteOptions;
-  private readonly projects: ProjectRepository;
+  protected readonly projects: ProjectRepository;
   protected readonly sessions: SessionRepository;
-  protected readonly reportLists: ReportListReader;
-  private readonly sessionRecords: SessionRecordService;
+  protected readonly reportDecisions: ReportDecisionReader;
+  protected readonly sessionRecords: SessionRecordService;
   private readonly sessionAgentReads: SessionAgentReadService;
   private readonly diagrams: DiagramService;
-  private readonly sessionDecisions: SessionDecisionService;
+  protected readonly sessionDecisions: SessionDecisionService;
   private readonly sessionDecisionList: SessionDecisionList;
   private readonly outstandingItems: OutstandingItemService;
-  private readonly outstandingCleanup: OutstandingCleanupService;
-  private readonly knowledgePages: KnowledgePageService;
+  protected readonly outstandingCleanup: OutstandingCleanupService;
+  protected readonly knowledgePages: KnowledgePageService;
   private readonly readScope = new ReadScope();
-  private readonly knowledgePageList: KnowledgePageList;
-  private readonly knowledgePageDeletion: KnowledgePageDeletionService;
-  private readonly attention: AttentionService;
+  protected readonly knowledgePageList: KnowledgePageList;
   private readonly knowledge: KnowledgeRepository;
-  private readonly knowledgeDoubt: KnowledgeDoubtReader;
+  protected readonly knowledgeDoubt: KnowledgeDoubtReader;
   private readonly knowledgeService: KnowledgeService;
   private readonly knowledgeSearch: KnowledgeSearchService;
   private readonly graphBuilder: GraphBuilder;
@@ -925,19 +929,12 @@ export class AgentStore {
   protected readonly reportSynthesis: ReportSynthesisService;
   private readonly metadataBackfillService: MetadataBackfillService;
   private readonly contextRecallService: ContextRecallService;
-  private readonly searchIndex: SearchRepository;
+  protected readonly searchIndex: SearchRepository;
   protected readonly hotspots: HotspotRepository;
   private readonly fileHistory: FileHistoryService;
-  private readonly timelines: TimelineRepository;
-  private readonly activity: ActivityRepository;
-  private readonly projectDeletionService: ProjectDeletionService;
-  private readonly sessionDeletionService: SessionDeletionService;
-  private readonly agentReadAudit: AgentReadAuditService;
-  private readonly projectLocationService: ProjectLocationService;
-  private readonly projectGitSources: ProjectGitSourceService;
+  protected readonly agentReadAudit: AgentReadAuditService;
   private readonly knowledgeCandidates: KnowledgeCandidateService;
-  private readonly agentReviews: AgentReviewService;
-  private readonly threadTotals: DataRevisionCache<number>;
+  protected readonly agentReviews: AgentReviewService;
   private readonly policyGate: ProjectPolicyGate;
   public readonly insightProvider: InsightProvider;
   protected readonly readOnly: boolean;
@@ -1000,10 +997,8 @@ export class AgentStore {
     // Before any statement runs: SQLite refuses to define a function while a statement is active.
     registerListSearchFunctions(this.db);
     this.projects = new ProjectRepository(this.db);
-    this.projectLocationService = new ProjectLocationService(this.db, this.projects);
-    this.projectGitSources = new ProjectGitSourceService(this.db, this.projects);
     this.sessions = new SessionRepository(this.db, toSession, createPageInfo);
-    this.reportLists = new ReportListReader(this.db, this.sessions);
+    this.reportDecisions = new ReportDecisionReader(this.db, this.sessions);
     this.diagrams = new DiagramService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       touchSession: (sessionId, at) => this.sessionRecords.touchSession(sessionId, at),
@@ -1048,7 +1043,7 @@ export class AgentStore {
       // Inside the report's read transaction.
       listReportSessions: (options, names) => this.sessions.listForReport(options, names),
       listSpanningSessions: (read, limit, names) => this.sessions.listSpanningReport(read, limit, names),
-      listReportDecisions: (scope, limit) => this.reportLists.decisions(scope, limit),
+      listReportDecisions: (scope, limit) => this.reportDecisions.newest(scope, limit),
     });
     this.knowledge = new KnowledgeRepository(this.db, toKnowledge, createPageInfo, {
       listTrackedProjects: () => this.projects.listTracked(),
@@ -1070,6 +1065,7 @@ export class AgentStore {
     );
     this.sessionDecisions = new SessionDecisionService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
+      recordKnowledge: (input, origin) => this.knowledgeService.recordKnowledge(input, origin),
     });
     this.sessionDecisionList = new SessionDecisionList(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
@@ -1127,21 +1123,6 @@ export class AgentStore {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       readOnly: this.readOnly,
     });
-    this.timelines = new TimelineRepository(this.db);
-    this.activity = new ActivityRepository(this.db);
-    this.projectDeletionService = new ProjectDeletionService(
-      this.db,
-      this.databasePath,
-      this.backupOptions,
-      this.searchIndex,
-    );
-    this.sessionDeletionService = new SessionDeletionService(this.db, this.databasePath, this.backupOptions, {
-      cleanup: (requestId, at) => this.outstandingCleanup.settle(requestId, at),
-      review: (requestId, at) => this.agentReviews.settle(requestId, at),
-    });
-    this.knowledgePageDeletion = new KnowledgePageDeletionService(this.db, (projectId) =>
-      this.checkProjectById(projectId),
-    );
     this.knowledgeCandidates = new KnowledgeCandidateService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       checkProjectById: (projectId) => this.checkProjectById(projectId),
@@ -1166,18 +1147,7 @@ export class AgentStore {
       putBackConvention: (projectId, knowledgeId, mark) =>
         this.knowledgeService.putBackConvention(projectId, knowledgeId, mark),
     });
-    this.threadTotals = new DataRevisionCache(this.db);
     this.policyGate = new ProjectPolicyGate(this);
-    this.attention = new AttentionService(this.db, {
-      checkProjectById: (id) => this.checkProjectById(id),
-      refreshRequests: (kind, projectId) => {
-        failStalledRequests(this.db, kind === "synthesis" ? SYNTHESIS_REQUESTS : BACKFILL_REQUESTS, { projectId });
-      },
-      readOnly: this.readOnly,
-      doubt: this.knowledgeDoubt,
-      pages: (revision, kept) => this.knowledgePages.remindersById(revision, kept),
-      explainFailure: (error) => this.explainFailure(error),
-    });
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
       listTrackedProjects: () => this.projects.listTracked(),
@@ -1220,11 +1190,11 @@ export class AgentStore {
     });
   }
 
-  private checkProjectRoot(projectRoot: string): PolicyDecision {
+  protected checkProjectRoot(projectRoot: string): PolicyDecision {
     return checkTrackedProjectByRoot(this.policyGate, projectRoot);
   }
 
-  private checkProjectById(projectId: string): PolicyDecision {
+  protected checkProjectById(projectId: string): PolicyDecision {
     return checkTrackedProjectById(this.policyGate, this, projectId);
   }
 
@@ -1242,33 +1212,6 @@ export class AgentStore {
     const resolved = this.resolveTrackedScope(scope);
     if ("outcome" in resolved) return resolved;
     return { projectId: resolved.project!.id, projectRoot: resolved.project!.rootPath };
-  }
-
-  public getChangeToken(): { databaseId: string; dataRevision: number; auditRevision: number } {
-    const row = this.db
-      .prepare(
-        `SELECT database_id AS databaseId, data_revision AS dataRevision, audit_revision AS auditRevision
-         FROM change_revisions WHERE singleton = 1`,
-      )
-      .get() as { databaseId?: string; dataRevision?: number; auditRevision?: number } | undefined;
-    if (!row?.databaseId) {
-      throw new Error("The database change revision row is missing.");
-    }
-    return {
-      databaseId: row.databaseId,
-      dataRevision: Number(row.dataRevision ?? 0),
-      auditRevision: Number(row.auditRevision ?? 0),
-    };
-  }
-
-  /** Per projection, how many answers of this store said it was behind or being built. Runs no statement. */
-  public passingAnswerCounts(): ReadonlyMap<ProjectionDefinition, number> {
-    return passingAnswerCounts(this.db);
-  }
-
-  /** Whether an answer that waited for the projection can now be asked again. One statement. */
-  public hasCaughtUp(projection: ProjectionDefinition): boolean {
-    return hasCaughtUp(this.db, projection);
   }
 
   /** The error to answer a failed operation with: `DATABASE_SCHEMA_CHANGED` once a newer build upgraded the file. */
@@ -1308,75 +1251,10 @@ export class AgentStore {
     this.stopSweep = startSweep(this.db, projections);
   }
 
-  /** Whether a permanent deletion still owes the rewrite of the file (`finishOwedDeletion`). One statement. */
-  public owesFileRewrite(): boolean {
-    return !this.readOnly && owesFileRewrite(this.db);
-  }
-
-  /**
-   * Finishes what an interrupted permanent deletion left; false when the file still owes its rewrite. O(size of the file)
-   * on the calling thread, so a process that answers others asks another one for it.
-   */
-  public finishOwedDeletion(): boolean {
-    return finishOwedDeletion(this.db, PROJECTIONS);
-  }
-
   public close(): void {
     this.stopSweep?.();
     forgetStatements(this.db);
     this.db.close();
-  }
-
-  private backupUnavailable(): DatabaseBackupUnavailable | null {
-    return this.databasePath === ":memory:"
-      ? { outcome: "backup_unavailable", reason: "An in-memory database cannot be backed up." }
-      : null;
-  }
-
-  public createBackup(): DatabaseBackupCreated | DatabaseBackupUnavailable {
-    return this.backupUnavailable() ?? backupDatabase(this.db, this.databasePath, this.backupOptions);
-  }
-
-  public get backupDirectory(): string | undefined {
-    if (this.databasePath === ":memory:") return undefined;
-    return this.backupOptions.directory ?? defaultBackupDirectory(this.databasePath);
-  }
-
-  public listBackups(): DatabaseBackupList | DatabaseBackupUnavailable {
-    const unavailable = this.backupUnavailable();
-    if (unavailable) {
-      return unavailable;
-    }
-    return databaseBackupList(this.databasePath, this.backupOptions);
-  }
-
-  public deleteBackup(fileName: string): DatabaseBackupDeleteResult {
-    return this.backupUnavailable() ?? deleteDatabaseBackup(this.databasePath, fileName, this.backupOptions);
-  }
-
-  public exportTo(target: string, options: ExportOptions = {}): { bytes: number } {
-    if (this.backupUnavailable()) {
-      throw new Error("An in-memory database cannot be exported.");
-    }
-    return exportDatabase(this.db, target, options);
-  }
-
-  public listImportHistory(): ProjectDataImportHistory {
-    return readImportHistory(this.db);
-  }
-
-  public backupIfDue(now = new Date()): DatabaseBackupCreated | null {
-    if (
-      this.backupUnavailable() ||
-      !isBackupDue(this.databasePath, this.backupOptions.directory, now, lineageOf(this.db))
-    ) {
-      return null;
-    }
-    return backupDatabase(this.db, this.databasePath, { ...this.backupOptions, kind: "automatic", now });
-  }
-
-  public pruneWorkSummaryUpdateHistory(now = new Date()): number {
-    return this.sessionRecords.pruneWorkSummaryUpdateHistory(now);
   }
 
   public getProjectByRootPath(rootPath: string): ProjectRecord | undefined {
@@ -1422,10 +1300,6 @@ export class AgentStore {
     return this.projects.getById(projectId);
   }
 
-  public listProjects(): ProjectRecord[] {
-    return this.projects.list();
-  }
-
   public matchingProjects(projectRoot: string): MatchingProject[] {
     const { same, projects } = this.readRepositoryProjects(canonicalizeProjectRoot(projectRoot));
     const repository = [...same, ...projects].flatMap(({ project }) =>
@@ -1436,62 +1310,8 @@ export class AgentStore {
     return this.projects.matchingAfter(projectRoot, repository);
   }
 
-  public countProjects(): number {
-    return this.projects.count();
-  }
-
-  /** Adds the project of a folder, or gives the one it has; the disk is read before the write starts. */
-  public addProject(name: string, rootPath: string): ProjectRecord {
-    return projectAtFolder(this.projects.list(), rootPath) ?? this.projects.add(name, rootPath);
-  }
-
-  public updateProject(projectId: string, update: ProjectUpdate): ProjectRecord | undefined {
-    return this.projects.update(projectId, update);
-  }
-
-  public updateProjectLocation(projectId: string, rootPath: string, confirmedTrackedScope = false): ProjectRecord {
-    return this.projectLocationService.updateLocation(projectId, rootPath, confirmedTrackedScope);
-  }
-
-  /** Every project with where its Git facts come from: for the user (REST), never for an Agent. */
-  public listProjectsWithGitSource(): ProjectWithGitSource[] {
-    return this.projectGitSources.list();
-  }
-
-  public setProjectCheckoutRoot(projectId: string, checkoutRoot: string | null): Promise<ProjectWithGitSource> {
-    return this.projectGitSources.setCheckoutRoot(projectId, checkoutRoot);
-  }
-
-  public setProjectFollowWorktrees(projectId: string, followWorktrees: boolean): Promise<ProjectWithGitSource> {
-    return this.projectGitSources.setFollowWorktrees(projectId, followWorktrees);
-  }
-
   public recordAgentRead(input: RecordAgentReadInput): void {
     this.agentReadAudit.record(input);
-  }
-
-  public listAgentReads(options: ListAgentReadsOptions = {}): AgentReadAuditPage {
-    return this.agentReadAudit.listRecent(options);
-  }
-
-  public summarizeAgentReads(options: SummarizeAgentReadsOptions = {}): AgentReadStats {
-    return this.agentReadAudit.summarize(options);
-  }
-
-  public getAgentReadsForRecord(type: AgentReadRecordType, recordId: string, limit?: number): AgentReadReferences {
-    return this.agentReadAudit.forRecord(type, recordId, limit);
-  }
-
-  public deleteProject(projectId: string, confirmationName: string): DeleteProjectResult {
-    return this.projectDeletionService.deleteProject(projectId, confirmationName);
-  }
-
-  public deleteSession(sessionId: string): DeleteSessionResult {
-    return this.sessionDeletionService.deleteSession(sessionId);
-  }
-
-  public listProjectDeletionAudits(): ProjectDeletionAuditRecord[] {
-    return this.projectDeletionService.listProjectDeletionAudits();
   }
 
   public previewMetadataBackfill(
@@ -1757,49 +1577,6 @@ export class AgentStore {
 
   public getRelatedWork(sessionId: string): RelatedWorkResult {
     return new RelatedWorkService(this.db, { readOnly: this.readOnly }).get(sessionId);
-  }
-
-  public updateAttentionPreference(input: UpdateAttentionPreference): AttentionPreferenceResult {
-    return this.attention.updatePreference(input);
-  }
-
-  public getAttention(query: AttentionQuery = {}): AttentionResult {
-    return this.attention.list(query);
-  }
-
-  public getWaitingKnowledge(projectId?: string): WaitingKnowledgeResult {
-    if (projectId) {
-      const decision = this.checkProjectById(projectId);
-      if (!decision.allowed) return refusal(decision, { projectId });
-    }
-    catchUpStaleness(this.db, this.readOnly);
-    return readWaitingKnowledge(
-      this.db,
-      {
-        doubt: this.knowledgeDoubt,
-        countPendingDecisions: (id) => this.sessionDecisions.countPending(id),
-        putAway: (kind, id) => this.attention.putAway(kind, id),
-      },
-      projectId,
-    );
-  }
-
-  public getDashboardSummary(): DashboardSummary {
-    const trackedProjects = this.db
-      .prepare("SELECT COUNT(*) AS count FROM projects WHERE status = 'tracked'")
-      .get() as { count: number };
-    const activeProjects = trackedProjects;
-    const liveSessions = perTrackedProject("idx_sessions_project_voided_completed", "s");
-    const finalizedSessions = this.db
-      .prepare(`SELECT COUNT(*) AS count FROM ${liveSessions} WHERE s.voided_at IS NULL`)
-      .get() as { count: number };
-
-    return {
-      trackedProjects: trackedProjects.count,
-      activeProjects: activeProjects.count,
-      finalizedSessions: finalizedSessions.count,
-      recentSessions: this.listSessions({ limit: 6, trackedOnly: true }),
-    };
   }
 
   public getReport(options: ReportReadOptions): ReportQueryResult {
@@ -2176,31 +1953,6 @@ export class AgentStore {
     return this.sessionRecords.listSessionLinks(input);
   }
 
-  /** The threads of `continues` links, newest latest member first. */
-  public listThreads(
-    input: { projectId?: string; q?: string; cursor?: string; limit?: number } = {},
-  ): ThreadListResult {
-    return readThreads(this.db, this.threadTotals, input);
-  }
-
-  public getThread(sessionId: string): ThreadResult {
-    return readThread(this.db, sessionId);
-  }
-
-  public listThreadOwed(input: { sessionId: string; cursor?: string; limit?: number }): ThreadOwedPageResult {
-    return readThreadOwed(this.db, input);
-  }
-
-  public listThreadSegment(input: {
-    sessionId: string;
-    after: string;
-    before: string;
-    cursor?: string;
-    limit?: number;
-  }): ThreadSegmentPageResult {
-    return readThreadSegment(this.db, input);
-  }
-
   private hasConfirmedChangedFilesForSession(sessionId: string): boolean {
     return this.sessionRecords.hasConfirmedChangedFilesForSession(sessionId);
   }
@@ -2343,27 +2095,9 @@ export class AgentStore {
     itemId: string,
     status: OutstandingItemStatus,
     source: Exclude<OutstandingItemEventSource, "migration">,
+    seen?: OutstandingItemSeen,
   ): UpdateOutstandingItemStatusResult {
-    return this.outstandingItems.updateStatus(itemId, status, source);
-  }
-
-  /** Text search over the current version of every tracked project's Knowledge pages. */
-  public searchKnowledgePages(query: KnowledgePageSearchQuery): KnowledgePageSearchResult {
-    return searchKnowledgePages(this.db, query.q);
-  }
-
-  public listKnowledgePages(query: KnowledgePageListQuery = {}): KnowledgePageListResult {
-    return this.knowledgePages.listPages(query);
-  }
-
-  /** The pages of tracked projects by their last save, without their text, with the totals of the whole scope. */
-  public listKnowledgePagesByCursor(query: KnowledgePageCursorListQuery = {}): KnowledgePageCursorListResult {
-    const { projectRoot, projectId, ...paging } = query;
-    if (!projectRoot && !projectId) return this.knowledgePageList.page(undefined, paging);
-    const decision = projectRoot ? this.checkProjectRoot(projectRoot) : this.checkProjectById(projectId!);
-    return decision.allowed && decision.project
-      ? this.knowledgePageList.page(decision.project.id, paging)
-      : refusal(decision, { projectRoot: decision.canonicalRoot });
+    return this.outstandingItems.updateStatus(itemId, status, source, seen);
   }
 
   public requestKnowledgePageUpdate(input: RequestKnowledgePageUpdateInput): RequestKnowledgePageUpdateResult {
@@ -2382,33 +2116,6 @@ export class AgentStore {
     return this.knowledgePages.markChecked(input);
   }
 
-  public answerKnowledgePageRequests(input: AnswerKnowledgePageRequestsInput): AnswerKnowledgePageRequestsResult {
-    return this.knowledgePages.answerRequests(input);
-  }
-
-  public updateKnowledgePage(input: UpdateKnowledgePageInput): UpdateKnowledgePageResult {
-    return this.knowledgePages.updatePage(input);
-  }
-
-  public listKnowledgePageVersions(
-    pageId: string,
-    options?: { cursor?: string; limit?: number },
-  ): KnowledgePageVersionListResult {
-    return this.knowledgePages.listVersions(pageId, options);
-  }
-
-  public countKnowledgePageVersions(pageId: string): KnowledgePageVersionCountResult {
-    return this.knowledgePages.countVersions(pageId);
-  }
-
-  public getKnowledgePageVersion(input: { pageId: string; versionId: string }): KnowledgePageVersionResult {
-    return this.knowledgePages.getVersion(input);
-  }
-
-  public deleteKnowledgePage(pageId: string, expected: { versionCount?: number } = {}): DeleteKnowledgePageResult {
-    return this.knowledgePageDeletion.deletePage(pageId, expected);
-  }
-
   public setSessionVoid(input: SetSessionVoidInput): SetSessionVoidResult {
     return this.sessionRecords.setSessionVoid(input);
   }
@@ -2423,10 +2130,6 @@ export class AgentStore {
       },
       sessionId,
     );
-  }
-
-  public getSessionDeletionImpact(sessionId: string): SessionDeletionImpactResult {
-    return readSessionDeletionImpact(this.db, sessionId);
   }
 
   public setEvidenceVoid(input: SetEvidenceVoidInput): SetEvidenceVoidResult {
@@ -2449,11 +2152,11 @@ export class AgentStore {
     return this.knowledgeService.updateKnowledge(input, actor, verdictId);
   }
 
-  public setKnowledgeConvention(input: {
-    projectRoot: string;
-    knowledgeId: string;
-    confirmed: boolean;
-  }): SetKnowledgeConventionResult {
+  public updateKnowledgeByPerson(input: UpdateKnowledgeByPersonInput): UpdateKnowledgeByPersonResult {
+    return this.knowledgeService.updateKnowledgeByPerson(input);
+  }
+
+  public setKnowledgeConvention(input: SetKnowledgeConventionInput): SetKnowledgeConventionResult {
     return this.knowledgeService.setKnowledgeConvention(input);
   }
 
@@ -2461,11 +2164,7 @@ export class AgentStore {
     return this.knowledgeService.getKnowledgeFork(input);
   }
 
-  public keepKnowledgeFork(input: {
-    projectRoot: string;
-    knowledgeId: string;
-    ruleIds: readonly string[];
-  }): KeepKnowledgeForkResult {
+  public keepKnowledgeFork(input: KeepKnowledgeForkInput): KeepKnowledgeForkResult {
     return this.knowledgeService.keepKnowledgeFork(input);
   }
 
@@ -2535,111 +2234,6 @@ export class AgentStore {
       )
       .all(JSON.stringify(sessionIds)) as Array<{ session_id: string; created: number }>;
     return Object.fromEntries(rows.map((row) => [row.session_id, row.created]));
-  }
-
-  public getTimeline(query: TimelineQuery = {}): TimelineResult {
-    // One project read: the scoped project from its policy check, otherwise the tracked set.
-    let projects: ProjectRecord[];
-    if (query.projectRoot || query.projectId) {
-      const decision = query.projectRoot
-        ? this.checkProjectRoot(query.projectRoot)
-        : this.checkProjectById(query.projectId!);
-      if (!decision.allowed || !decision.project) {
-        return refusal(decision, { projectRoot: decision.canonicalRoot });
-      }
-      projects = [decision.project];
-    } else {
-      projects = this.projects.listTracked();
-    }
-    // A continued page has no clock: it reads the range its first page resolved, which the caller sends back.
-    const range = resolveCalendarRange(
-      query,
-      readingZone(query.timeZone),
-      CALENDAR_RANGE_RULES.timeline,
-      query.cursor ? undefined : Date.now(),
-    );
-    if (isCalendarRangeIssue(range)) return range;
-    const rows = this.timelines.timeline({
-      projectIds: projects.map((project) => project.id),
-      scope: query.projectRoot || query.projectId ? (projects[0]?.id ?? "") : "",
-      range,
-      cursor: query.cursor,
-      limit: query.limit,
-    });
-    if ("outcome" in rows) return { outcome: "invalid_cursor", reason: rows.reason };
-    return {
-      outcome: "timeline",
-      from: range.from,
-      to: range.to,
-      timeZone: range.timeZone,
-      projects: projects.map((project) => ({ id: project.id, name: project.name })),
-      ...rows,
-    };
-  }
-
-  public getActivity(query: ActivityQuery): ActivityResult {
-    // One project read: the scoped project from its policy check, otherwise the tracked set.
-    let projects: ProjectRecord[];
-    if (query.projectRoot || query.projectId) {
-      const decision = query.projectRoot
-        ? this.checkProjectRoot(query.projectRoot)
-        : this.checkProjectById(query.projectId!);
-      if (!decision.allowed || !decision.project) {
-        return refusal(decision, { projectRoot: decision.canonicalRoot });
-      }
-      projects = [decision.project];
-    } else {
-      projects = this.projects.listTracked();
-    }
-    const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.activity);
-    if (isCalendarRangeIssue(range)) return range;
-    const days = this.activity.dailySessions({ projectIds: projects.map((project) => project.id), range });
-    return { outcome: "activity", from: range.from, to: range.to, timeZone: range.timeZone, days };
-  }
-
-  public getHotspots(query: HotspotQuery = {}): HotspotResult {
-    let projectId: string | undefined;
-    if (query.projectRoot || query.projectId) {
-      const decision = query.projectRoot
-        ? this.checkProjectRoot(query.projectRoot)
-        : this.checkProjectById(query.projectId!);
-      if (!decision.allowed || !decision.project) {
-        return refusal(decision, { projectRoot: decision.canonicalRoot });
-      }
-      projectId = decision.project.id;
-    }
-    const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.open);
-    if (isCalendarRangeIssue(range)) return range;
-    const groupBy = query.groupBy ?? "file";
-    const q = query.q?.trim() || undefined;
-    const limit = Math.min(Math.max(query.limit ?? 20, 1), HOTSPOT_LIST_LIMIT);
-    this.hotspots.catchUp(this.readOnly);
-    const answer = runReadTransaction(this.db, () => this.hotspots.hotspots({ projectId, range, limit, groupBy, q }));
-    return {
-      outcome: "hotspots",
-      groupBy,
-      ...(range.from ? { from: range.from } : {}),
-      ...(range.to ? { to: range.to } : {}),
-      timeZone: range.timeZone,
-      ...answer,
-    };
-  }
-
-  public getHotspotSessions(query: HotspotSessionsQuery): HotspotSessionsResult {
-    const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.open);
-    if (isCalendarRangeIssue(range)) return range;
-    const { path, cursor, limit } = query;
-    this.hotspots.catchUp(this.readOnly);
-    // Whether the project is tracked is read in the same snapshot as its Sessions.
-    return runReadTransaction(this.db, (): HotspotSessionsResult => {
-      const decision = this.checkProjectById(query.projectId);
-      if (!decision.allowed || !decision.project) {
-        return refusal(decision, { projectRoot: decision.canonicalRoot });
-      }
-      const answer = this.hotspots.sessions({ projectId: decision.project.id, path, range, cursor, limit });
-      if ("outcome" in answer) return { outcome: "invalid_cursor", reason: answer.reason };
-      return { outcome: "hotspot_sessions", ...answer };
-    });
   }
 
   public getFileHistory(query: FileHistoryQuery): FileHistoryQueryResult | SkippedResult {
@@ -4173,6 +3767,408 @@ export class WorkIntelligenceStore extends AgentStore {
   private readonly reportPresentations = new ReportPresentationService(this.db, (id) =>
     this.reportSynthesis.getReportSummaryById(id),
   );
+  private readonly reportLists = new ReportListReader(this.db, this.sessions, this.reportDecisions);
+  private readonly projectLocationService = new ProjectLocationService(this.db, this.projects);
+  private readonly projectGitSources = new ProjectGitSourceService(this.db, this.projects);
+  private readonly projectDeletionService = new ProjectDeletionService(
+    this.db,
+    this.databasePath,
+    this.backupOptions,
+    this.searchIndex,
+  );
+  private readonly sessionDeletionService = new SessionDeletionService(this.db, this.databasePath, this.backupOptions, {
+    cleanup: (requestId, at) => this.outstandingCleanup.settle(requestId, at),
+    review: (requestId, at) => this.agentReviews.settle(requestId, at),
+  });
+  private readonly timelines = new TimelineRepository(this.db);
+  private readonly activity = new ActivityRepository(this.db);
+  private readonly knowledgePageDeletion = new KnowledgePageDeletionService(this.db, (projectId) =>
+    this.checkProjectById(projectId),
+  );
+  private readonly threadTotals = new DataRevisionCache<number>(this.db);
+  private readonly attention = new AttentionService(this.db, {
+    checkProjectById: (id) => this.checkProjectById(id),
+    refreshRequests: (kind, projectId) => {
+      failStalledRequests(this.db, kind === "synthesis" ? SYNTHESIS_REQUESTS : BACKFILL_REQUESTS, { projectId });
+    },
+    readOnly: this.readOnly,
+    doubt: this.knowledgeDoubt,
+    pages: (revision, kept) => this.knowledgePages.remindersById(revision, kept),
+    explainFailure: (error) => this.explainFailure(error),
+  });
+
+  public updateAttentionPreference(input: UpdateAttentionPreference): AttentionPreferenceResult {
+    return this.attention.updatePreference(input);
+  }
+
+  public getAttention(query: AttentionQuery = {}): AttentionResult {
+    return this.attention.list(query);
+  }
+
+  public getWaitingKnowledge(projectId?: string): WaitingKnowledgeResult {
+    if (projectId) {
+      const decision = this.checkProjectById(projectId);
+      if (!decision.allowed) return refusal(decision, { projectId });
+    }
+    catchUpStaleness(this.db, this.readOnly);
+    return readWaitingKnowledge(
+      this.db,
+      {
+        doubt: this.knowledgeDoubt,
+        countPendingDecisions: (id) => this.sessionDecisions.countPending(id),
+        putAway: (kind, id) => this.attention.putAway(kind, id),
+      },
+      projectId,
+    );
+  }
+
+  public getDashboardSummary(): DashboardSummary {
+    const trackedProjects = this.db
+      .prepare("SELECT COUNT(*) AS count FROM projects WHERE status = 'tracked'")
+      .get() as { count: number };
+    const activeProjects = trackedProjects;
+    const liveSessions = perTrackedProject("idx_sessions_project_voided_completed", "s");
+    const finalizedSessions = this.db
+      .prepare(`SELECT COUNT(*) AS count FROM ${liveSessions} WHERE s.voided_at IS NULL`)
+      .get() as { count: number };
+
+    return {
+      trackedProjects: trackedProjects.count,
+      activeProjects: activeProjects.count,
+      finalizedSessions: finalizedSessions.count,
+      recentSessions: this.listSessions({ limit: 6, trackedOnly: true }),
+    };
+  }
+
+  /** The threads of `continues` links, newest latest member first. */
+  public listThreads(
+    input: { projectId?: string; q?: string; cursor?: string; limit?: number } = {},
+  ): ThreadListResult {
+    return readThreads(this.db, this.threadTotals, input);
+  }
+
+  public getThread(sessionId: string): ThreadResult {
+    return readThread(this.db, sessionId);
+  }
+
+  public listThreadOwed(input: { sessionId: string; cursor?: string; limit?: number }): ThreadOwedPageResult {
+    return readThreadOwed(this.db, input);
+  }
+
+  public listThreadSegment(input: {
+    sessionId: string;
+    after: string;
+    before: string;
+    cursor?: string;
+    limit?: number;
+  }): ThreadSegmentPageResult {
+    return readThreadSegment(this.db, input);
+  }
+
+  /** Text search over the current version of every tracked project's Knowledge pages. */
+  public searchKnowledgePages(query: KnowledgePageSearchQuery): KnowledgePageSearchResult {
+    return searchKnowledgePages(this.db, query.q);
+  }
+
+  public listKnowledgePages(query: KnowledgePageListQuery = {}): KnowledgePageListResult {
+    return this.knowledgePages.listPages(query);
+  }
+
+  /** The pages of tracked projects by their last save, without their text, with the totals of the whole scope. */
+  public listKnowledgePagesByCursor(query: KnowledgePageCursorListQuery = {}): KnowledgePageCursorListResult {
+    const { projectRoot, projectId, ...paging } = query;
+    if (!projectRoot && !projectId) return this.knowledgePageList.page(undefined, paging);
+    const decision = projectRoot ? this.checkProjectRoot(projectRoot) : this.checkProjectById(projectId!);
+    return decision.allowed && decision.project
+      ? this.knowledgePageList.page(decision.project.id, paging)
+      : refusal(decision, { projectRoot: decision.canonicalRoot });
+  }
+
+  public answerKnowledgePageRequests(input: AnswerKnowledgePageRequestsInput): AnswerKnowledgePageRequestsResult {
+    return this.knowledgePages.answerRequests(input);
+  }
+
+  public updateKnowledgePage(input: UpdateKnowledgePageInput): UpdateKnowledgePageResult {
+    return this.knowledgePages.updatePage(input);
+  }
+
+  public listKnowledgePageVersions(
+    pageId: string,
+    options?: { cursor?: string; limit?: number },
+  ): KnowledgePageVersionListResult {
+    return this.knowledgePages.listVersions(pageId, options);
+  }
+
+  public countKnowledgePageVersions(pageId: string): KnowledgePageVersionCountResult {
+    return this.knowledgePages.countVersions(pageId);
+  }
+
+  public getKnowledgePageVersion(input: { pageId: string; versionId: string }): KnowledgePageVersionResult {
+    return this.knowledgePages.getVersion(input);
+  }
+
+  public deleteKnowledgePage(pageId: string, expected: { versionCount?: number } = {}): DeleteKnowledgePageResult {
+    return this.knowledgePageDeletion.deletePage(pageId, expected);
+  }
+
+  public getTimeline(query: TimelineQuery = {}): TimelineResult {
+    // One project read: the scoped project from its policy check, otherwise the tracked set.
+    let projects: ProjectRecord[];
+    if (query.projectRoot || query.projectId) {
+      const decision = query.projectRoot
+        ? this.checkProjectRoot(query.projectRoot)
+        : this.checkProjectById(query.projectId!);
+      if (!decision.allowed || !decision.project) {
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
+      }
+      projects = [decision.project];
+    } else {
+      projects = this.projects.listTracked();
+    }
+    // A continued page has no clock: it reads the range its first page resolved, which the caller sends back.
+    const range = resolveCalendarRange(
+      query,
+      readingZone(query.timeZone),
+      CALENDAR_RANGE_RULES.timeline,
+      query.cursor ? undefined : Date.now(),
+    );
+    if (isCalendarRangeIssue(range)) return range;
+    const rows = this.timelines.timeline({
+      projectIds: projects.map((project) => project.id),
+      scope: query.projectRoot || query.projectId ? (projects[0]?.id ?? "") : "",
+      range,
+      cursor: query.cursor,
+      limit: query.limit,
+    });
+    if ("outcome" in rows) return { outcome: "invalid_cursor", reason: rows.reason };
+    return {
+      outcome: "timeline",
+      from: range.from,
+      to: range.to,
+      timeZone: range.timeZone,
+      projects: projects.map((project) => ({ id: project.id, name: project.name })),
+      ...rows,
+    };
+  }
+
+  public getActivity(query: ActivityQuery): ActivityResult {
+    // One project read: the scoped project from its policy check, otherwise the tracked set.
+    let projects: ProjectRecord[];
+    if (query.projectRoot || query.projectId) {
+      const decision = query.projectRoot
+        ? this.checkProjectRoot(query.projectRoot)
+        : this.checkProjectById(query.projectId!);
+      if (!decision.allowed || !decision.project) {
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
+      }
+      projects = [decision.project];
+    } else {
+      projects = this.projects.listTracked();
+    }
+    const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.activity);
+    if (isCalendarRangeIssue(range)) return range;
+    const days = this.activity.dailySessions({ projectIds: projects.map((project) => project.id), range });
+    return { outcome: "activity", from: range.from, to: range.to, timeZone: range.timeZone, days };
+  }
+
+  public getHotspots(query: HotspotQuery = {}): HotspotResult {
+    let projectId: string | undefined;
+    if (query.projectRoot || query.projectId) {
+      const decision = query.projectRoot
+        ? this.checkProjectRoot(query.projectRoot)
+        : this.checkProjectById(query.projectId!);
+      if (!decision.allowed || !decision.project) {
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
+      }
+      projectId = decision.project.id;
+    }
+    const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.open);
+    if (isCalendarRangeIssue(range)) return range;
+    const groupBy = query.groupBy ?? "file";
+    const q = query.q?.trim() || undefined;
+    const limit = Math.min(Math.max(query.limit ?? 20, 1), HOTSPOT_LIST_LIMIT);
+    this.hotspots.catchUp(this.readOnly);
+    const answer = runReadTransaction(this.db, () => this.hotspots.hotspots({ projectId, range, limit, groupBy, q }));
+    return {
+      outcome: "hotspots",
+      groupBy,
+      ...(range.from ? { from: range.from } : {}),
+      ...(range.to ? { to: range.to } : {}),
+      timeZone: range.timeZone,
+      ...answer,
+    };
+  }
+
+  public getHotspotSessions(query: HotspotSessionsQuery): HotspotSessionsResult {
+    const range = resolveCalendarRange(query, readingZone(query.timeZone), CALENDAR_RANGE_RULES.open);
+    if (isCalendarRangeIssue(range)) return range;
+    const { path, cursor, limit } = query;
+    this.hotspots.catchUp(this.readOnly);
+    // Whether the project is tracked is read in the same snapshot as its Sessions.
+    return runReadTransaction(this.db, (): HotspotSessionsResult => {
+      const decision = this.checkProjectById(query.projectId);
+      if (!decision.allowed || !decision.project) {
+        return refusal(decision, { projectRoot: decision.canonicalRoot });
+      }
+      const answer = this.hotspots.sessions({ projectId: decision.project.id, path, range, cursor, limit });
+      if ("outcome" in answer) return { outcome: "invalid_cursor", reason: answer.reason };
+      return { outcome: "hotspot_sessions", ...answer };
+    });
+  }
+
+  public getChangeToken(): { databaseId: string; dataRevision: number; auditRevision: number } {
+    const row = this.db
+      .prepare(
+        `SELECT database_id AS databaseId, data_revision AS dataRevision, audit_revision AS auditRevision
+         FROM change_revisions WHERE singleton = 1`,
+      )
+      .get() as { databaseId?: string; dataRevision?: number; auditRevision?: number } | undefined;
+    if (!row?.databaseId) {
+      throw new Error("The database change revision row is missing.");
+    }
+    return {
+      databaseId: row.databaseId,
+      dataRevision: Number(row.dataRevision ?? 0),
+      auditRevision: Number(row.auditRevision ?? 0),
+    };
+  }
+
+  /** Per projection, how many answers of this store said it was behind or being built. Runs no statement. */
+  public passingAnswerCounts(): ReadonlyMap<ProjectionDefinition, number> {
+    return passingAnswerCounts(this.db);
+  }
+
+  /** Whether an answer that waited for the projection can now be asked again. One statement. */
+  public hasCaughtUp(projection: ProjectionDefinition): boolean {
+    return hasCaughtUp(this.db, projection);
+  }
+
+  /** Whether a permanent deletion still owes the rewrite of the file (`finishOwedDeletion`). One statement. */
+  public owesFileRewrite(): boolean {
+    return !this.readOnly && owesFileRewrite(this.db);
+  }
+
+  /**
+   * Finishes what an interrupted permanent deletion left; false when the file still owes its rewrite. O(size of the file)
+   * on the calling thread, so a process that answers others asks another one for it.
+   */
+  public finishOwedDeletion(): boolean {
+    return finishOwedDeletion(this.db, PROJECTIONS);
+  }
+
+  private backupUnavailable(): DatabaseBackupUnavailable | null {
+    return this.databasePath === ":memory:"
+      ? { outcome: "backup_unavailable", reason: "An in-memory database cannot be backed up." }
+      : null;
+  }
+
+  public createBackup(): DatabaseBackupCreated | DatabaseBackupUnavailable {
+    return this.backupUnavailable() ?? backupDatabase(this.db, this.databasePath, this.backupOptions);
+  }
+
+  public get backupDirectory(): string | undefined {
+    if (this.databasePath === ":memory:") return undefined;
+    return this.backupOptions.directory ?? defaultBackupDirectory(this.databasePath);
+  }
+
+  public listBackups(): DatabaseBackupList | DatabaseBackupUnavailable {
+    const unavailable = this.backupUnavailable();
+    if (unavailable) {
+      return unavailable;
+    }
+    return databaseBackupList(this.databasePath, this.backupOptions);
+  }
+
+  public deleteBackup(fileName: string): DatabaseBackupDeleteResult {
+    return this.backupUnavailable() ?? deleteDatabaseBackup(this.databasePath, fileName, this.backupOptions);
+  }
+
+  public exportTo(target: string, options: ExportOptions = {}): { bytes: number } {
+    if (this.backupUnavailable()) {
+      throw new Error("An in-memory database cannot be exported.");
+    }
+    return exportDatabase(this.db, target, options);
+  }
+
+  public listImportHistory(): ProjectDataImportHistory {
+    return readImportHistory(this.db);
+  }
+
+  public backupIfDue(now = new Date()): DatabaseBackupCreated | null {
+    if (
+      this.backupUnavailable() ||
+      !isBackupDue(this.databasePath, this.backupOptions.directory, now, lineageOf(this.db))
+    ) {
+      return null;
+    }
+    return backupDatabase(this.db, this.databasePath, { ...this.backupOptions, kind: "automatic", now });
+  }
+
+  public pruneWorkSummaryUpdateHistory(now = new Date()): number {
+    return this.sessionRecords.pruneWorkSummaryUpdateHistory(now);
+  }
+
+  public listProjects(): ProjectRecord[] {
+    return this.projects.list();
+  }
+
+  public countProjects(): number {
+    return this.projects.count();
+  }
+
+  /** Adds the project of a folder, or gives the one it has; the disk is read before the write starts. */
+  public addProject(name: string, rootPath: string): ProjectRecord {
+    return projectAtFolder(this.projects.list(), rootPath) ?? this.projects.add(name, rootPath);
+  }
+
+  public updateProject(projectId: string, update: ProjectUpdate): ProjectRecord | undefined {
+    return this.projects.update(projectId, update);
+  }
+
+  public updateProjectLocation(projectId: string, rootPath: string, confirmedTrackedScope = false): ProjectRecord {
+    return this.projectLocationService.updateLocation(projectId, rootPath, confirmedTrackedScope);
+  }
+
+  /** Every project with where its Git facts come from: for the user (REST), never for an Agent. */
+  public listProjectsWithGitSource(): ProjectWithGitSource[] {
+    return this.projectGitSources.list();
+  }
+
+  public setProjectCheckoutRoot(projectId: string, checkoutRoot: string | null): Promise<ProjectWithGitSource> {
+    return this.projectGitSources.setCheckoutRoot(projectId, checkoutRoot);
+  }
+
+  public setProjectFollowWorktrees(projectId: string, followWorktrees: boolean): Promise<ProjectWithGitSource> {
+    return this.projectGitSources.setFollowWorktrees(projectId, followWorktrees);
+  }
+
+  public listAgentReads(options: ListAgentReadsOptions = {}): AgentReadAuditPage {
+    return this.agentReadAudit.listRecent(options);
+  }
+
+  public summarizeAgentReads(options: SummarizeAgentReadsOptions = {}): AgentReadStats {
+    return this.agentReadAudit.summarize(options);
+  }
+
+  public getAgentReadsForRecord(type: AgentReadRecordType, recordId: string, limit?: number): AgentReadReferences {
+    return this.agentReadAudit.forRecord(type, recordId, limit);
+  }
+
+  public deleteProject(projectId: string, confirmationName: string): DeleteProjectResult {
+    return this.projectDeletionService.deleteProject(projectId, confirmationName);
+  }
+
+  public deleteSession(sessionId: string): DeleteSessionResult {
+    return this.sessionDeletionService.deleteSession(sessionId);
+  }
+
+  public listProjectDeletionAudits(): ProjectDeletionAuditRecord[] {
+    return this.projectDeletionService.listProjectDeletionAudits();
+  }
+
+  public getSessionDeletionImpact(sessionId: string): SessionDeletionImpactResult {
+    return readSessionDeletionImpact(this.db, sessionId);
+  }
 
   public listProjectDataCounts(): ProjectDataProjectCounts[] {
     return projectDataProjectCounts(this.db);

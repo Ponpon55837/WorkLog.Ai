@@ -156,7 +156,7 @@ describe("the pages an Agent review touches", () => {
   ].map((page) => ({ title: expect.any(String) as string, ...page }));
 
   it("names those that cite a reviewed Session first, then those that need an update", () => {
-    expect(reviewed()(world.store)).toEqual({ knowledgePages: pages });
+    expect(reviewed()(world.store)).toEqual({ knowledgePages: pages, total: 3 });
     expect(listed().knowledgePages).toEqual(pages.map((page) => ({ ...page, state: "pending" })));
     expect(listed()).not.toHaveProperty("knowledgePagesCompleteness");
   });
@@ -168,12 +168,13 @@ describe("the pages an Agent review touches", () => {
       const answer = inStanding(world, standing, submit);
       expect(answer).toEqual({
         knowledgePages: standing === "rebuilding" ? [pages[1]] : pages,
+        total: null,
         completeness: PENDING_IN[standing],
       });
       expect(listed().knowledgePagesCompleteness).toEqual(PENDING_IN[standing]);
       world.db.exec("DELETE FROM projection_skips");
       buildProjections(world.store);
-      expect(submit(world.store)).toEqual({ knowledgePages: pages });
+      expect(submit(world.store)).toEqual({ knowledgePages: pages, total: 3 });
       expect(listed().knowledgePages).toEqual(pages.map((page) => ({ ...page, state: "pending" })));
     },
   );

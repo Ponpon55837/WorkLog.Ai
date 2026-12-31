@@ -2,7 +2,7 @@
 import { computed, ref, watch } from "vue";
 import { PhPlus, PhTrash } from "@phosphor-icons/vue";
 import { KNOWLEDGE_PAGE_INSUFFICIENT, type KnowledgePageRecord } from "@work-intelligence/core";
-import { useClipboard } from "../../composables/useClipboard";
+import { useDraftCopy } from "../../composables/useDraftCopy";
 import { mayDiscard, useDraftGuard } from "../../composables/useDraftGuard";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
@@ -66,6 +66,7 @@ const latestFieldKeys = {
 
 const pagesStore = useKnowledgePagesStore();
 const { showToast } = useToast();
+const { copyFallback, copyDraft, selectAll } = useDraftCopy(() => draftText());
 useDraftGuard({ dirty: () => isDirty(), discard: () => emit("close") });
 
 const title = ref("");
@@ -84,8 +85,9 @@ const loadingLatest = ref(false);
 const loadError = ref(false);
 const preMerge = ref<PreMergeDraft | null>(null);
 const mergeNotice = ref<MergeNotice | null>(null);
+/** The draft as the merge left it, before its writer went on. */
+let mergedDraft = "";
 const unmatchedVersion = ref<number | null>(null);
-const copyFallback = ref("");
 /** Counts every time the dialog opens, so a response from an earlier edit session can tell it is stale. */
 let editSession = 0;
 /** Identifies the newest "view latest" request; only that request may write its result back. */
@@ -117,13 +119,15 @@ function comparable(snapshot: KnowledgePageMergeSnapshot): string {
   ]);
 }
 
-function isDirty(): boolean {
-  if (!props.open) return false;
-  const draft = {
+function comparableDraft(): string {
+  return comparable({
     title: title.value,
     sections: sections.value.map((section) => ({ ...section, sourceSessionIds: splitSourceIds(section.sources) })),
-  };
-  return comparable(draft) !== comparable(base.value);
+  });
+}
+
+function isDirty(): boolean {
+  return props.open && comparableDraft() !== comparable(base.value);
 }
 
 function snapshotOf(page: Pick<KnowledgePageRecord, "title" | "sections">): KnowledgePageMergeSnapshot {
@@ -228,9 +232,11 @@ function resetMergeState(): void {
   titleLatest.value = null;
 }
 
-function restoreDraft(): void {
+async function restoreDraft(): Promise<void> {
   const saved = preMerge.value;
   if (!saved) return;
+  // Going back drops what was written, or taken from the latest version, since the merge.
+  if (!(await mayDiscard(comparableDraft() !== mergedDraft))) return;
   const lastVersion = baseVersion.value;
   title.value = saved.title;
   sections.value = saved.sections.map(copyOfSection);
@@ -287,27 +293,13 @@ async function loadLatest(): Promise<void> {
     baseVersion.value = latest.version;
     conflictVersion.value = null;
     unmatchedVersion.value = null;
+    mergedDraft = comparableDraft();
     mergeNotice.value = { version: latest.version, orderNote: result.orderNote, identical: result.identicalToLatest };
   } catch {
     if (!isStale()) loadError.value = true;
   } finally {
     if (!isStale()) loadingLatest.value = false;
   }
-}
-
-async function copyDraft(): Promise<void> {
-  const text = draftText();
-  try {
-    await useClipboard().copyText(text);
-    copyFallback.value = "";
-    showToast(t("knowledge.draftCopied"), "success");
-  } catch {
-    copyFallback.value = text;
-  }
-}
-
-function selectAll(event: Event): void {
-  (event.target as HTMLTextAreaElement).select();
 }
 
 async function close(): Promise<void> {

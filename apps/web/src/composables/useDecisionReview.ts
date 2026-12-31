@@ -1,12 +1,15 @@
 import { ref } from "vue";
+import type { SessionDecisionReviewStatus } from "@work-intelligence/core";
 import { useProjectsStore } from "../stores/projects";
 import { useSessionDecisionsStore } from "../stores/session-decisions";
 import { errorMessage } from "../utils/format";
+import { decisionPromotedText } from "../utils/labels";
 import { confirmAction } from "./useConfirm";
 import { useToast } from "./useToast";
 import { t } from "../i18n";
 
-type DecisionTarget = { id: string; projectId?: string };
+/** `reviewStatus` is the review the screen shows. */
+type DecisionTarget = { id: string; projectId?: string; reviewStatus: SessionDecisionReviewStatus };
 type DecisionVerdict = "confirmed" | "rejected";
 type StillPending = (id: string) => boolean;
 
@@ -53,7 +56,12 @@ export function useDecisionReview() {
     }
     reviewingIds.value = [...reviewingIds.value, decision.id];
     try {
-      const result = await decisionStore.reviewDecision({ decisionId: decision.id, projectRoot: root, reviewStatus });
+      const result = await decisionStore.reviewDecision({
+        decisionId: decision.id,
+        projectRoot: root,
+        reviewStatus,
+        expectedStatus: decision.reviewStatus,
+      });
       if (result.outcome === "session_decision_reviewed") {
         showToast(
           reviewStatus === "confirmed"
@@ -61,6 +69,14 @@ export function useDecisionReview() {
             : t("knowledge.agentAutonomousDecisionRejected"),
         );
         return true;
+      }
+      if (result.outcome === "version_conflict") {
+        showToast(t("knowledge.decisionNoLongerPending"));
+        return false;
+      }
+      if (result.outcome === "decision_promoted") {
+        showToast(decisionPromotedText(result.decision), "danger");
+        return false;
       }
       showToast(
         result.outcome === "skipped"
@@ -79,8 +95,8 @@ export function useDecisionReview() {
 
   /**
    * Resolves the ids that are done with, applied or skipped (no longer pending, or no tracked project to review in);
-   * the rest stay for a retry. The API overwrites any status, so what changed while a reject question was open is
-   * checked against the list through `stillPending`.
+   * the rest stay for a retry. What changed while a reject question was open is checked against the list through
+   * `stillPending`; the API refuses one the list does not know of yet.
    */
   async function reviewMany(
     decisions: DecisionTarget[],
@@ -96,7 +112,7 @@ export function useDecisionReview() {
         skippedIds.push(decision.id);
         return [];
       }
-      return [{ decisionId: decision.id, projectRoot, reviewStatus }];
+      return [{ decisionId: decision.id, projectRoot, reviewStatus, expectedStatus: decision.reviewStatus }];
     });
     reviewingIds.value = [...reviewingIds.value, ...inputs.map((input) => input.decisionId)];
     try {

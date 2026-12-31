@@ -26,9 +26,7 @@ const setVoid = async (c: EntryComputer, sessionId: string, voided: boolean) => 
 };
 const setConvention = async (c: EntryComputer, knowledgeId: string) => {
   tick();
-  // Its reports settled first: one in doubt takes no mark.
-  await c.person("PATCH", `/knowledge/${knowledgeId}`, { projectRoot: c.root, confirm: true });
-  await c.person("PUT", `/knowledge/${knowledgeId}/convention`, { projectRoot: c.root, confirmed: true });
+  await c.setConvention(knowledgeId);
 };
 const convention = async (c: EntryComputer, key = "rule") => {
   tick();

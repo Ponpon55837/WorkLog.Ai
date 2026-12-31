@@ -1,4 +1,4 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import {
@@ -13,12 +13,12 @@ import {
   type AttentionResult,
   type UpdateAttentionPreference,
 } from "@work-intelligence/core";
-import { expectAnnouncedChange } from "../composables/useAppRefresh";
 import { useApi } from "../composables/useApi";
 import { nextCursorOf } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
 import { remindersIn } from "../utils/attention";
 import { errorMessage } from "../utils/format";
+import { useWrite } from "./api-write";
 import { newest, placeAnswer } from "./cached-records";
 import { readAgentReviewRequests } from "./every-page";
 import { queryKeys } from "./query-keys";
@@ -129,23 +129,14 @@ export const useAttentionStore = defineStore("attention", () => {
     );
   }
 
-  const preferenceMutation = useMutation({
-    onMutate: () => ({ announcedRead: expectAnnouncedChange() }),
-    mutation: async (input: UpdateAttentionPreference) => {
-      const result = await useApi().client.updateAttentionPreference(input);
+  const preferenceMutation = useWrite("updateAttentionPreference", {
+    send: async (write, input: UpdateAttentionPreference) => {
+      const result = await write(input);
       if (result.outcome === "skipped") throw new Error(t("attention.scopeSkipped"));
       return result;
     },
-    onSuccess: async ({ preference }, input, { announcedRead }) => {
-      // A read for the announcement holds the answer already. Without one it is placed before the invalidation, never
-      // after: what is put in the cache counts as freshly read, and would not be read again.
-      if (!(await announcedRead?.())) {
-        placePreference(preference, input);
-        await Promise.allSettled([cache.invalidateQueries({ key: queryKeys.attention.list })]);
-      }
-      // The next choice is made against the list read back.
-      await nextTick();
-    },
+    place: ({ preference }, input) => placePreference(preference, input),
+    announced: true,
   });
   const saving = computed(() => preferenceMutation.isLoading.value);
 

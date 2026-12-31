@@ -9,6 +9,7 @@ import {
   type RedactionSummary,
   type RefusalCause,
   type SensitiveDataKind,
+  type UnresumableWindow,
   type WorkSessionRecord,
 } from "@work-intelligence/core";
 import { recordedVerification } from "@work-intelligence/storage";
@@ -69,6 +70,21 @@ export function putServer(
     receipt.put("server.launcher.version", count(server.launcher.version));
     receipt.put("server.launcher.restartRequired", server.launcher.restartRequired);
   }
+}
+
+/** The window that cut a read, as a completeness names it. */
+export const unresumableOf = (window: string) =>
+  ({ window: oneOf(window), examined: COUNT, limit: COUNT }) as const satisfies Shape;
+
+/** `at`: the path of the completeness in the receipt. */
+export function putUnresumable<At extends string>(
+  receipt: { put(path: `${At}.unresumable.${keyof UnresumableWindow}`, value: string | number): void },
+  at: At,
+  { window, examined, limit }: UnresumableWindow,
+): void {
+  receipt.put(`${at}.unresumable.window`, window);
+  receipt.put(`${at}.unresumable.examined`, count(examined));
+  receipt.put(`${at}.unresumable.limit`, count(limit));
 }
 
 /** A Session's `writeRevision`: the database hash, a dot and a safe integer (`sessionRevision`), in quotes. */

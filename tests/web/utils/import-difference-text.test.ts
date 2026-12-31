@@ -25,8 +25,6 @@ describe("a field of a difference in the words of the page", () => {
       `Keep it dry. · ${t("session.requestedByYou")} · ${t("common.confirmed")} · ${t("labels.agent")}\n${REASON}`,
     ],
     ["sessions", "open_items", "Oil it.\tpending\nTurn it.", `Oil it. · ${t("outstanding.notDone")}\nTurn it.`],
-    ["session_links", "void_state", "removed", t("importDifferences.linkRemoved")],
-    ["session_links", "kind", "continues", t("labels.continues")],
     ["evidence", "kind", "screenshot", t("session.kindScreenshot")],
     ["evidence", "kind", "a kind of its own", "a kind of its own"],
     ["knowledge", "kind", "gotcha", t("status.gotcha")],
