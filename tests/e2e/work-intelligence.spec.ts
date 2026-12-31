@@ -1511,9 +1511,7 @@ test.describe("Work Intelligence browser regression", () => {
     for (const body of listBodies) expect(body).not.toContain("Body of version");
 
     // #655: the first page lists the newest 50; the oldest come from the cursor.
-    await versionsOf(panel)
-      .getByRole("button", { name: tt("knowledge.loadOlderVersions") })
-      .click();
+    await versionsOf(panel).getByTestId("knowledge-page-versions-more").click();
     await versionsOf(panel)
       .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) })
       .click();
@@ -1605,9 +1603,7 @@ test.describe("Work Intelligence browser regression", () => {
     await panel.getByRole("button", { name: tt("knowledge.closeComparison") }).click();
 
     // A version from "load older", then another client saves: the first page and the older page are read again.
-    await versionsOf(panel)
-      .getByRole("button", { name: tt("knowledge.loadOlderVersions") })
-      .click();
+    await versionsOf(panel).getByTestId("knowledge-page-versions-more").click();
     await versionsOf(panel)
       .getByRole("button", { name: nameStartingWith(tt("knowledge.version", { version: 1 })) })
       .click();

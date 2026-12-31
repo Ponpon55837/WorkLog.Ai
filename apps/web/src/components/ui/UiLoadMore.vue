@@ -8,8 +8,8 @@ import { formatCount } from "../../utils/format";
 const props = defineProps<{
   name: string;
   shown: number;
-  /** Unset while it is still being counted: more rows can be asked for without it. */
-  total?: number;
+  /** Unset while it is still being counted: more rows can be asked for without it. Null when nothing counts the list. */
+  total?: number | null;
   hasMore: boolean;
   loading: boolean;
 }>();
@@ -17,6 +17,7 @@ const emit = defineEmits<{ more: [] }>();
 
 const progress = computed(() => {
   const shown = formatCount(props.shown);
+  if (props.total === null) return t("ui.shownOfMore", { shown });
   return props.total === undefined
     ? t("ui.shownOfUncounted", { shown })
     : t("attention.shownOf", { shown, count: formatCount(props.total) });

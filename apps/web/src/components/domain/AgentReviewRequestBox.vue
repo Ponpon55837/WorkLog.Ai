@@ -17,12 +17,17 @@ import { useAgentReviewActions } from "../../composables/useAgentReviewActions";
 import { useAgentReviewStore } from "../../stores/agent-review";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { knowledgePageTitle } from "../../utils/knowledge-page-words";
+import { listCount } from "../../utils/list-count";
 import { agentReviewPageStateVisual, agentReviewRequestVisual } from "../../utils/status";
 import { useProjectsStore } from "../../stores/projects";
 import { t } from "../../i18n";
 
 const props = defineProps<{ projects: readonly ProjectRecord[] }>();
+
 const projectId = defineModel<string>("projectId", { required: true });
+
+/** The most pages a finished review lists (`agentReview.completionPages`). */
+const COMPLETION_PAGE_LIMIT = 12;
 
 const reviewStore = useAgentReviewStore();
 const {
@@ -88,6 +93,15 @@ const pageRows = computed(() => {
 const doneCount = computed(
   () => pageRows.value?.filter((page) => page.state === "updated" || page.state === "checked").length ?? 0,
 );
+
+/** A review an earlier version finished kept only its first pages: a full list may have left some out. */
+const pagesListed = computed(() => {
+  const listed = pageRows.value?.length ?? 0;
+  return listCount(
+    { listed, total: latestCompletedRequest.value?.knowledgePagesTotal, complete: listed < COMPLETION_PAGE_LIMIT },
+    { part: "knowledge.agentReviewPagesListed", maybe: "knowledge.agentReviewPagesMaybeMore" },
+  );
+});
 
 const pagesPending = computed(() => {
   const completeness = latestCompletedRequest.value?.knowledgePagesCompleteness;
@@ -305,6 +319,9 @@ function totalsText(request: AgentReviewRequest): string {
           >
         </li>
       </ul>
+      <p v-if="pagesListed.note" class="agent-review-request__line" data-testid="agent-review-pages-listed">
+        {{ pagesListed.note }}
+      </p>
     </div>
   </UiBox>
 </template>

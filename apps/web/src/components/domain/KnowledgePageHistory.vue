@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { nextTick, useTemplateRef } from "vue";
+import { computed, nextTick, useTemplateRef } from "vue";
 import { storeToRefs } from "pinia";
+import { useFirstNewRow } from "../../composables/useFirstNewRow";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { formatDate, formatRelative } from "../../utils/format";
-import UiButton from "../ui/UiButton.vue";
+import { listCount } from "../../utils/list-count";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
+import UiLoadMore from "../ui/UiLoadMore.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import { t } from "../../i18n";
 
@@ -25,6 +27,26 @@ const {
 } = storeToRefs(pagesStore);
 
 const historyFold = useTemplateRef<InstanceType<typeof UiDisclosure>>("historyFold");
+const newVersions = useFirstNewRow(
+  () => versions.value.map((version) => version.id),
+  (id) =>
+    (historyFold.value?.$el as HTMLElement | undefined)
+      ?.querySelector<HTMLElement>(`[data-version-id="${CSS.escape(id)}"]`)
+      ?.focus(),
+);
+
+const listed = computed(() =>
+  listCount({
+    listed: versions.value.length,
+    total: undefined,
+    complete: !versionsLoading.value && !versionsError.value && !hasOlderVersions.value,
+  }),
+);
+
+function loadMore(): void {
+  newVersions.expect();
+  void pagesStore.loadOlderVersions();
+}
 
 async function reveal(): Promise<void> {
   await nextTick();
@@ -45,7 +67,7 @@ defineExpose({ reveal });
     heading
     data-testid="knowledge-page-history"
     :title="t('knowledge.versionHistory')"
-    :count="versionsLoading || hasOlderVersions ? undefined : versions.length"
+    :count="listed.count"
   >
     <UiSkeleton v-if="versionsLoading" variant="text" :count="3" />
     <UiFlash v-else-if="versionsError" tone="danger">{{ versionsError }}</UiFlash>
@@ -54,6 +76,7 @@ defineExpose({ reveal });
         <button
           type="button"
           class="page-history__version"
+          :data-version-id="version.id"
           :aria-current="
             (shownVersionId ?? undefined) === version.id ||
             (shownVersionId === null && version.version === openPage?.version)
@@ -71,13 +94,15 @@ defineExpose({ reveal });
       </li>
     </ol>
     <UiFlash v-if="olderVersionsError" tone="danger">{{ olderVersionsError }}</UiFlash>
-    <UiButton
+    <UiLoadMore
       v-if="hasOlderVersions && !versionsLoading"
-      size="sm"
+      name="knowledge-page-versions"
+      :shown="versions.length"
+      :total="null"
+      :has-more="hasOlderVersions"
       :loading="olderVersionsLoading"
-      @click="pagesStore.loadOlderVersions()"
-      >{{ t("knowledge.loadOlderVersions") }}</UiButton
-    >
+      @more="loadMore"
+    />
   </UiDisclosure>
 </template>
 

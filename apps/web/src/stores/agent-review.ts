@@ -3,6 +3,7 @@ import { defineStore } from "pinia";
 import { openRequestStatuses } from "@work-intelligence/core";
 import type {
   AgentReviewedKnowledge,
+  CountedPage,
   AgentReviewedKnowledgeListResult,
   AgentReviewPendingListResult,
   AgentReviewPendingProject,
@@ -71,7 +72,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     enabled: () => active.value && filter.value === "agent",
     query: ({ signal }) => useApi().client.listKnowledgeCandidates(projectRoot.value, signal, "agent"),
   });
-  const reviewedCandidatePages = useCursorPages<KnowledgeCandidate>({
+  const reviewedCandidatePages = useCursorPages<KnowledgeCandidate, CountedPage<KnowledgeCandidate>>({
     key: () => [...queryKeys.agentReview.candidates, projectRoot.value ?? "all"],
     firstPage: () =>
       reviewedCandidatesQuery.data.value?.outcome === "knowledge_candidates"
@@ -89,7 +90,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     enabled: () => active.value && knowledgeActive.value,
     query: ({ signal }) => useApi().client.listAgentReviewedKnowledge(projectRoot.value, signal),
   });
-  const reviewedKnowledgePages = useCursorPages<AgentReviewedKnowledge>({
+  const reviewedKnowledgePages = useCursorPages<AgentReviewedKnowledge, CountedPage<AgentReviewedKnowledge>>({
     key: () => [...queryKeys.agentReview.knowledge, projectRoot.value ?? "all"],
     firstPage: () =>
       reviewedKnowledgeQuery.data.value?.outcome === "agent_reviewed_knowledge"
@@ -150,11 +151,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
   });
   const skipped = computed(() => latestQuery.data.value?.outcome === "skipped");
   const reviewedCandidates = reviewedCandidatePages.items;
-  const reviewedCandidateTotal = computed(() =>
-    reviewedCandidatesQuery.data.value?.outcome === "knowledge_candidates"
-      ? reviewedCandidatesQuery.data.value.total
-      : 0,
-  );
+  const reviewedCandidateTotal = computed(() => reviewedCandidatePages.first.value?.total);
   const reviewedCandidatesHasMore = computed(() => reviewedCandidatePages.hasMore.value);
   const reviewedCandidatesLoadingMore = computed(() => reviewedCandidatePages.loading.value);
   const reviewedCandidatesMoreError = computed(() => reviewedCandidatePages.error.value);
@@ -167,11 +164,7 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
       : "",
   );
   const reviewedKnowledge = reviewedKnowledgePages.items;
-  const reviewedKnowledgeTotal = computed(() =>
-    reviewedKnowledgeQuery.data.value?.outcome === "agent_reviewed_knowledge"
-      ? (reviewedKnowledgeQuery.data.value.total ?? 0)
-      : 0,
-  );
+  const reviewedKnowledgeTotal = computed(() => reviewedKnowledgePages.first.value?.total);
   const reviewedKnowledgeHasMore = computed(() => reviewedKnowledgePages.hasMore.value);
   const reviewedKnowledgeLoadingMore = computed(() => reviewedKnowledgePages.loading.value);
   const reviewedKnowledgeMoreError = computed(() => reviewedKnowledgePages.error.value);

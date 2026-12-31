@@ -52,6 +52,7 @@ export interface ReportsApi {
       projectId?: string;
       scopeType?: ReportSynthesisScopeType;
       currentOnly?: boolean;
+      cursor?: string;
     },
     signal?: AbortSignal,
   ): Promise<ReportSummaryQueryResult>;
@@ -169,6 +170,7 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
         projectId?: string;
         scopeType?: ReportSynthesisScopeType;
         currentOnly?: boolean;
+        cursor?: string;
       } = {},
       signal?: AbortSignal,
     ): Promise<ReportSummaryQueryResult> {
@@ -181,6 +183,7 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
           projectId: options.projectId,
           scopeType: options.scopeType,
           currentOnly: options.currentOnly,
+          cursor: options.cursor,
         }),
         { signal },
       );
