@@ -131,3 +131,14 @@ export function countCandidates(db: DatabaseSync, filter: CandidateListFilter): 
     0,
   );
 }
+
+/** How many of the proposed candidates the lists hold came from the Session: they leave the lists while it is voided. */
+export function countProposedFrom(db: DatabaseSync, sessionId: string): number {
+  const { total } = db
+    .prepare(
+      `SELECT COUNT(*) AS total FROM ${throughIndex("idx_knowledge_candidates_session", "c")}
+       WHERE c.session_id = ? AND c.status = 'proposed' AND ${SOURCE_ADMITS_SQL("c")}`,
+    )
+    .get(sessionId) as { total: number };
+  return total;
+}

@@ -273,3 +273,44 @@ describe("Knowledge candidates of a voided source Session (#605)", () => {
     expect(statusOf(fixture, "rejected")).toEqual([id]);
   });
 });
+
+describe("the preview before the source is voided", () => {
+  const foretold = ({ store }: Fixture, sessionId: string) => {
+    const impact = store.getSessionVoidImpact(sessionId);
+    if (impact.outcome !== "session_void_impact") throw new Error(impact.outcome);
+    return impact.candidates;
+  };
+
+  it("counts the pending candidates that leave the lists with it, of that Session alone", () => {
+    const fixture = setup();
+    const { a, b, store } = fixture;
+    const result = submit(fixture, [
+      candidate(a, "One"),
+      candidate(a, "Two"),
+      candidate(a, "Three"),
+      candidate(b, "Four"),
+    ]);
+    if (result.outcome !== "knowledge_candidates_submitted") throw new Error(result.outcome);
+    store.decideKnowledgeCandidate({ candidateId: result.candidates[0]!.id, action: "reject" });
+    expect([foretold(fixture, a), foretold(fixture, b)]).toEqual([2, 1]);
+
+    const before = counted(fixture);
+    voidSession(fixture, a);
+    expect(counted(fixture)).toEqual({
+      list: before.list! - 2,
+      waiting: before.waiting - 2,
+      review: before.review - 2,
+    });
+    voidSession(fixture, a, false);
+    expect(counted(fixture)).toEqual(before);
+    expect(foretold(fixture, a)).toBe(2);
+  });
+
+  it("counts none that an import filed under another project than its Session", () => {
+    const fixture = setup();
+    proposed(fixture, fixture.a);
+    const other = fixture.store.addProject("Meadow", join(fixture.root, "..", `${Date.now()}-meadow`));
+    fixture.db.prepare("UPDATE knowledge_candidates SET project_id = ?").run(other.id);
+    expect(foretold(fixture, fixture.a)).toBe(0);
+  });
+});

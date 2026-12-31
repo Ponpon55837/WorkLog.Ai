@@ -589,6 +589,11 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_sessions_agent_client_project
       ON sessions(agent_client, project_id, (voided_at IS NULL), completed_at DESC, walk_seq DESC)`,
   },
+  // The child key of a candidate's foreign key to the Session it came from (migration 66).
+  idx_knowledge_candidates_session: {
+    table: "knowledge_candidates",
+    sql: "CREATE INDEX idx_knowledge_candidates_session ON knowledge_candidates(session_id) WHERE session_id IS NOT NULL",
+  },
   idx_knowledge_candidates_project_status: {
     table: "knowledge_candidates",
     sql: "CREATE INDEX idx_knowledge_candidates_project_status ON knowledge_candidates(project_id, status, created_at DESC, walk_seq DESC)",

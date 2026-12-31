@@ -1860,6 +1860,7 @@
     "viewSource": "檢視原始碼",
     "voidDiagram": "作廢圖表",
     "voidHistory": "作廢紀錄",
+    "voidImpactCandidates": "{count} 筆待處理的 Knowledge 候選出自這筆 Session，會從待確認清單消失，還原後才回來。",
     "voidImpactFailed": "讀不到引用清單；仍然可以作廢。",
     "voidImpactKnowledge": "{count} 筆 Knowledge 出自這筆 Session，會標示來源已作廢；沒有其他確認的會列入待確認。",
     "voidImpactLoading": "正在查詢哪些知識頁、報告與 Knowledge 用到這筆 Session…",

@@ -1318,6 +1318,8 @@ export type SessionVoidImpactResult =
       pages: { items: VoidImpactPage[]; total: number };
       reports: { items: VoidImpactReport[]; count: number };
       knowledge: SourcedKnowledge;
+      /** The Knowledge candidates that came from it and wait: they wait no more until it is restored. */
+      candidates: number;
       outstandingItems: SessionVoidItems;
     }
   | SetSessionVoidResult;

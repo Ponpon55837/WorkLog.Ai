@@ -14,6 +14,7 @@ const empty: Impact = {
   pages: { items: [], total: 0 },
   reports: { items: [], count: 0 },
   knowledge: { items: [], total: 0 },
+  candidates: 0,
   outstandingItems: { pending: 0, closed: 0 },
 };
 
@@ -60,6 +61,16 @@ describe("what cites the Session about to be voided", () => {
 
   it("says nothing cites it once the read counted nothing", async () => {
     expect(await render({ impact: empty, failed: false })).toContain(t("session.voidImpactNone"));
+  });
+
+  it("says how many candidates stop waiting, and nothing of none", async () => {
+    const html = await render({ impact: { ...empty, candidates: 3 }, failed: false });
+    expect(html).toContain(t("session.voidImpactCandidates", { count: 3 }));
+    expect(html).not.toContain(t("session.voidImpactNone"));
+    expect(html).not.toContain(t("session.voidImpactShowList"));
+    expect(await render({ impact: cited, failed: false })).not.toContain(
+      t("session.voidImpactCandidates", { count: 0 }),
+    );
   });
 
   it("summarises the citations and links to each", async () => {

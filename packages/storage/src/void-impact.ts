@@ -13,6 +13,7 @@ import {
 import { importedReportBlocksSchema } from "@work-intelligence/schema";
 import { citesSessionsSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
+import { countProposedFrom } from "./knowledge-candidate-pages.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { APPLIED_ITEMS_SQL, HANGING_ITEMS_SQL } from "./query/closing-event.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
@@ -48,8 +49,8 @@ const PROJECT_REPORTS_SQL = `SELECT r.id, r.project_id, r.period, r.range_from, 
   WHERE r.project_id = ? OR r.project_id IS NULL`;
 
 /**
- * The published Knowledge pages and the current, visible reports that cite a Session, and the Knowledge that came from it,
- * read from the facts in one read transaction. It writes nothing and takes no part in the void.
+ * The published Knowledge pages and the current, visible reports that cite a Session, and the Knowledge and candidates that came
+ * from it, read from the facts in one read transaction. It writes nothing and takes no part in the void.
  */
 export function readSessionVoidImpact(
   db: DatabaseSync,
@@ -71,6 +72,7 @@ export function readSessionVoidImpact(
       pages: { items: pages.slice(0, VOID_IMPACT_LIST_LIMIT), total: pages.length },
       reports,
       knowledge: knowledgeFrom(db, sessionId),
+      candidates: countProposedFrom(db, sessionId),
       outstandingItems: sessionVoidItems(db, sessionId),
     };
   });

@@ -68,6 +68,7 @@ describe("what is read again after a write", () => {
     ["updateKnowledge", "when each project was last updated", queryKeys.projects.list],
     ["updateKnowledge", "what a project's export holds", queryKeys.projects.dataExport],
     ["updateKnowledge", "what voiding a work touches", queryKeys.sessions.voidImpact],
+    ["decideKnowledgeCandidate", "what voiding a work touches", queryKeys.sessions.voidImpact],
     ["updateKnowledge", "which work to link has Knowledge", queryKeys.sessions.linkCandidates],
     ["updateKnowledgePage", "the pages themselves, which work is counted on too", queryKeys.knowledge.pages],
     ["updateKnowledgePage", "what waits for an Agent review", queryKeys.agentReview.root],

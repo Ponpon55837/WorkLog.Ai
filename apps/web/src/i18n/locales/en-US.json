@@ -1860,6 +1860,7 @@
     "viewSource": "View source",
     "voidDiagram": "Void diagram",
     "voidHistory": "Void history",
+    "voidImpactCandidates": "{count} pending Knowledge candidate came from this Session and leaves your list until you restore it.|{count} pending Knowledge candidates came from this Session and leave your list until you restore it.",
     "voidImpactFailed": "The citations could not be read. You can still void.",
     "voidImpactKnowledge": "{count} Knowledge record came from this Session and will show that its source is voided; it waits for you unless something else confirms it.|{count} Knowledge records came from this Session and will show that their source is voided; those nothing else confirms wait for you.",
     "voidImpactLoading": "Checking which Knowledge pages, reports and Knowledge use this Session…",
