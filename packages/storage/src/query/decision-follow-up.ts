@@ -5,6 +5,7 @@ import type {
   DecisionUnknownReason,
 } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
+import { currentEventSql } from "./closing-event.js";
 
 /**
  * How far a part of a decision is from done, in the order in which the largest part answers for the decision. `closed`
@@ -21,17 +22,14 @@ const STATE_OF_LEVEL: readonly DecisionFollowUpState[] = ["done", "done", "not_n
 const NEVER_SAID = `'{"items":[null]}'`;
 
 /**
- * The parts decision `d` left: each item (`i`) with the event that gave it its status (`e`) and who wrote that (`a`).
- * An import keeps one side's status and both sides' events, so an event later than the row is of the side that lost.
+ * The parts decision `d` left: each item (`i`) with each event that gave it its status (`e`: `closing-event.ts`) and
+ * who wrote that (`a`). Two computers that close an item in one instant leave two, and the least sure of them answers.
  */
 const partsOf = (d: string) => `json_each(COALESCE(${d}.left_json, ${NEVER_SAID}), '$.items') part
   LEFT JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")}
     ON i.id = part.value AND i.source_session_id = ${d}.session_id
   LEFT JOIN ${throughIndex("idx_outstanding_item_events_item", "e")}
-    ON e.item_id = i.id AND e.id = (
-      SELECT latest.id FROM ${throughIndex("idx_outstanding_item_events_item", "latest")}
-      WHERE latest.item_id = i.id AND latest.to_status = i.status AND latest.created_at <= i.updated_at
-      ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)
+    ON ${currentEventSql("e")}
   LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "a")} ON a.id = e.actor_session_id`;
 
 /** The Session that closed an item no longer stands. */
@@ -82,14 +80,25 @@ export function followUpOfLevel(level: number): Pick<DecisionFollowUp, "state" |
   return { state: STATE_OF_LEVEL[level]!, ...(level === LEVEL.said ? { selfReported: true } : {}) };
 }
 
+/**
+ * One row a part, whichever of its events comes first: the largest level, the reason that says most (`voided` before
+ * `replaced` before `dropped`), and the Session that closed it where all of them name that one.
+ */
+const partRowsOf = (d: string) => `SELECT part.key AS place, MAX(${levelOf(d)}) AS level,
+    MAX(CASE WHEN ${levelOf(d)} = ${LEVEL.unknown} THEN ${reasonOf(d)} END) AS reason, i.id AS item, i.text AS text,
+    MIN(iif(${REVIEWED}, NULL, a.id)) AS closer, MIN(a.title) AS title,
+    COUNT(iif(${REVIEWED}, NULL, a.id)) = COUNT(*) AND MIN(a.id) = MAX(a.id) AS agreed
+  FROM ${partsOf(d)} GROUP BY part.key`;
+
 /** `followUpLevelSql` with the parts it is made of, as `readFollowUp` reads it; NULL for a decision no user asked for. */
 export function followUpSql(d: string): string {
   return `CASE WHEN ${d}.origin = 'user_requested' THEN (
-    SELECT json_array(${answerOf(d, `MAX(${levelOf(d)})`)}, json_group_array(json_array(
-      ${levelOf(d)}, ${reasonOf(d)}, i.id, i.text, iif(${REVIEWED}, NULL, a.id), a.title))) FROM ${partsOf(d)}) END`;
+    SELECT json_array(${answerOf(d, "MAX(level)")}, json_group_array(json_array(
+      level, reason, item, text, iif(agreed, closer, NULL), iif(agreed, title, NULL)) ORDER BY place))
+    FROM (${partRowsOf(d)})) END`;
 }
 
-type StoredPart = [number, DecisionUnknownReason, string | null, string | null, string | null, string | null];
+type StoredPart = [number, DecisionUnknownReason | null, string | null, string | null, string | null, string | null];
 
 export function readFollowUp(text: string): DecisionFollowUp {
   const [level, parts] = JSON.parse(text) as [number, StoredPart[]];
@@ -97,7 +106,7 @@ export function readFollowUp(text: string): DecisionFollowUp {
     ...followUpOfLevel(level),
     parts: parts.map(([at, reason, itemId, itemText, closerId, closerTitle]): DecisionFollowUpPart => ({
       state: STATE_OF_LEVEL[at]!,
-      ...(at === LEVEL.unknown ? { reason } : {}),
+      ...(reason !== null ? { reason } : {}),
       ...(itemId !== null && itemText !== null ? { itemId, text: itemText } : {}),
       ...(closerId !== null && closerTitle !== null && at !== LEVEL.open
         ? { closedBySession: { id: closerId, title: closerTitle } }

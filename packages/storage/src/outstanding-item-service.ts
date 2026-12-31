@@ -54,6 +54,7 @@ import { relatedPendingAnswer, type RelatedPendingAnswer } from "./related-pendi
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
 import { gainsOpenWork } from "./decision-left.js";
+import { APPLIED_ITEMS_SQL, CLOSED_BY_SQL, REOPENED_SQL } from "./query/closing-event.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
 import { runKeysetMerged } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
@@ -180,30 +181,6 @@ interface OutstandingItemDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   checkProjectRoot(projectRoot: string): PolicyDecision;
 }
-
-/** Web edits record the Session as actor but are a person's decision, so only source = 'agent' counts as the Session. A nextSteps removal by the source Session is always not_needed; its own later completion is a resolve like any other Session's. */
-const CLOSED_BY_SQL = `CASE WHEN i.status = 'pending' THEN NULL ELSE (
-  SELECT CASE
-    WHEN e.cleanup_proposal_id IS NOT NULL THEN 'cleanup_review'
-    WHEN e.source = 'migration' THEN 'migration'
-    WHEN e.source = 'agent' AND e.actor_session_id IS i.source_session_id AND e.to_status = 'not_needed' THEN 'source_session'
-    WHEN e.source = 'agent' THEN 'later_session'
-    ELSE 'user' END
-  FROM outstanding_item_events e
-  WHERE e.item_id = i.id AND e.to_status = i.status
-  ORDER BY e.created_at DESC, e.id DESC LIMIT 1) END`;
-
-/**
- * reopened(S, i) ⟺ S closed the pending item i ∧ the last event of i is a person's. An item's events stand in the order
- * in which they were written (`moveItem`). Binds the id of S.
- */
-const REOPENED_SQL = `(EXISTS (
-    SELECT 1 FROM outstanding_item_events closing
-    WHERE closing.item_id = i.id AND closing.actor_session_id = ? AND closing.source = 'agent'
-      AND closing.from_status = 'pending')
-  AND 'web' = (
-    SELECT latest.source FROM outstanding_item_events latest
-    WHERE latest.item_id = i.id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1))`;
 
 const CLOSED_CODES = { completed: "already_completed", not_needed: "already_not_needed" } as const satisfies Record<
   Exclude<OutstandingItemStatus, "pending">,
@@ -1224,35 +1201,23 @@ export class OutstandingItemService {
     });
   }
 
-  /** The items the Session gave the status and that have it now. */
+  /** The items that have the status now by the Session. */
   private closedByActorSession(actorSessionId: string, status: "completed" | "not_needed"): string[] {
     return (
-      this.db
-        .prepare(
-          `SELECT e.item_id FROM ${throughIndex("idx_outstanding_item_events_actor", "e")}
-      CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = e.item_id
-      WHERE e.actor_session_id = ? AND e.source = 'agent' AND e.from_status = 'pending' AND e.to_status = ?
-        AND i.status = e.to_status
-      ORDER BY e.created_at, e.id`,
-        )
-        .all(actorSessionId, status) as Array<{ item_id: string }>
-    ).map(({ item_id }) => item_id);
+      this.db.prepare(`SELECT i.id FROM ${APPLIED_ITEMS_SQL} AND i.status = ?`).all(actorSessionId, status) as Array<{
+        id: string;
+      }>
+    ).map(({ id }) => id);
   }
 
   /**
-   * Items the Session itself dropped from nextSteps are a rewrite, not a supersession. The Session's
-   * transitions drive the join, so the read is the Session's own items, never a walk of the item list.
+   * Items the Session itself dropped from nextSteps are a rewrite, not a supersession.
    */
   public notNeededByActorSession(sessionId: string): NotNeededItems {
     const rows = prepared(
       this.db,
-      `SELECT i.id, i.source_session_id FROM (
-           SELECT DISTINCT e.item_id FROM ${throughIndex("idx_outstanding_item_events_actor", "e")}
-           WHERE e.actor_session_id = ? AND e.source = 'agent' AND e.from_status = 'pending' AND e.to_status = 'not_needed'
-         ) moved
-         CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = moved.item_id
-         WHERE i.status = 'not_needed'
-         ORDER BY i.position, i.id`,
+      `SELECT DISTINCT i.id, i.source_session_id, i.position FROM ${APPLIED_ITEMS_SQL} AND i.status = 'not_needed'
+       ORDER BY i.position, i.id`,
     ).all(sessionId) as Array<{ id: string; source_session_id: string }>;
     return {
       supersededIds: rows.filter((row) => row.source_session_id !== sessionId).map((row) => row.id),

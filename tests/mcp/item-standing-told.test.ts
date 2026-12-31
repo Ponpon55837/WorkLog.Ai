@@ -67,8 +67,11 @@ describe("an item the user opened again", () => {
       const later = await save("later", workSummary({ nextSteps: ["Mow the fictional lawn"] }));
       expect(await resolve(later.session.id, FIRST, list)).not.toHaveProperty("unchanged");
       expect((await itemOf(FIRST)).status).toBe(status);
-      // Closed by another Session since, in the status this one gave it: what the Session said is so.
-      expect(await resolve(session.id, FIRST, list)).toMatchObject({ alreadyApplied: 1 });
+      // Closed by another Session since: the status it has is not this one's doing.
+      expect(await resolve(session.id, FIRST, list)).toMatchObject({
+        alreadyApplied: 0,
+        unchanged: { [list]: { [`already_${status}`]: [0] } },
+      });
     },
   );
 
