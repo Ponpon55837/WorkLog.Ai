@@ -23,7 +23,8 @@ const LISTS = ["a", "b", "ab", "ba", ""];
 const stamp = (time: number) => String(time).padStart(3, "0");
 const sorted = (machine: Machine) => Object.values(machine.rows).sort((x, y) => (x.id < y.id ? -1 : 1));
 
-function rewrite(name: number, machine: Machine, list: string, time: number): Machine {
+/** `keeps`: an Agent's list leaves out what may be a person's, whose row stays (#747). */
+function rewrite(name: number, machine: Machine, list: string, time: number, keeps = false): Machine {
   const old = Object.values(machine.rows);
   const texts = [...list];
   const matched: Array<Row | undefined> = texts.map(() => undefined);
@@ -51,7 +52,7 @@ function rewrite(name: number, machine: Machine, list: string, time: number): Ma
     rows[written.id] = written;
   });
   old
-    .filter((row) => !used.has(row.id) && row.reviewed > 0)
+    .filter((row) => !used.has(row.id) && (row.reviewed > 0 || row.left !== null || keeps))
     .sort((x, y) => x.pos - y.pos)
     .forEach((row, k) => {
       rows[row.id] = { ...row, pos: texts.length + k, left: row.left ?? time };
@@ -66,12 +67,14 @@ function importInto(here: Machine, file: Machine): Machine {
   for (const side of fileWins ? [file, here] : [here, file]) {
     for (const row of Object.values(side.rows)) {
       if (merged.has(row.id)) continue;
+      const off = row.left ?? (side === here ? file : here).rows[row.id]?.left ?? null;
       merged.set(row.id, {
         id: row.id,
         text: row.text,
         position: row.pos,
         retiredAt: row.left === null ? null : stamp(row.left),
         verdict: Math.max(here.rows[row.id]?.reviewed ?? 0, file.rows[row.id]?.reviewed ?? 0) > 0,
+        left: off === null ? null : stamp(off),
         winner: side === winner,
         local: row.id in here.rows,
       });
@@ -144,7 +147,10 @@ describe("where decisions stand after imports between two machines", () => {
         const other = name ? a : b;
         const step = (after: Machine) =>
           name ? visit(a, after, time + 1, depth - 1) : visit(after, b, time + 1, depth - 1);
-        for (const list of LISTS) if (list !== here.list) step(rewrite(name, here, list, time));
+        for (const list of LISTS) {
+          if (list === here.list) continue;
+          for (const keeps of [false, true]) step(rewrite(name, here, list, time, keeps));
+        }
         step({ ...here, version: time });
         for (const row of Object.values(here.rows)) {
           step({ ...here, rows: { ...here.rows, [row.id]: { ...row, reviewed: time } } });

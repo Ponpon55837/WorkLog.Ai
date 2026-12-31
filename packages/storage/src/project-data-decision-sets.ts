@@ -50,6 +50,8 @@ export interface DecisionSetPlan {
 export interface SideDecision extends SideRow {
   /** Whether a review, Knowledge or an open request holds on to the row, on either side. */
   verdict: boolean;
+  /** When either side's copy left its list, the winning side's first: a decision that left one is kept (#747). */
+  left: string | null;
   local: boolean;
 }
 
@@ -92,13 +94,23 @@ function fileRow(row: ProjectDataRow, fileWins: boolean): SideDecision {
     retiredAt: typeof row.retired_at === "string" ? row.retired_at : null,
     text: String(row.text),
     verdict: rowCarriesVerdict(row as Parameters<typeof rowCarriesVerdict>[0]),
+    left: typeof row.retired_at === "string" ? row.retired_at : null,
     winner: fileWins,
     local: false,
   };
 }
 
 function localRow({ id, position, retiredAt, text, verdict }: LocalDecision, fileWins: boolean): SideDecision {
-  return { id, position, retiredAt, text, verdict: verdict !== 0, winner: !fileWins, local: true };
+  return {
+    id,
+    position,
+    retiredAt,
+    text,
+    verdict: verdict !== 0,
+    left: retiredAt,
+    winner: !fileWins,
+    local: true,
+  };
 }
 
 /**
@@ -108,13 +120,16 @@ function localRow({ id, position, retiredAt, text, verdict }: LocalDecision, fil
 const ranked = (row: SideDecision, places: number): SideDecision =>
   row.retiredAt === null && row.position >= places ? { ...row, winner: true } : row;
 
-/** The rows of one Session from both sides, one per ID: the winning side's copy, reviewed where either copy is. */
+/** The rows of one Session from both sides, one per ID: the winning side's copy, reviewed or left where either is. */
 function mergedRows(ours: readonly SideDecision[], theirs: readonly SideDecision[], fileWins: boolean): SideDecision[] {
   const merged = new Map<string, SideDecision>();
   for (const row of fileWins ? [...theirs, ...ours] : [...ours, ...theirs]) {
     const taken = merged.get(row.id);
     if (!taken) merged.set(row.id, row);
-    else merged.set(row.id, { ...taken, verdict: taken.verdict || row.verdict, local: taken.local || row.local });
+    else {
+      const [verdict, local] = [taken.verdict || row.verdict, taken.local || row.local];
+      merged.set(row.id, { ...taken, verdict, local, left: taken.left ?? row.left });
+    }
   }
   return [...merged.values()];
 }
@@ -125,8 +140,8 @@ const reviewedFirst = (left: SideDecision, right: SideDecision): number =>
 
 /**
  * Where the merged rows of one Session stand on `target`, and which of them stay: a row listed there, one reviewed or
- * retired before that this database holds or whose Session was `decided`, or, where the local list stays, a local row that list has no
- * place for: e(w) = max(0, local rows of the words w - places of w), the reviewed rows placed first. So a local row goes
+ * off its list before that this database holds or whose Session was `decided`, or, where the local list stays, a local
+ * row that list has no place for: e(w) = max(0, local rows of the words w - places of w), the reviewed rows placed first. So a local row goes
  * from its own list only when a row of the file takes its place. Who stays is settled first, so a row that goes takes no
  * place behind the list. Undefined when a place of the list has no row. @internal test-only
  */
@@ -135,7 +150,7 @@ export function placeDecisions(
   rows: readonly SideDecision[],
   { fileWins, decided, leftAt }: { fileWins: boolean; decided: boolean; leftAt: string },
 ): { place: Map<string, Placement>; stays: SideDecision[] } | undefined {
-  const options = { zip: byWinner, retireAt: () => leftAt };
+  const options = { zip: byWinner, retireAt: (row: SideDecision) => row.left ?? leftAt };
   const first = membership(target, rows, reviewedFirst, options);
   if (first.create.length > 0) return undefined;
   const ownRows = fileWins ? [] : rows.filter((row) => row.local);
@@ -143,7 +158,7 @@ export function placeDecisions(
   const stays = rows.filter(
     (row) =>
       first.place.get(row.id)!.retiredAt === null ||
-      ((row.verdict || row.retiredAt !== null) && (decided || row.local)) ||
+      ((row.verdict || row.left !== null) && (decided || row.local)) ||
       typeof own.get(row.id)?.retiredAt === "string",
   );
   return { place: membership(target, stays, reviewedFirst, options).place, stays };
