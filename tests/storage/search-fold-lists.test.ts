@@ -29,3 +29,25 @@ describe("a word with letters of any case", () => {
     },
   );
 });
+
+/** Every piece of `text` of at least one character that is no space or quote. */
+function piecesOf(text: string): string[] {
+  const pieces = new Set<string>();
+  for (let from = 0; from < text.length; from += 1)
+    for (let to = from + 1; to <= text.length; to += 1) pieces.add(text.slice(from, to));
+  return [...pieces].filter((piece) => /[^\s"]/.test(piece));
+}
+
+describe("a piece of a stored text", () => {
+  it.each([true, false])("finds the text in every list, whatever quotes it holds (index built: %s)", (built) => {
+    const text = 'id="a b" "Σ c"d "';
+    world = searchedLists([text]);
+    if (built) world.build();
+    const missed = piecesOf(text).flatMap((piece) =>
+      Object.entries(world!.find(piece))
+        .filter(([, found]) => found.length === 0)
+        .map(([place]) => `${place}: ${piece}`),
+    );
+    expect(missed).toEqual([]);
+  });
+});

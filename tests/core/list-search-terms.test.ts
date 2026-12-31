@@ -17,6 +17,17 @@ describe("parseListSearchTerms", () => {
     expect(parseListSearchTerms('"   " " ok')).toEqual({ terms: ["ok"], warnings: [] });
   });
 
+  it.each([
+    ['say "Hello  there" twice', ["say", "hello  there", "twice"]],
+    ['"login pa', ["login", "pa"]],
+    ['pass" and "login', ["pass", "and", "login"]],
+    ['id="main" data-x="1', ['id="main', 'data-x="1']],
+    ['a"b c"d', ['a"b', 'c"d']],
+    ['""a"b""', ['a"b']],
+  ])("takes from %j a quote only at an end of a word", (query, terms) => {
+    expect(parseListSearchTerms(query)).toEqual({ terms, warnings: [] });
+  });
+
   it("cuts long words and warns", () => {
     const long = "字".repeat(MAX_LIST_SEARCH_TERM_LENGTH + 5);
     const result = parseListSearchTerms(`short ${long}`);
