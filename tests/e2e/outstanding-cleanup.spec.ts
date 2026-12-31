@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import type { OutstandingCleanupContextResult } from "../../packages/core/src/index.js";
@@ -14,7 +14,7 @@ async function refreshInBackground(page: Page): Promise<void> {
 async function seed(
   request: APIRequestContext,
   count = 12,
-): Promise<{ projectId: string; evidenceId: string; sourceId: string }> {
+): Promise<{ projectId: string; folder: string; evidenceId: string; sourceId: string }> {
   // A row shows the folder right before its count, so the name ends in a letter: a digit would read as part of the count.
   const root = `${mkdtempSync(join(tmpdir(), "cleanup-browser-fictional-"))}-root`;
   mkdirSync(root);
@@ -68,6 +68,7 @@ async function seed(
   expect(evidence.ok()).toBeTruthy();
   return {
     projectId: project.id,
+    folder: basename(root),
     sourceId: ((await source.json()) as { session: { id: string } }).session.id,
     evidenceId: ((await evidence.json()) as { session: { id: string } }).session.id,
   };
@@ -319,6 +320,8 @@ test("opens the cleanup panel without a project, lists projects with their pendi
   page,
   request,
 }) => {
+  // The panel lists the projects only where there is more than one to choose from.
+  await seed(request, 1);
   const fixture = await seed(request, 7);
   await page.goto("/sessions/outstanding");
   const entry = page.getByRole("button", { name: tt("outstanding.tidyOpenItems"), exact: true });
@@ -331,6 +334,7 @@ test("opens the cleanup panel without a project, lists projects with their pendi
   const row = choose
     .getByTestId("outstanding-cleanup-project")
     .filter({ hasText: "Cleanup Browser Fixture" })
+    .filter({ hasText: fixture.folder })
     .filter({ hasText: new RegExp(`(?<!\\d)${tt("outstanding.cleanupPendingCount", { count: 7 })}`) });
   await expect(row).toHaveCount(1);
   await expect(panel.getByRole("button", { name: tt("outstanding.createRequest"), exact: true })).toHaveCount(0);
