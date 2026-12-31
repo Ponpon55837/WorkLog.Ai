@@ -232,6 +232,23 @@ describe("a file from before a decision could say what is left", () => {
     expect(says(a)).toEqual(["done"]);
   });
 
+  it.each<[string, WorkSummaryDecisionInput[], string[]]>([
+    ["once where it stands twice here", [user()], [`open: ${WEB}`]],
+    ["as often as here", [user(), user()], ["done", `open: ${WEB}`]],
+    ["not at all", [user({}, "Another decision.")], ["unknown: unsaid"]],
+  ])("keeps what every place of a decision left where it lists it %s", (_what, decisions, state) => {
+    const [a, b] = pair();
+    save(a, { decisions: [user(DONE), user(leaves(0))], nextSteps: [WEB] });
+    take(b, fileOf(a));
+    save(b, { decisions });
+    const file = withoutLeft(fileOf(b));
+    expect(take(a, file)).toEqual([]);
+    expect(says(a)).toEqual(state);
+    const once = written(a);
+    expect(take(a, file)).toEqual([]);
+    expect(written(a)).toEqual(once);
+  });
+
   it("says nothing of a decision that is new here", () => {
     const [a, b] = pair();
     save(b, { decisions: [user(DONE)], nextSteps: [] });

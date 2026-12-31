@@ -148,7 +148,7 @@ describe("M: an answer that is not of the step it was given for", () => {
     store.updateOutstandingItemStatus(itemOf(AGENT), "completed", "web");
     expect(stateOf()).toBe("unknown");
   });
-  it.fails("does not lose the open part of a decision that was listed twice", () => {
+  it("does not lose the open part of a decision that was listed twice", () => {
     const { save, patch, stateOf } = world();
     const id = save({ decisions: [user(FINISHED), user(open(0))], nextSteps: [WEB] });
     patch(id, { decisions: [user()] });

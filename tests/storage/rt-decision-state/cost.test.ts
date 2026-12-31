@@ -1,5 +1,6 @@
 // Red team of #747: how many VM steps the list and a save take, and what they grow with.
 import { describe, expect, it } from "vitest";
+import { vmStepsAvailable } from "../../../packages/storage/src/query/read-probe.js";
 import type { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
 import { fixture } from "../../helpers/repro-fixture.js";
 import { observeReads } from "../../helpers/observe-reads.js";
@@ -50,7 +51,7 @@ const both = ({ store, db, projectId }: ReturnType<typeof world>, input: object 
   return { first: first.steps, later, total: first.total };
 };
 
-describe("the steps of the list", () => {
+describe.runIf(vmStepsAvailable())("the steps of the list", () => {
   it("do not grow with the Sessions of other projects", () => {
     const [few, many] = [both(world(5, 1, 5)), both(world(5, 1, 50))];
     console.info("other Sessions x10:", few, many);

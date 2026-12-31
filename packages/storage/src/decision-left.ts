@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { WorkSummaryDecisionInput } from "@work-intelligence/core";
+import type { ProjectDataRow, WorkSummaryDecisionInput } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
 import { parseJson } from "./stored-json.js";
@@ -19,6 +19,9 @@ interface DecisionLeft {
   items: Array<string | null>;
   rule?: true;
 }
+
+/** `left_json` as a row holds it; a row of a file can come without the column. */
+type LeftJson = ProjectDataRow[string] | undefined;
 
 /** A stored value, whose shape is checked where a file brings one. */
 export const storedLeft = (json: unknown): DecisionLeft | null =>
@@ -42,6 +45,16 @@ export function gainsOpenWork(before: readonly string[], after: readonly string[
 export function withUnsaidPart<Value>(json: Value): Value | string {
   const left = storedLeft(json);
   return !left || left.items.includes(null) ? json : JSON.stringify({ ...left, items: [...left.items, null] });
+}
+
+/** What is left of one decision two rows tell of: all that either left. A row nobody spoke for left what nobody knows. */
+export function joinedLeft(one: LeftJson, other: LeftJson): LeftJson {
+  const both = [storedLeft(one), storedLeft(other)];
+  if (both.every((left) => !left)) return one;
+  return JSON.stringify({
+    items: [...new Set(both.flatMap((left) => left?.items ?? [null]))],
+    ...(both.some((left) => left?.rule) ? { rule: true } : {}),
+  });
 }
 
 /** The answer of one sent decision. A rule beside no list of places, or an empty list alone, does not say what is left. */

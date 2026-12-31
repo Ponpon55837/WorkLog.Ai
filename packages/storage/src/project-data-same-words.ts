@@ -25,7 +25,7 @@ import type { RowVerdict } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { importedForm, type SessionLists } from "./project-data-stored-lists.js";
 import { listedDecisions, listedOrigins } from "./session-content.js";
-import { defaultReviewStatus, rowCarriesVerdict } from "./session-decision-service.js";
+import { defaultReviewStatus, leftOnceGone, rowCarriesVerdict } from "./session-decision-service.js";
 import { parseWorkSummarySections } from "./stored-json.js";
 
 type ListedTable = "session_decisions" | "outstanding_items";
@@ -339,10 +339,19 @@ export class SameWords {
    * of it: open work it brings may belong to the decision, as with any such write (`storeDecisionsLeft`).
    */
   private saidBy(row: ProjectDataRow, side: ImportSide): Said {
-    const left = this.leftOf(row);
-    const silent = side === "file" && row.left_json === undefined;
-    const doubted = left && silent && this.bringsOpenWork(String(row.session_id));
-    return { origin: row.origin as Said["origin"], left: doubted ? withUnsaidPart(left) : left };
+    const origin = row.origin as Said["origin"];
+    if (side === "local" || row.left_json !== undefined) return { origin, left: this.leftOf(row) };
+    const sessionId = String(row.session_id);
+    const [read] = this.withLeft([row]);
+    const left = isListed(row) ? leftOnceGone(this.unlistedBy(sessionId))(read!) : read!.left_json;
+    return { origin, left: left && this.bringsOpenWork(sessionId) ? withUnsaidPart(left) : left };
+  }
+
+  /** The decisions listed here that the list of the file holds no more, under any ID. */
+  private unlistedBy(sessionId: string): ProjectDataRow[] {
+    const [here, file] = (["local", "file"] as const).map((side) => this.listed(side, "session_decisions", sessionId));
+    const stay = new Set([...file!, ...this.pairsOf(sessionId).map(({ local }) => local)].map(idOf));
+    return this.withLeft(here!.filter((mine) => !stay.has(idOf(mine))));
   }
 
   /**
