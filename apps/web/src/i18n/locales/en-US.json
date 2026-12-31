@@ -1819,6 +1819,8 @@
     "sessionLinkRemoved": "Session link removed.",
     "sessionNotFound": "Session not found.",
     "sessionRestored": "Session restored.",
+    "savesNewDecision": "This becomes a new decision: where it came from and whether it was done have to be confirmed again.",
+    "savesNotNeeded": "This is recorded as no longer needed, not as done. If it is done, mark it done in Open items.",
     "sessionUpdated": "Session updated.",
     "sessionVoidHistoryList": "Session void history list",
     "sessionVoided": "Session voided.",

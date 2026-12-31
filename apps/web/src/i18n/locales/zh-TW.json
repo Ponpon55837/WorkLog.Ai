@@ -1819,6 +1819,8 @@
     "sessionLinkRemoved": "已移除 Session 關聯。",
     "sessionNotFound": "找不到這筆 Session。",
     "sessionRestored": "Session 已還原。",
+    "savesNewDecision": "這會當成新的決定，來源和做了沒要重新確認。",
+    "savesNotNeeded": "會記成不再需要，不是做完；做完請到「未結項」標記完成。",
     "sessionUpdated": "Session 已更新。",
     "sessionVoidHistoryList": "Session 作廢紀錄清單",
     "sessionVoided": "Session 已作廢。",
