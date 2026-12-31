@@ -21,8 +21,9 @@ import { t } from "../../i18n";
 
 const props = defineProps<{
   detail: SessionDetail;
-  position: { index: number; total: number };
-  /** Where this record stands in the list it was opened from, in words. */
+  hasPrevious: boolean;
+  hasNext: boolean;
+  /** Where this record stands in the list it was opened from, in words; empty when that list has no total. */
   place: string;
 }>();
 
@@ -80,8 +81,8 @@ const moreItems = computed(() => [
     <UiStepButtons
       :previous-label="t('session.previousK')"
       :next-label="t('session.nextJ')"
-      :has-previous="position.index > 0"
-      :has-next="position.index >= 0 && position.index < position.total - 1"
+      :has-previous="hasPrevious"
+      :has-next="hasNext"
       size="sm"
       @previous="emit('previous')"
       @next="emit('next')"

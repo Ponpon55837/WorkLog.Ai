@@ -1,7 +1,7 @@
 // What the owner settled as different from the agreed file, one function each, drawn onto that file before the two are
 // compared. `by` is "裁定" once the owner has settled it; a difference found later is reported before it is listed here.
 // Everything here is written out by hand; nothing is copied from what the product measured.
-/* global DATA, KINDS, icon */
+/* global DATA, KINDS, Node, icon */
 export const RULINGS = [
   {
     name: "preview-only",
@@ -179,6 +179,20 @@ export const RULINGS = [
         "beforeend",
         `<a class="link" href="#log" style="display:inline-flex;align-items:center;gap:4px;margin-left:auto">查看全部${icon("go")}</a>`,
       );
+    },
+  },
+  {
+    name: "reminders-only",
+    by: "裁定",
+    reason: "今天的「第 n 筆，共 N 筆」只算提醒，和清單底部同一個總數；今天完成只列最近幾筆，算進去就不是真的總數。",
+    screens: ["home"],
+    after() {
+      const done = [...document.querySelectorAll(".group")].find((g) => g.textContent.startsWith("今天完成"));
+      const reminders = [...document.querySelectorAll(".list-body .row")].filter(
+        (row) => row.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING,
+      );
+      const place = document.querySelector(".count-at");
+      place.textContent = place.textContent.replace(/\d+ 筆$/, `${reminders.length} 筆`);
     },
   },
   {
