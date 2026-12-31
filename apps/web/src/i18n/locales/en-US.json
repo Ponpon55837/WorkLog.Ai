@@ -2890,14 +2890,16 @@
     "leftUnsaid": "What is left was not said",
     "leftNothing": "Nothing is left",
     "leftRule": "Also holds for later work",
+    "mark": {
+      "at": "{name} ({time})",
+      "atId": "{name} ({time}, {id})"
+    },
     "link": {
-      "end": "“{title}”",
-      "endAt": "“{title}” ({time})",
-      "endAtId": "“{title}” ({time}, {id})",
       "continues": "{from} continues {to}",
       "related": "{from} is related to {to}",
       "removed": "{said} (removed)",
-      "ofSide": "{side}: {said}"
+      "ofSide": "{side}: {said}",
+      "title": "“{title}”"
     },
     "willUse": "Will be used",
     "field": {

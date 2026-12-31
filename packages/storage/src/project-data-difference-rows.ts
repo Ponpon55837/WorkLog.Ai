@@ -13,7 +13,7 @@ import {
 } from "@work-intelligence/core";
 import { openAttached } from "./database-open.js";
 import { differenceName, differingFields } from "./project-data-difference-fields.js";
-import { readLinkCopies } from "./project-data-difference-links.js";
+import type { DifferenceIdentity } from "./project-data-difference-marks.js";
 import { changedAt, type CopiesText, type ImportDifference } from "./project-data-differences.js";
 import { rowsByIds } from "./project-data-export.js";
 import { hydrateRow } from "./project-data-spill.js";
@@ -55,7 +55,11 @@ function dropOutdated(path: string): void {
 }
 
 /** Written under another name first: a reader never opens half a file. O(n log n) for n rows. */
-export function writeDifferenceRows(path: string, differences: readonly ImportDifference[]): void {
+export function writeDifferenceRows(
+  path: string,
+  differences: readonly ImportDifference[],
+  identities: readonly DifferenceIdentity[],
+): void {
   dropOutdated(path);
   if (existsSync(path)) return;
   const draft = join(dirname(path), `${randomUUID()}.tmp`);
@@ -74,6 +78,7 @@ export function writeDifferenceRows(path: string, differences: readonly ImportDi
       const { projectId, table } = difference;
       const stored: StoredDifference = {
         ...difference,
+        ...identities[position],
         localId: String(local.id),
         localChangedAt: changedAt(table, local),
         fileChangedAt: changedAt(table, file),
@@ -137,24 +142,14 @@ export function readDifferenceRows(
   const next = found[PAGE_SIZE];
   const stored = found.slice(0, PAGE_SIZE).map(({ row }) => JSON.parse(row) as StoredDifference);
   const here = localRows(db, stored);
-  const rows = stored.map(({ localId, file, ...row }) => ({
-    ...row,
-    copies: { local: here.get(row.table)!.get(localId)!, file },
-  }));
-  const links = readLinkCopies(
-    db,
-    rows.filter(({ table }) => table === "session_links"),
-  );
   return {
-    items: rows.map(({ copies, beside, ...row }) => {
-      const local = { ...copies.local, ...textBeside(beside, "local") };
-      const file = { ...copies.file, ...textBeside(beside, "file") };
-      const link = row.table === "session_links" ? links.get(row.id) : undefined;
+    items: stored.map(({ localId, file, beside, ...row }) => {
+      const local = { ...here.get(row.table)!.get(localId)!, ...textBeside(beside, "local") };
+      const theirs = { ...file, ...textBeside(beside, "file") };
       return {
         ...row,
-        name: link ? `${link.local.from.title} → ${link.local.to.title}` : differenceName(row.table, local),
-        fields: differingFields(row.table, local, file),
-        ...(link && { link }),
+        name: row.link ? `${row.link.local.from.title} → ${row.link.local.to.title}` : differenceName(row.table, local),
+        fields: differingFields(row.table, local, theirs),
       };
     }),
     completeness: next ? { state: "partial", reason: "page_limit", nextCursor: String(next.position) } : COMPLETE,

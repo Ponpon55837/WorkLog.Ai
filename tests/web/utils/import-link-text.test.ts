@@ -8,7 +8,12 @@ import { differenceRow } from "../../helpers/import-differences-server.js";
 const MORNING = "2026-03-02T09:00:00.000Z";
 const EVENING = "2026-03-02T17:30:00.000Z";
 
-const end = (id: string, title: string, completedAt = MORNING): ImportLinkEnd => ({ id, title, completedAt });
+const end = (id: string, title: string, time = MORNING, shortId?: string): ImportLinkEnd => ({
+  id,
+  title,
+  time,
+  ...(shortId && { shortId }),
+});
 const copy = (
   from: ImportLinkEnd,
   to: ImportLinkEnd,
@@ -36,15 +41,15 @@ const statements = (row: ImportDifferenceRow) => {
   return { local: field!.local!, file: field!.file! };
 };
 
-const named = (title: string, completedAt: string) =>
-  t("importDifferences.link.endAt", { title, time: formatDate(completedAt) });
+const named = (title: string, time: string) =>
+  t("importDifferences.mark.at", { name: t("importDifferences.link.title", { title }), time: formatDate(time) });
 
 afterEach(async () => {
   locale.value = "zh-TW";
 });
 
 describe("a link difference in the words of the page", () => {
-  it("tells two ends of one title apart by their work time, and each direction from the other", () => {
+  it("gives each end its work time, and tells each direction from the other", () => {
     const related = copy(x, y, "related");
     const forth = differenceShown(rowOf(related, copy(x, y)));
     const back = differenceShown(rowOf(related, copy(y, x)));
@@ -62,37 +67,24 @@ describe("a link difference in the words of the page", () => {
     expect(forth.fields.map(({ field }) => field)).toEqual(["direction"]);
   });
 
-  it("adds a short ID where the time reads the same too, to the minute", () => {
-    const same = end("bbbbbbbb-2222", "Fix the valve", "2026-03-02T09:00:59.000Z");
-    const { file } = statements(rowOf(copy(x, same, "related"), copy(x, same)));
-    expect(file).toContain("aaaaaaaa");
-    expect(file).toContain("bbbbbbbb");
-    expect(file).not.toContain("aaaaaaaa-");
-
-    const alike = end("aaaaaaaa-2222", "Fix the valve");
-    const longer = statements(rowOf(copy(x, alike, "related"), copy(x, alike))).file;
-    expect(longer).toContain("aaaaaaaa-1");
-    expect(longer).toContain("aaaaaaaa-2");
-  });
-
-  it("marks each of three works of one title by what parts it from the other end", () => {
-    const z = end("cccccccc-3333", "Fix the valve", EVENING);
-    const withZ = statements(rowOf(copy(x, z), copy(z, x))).local;
-    const amongLate = statements(rowOf(copy(y, z), copy(z, y))).local;
-    expect(withZ).not.toContain("cccccccc");
-    expect(amongLate).toContain("bbbbbbbb");
-    expect(amongLate).toContain("cccccccc");
-  });
-
-  it("adds nothing to titles that already differ, arrows included", () => {
-    const seal = end("cccccccc-3333", "Seal → the pump");
+  it("gives the time even where the titles differ, arrows included", () => {
+    const seal = end("cccccccc-3333", "Seal → the pump", EVENING);
     const { file } = statements(rowOf(copy(x, seal, "related"), copy(seal, x)));
     expect(file).toBe(
-      t("importDifferences.link.continues", {
-        from: t("importDifferences.link.end", { title: "Seal → the pump" }),
-        to: t("importDifferences.link.end", { title: "Fix the valve" }),
-      }),
+      t("importDifferences.link.continues", { from: named(seal.title, EVENING), to: named(x.title, MORNING) }),
     );
+  });
+
+  it("adds the short ID of an end that has one", () => {
+    const [one, other] = [end(x.id, x.title, MORNING, "a"), end(y.id, x.title, MORNING, "b")];
+    const { file } = statements(rowOf(copy(one, other, "related"), copy(one, other)));
+    const at = (id: string) =>
+      t("importDifferences.mark.atId", {
+        name: t("importDifferences.link.title", { title: x.title }),
+        time: formatDate(MORNING),
+        id,
+      });
+    expect(file).toBe(t("importDifferences.link.continues", { from: at("a"), to: at("b") }));
   });
 
   it("keeps the marks of both ends behind a very long title", () => {

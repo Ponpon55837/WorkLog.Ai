@@ -84,6 +84,7 @@ import {
   type RowSide,
 } from "./project-data-differences.js";
 import { differenceName } from "./project-data-difference-fields.js";
+import { identifyDifferences } from "./project-data-difference-marks.js";
 import { differenceRowsPath, readDifferenceRows, writeDifferenceRows } from "./project-data-difference-rows.js";
 import { linksOfSelection } from "./project-data-import-links.js";
 import { ImportParents, parentIssue } from "./project-data-import-parents.js";
@@ -3457,12 +3458,13 @@ export class ProjectDataTransferService {
 
   /** `rowsDirectory`: where the rows of its differences are put for `differences` to page through. */
   public preview(validated: ValidatedProjectDataImport, rowsDirectory?: string): ProjectDataImportPreview {
-    const { revision, plan } = runReadTransaction(this.db, () => ({
-      revision: readDataRevision(this.db),
-      plan: makePlan(this.db, validated),
-    }));
+    const { revision, plan, identities } = runReadTransaction(this.db, () => {
+      const revision = readDataRevision(this.db);
+      const plan = makePlan(this.db, validated);
+      return { revision, plan, identities: identifyDifferences(this.db, plan.differences) };
+    });
     if (rowsDirectory !== undefined && plan.differences.length > 0) {
-      writeDifferenceRows(differenceRowsPath(rowsDirectory, plan.digest, revision), plan.differences);
+      writeDifferenceRows(differenceRowsPath(rowsDirectory, plan.digest, revision), plan.differences, identities);
     }
     const differences = describeDifferences(plan.differences, validated.contentDigest(), plan.strategy);
     const ties = plan.ties.length > 0 ? { ties: [...plan.ties] } : {};

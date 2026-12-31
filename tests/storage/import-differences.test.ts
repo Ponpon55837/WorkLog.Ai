@@ -266,7 +266,12 @@ describe.each(IMPORT_PATHS)("differences nobody can order (%s)", (path) => {
 });
 
 /** Two computers with the same Sessions, each pair `[from, to]` of `linked` related; `B` has decided each itself. */
-function linkedPair(path: ImportPath, titles: readonly string[], linked: ReadonlyArray<readonly [number, number]>) {
+function linkedPair(
+  path: ImportPath,
+  titles: readonly string[],
+  linked: ReadonlyArray<readonly [number, number]>,
+  completedAt: (index: number) => number = () => START,
+) {
   vi.useFakeTimers({ now: START, toFake: ["Date"] });
   const a = computer();
   a.store.updateProject(a.projectId, { status: "tracked" });
@@ -276,7 +281,7 @@ function linkedPair(path: ImportPath, titles: readonly string[], linked: Readonl
       idempotencyKey: `linked-${index}`,
       title,
       summary: "A fictional summary.",
-      completedAt: new Date(START).toISOString(),
+      completedAt: new Date(completedAt(index)).toISOString(),
       workSummary: { outcomes: ["The valve holds."], scope: ["src"], decisions: [], verification: [], nextSteps: [] },
     });
     if (result.outcome !== "finalized") throw new Error(result.outcome);
@@ -331,12 +336,48 @@ describe.each(IMPORT_PATHS)("a link nobody can order (%s)", (path) => {
     expect(row!.link!.file.to).toEqual({
       id: ids[1],
       title: "Seal → the pump",
-      completedAt: new Date(START).toISOString(),
+      time: new Date(START).toISOString(),
     });
 
     // Deleted for good, the link goes with it: the file then brings both back, and nothing is left to choose.
     b.store.deleteSession(ids[1]!);
     expect(linkRows(b, requestTo(b, a, path))).toEqual([]);
+  });
+
+  it("marks works of one title and one minute with the shortest start of their ids that parts them all", () => {
+    const linked = [
+      [0, 1],
+      [1, 2],
+      [2, 3],
+    ] as const;
+    // The fourth was done an hour later, so its title and time are its own.
+    const at = (index: number) => START + (index === 3 ? 3_600_000 : index * 1_000);
+    const { a, b, ids, link } = linkedPair(path, Array<string>(4).fill("Fix the valve"), linked, at);
+    for (const [from, to] of linked) link(a, from, to, "continues");
+    const ends = new Map(
+      linkRows(b, requestTo(b, a, path)).flatMap(({ link: copies }) =>
+        [copies!.file.from, copies!.file.to].map((end) => [end.id, end] as const),
+      ),
+    );
+
+    const alike = ids.slice(0, 3);
+    const length = ends.get(alike[0]!)!.shortId!.length;
+    expect(alike.map((id) => ends.get(id)!.shortId)).toEqual(alike.map((id) => id.slice(0, length)));
+    expect(new Set(alike.map((id) => id.slice(0, length))).size).toBe(3);
+    expect(new Set(alike.map((id) => id.slice(0, length - 1))).size).toBeLessThan(3);
+    expect(ends.get(ids[3]!)).not.toHaveProperty("shortId");
+  });
+
+  it("judges one name over all the differences, not over the two ends of a row", () => {
+    const linked = [
+      [0, 2],
+      [3, 1],
+    ] as const;
+    const { a, b, ids, link } = linkedPair(path, ["Twin", "Twin", "Pump", "Seal"], linked);
+    for (const [from, to] of linked) link(a, from, to, "continues");
+    const ends = linkRows(b, requestTo(b, a, path)).flatMap(({ link: copies }) => [copies!.file.from, copies!.file.to]);
+    for (const twin of [ids[0]!, ids[1]!]) expect(ends.find(({ id }) => id === twin)).toHaveProperty("shortId");
+    for (const other of [ids[2]!, ids[3]!]) expect(ends.find(({ id }) => id === other)).not.toHaveProperty("shortId");
   });
 
   it("reads the Sessions of a page once, however many links it lists", () => {

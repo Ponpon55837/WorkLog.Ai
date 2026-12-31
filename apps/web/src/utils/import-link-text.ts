@@ -1,32 +1,26 @@
-import type { ImportDifferenceRow, ImportLinkCopy, ImportLinkEnd, ImportSide } from "@work-intelligence/core";
+import type {
+  ImportDifferenceRow,
+  ImportLinkCopy,
+  ImportLinkEnd,
+  ImportRecordMark,
+  ImportSide,
+} from "@work-intelligence/core";
 import { t } from "../i18n";
 import { formatDate } from "./format";
 
-/** A short ID is at least this long, and longer only while the other end's begins the same. */
-const SHORT_ID = 8;
-
-function shortId(id: string, other: string): string {
-  let length = SHORT_ID;
-  while (length < id.length && id.slice(0, length) === other.slice(0, length)) length += 1;
-  return id.slice(0, length);
+/** A name with what tells it from another of the same name: always its time, and a short ID where the API gives one. */
+function marked(name: string, { time, shortId }: ImportRecordMark): string {
+  const at = time === null ? undefined : formatDate(time);
+  if (shortId === undefined) return at === undefined ? name : t("importDifferences.mark.at", { name, time: at });
+  return t("importDifferences.mark.atId", { name, time: at ?? t("importDifferences.timeUnknown"), id: shortId });
 }
 
-/**
- * name(e) = title, where the titles differ; with the work time, where only those match; with a short ID too, where the
- * time reads the same. Judged on what is shown, so two instants of one minute count as one time.
- */
-function endName(end: ImportLinkEnd, other: ImportLinkEnd): string {
-  const { title } = end;
-  if (title !== other.title) return t("importDifferences.link.end", { title });
-  const time = formatDate(end.completedAt);
-  if (time !== formatDate(other.completedAt)) return t("importDifferences.link.endAt", { title, time });
-  return t("importDifferences.link.endAtId", { title, time, id: shortId(end.id, other.id) });
-}
+const endName = (end: ImportLinkEnd): string => marked(t("importDifferences.link.title", { title: end.title }), end);
 
 /** Who continues whom; a related link has no order, so both copies name its ends in the same one. */
 function statement({ from, to, relation, removed }: ImportLinkCopy): string {
   const [first, second] = relation === "related" && to.id < from.id ? [to, from] : [from, to];
-  const ends = { from: endName(first, second), to: endName(second, first) };
+  const ends = { from: endName(first), to: endName(second) };
   const said =
     relation === "continues" ? t("importDifferences.link.continues", ends) : t("importDifferences.link.related", ends);
   return removed ? t("importDifferences.link.removed", { said }) : said;

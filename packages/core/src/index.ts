@@ -6282,11 +6282,19 @@ export interface ImportDifferenceTie {
   on: Array<ImportDifferenceRecord & Pick<ImportDifferenceRow, "name">>;
 }
 
+/**
+ * What tells a record from another of its name: when its work was done or it was made, and the start of its id where
+ * another of the differences has that name at that minute too.
+ */
+export interface ImportRecordMark {
+  time: string | null;
+  shortId?: string;
+}
+
 /** A Session a link goes between, as it stands on this computer. */
-export interface ImportLinkEnd {
+export interface ImportLinkEnd extends ImportRecordMark {
   id: string;
   title: string;
-  completedAt: string;
 }
 
 /** One copy of a link: `from` continues `to`, or the two are related, which has no order. */
