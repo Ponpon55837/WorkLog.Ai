@@ -3136,6 +3136,8 @@ export interface FinalizedSessionResult extends DecisionQuestions, SessionSideEf
   relatedOutstandingItems?: RelatedOutstandingItems;
   continuedOutstandingItems?: RelatedOutstandingItems;
   knowledgeToReview?: KnowledgeReviewHint[];
+  /** How many this Session put in doubt, of which `knowledgeToReview` holds the first few; at least that many when truncated. */
+  knowledgeToReviewTotal?: number;
   knowledgeToReviewTruncated?: true;
   outstandingItemWarnings?: {
     unresolvedIds: string[];

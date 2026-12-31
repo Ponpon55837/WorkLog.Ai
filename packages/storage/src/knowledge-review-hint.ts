@@ -28,6 +28,8 @@ export interface KnowledgeReviewFocus {
 
 export interface KnowledgeToReview {
   hints: KnowledgeReviewHint[];
+  /** How many there are, `hints` among them; at least that many when `truncated`. */
+  total: number;
   truncated: boolean;
 }
 
@@ -40,7 +42,7 @@ interface Covered {
   appliesTo: string;
 }
 
-const NOTHING: KnowledgeToReview = { hints: [], truncated: false };
+const NOTHING: KnowledgeToReview = { hints: [], total: 0, truncated: false };
 const KNOWLEDGE_TO_REVIEW_LIMIT = 3;
 const KNOWLEDGE_TO_REVIEW_TITLE_CHARS = 120;
 const EXACT_STRENGTH = 1;
@@ -103,11 +105,12 @@ function toHint({ id, title }: DoubtedRow, { path, appliesTo }: Covered): Knowle
   };
 }
 
-/** Exact matches go first, so the rows after enough of those cannot be listed and are not read. */
+/** Exact matches go first. Every row in doubt is counted; only the first few of each kind can be listed and are built. */
 function newlyInDoubt(db: DatabaseSync, focus: KnowledgeReviewFocus, files: ReadonlyMap<string, string>) {
   const budget = createAppliesToBudget();
   const exact: KnowledgeReviewHint[] = [];
   const others: KnowledgeReviewHint[] = [];
+  let total = 0;
   const rows = rowsOf<DoubtedRow>(db, NEWLY_IN_DOUBT_SQL, [focus.sessionId, focus.projectId, focus.sessionId]);
   for (const row of rows) {
     const before = { ...budget };
@@ -115,8 +118,9 @@ function newlyInDoubt(db: DatabaseSync, focus: KnowledgeReviewFocus, files: Read
     settleAppliesTo(budget, before);
     if (budget.exhausted) break;
     if (!covered) continue;
-    (covered.strength === EXACT_STRENGTH ? exact : others).push(toHint(row, covered));
-    if (exact.length === KNOWLEDGE_TO_REVIEW_LIMIT) break;
+    total += 1;
+    const kind = covered.strength === EXACT_STRENGTH ? exact : others;
+    if (kind.length < KNOWLEDGE_TO_REVIEW_LIMIT) kind.push(toHint(row, covered));
   }
   const shown = [...exact, ...others].slice(0, KNOWLEDGE_TO_REVIEW_LIMIT);
   const forks = forkMarks(
@@ -129,7 +133,7 @@ function newlyInDoubt(db: DatabaseSync, focus: KnowledgeReviewFocus, files: Read
     ...(forks.has(id) ? { forked: true as const } : {}),
     ...at,
   }));
-  return { hints, truncated: budget.exhausted };
+  return { hints, total, truncated: budget.exhausted };
 }
 
 export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFocus): KnowledgeToReview {
@@ -146,6 +150,6 @@ export function findKnowledgeToReview(db: DatabaseSync, focus: KnowledgeReviewFo
   }
   return readStaleness(db, [focus.projectId], ({ pending, told }) => {
     const found = told ? newlyInDoubt(db, focus, files) : NOTHING;
-    return { hints: found.hints, truncated: found.truncated || pending !== undefined };
+    return { ...found, truncated: found.truncated || pending !== undefined };
   });
 }

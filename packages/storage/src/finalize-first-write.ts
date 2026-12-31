@@ -293,6 +293,7 @@ const ANSWER: {
   relatedOutstandingItems: "now",
   continuedOutstandingItems: "now",
   knowledgeToReview: "now",
+  knowledgeToReviewTotal: "now",
   knowledgeToReviewTruncated: "now",
   // The start can be corrected since, so a source said later would be of another time.
   startedAtSource: "writing_call",

@@ -213,6 +213,57 @@ describe("knowledge to review at finalize", () => {
   });
 });
 
+describe("how many Knowledge items a Session put in doubt", () => {
+  const LIMIT = 3;
+  function world() {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-06-01T08:00:00.000Z"));
+    const store = new WorkIntelligenceStore(":memory:");
+    buildProjections(store);
+    stores.push(store);
+    const root = trackedProject(store, "Counted review fixture");
+    const record = (key: string, appliesTo: string[]) => {
+      const saved = store.recordKnowledge(
+        { projectRoot: root, idempotencyKey: key, kind: "gotcha", title: `Rule ${key}`, body: "Dry.", appliesTo },
+        "agent",
+      );
+      if (saved.outcome !== "knowledge_recorded") throw new Error("Expected the Knowledge.");
+      return saved.knowledge.id;
+    };
+    const finish = () => {
+      vi.setSystemTime(new Date("2026-06-01T09:30:00.000Z"));
+      return finalize(store, root, ["src/valve.ts"]);
+    };
+    return { record, finish };
+  }
+
+  it.each([
+    [0, 0],
+    [1, 0],
+    [LIMIT, 0],
+    [LIMIT + 1, 0],
+    [LIMIT + 3, 0],
+    [0, LIMIT + 3],
+    [LIMIT - 1, 2],
+    [LIMIT, 1],
+    [LIMIT + 3, LIMIT + 3],
+  ])("counts all of %i named by a file and %i by a pattern, and lists the first few", (exact, others) => {
+    const { record, finish } = world();
+    const named = Array.from({ length: exact }, (_, index) => record(`exact ${index}`, ["src/valve.ts"]));
+    const matched = Array.from({ length: others }, (_, index) => record(`glob ${index}`, ["src/**"]));
+    record("elsewhere", ["docs/**"]);
+    const result = finish();
+    const total = exact + others;
+    expect(result.knowledgeToReviewTotal).toBe(total || undefined);
+    expect(result.knowledgeToReviewTruncated).toBeUndefined();
+    const listed = (result.knowledgeToReview ?? []).map(({ id }) => id);
+    expect(listed).toHaveLength(Math.min(total, LIMIT));
+    // A file named as it is goes before one a pattern takes in.
+    expect(listed.filter((id) => named.includes(id))).toHaveLength(Math.min(exact, LIMIT));
+    expect([...named, ...matched]).toEqual(expect.arrayContaining(listed));
+  });
+});
+
 describe("what an earlier Session already put in doubt", () => {
   it("counts a file that only a part of a plain path names", () => {
     const review = (extraPatterns: string[]) => {

@@ -160,6 +160,7 @@ function everything(overrides: Record<string, unknown> = {}): Result {
       path: WIDE,
       appliesTo: WIDE,
     })),
+    knowledgeToReviewTotal: 1e12,
     knowledgeToReviewTruncated: true,
     outstandingItemWarnings: {
       unresolvedIds: Array(400).fill(WIDE),
@@ -271,7 +272,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect(total(text.unresolved)).toBe(881);
     expect(total(text.continued)).toBe(17);
     expect(total(text.related)).toBe(12);
-    expect(total(text.knowledgeToReview)).toBe(50);
+    expect(total(text.knowledgeToReview)).toBe(9_999_999);
     expect(total(text.unreportedKnowledge)).toBe(500);
     expect(total(text.nextStepsFlags)).toBe(50);
     expect(total(text.timestampWarnings)).toBe(5);
@@ -492,6 +493,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
           },
           continuedOutstandingItems: undefined,
           knowledgeToReview: [{ id: EXTERNAL_SESSION_ID, title: "t", path: "p" }],
+          knowledgeToReviewTotal: 1,
         }),
       ),
     );

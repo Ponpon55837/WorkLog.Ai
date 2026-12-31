@@ -50,6 +50,7 @@ function randomResult(pick: (n: number) => number, chance: (p: number) => boolea
     completeness: { state: chance(0.5) ? "complete" : "partial" },
   });
   const unreported = pick(30);
+  const reviewed = pick(30);
   const result = {
     outcome: "finalized",
     duplicate: false,
@@ -64,7 +65,8 @@ function randomResult(pick: (n: number) => number, chance: (p: number) => boolea
     outstandingItemWarnings: { unresolvedIds: resolvedIds, unsupersededIds: [], message: "", reasons },
     relatedOutstandingItems: pointers(pick(40)),
     continuedOutstandingItems: pointers(pick(40)),
-    knowledgeToReview: Array.from({ length: pick(30) }, (_, i) => ({ id: wideId("k", i), title: "", path: "" })),
+    knowledgeToReview: Array.from({ length: reviewed }, (_, i) => ({ id: wideId("k", i), title: "", path: "" })),
+    knowledgeToReviewTotal: reviewed + pick(10),
     unreportedKnowledge: {
       items: Array.from({ length: unreported }, (_, i) => ({ id: wideId("u", i), title: "" })),
       total: unreported + pick(10),
@@ -78,7 +80,7 @@ function randomResult(pick: (n: number) => number, chance: (p: number) => boolea
     unresolved: resolvedIds.length,
     related: result.relatedOutstandingItems.items.length + result.relatedOutstandingItems.omitted,
     continued: result.continuedOutstandingItems.items.length + result.continuedOutstandingItems.omitted,
-    knowledgeToReview: result.knowledgeToReview.length,
+    knowledgeToReview: result.knowledgeToReviewTotal,
     unreportedKnowledge: result.unreportedKnowledge.total,
     nextStepsFlags: result.nextStepsWarnings.items.length,
   };
@@ -130,6 +132,7 @@ describe("finalize receipt invariants", () => {
       result.relatedOutstandingItems = { items: [], omitted: 0, completeness: { state: "complete" } };
       result.continuedOutstandingItems = { items: [], omitted: 0, completeness: { state: "complete" } };
       result.knowledgeToReview = [];
+      result.knowledgeToReviewTotal = 0;
       result.unreportedKnowledge = { items: [], total: 0 };
       result.nextStepsWarnings = { items: [], message: "" };
       const receipt = toFinalizeReceipt({ resolvedOutstandingItemIds: [id] } as never, result as never, {}) as {

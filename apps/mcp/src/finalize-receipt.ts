@@ -676,12 +676,11 @@ function finalizedReceipt(
   for (const key of COUNT_KEYS) if (count(counts[key]) > 0) receipt.put(`counts.${key}`, count(counts[key]));
   putServer(receipt, around.server);
 
-  const ids = (values: ReadonlyArray<{ id: string }> | undefined): { candidates: Candidate[]; uncounted: number } => {
-    const usable = (values ?? []).flatMap(({ id: value }) => (within(value, ID) ? [{ id: value }] : []));
-    return { candidates: usable, uncounted: (values?.length ?? 0) - usable.length };
+  // `total` also counts what the store found and did not list.
+  const ids = (values: ReadonlyArray<{ id: string }> = [], total?: number) => {
+    const candidates: Candidate[] = values.flatMap(({ id: value }) => (within(value, ID) ? [{ id: value }] : []));
+    return { candidates, uncounted: Math.max(values.length, count(total)) - candidates.length };
   };
-  const review = ids(result.knowledgeToReview);
-  const unreported = ids(result.unreportedKnowledge?.items);
   const fixed = JSON.stringify(receipt.value).length;
   fill(receipt.value, FINALIZE_RECEIPT_BUDGET - STRUCTURED_EXTRA - fixed, [
     // The sentences first: a field left out is found in the history they name.
@@ -703,14 +702,12 @@ function finalizedReceipt(
     })),
     { key: "continued", ...pointers(result.continuedOutstandingItems) },
     { key: "related", ...pointers(result.relatedOutstandingItems) },
-    { key: "knowledgeToReview", ...review, partial: result.knowledgeToReviewTruncated === true },
     {
-      key: "unreportedKnowledge",
-      ...unreported,
-      uncounted:
-        unreported.uncounted +
-        Math.max(0, count(result.unreportedKnowledge?.total) - (result.unreportedKnowledge?.items.length ?? 0)),
+      key: "knowledgeToReview",
+      ...ids(result.knowledgeToReview, result.knowledgeToReviewTotal),
+      partial: result.knowledgeToReviewTruncated === true,
     },
+    { key: "unreportedKnowledge", ...ids(result.unreportedKnowledge?.items, result.unreportedKnowledge?.total) },
   ]);
   return receipt.value;
 }

@@ -3141,11 +3141,15 @@ export class AgentStore {
                 changedFiles: session.changedFiles,
                 project: { name: project.name, rootPath: project.rootPath },
               })
-            : { hints: [], truncated: false };
-          if (knowledgeToReview.hints.length > 0) result.knowledgeToReview = knowledgeToReview.hints;
+            : { hints: [], total: 0, truncated: false };
+          if (knowledgeToReview.total > 0) {
+            result.knowledgeToReview = knowledgeToReview.hints;
+            result.knowledgeToReviewTotal = knowledgeToReview.total;
+          }
           if (knowledgeToReview.truncated) result.knowledgeToReviewTruncated = true;
         } catch {
           delete result.knowledgeToReview;
+          delete result.knowledgeToReviewTotal;
           delete result.knowledgeToReviewTruncated;
         }
         try {

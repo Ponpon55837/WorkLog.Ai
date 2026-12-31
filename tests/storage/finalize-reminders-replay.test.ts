@@ -30,6 +30,7 @@ const REMINDERS = [
   "continuedOutstandingItems",
   "relatedOutstandingItems",
   "knowledgeToReview",
+  "knowledgeToReviewTotal",
   "unreportedKnowledge",
 ] as const;
 
@@ -133,6 +134,7 @@ it("a request sent again under its idempotencyKey looks its reminders up again a
   // The one that failed is there now, and the two that read Knowledge are the same.
   expect(again.knowledgePageMaintenanceHint).toBe(reminder.PAGE_WAITS_HINT);
   expect(again.knowledgeToReview).toEqual(first.knowledgeToReview);
+  expect(again.knowledgeToReviewTotal).toBe(first.knowledgeToReviewTotal);
   expect(again.unreportedKnowledge).toEqual(first.unreportedKnowledge);
   expect(first.continuedOutstandingItems?.total).toBe(1);
   expect(again.continuedOutstandingItems).toEqual(first.continuedOutstandingItems);
