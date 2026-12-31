@@ -579,6 +579,14 @@ import { readPairLink } from "./session-link-merge.js";
 
 export type { ContextFocus } from "./context-recall-service.js";
 
+/** The handoff a finalize brings, read from its request or from `handoffPath`. */
+interface CapturedHandoff {
+  content: string;
+  sourcePath?: string;
+  redactions?: RedactionSummary;
+  maskedWhole?: true;
+}
+
 /**
  * What a finalize takes from outside its write transaction: the gate's decision, where the request stands and what Git
  * showed there, or the answer the gate already gives. The write transaction does not decide any of them again.
@@ -592,7 +600,7 @@ export type FinalizeObservation =
       readonly paths: FinalizePaths;
       /** The print of the request, made once: the write transaction compares and stores this one. */
       readonly fingerprint: string;
-      readonly capturedHandoff?: { content: string; sourcePath?: string; redactions?: RedactionSummary };
+      readonly capturedHandoff?: CapturedHandoff;
       /** Absent for a call the record already answers, which asks Git nothing. */
       readonly gitRead?: { commit?: CommitResolution; head?: HeadObservation };
     };
@@ -850,6 +858,12 @@ function sessionListOptions<Q extends SessionListQuery>(
   if (from === undefined && to === undefined) return options;
   const range = resolveCalendarRange({ from, to }, readingZone(timeZone), CALENDAR_RANGE_RULES.open);
   return isCalendarRangeIssue(range) ? range : { ...options, completedIn: range };
+}
+
+/** The captured handoff as stored. A file at `handoffPath` was masked once already, which may be where all of it went. */
+function maskedHandoff(captured: CapturedHandoff): ReturnType<typeof redactText> {
+  const masked = redactText(captured.content);
+  return captured.maskedWhole ? { ...masked, maskedWhole: true } : masked;
 }
 
 /** An evidence summary as it is compared and stored. */
@@ -2559,7 +2573,7 @@ export class AgentStore {
       value: eventResults.map((event) => event.value),
       redactions: combineRedactionSummaries(...eventResults.map((event) => event.redactions)),
     };
-    const sanitizedHandoff = capturedHandoff ? redactText(capturedHandoff.content) : undefined;
+    const sanitizedHandoff = capturedHandoff ? maskedHandoff(capturedHandoff) : undefined;
     // Masked on entry, so a resent reference merges with the masked one already stored.
     const sanitizedProvenance = redactChangedFilesProvenance(input.changedFilesProvenance);
     const agentClient = redactCallerName(context.agentClient);
@@ -2806,6 +2820,7 @@ export class AgentStore {
         warnings: privateTagWarnings,
         first: {
           gitOmitted: facts.omitted,
+          handoffMaskedWhole: sanitizedHandoff?.maskedWhole,
           observedChanges: observedApplication?.applied.length,
           baseline:
             baselineChangedFileIdentities.size > 0
@@ -3725,10 +3740,7 @@ export class AgentStore {
     return asUpdate.summary.value.trim() === summary ? asUpdate : undefined;
   }
 
-  private captureHandoff(
-    projectRoot: string,
-    input: FinalizeSessionInput,
-  ): { content: string; sourcePath?: string; redactions?: RedactionSummary } | undefined {
+  private captureHandoff(projectRoot: string, input: FinalizeSessionInput): CapturedHandoff | undefined {
     if (input.handoffContent !== undefined) {
       return { content: input.handoffContent, sourcePath: input.handoffPath };
     }
@@ -3753,6 +3765,7 @@ export class AgentStore {
         content: sliceWholeCharacters(masked.value, 0, 200_000),
         sourcePath: input.handoffPath,
         redactions: masked.redactions,
+        maskedWhole: masked.maskedWhole,
       };
     } catch {
       return undefined;

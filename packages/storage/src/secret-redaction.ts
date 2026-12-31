@@ -4,6 +4,8 @@ import { sliceWholeCharacters } from "@work-intelligence/shared";
 export interface RedactedText {
   value: string;
   redactions: RedactionSummary;
+  /** The work of masking the text passed its ceiling, so all of it was masked, secrets or not. */
+  maskedWhole?: true;
 }
 
 export interface RedactedValue<T> {
@@ -46,6 +48,8 @@ type Detector = {
   scan?: (text: string, from: number, visit: MatchVisitor) => void;
   masksGroup?: boolean;
   accept?: (groups: ReadonlyArray<string | undefined>, text: string, end: number) => boolean;
+  /** Most characters `accept` reads past the match, when it reads the text at all. */
+  acceptReads?: number;
   /** Text the detector cannot match without: it gates the detector, and all of them together gate a value or a document. */
   literal: RegExp;
 };
@@ -436,13 +440,13 @@ const DETECTORS: readonly Detector[] = [
   {
     kind: "private_key",
     pattern:
-      /-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED|PGP) )?PRIVATE KEY(?: BLOCK)?-----(?=([\s\S]+?-----END (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED|PGP) )?PRIVATE KEY(?: BLOCK)?-----)|([\s\S]*))\1\2/gi,
+      /-----BEGIN (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED|PGP) )?PRIVATE KEY(?: BLOCK)?-----(?:([\s\S]+?-----END (?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED|PGP) )?PRIVATE KEY(?: BLOCK)?-----)|[\s\S]*)/gi,
     accept: (groups) => groups[0] !== undefined,
     literal: /-----BEGIN /i,
   },
   {
     kind: "private_key",
-    pattern: /PuTTY-User-Key-File-[23]:(?=([\s\S]+?Private-MAC:[ \t]*[0-9A-Fa-f]*)|([\s\S]*))\1\2/g,
+    pattern: /PuTTY-User-Key-File-[23]:(?:([\s\S]+?Private-MAC:[ \t]*[0-9A-Fa-f]*)|[\s\S]*)/g,
     accept: (groups) => groups[0] !== undefined,
     literal: /PuTTY-User-Key-File-/,
   },
@@ -556,10 +560,11 @@ const DETECTORS: readonly Detector[] = [
   },
   {
     kind: "environment_secret",
-    // The value run is taken atomically and checked by `accept`, so `token=token=…` is not re-scanned from every keyword.
-    pattern: /(\b(?:api[_-]?key|secret|token|password)\b\s*[:=]\s*["']?)(?=([A-Za-z0-9_./+=:-]*))\2/gi,
+    // The value run ends the pattern and is checked by `accept`, so `token=token=…` is not re-scanned from every keyword.
+    pattern: /(\b(?:api[_-]?key|secret|token|password)\b\s*[:=]\s*["']?)([A-Za-z0-9_./+=:-]*)/gi,
     masksGroup: true,
     accept: isAssignedSecretValue,
+    acceptReads: REDACTED_MARKER_PREFIX.length,
     literal: /api[_-]?key|secret|token|password/i,
   },
   {
@@ -620,6 +625,21 @@ function combineRedactions(target: RedactionSummary, source: RedactionSummary): 
 }
 
 const MARKER = /\[REDACTED:[a-z_]+\]/g;
+/** The length of the shortest secret a rule knows by its length and alphabet alone (an AWS secret access key). */
+const BARE_SECRET_LENGTH = Math.min(...KEYED_RULES.flatMap((rule) => rule.exactLength ?? []));
+/**
+ * `K(s)`: without its markers, `s` is a field name too short to be a bare secret. No match begins or ends in such a
+ * string by what stands beside it, so masking it alone or in its document gives one result, and masking cannot take a
+ * string out of `K`. A match may still end inside a marker, at its `:`, so that holds only while no character follows
+ * a marker; `settle` asks that of the string as it is shown.
+ */
+const FIELD_NAME = new RegExp(`^[A-Za-z0-9_-]{0,${BARE_SECRET_LENGTH - 1}}$`);
+/** Whether settling only passes over a string: `named ∧ (closed ∨ K)`, `closed` an enum value or a time. */
+function staysWhenSettled(value: string, named: boolean, closed: boolean | undefined): boolean {
+  return named && (closed === true || FIELD_NAME.test(value.replace(MARKER, "")));
+}
+/** Text after a marker: a rule on a neighbouring string can hide it, as the password of `x://user:password@host`. */
+const TEXT_AFTER_MARKER = /\][^[]/;
 function markerSpans(text: string): SecretRange[] {
   if (!text.includes(REDACTED_MARKER_PREFIX)) return [];
   const spans: SecretRange[] = [];
@@ -944,6 +964,90 @@ export function readingOf(pattern: RegExp): Reading {
     },
   };
 }
+/** What a successful match of a part consumes, and how far past what it consumed it reads. */
+interface Extent {
+  least: number;
+  most: number;
+  past: number;
+}
+/** How many backreferences after `parts[at]` take again all that look-ahead holds: `(?=(x))\1`, an atomic group. */
+function takenAgain(parts: readonly PatternNode[], at: number): number {
+  const look = parts[at]!;
+  if (look.type !== "look" || look.behind || look.negative || look.boundary) return 0;
+  const held: number[] = [];
+  for (const branch of look.of.type === "choice" ? look.of.branches : [look.of]) {
+    const only = branch.type === "sequence" && branch.parts.length === 1 ? branch.parts[0]! : undefined;
+    if (only?.type !== "group" || only.capture === undefined) return 0;
+    held.push(only.capture);
+  }
+  const all = held.every((capture, index) => {
+    const again = parts[at + 1 + index];
+    return again?.type === "again" && again.group === capture;
+  });
+  return all ? held.length : 0;
+}
+/** Parts in order: what the later ones consume has been read already, so it takes away from an earlier overshoot. */
+function extentInOrder(parts: readonly PatternNode[]): Extent {
+  const whole: Extent = { least: 0, most: 0, past: 0 };
+  for (let index = 0; index < parts.length; index += 1) {
+    const again = takenAgain(parts, index);
+    const part = parts[index]!;
+    // An atomic group consumes what its look-ahead holds and reads as far as that does.
+    const extent = extentOf(again > 0 && part.type === "look" ? part.of : part);
+    whole.least += extent.least;
+    whole.most += extent.most;
+    whole.past = Math.max(extent.past, whole.past - extent.least);
+    index += again;
+  }
+  return whole;
+}
+function extentOf(node: PatternNode): Extent {
+  switch (node.type) {
+    case "atom":
+      return { least: 1, most: 1, past: 0 };
+    case "empty":
+      // `$` asks whether a character follows.
+      return { least: 0, most: 0, past: 1 };
+    case "again":
+      return { least: 0, most: Infinity, past: 0 };
+    case "sequence":
+      return extentInOrder(node.parts);
+    case "choice": {
+      const extents = node.branches.map(extentOf);
+      return {
+        least: Math.min(...extents.map((e) => e.least)),
+        most: Math.max(...extents.map((e) => e.most)),
+        past: Math.max(...extents.map((e) => e.past)),
+      };
+    }
+    case "repeat": {
+      const once = extentOf(node.of);
+      // A repeat that may go on tries one time more than it takes, and that try reads all the part reads.
+      return {
+        least: once.least * node.least,
+        most: once.most * node.most,
+        past: node.most > node.least ? once.most + once.past : once.past,
+      };
+    }
+    case "group":
+      return extentOf(node.of);
+    case "look": {
+      const inner = node.behind ? undefined : extentOf(node.of);
+      return { least: 0, most: 0, past: inner ? inner.most + inner.past : 0 };
+    }
+  }
+}
+/**
+ * Most characters a successful match of a pattern reads past its end. With `p(node)` that number and `least(node)`
+ * the fewest characters it consumes: `p(a b) = max(p(b), p(a) − least(b))`, `p(a|b) = max(p(a), p(b))`,
+ * `p((?=a)) = most(a) + p(a)`, `p(a{l,m}) = most(a) + p(a)` when `l < m` (a greedy repeat looks at the character
+ * that ends it) and `p(a)` when `l = m`. The paths a match gave up are no part of it: `Reading.failing` covers them.
+ *
+ * @internal test-only
+ */
+export function readsPast(pattern: RegExp): number {
+  return extentOf(parsePattern(pattern.source)).past;
+}
 /**
  * The text scanner reads behind a separator for the key, and ahead only where a rule's key stands; how far ahead it
  * tells with every match, so nothing is assumed about it here.
@@ -951,6 +1055,10 @@ export function readingOf(pattern: RegExp): Reading {
 const KEYED_READING: Reading = { fixed: 0, failing: 2, back: KEYED_MAX_KEY_LENGTH + 8 };
 const READINGS: readonly Reading[] = DETECTORS.map((detector) =>
   detector.pattern ? readingOf(detector.pattern) : KEYED_READING,
+);
+/** Per detector, how far a match of its pattern reads past its end; the text scanner tells that with every match. */
+const READS_PAST: readonly number[] = DETECTORS.map((detector) =>
+  detector.pattern ? Math.max(readsPast(detector.pattern), detector.acceptReads ?? 0) : 0,
 );
 /**
  * M of the cost bound: the most a detector with no unbounded repeat on a failing path reads around the place an
@@ -960,6 +1068,26 @@ const READINGS: readonly Reading[] = DETECTORS.map((detector) =>
  */
 export const MAX_BOUNDED_READ =
   Math.max(...READINGS.filter((reading) => !reading.repeats).map((reading) => reading.failing + reading.back)) + 4;
+
+/** Whether some part of a match, look-around aside, can be `char`. */
+function takes(node: PatternNode, char: string): boolean {
+  switch (node.type) {
+    case "atom":
+      return new RegExp(`^(?:${node.source})$`).test(char);
+    case "sequence":
+      return node.parts.some((part) => takes(part, char));
+    case "choice":
+      return node.branches.some((branch) => takes(branch, char));
+    case "repeat":
+    case "group":
+      return takes(node.of, char);
+    case "look":
+      // `(?=(x))\1` takes what its look-ahead holds.
+      return !node.behind && !node.negative && !node.boundary && takes(node.of, char);
+    default:
+      return false;
+  }
+}
 
 /** Whether some repeat of the pattern has no bound, so that an attempt can read as far as the text goes. */
 function repeatsWithoutBound(node: PatternNode): boolean {
@@ -985,6 +1113,7 @@ function repeatsWithoutBound(node: PatternNode): boolean {
  */
 export function detectorReadings(): Array<{
   kind: string;
+  pattern?: RegExp;
   literal: string;
   fixed: number;
   failing: number;
@@ -993,9 +1122,14 @@ export function detectorReadings(): Array<{
   unbounded: boolean;
   /** An unbounded repeat anywhere: a match, or a failing path, that only the text bounds. */
   open: boolean;
+  /** Most characters a match reads past its end. */
+  past: number;
+  /** A match can take in a quote, and so reach from one string of a document into another. */
+  takesQuote: boolean;
 }> {
   return DETECTORS.map((detector, index) => ({
     kind: detector.kind,
+    ...(detector.pattern && { pattern: detector.pattern }),
     literal: detector.literal.source,
     fixed: READINGS[index]!.fixed,
     failing: READINGS[index]!.failing,
@@ -1003,7 +1137,27 @@ export function detectorReadings(): Array<{
     unbounded: READINGS[index]!.repeats !== undefined,
     // The keyed scanner reads an unquoted value to its end.
     open: detector.pattern ? repeatsWithoutBound(parsePattern(detector.pattern.source)) : true,
+    past: READS_PAST[index]!,
+    // The keyed scanner looks for a closing quote as far as the next one.
+    takesQuote: detector.pattern ? takes(parsePattern(detector.pattern.source), '"') : true,
   }));
+}
+
+/**
+ * Every match of one detector in `text`, with the place up to which it read to decide it.
+ *
+ * @internal test-only
+ */
+export function detectorMatches(
+  index: number,
+  text: string,
+): Array<{ start: number; next: number; seen: number; range: SecretRange | undefined }> {
+  const found: Array<{ start: number; next: number; seen: number; range: SecretRange | undefined }> = [];
+  eachMatch(DETECTORS[index]!, READS_PAST[index]!, text, 0, (start, next, seen, range) => {
+    found.push({ start, next, seen: Math.max(next, seen), range });
+    return true;
+  });
+  return found;
 }
 
 /** The first place before `from` a failing path can start at and still read `from`. */
@@ -1085,6 +1239,8 @@ interface StreamInput {
    * matches on rather than text a person wrote. A range that only passes over a name leaves it as it is.
    */
   named: readonly boolean[];
+  /** Per string: whether settling a document past its ceiling leaves it, a name, to the rules (`staysWhenSettled`). */
+  stays: readonly boolean[];
   /** Longest a text field may be, for the few that have a limit. */
   limitOf?: ReadonlyArray<number | undefined>;
   /** Receives the blocks read, in the offsets of the strings as given, one after another. */
@@ -1251,14 +1407,46 @@ interface Matches {
   top: number[];
 }
 
+/** A run of changes that lie close together, and the places a reading of them starts from. */
+interface Stretch {
+  from: number;
+  to: number;
+  left: number;
+  right: number;
+  /** The first change after the run. */
+  next: number;
+}
+/** One detector reading one layout again. */
+interface Rereading {
+  index: number;
+  layout: number;
+  list: Matches;
+  read: Read;
+}
+/** Reads `v` from `from` until a match starts at or after `until()`; false when the view must be larger first. */
+type Read = (v: View, from: number, until: () => number, found: (start: number, seen: number) => boolean) => boolean;
+
 /**
  * How the fixed point is computed, for tests: `scanned` counts the characters handed to detectors and `generations`
  * the passes over the detector table. `everywhere` makes every pass read the whole document again instead of only
  * around what changed; both must give the same result.
  *
+ * `spent` adds up the work counted against the ceiling and `settled` the times a document passed it; `allowance`
+ * replaces the ceiling (`Infinity`: none).
+ *
  * @internal test-only
  */
-export const maskingWork = { scanned: 0, generations: 0, everywhere: false };
+export const maskingWork = {
+  scanned: 0,
+  generations: 0,
+  everywhere: false,
+  spent: 0,
+  settled: 0,
+  allowance: undefined as number | undefined,
+};
+/** `W_max = SETTLING_READINGS · |DETECTORS| · layouts · N + SETTLING_FLOOR`, the ceiling on one document's work. */
+const SETTLING_READINGS = 8;
+const SETTLING_FLOOR = 2 ** 24;
 
 /**
  * Masks one document: the least set of hidden ranges H with H = U ∪ Δ(H), where U is what the writers' blocks hide
@@ -1282,21 +1470,31 @@ export const maskingWork = { scanned: 0, generations: 0, everywhere: false };
  * authorization, cookie, query and account-key values, the keyed scanner) and read a match again whenever a marker
  * lands inside it. For those the worst case is one reading of R per generation, g·R, and g can be n/100 (each
  * marker making the next candidate on its right), so it is quadratic in a text made of such a rule's wording followed
- * by thousands of token prefixes. `tests/storage/adv675-p8-worklist.test.ts` pins the bounded part to the table; nothing bounds
- * the rest. No way of writing a marker removes it: a marker that stops every rule at both ends does not exist for
- * this table, and one that did would still leave matches a first reading consumed to be found by a second
- * (`a://u:pppppppp@b://v:qqqqqqqq@host`). Bounding it needs the text and each class's stopping places kept between
- * generations instead of laid out again (issue #675, parts 9 and 10).
+ * by thousands of token prefixes. `tests/storage/adv675-p8-worklist.test.ts` pins the bounded part to the table.
+ *
+ * So the work has a ceiling, and the ceiling is part of the result. W counts what is spent on the document: text
+ * handed to detectors after a first reading; hidden ranges and matches copied, on every pass, the first included;
+ * and values laid out for the rule on a key or a length limit. The first readings, one per detector and layout and
+ * again after settling, are not in it: they are in proportion to N, the longest layout. While
+ * W <= W_max = 8·|DETECTORS|·layouts·N + 2^24 the result is the fixed point above. Once W passes W_max every string
+ * becomes one marker, but for the names of `staysWhenSettled`, which go too if W passes it again (`settle`). One
+ * document therefore costs O(N); W is a function of the document, never of a clock.
  *
  * Every pass lays the strings out twice: each string decoded and closed off from the next by `"\n"`, then the
  * document as its JSON text reads. What a detector finds is cut back to the strings it covers: glue is never
  * changed, a key a range only passes over keeps its name, a marker and an escape are units, and each piece becomes
  * one hidden range. Returns undefined when nothing changed.
  */
-function maskStream(
-  input: StreamInput,
-): { texts: string[]; redactions: RedactionSummary; made: Map<number, Array<SecretRange | undefined>> } | undefined {
-  const { glue, named, keyOf, limitOf, authorized } = input;
+function maskStream(input: StreamInput):
+  | {
+      texts: string[];
+      redactions: RedactionSummary;
+      made: Map<number, Array<SecretRange | undefined>>;
+      /** How often this document, or a reading of it with its blocks, passed the ceiling. */
+      settles: number;
+    }
+  | undefined {
+  const { glue, named, stays, keyOf, limitOf, authorized } = input;
   const given = input.texts;
   const count = given.length;
   if (count === 0) return undefined;
@@ -1317,6 +1515,18 @@ function maskStream(
   const views = new Map<string, View>();
   const touched = new Set<number>();
   const keyedTouched = new Set<number>();
+  const layouts = glue ? 2 : 1;
+  /** W and N of the cost formula, and how often this document has passed W_max. */
+  let work = 0;
+  let longest = END;
+  let level = 0;
+  let blockSettles = 0;
+  const spend = (units: number): void => {
+    work += units;
+    maskingWork.spent += units;
+  };
+  const over = (): boolean =>
+    work > (maskingWork.allowance ?? SETTLING_READINGS * DETECTORS.length * layouts * longest + SETTLING_FLOOR);
 
   const segOf = (place: number): number => {
     let low = 0;
@@ -1409,6 +1619,7 @@ function maskStream(
     }
     if (to === END) text += doc ? glue![count]! : glue ? '"' : "";
     made.text = text;
+    longest = Math.max(longest, text.length);
     views.set(name, made);
     return made;
   };
@@ -1664,6 +1875,7 @@ function maskStream(
         else fresh.push({ start: range.start, end: range.end, kind: range.kind });
       }
       const old = hidden[seg] ?? [];
+      spend(old.length);
       const next: Hidden[] = [];
       let at = 0;
       let length = shownLength[seg]!;
@@ -1754,12 +1966,14 @@ function maskStream(
         texts,
         keyOf,
         named,
+        stays,
         authorized: texts.map(() => undefined),
         // The same field under the same length limit: what the limit cuts is part of what the reading hides.
         ...(limitOf ? { limitOf } : {}),
         ...(glue ? { glue } : {}),
       });
       if (!result) return;
+      blockSettles += result.settles;
       const hits: Piece[] = [];
       for (let seg = 0; seg < count; seg += 1) {
         if (result.texts[seg] === texts[seg]) continue;
@@ -1840,7 +2054,6 @@ function maskStream(
     }
   };
 
-  const layouts = glue ? 2 : 1;
   /** Per layout and detector: how much of `log` it has read, what it matched, and whether its literal was seen. */
   const readTo: number[][] = [];
   const matched: Array<Array<Matches | undefined>> = [];
@@ -1903,6 +2116,7 @@ function maskStream(
     // Not `splice(…, ...starts)`: one reading of a long text finds more matches than a call takes arguments.
     list.starts = list.starts.slice(0, first).concat(starts, list.starts.slice(last));
     list.ends = list.ends.slice(0, first).concat(ends, list.ends.slice(last));
+    spend(list.starts.length);
     list.top.length = first;
     let top = first === 0 ? 0 : list.top[first - 1]!;
     for (let index = first; index < list.ends.length; index += 1) {
@@ -1910,27 +2124,13 @@ function maskStream(
       list.top.push(top);
     }
   };
-  /**
-   * One detector reads one layout: all of it the first time, afterwards around what was hidden since it last read.
-   * `known` is whether its literal is in the text, when an earlier layout of the same strings already told.
-   */
-  const detect = (index: number, layout: number, pieces: Array<Hidden & { seg: number }>, known?: boolean): boolean => {
+  /** One detector's reader, which puts what it finds into `pieces`. */
+  const readerOf = (index: number, pieces: Array<Hidden & { seg: number }>): Read => {
     const detector = DETECTORS[index]!;
-    const reading = READINGS[index]!;
-    const doc = layout === 1;
-    const since = readTo[layout]![index]!;
-    readTo[layout]![index] = log.length;
-    let list = matched[layout]![index];
-    /** Reads `v` from `from` until a match starts at or after `until()`; false when the view must be larger first. */
-    const read = (
-      v: View,
-      from: number,
-      until: () => number,
-      found: (start: number, seen: number) => boolean,
-    ): boolean => {
+    return (v, from, until, found) => {
       const ranges: SecretRange[] = [];
       let enough = true;
-      eachMatch(detector, reading.fixed + 1, v.text, from, (start, next, seen, range) => {
+      eachMatch(detector, READS_PAST[index]!, v.text, from, (start, next, seen, range) => {
         if (start >= until()) return false;
         if (range) ranges.push(range);
         if (!found(start, Math.max(next, seen))) {
@@ -1942,6 +2142,134 @@ function maskStream(
       if (enough) rangesOf(v, cut(v, ranges, detector.kind), pieces);
       return enough;
     };
+  };
+  /** What was hidden since `since`, as places in order; a range hidden inside a wider one is read as the wider one. */
+  const changedSince = (since: number): Array<{ from: number; to: number }> => {
+    const changes: Array<{ from: number; to: number }> = [];
+    for (let at = since; at < log.length; at += 1) {
+      const entry = log[at]!;
+      const seg = segOf(entry.from);
+      const ranges = hidden[seg]!;
+      const range = ranges[firstEndingAfter(ranges, entry.from - base[seg]!)];
+      changes.push(
+        range && base[seg]! + range.start <= entry.from
+          ? { from: base[seg]! + range.start, to: base[seg]! + range.end }
+          : { from: entry.from, to: entry.to },
+      );
+    }
+    return changes.sort((a, b) => a.from - b.from);
+  };
+  /** The changes from `at` on that one stretch of text covers, and that stretch; `next` is the first change left out. */
+  const joinedStretch = (changes: ReadonlyArray<{ from: number; to: number }>, at: number): Stretch => {
+    const margin = MAX_BOUNDED_READ + LONGEST_MARKER;
+    const changed = { from: changes[at]!.from, to: changes[at]!.to };
+    let left = walkLeft(changed.from, margin);
+    let right = walkRight(changed.to, margin);
+    // Joins the changes whose left reach lies inside the stretch. The left reach grows with where a change starts
+    // and the changes are in order, so the ones that join are a prefix: galloping then bisecting finds its end in
+    // O(log run) walks, where one pair of walks per change cost O(changes) walks for each detector (#675 import).
+    const reaches = (index: number): boolean => walkLeft(changes[index]!.from, margin) <= right;
+    at += 1;
+    while (at < changes.length && reaches(at)) {
+      let low = at;
+      let step = 1;
+      while (low + step < changes.length && reaches(low + step)) {
+        low += step;
+        step *= 2;
+      }
+      let high = Math.min(low + step, changes.length);
+      while (high - low > 1) {
+        const mid = (low + high) >> 1;
+        if (reaches(mid)) low = mid;
+        else high = mid;
+      }
+      for (; at <= low; at += 1) changed.to = Math.max(changed.to, changes[at]!.to);
+      right = walkRight(changed.to, margin);
+    }
+    return { from: changed.from, to: changed.to, left, right, next: at };
+  };
+  /** One detector reads again around one stretch of changes, growing the view until its earlier matches resume. */
+  const reread = ({ index, layout, list, read }: Rereading, stretch: Stretch): void => {
+    const detector = DETECTORS[index]!;
+    const reading = READINGS[index]!;
+    const doc = layout === 1;
+    const margin = MAX_BOUNDED_READ + LONGEST_MARKER;
+    const changed = { from: stretch.from, to: stretch.to };
+    let { left, right } = stretch;
+    for (;;) {
+      const v = view(doc, left, right);
+      maskingWork.scanned += v.text.length;
+      spend(v.text.length);
+      if (over()) return;
+      // No literal anywhere in the first reading, and hiding only puts markers where text was: a marker completes
+      // none of these detectors' wordings (`tests/storage/adv675-p10-written-form.test.ts` pins that to the table).
+      if (reading.repeats && !armed[layout]![index]) return;
+      const text = v.text;
+      // Where no attempt can reach the change from, then back to the start of a match lying across that place.
+      const reach = reachLeft(text, offsetIn(v, changed.from), reading);
+      if (reach < LONGEST_MARKER && left > 0) {
+        left = walkLeft(left, 2 * (changed.from - left) + margin);
+        continue;
+      }
+      const from = resumeAt(list, placeOf(v, reach, false));
+      if (from < left || (left > 0 && offsetIn(v, from) < reading.back + LONGEST_MARKER)) {
+        left = walkLeft(Math.min(from, left), 2 * reading.back + 2 * LONGEST_MARKER);
+        continue;
+      }
+      // Past the change by what an attempt reads behind it, at a place the earlier matches resume from.
+      let until = settledAt(list, placeOf(v, Math.min(text.length, offsetIn(v, changed.to) + reading.back + 1), true));
+      const covers = (): boolean => {
+        if (right === END) return true;
+        if (until > right) return false;
+        return reachRight(text, offsetIn(v, until), reading) + LONGEST_MARKER < text.length;
+      };
+      const grow = (): void => {
+        right = walkRight(Math.max(right, until), 2 * (right - changed.to) + margin);
+      };
+      if (!covers()) {
+        grow();
+        continue;
+      }
+      const starts: number[] = [];
+      const ends: number[] = [];
+      let untilOffset = offsetIn(v, until);
+      const whole =
+        !detector.literal.test(text) ||
+        read(
+          v,
+          offsetIn(v, from),
+          () => untilOffset,
+          (start, seen) => {
+            if (seen >= text.length && right !== END) return false;
+            starts.push(placeOf(v, start, false));
+            ends.push(placeOf(v, seen, true));
+            if (seen > untilOffset) {
+              until = settledAt(list!, placeOf(v, seen, true));
+              if (!covers()) return false;
+              untilOffset = offsetIn(v, until);
+            }
+            return true;
+          },
+        );
+      if (!whole) {
+        grow();
+        continue;
+      }
+      replaceMatches(list, from, until, starts, ends);
+      return;
+    }
+  };
+  /**
+   * One detector reads one layout: all of it the first time, afterwards around what was hidden since it last read.
+   * `known` is whether its literal is in the text, when an earlier layout of the same strings already told.
+   */
+  const detect = (index: number, layout: number, pieces: Array<Hidden & { seg: number }>, known?: boolean): boolean => {
+    const detector = DETECTORS[index]!;
+    const doc = layout === 1;
+    const since = readTo[layout]![index]!;
+    readTo[layout]![index] = log.length;
+    let list = matched[layout]![index];
+    const read = readerOf(index, pieces);
     if (!list || maskingWork.everywhere) {
       if (list && since === log.length) return armed[layout]![index]!;
       const v = view(doc, 0, END);
@@ -1966,111 +2294,11 @@ function maskStream(
       replaceMatches(list, 0, 0, [], []);
       return true;
     }
-    // What was hidden since, as places in order, with the ones that lie close together read as one.
-    const changes: Array<{ from: number; to: number }> = [];
-    for (let at = since; at < log.length; at += 1) {
-      const entry = log[at]!;
-      // A range hidden since inside a wider one is read as the wider one.
-      const seg = segOf(entry.from);
-      const ranges = hidden[seg]!;
-      const range = ranges[firstEndingAfter(ranges, entry.from - base[seg]!)];
-      changes.push(
-        range && base[seg]! + range.start <= entry.from
-          ? { from: base[seg]! + range.start, to: base[seg]! + range.end }
-          : { from: entry.from, to: entry.to },
-      );
-    }
-    if (changes.length === 0) return armed[layout]![index]!;
-    changes.sort((a, b) => a.from - b.from);
-    const margin = MAX_BOUNDED_READ + LONGEST_MARKER;
-    for (let at = 0; at < changes.length;) {
-      const changed = { from: changes[at]!.from, to: changes[at]!.to };
-      let left = walkLeft(changed.from, margin);
-      let right = walkRight(changed.to, margin);
-      // Joins the changes whose left reach lies inside the stretch. The left reach grows with where a change starts
-      // and the changes are in order, so the ones that join are a prefix: galloping then bisecting finds its end in
-      // O(log run) walks, where one pair of walks per change cost O(changes) walks for each detector (#675 import).
-      const reaches = (index: number): boolean => walkLeft(changes[index]!.from, margin) <= right;
-      at += 1;
-      while (at < changes.length && reaches(at)) {
-        let low = at;
-        let step = 1;
-        while (low + step < changes.length && reaches(low + step)) {
-          low += step;
-          step *= 2;
-        }
-        let high = Math.min(low + step, changes.length);
-        while (high - low > 1) {
-          const mid = (low + high) >> 1;
-          if (reaches(mid)) low = mid;
-          else high = mid;
-        }
-        for (; at <= low; at += 1) changed.to = Math.max(changed.to, changes[at]!.to);
-        right = walkRight(changed.to, margin);
-      }
-      for (;;) {
-        const v = view(doc, left, right);
-        maskingWork.scanned += v.text.length;
-        // No literal anywhere in the first reading, and hiding only puts markers where text was: a marker completes
-        // none of these detectors' wordings (`tests/storage/adv675-p10-written-form.test.ts` pins that to the table).
-        if (reading.repeats && !armed[layout]![index]) break;
-        const text = v.text;
-        // Where no attempt can reach the change from, then back to the start of a match lying across that place.
-        const reach = reachLeft(text, offsetIn(v, changed.from), reading);
-        if (reach < LONGEST_MARKER && left > 0) {
-          left = walkLeft(left, 2 * (changed.from - left) + margin);
-          continue;
-        }
-        const from = resumeAt(list, placeOf(v, reach, false));
-        if (from < left || (left > 0 && offsetIn(v, from) < reading.back + LONGEST_MARKER)) {
-          left = walkLeft(Math.min(from, left), 2 * reading.back + 2 * LONGEST_MARKER);
-          continue;
-        }
-        // Past the change by what an attempt reads behind it, at a place the earlier matches resume from.
-        let until = settledAt(
-          list,
-          placeOf(v, Math.min(text.length, offsetIn(v, changed.to) + reading.back + 1), true),
-        );
-        const covers = (): boolean => {
-          if (right === END) return true;
-          if (until > right) return false;
-          return reachRight(text, offsetIn(v, until), reading) + LONGEST_MARKER < text.length;
-        };
-        const grow = (): void => {
-          right = walkRight(Math.max(right, until), 2 * (right - changed.to) + margin);
-        };
-        if (!covers()) {
-          grow();
-          continue;
-        }
-        const starts: number[] = [];
-        const ends: number[] = [];
-        let untilOffset = offsetIn(v, until);
-        const whole =
-          !detector.literal.test(text) ||
-          read(
-            v,
-            offsetIn(v, from),
-            () => untilOffset,
-            (start, seen) => {
-              if (seen >= text.length && right !== END) return false;
-              starts.push(placeOf(v, start, false));
-              ends.push(placeOf(v, seen, true));
-              if (seen > untilOffset) {
-                until = settledAt(list!, placeOf(v, seen, true));
-                if (!covers()) return false;
-                untilOffset = offsetIn(v, until);
-              }
-              return true;
-            },
-          );
-        if (!whole) {
-          grow();
-          continue;
-        }
-        replaceMatches(list, from, until, starts, ends);
-        break;
-      }
+    const changes = changedSince(since);
+    for (let at = 0; at < changes.length && !over();) {
+      const stretch = joinedStretch(changes, at);
+      reread({ index, layout, list, read }, stretch);
+      at = stretch.next;
     }
     return armed[layout]![index]!;
   };
@@ -2086,25 +2314,90 @@ function maskStream(
       return literal;
     });
 
-  const keyed: number[] = [];
+  /** The values whose key's rule may read them: a question about the key alone, asked once. */
+  const keyed = new Set<number>();
   for (let seg = 0; seg < count; seg += 1) {
     const key = keyOf[seg];
-    if (key !== undefined && mayBeKeyed(key)) keyed.push(seg);
+    if (key !== undefined && mayBeKeyed(key)) keyed.add(seg);
   }
   for (const seg of keyed) keyedTouched.add(seg);
   const limited: number[] = [];
   if (limitOf) for (let seg = 0; seg < count; seg += 1) if (limitOf[seg] !== undefined) limited.push(seg);
+  /** The strings the key's rule takes whole, judged on the values as they stand. */
+  const keyedWholes = (): Set<number> => {
+    const whole = new Set<number>();
+    for (const seg of keyedTouched) {
+      if (!keyed.has(seg)) continue;
+      spend(shownLength[seg]!);
+      if (keyedWhole(keyOf[seg]!, shown(false, seg, 0, given[seg]!.length, 0))) whole.add(seg);
+    }
+    keyedTouched.clear();
+    return whole;
+  };
+  /** Puts one marker over the tail of a value longer than its limit, so it fits; the next pass sees what is left. */
+  const cutTail = (seg: number, value: string, limit: number, pieces: Array<Hidden & { seg: number }>): void => {
+    const kind = lastMarkerKind(value);
+    let from = Math.max(0, limit - `[REDACTED:${kind}]`.length);
+    for (const span of markerSpans(value)) if (span.start < from && span.end > from) from = span.start;
+    // A surrogate pair is one character: the cut never leaves half of one before the marker.
+    const code = value.charCodeAt(from - 1);
+    if (code >= 0xd800 && code <= 0xdbff) from -= 1;
+    const v = view(false, base[seg]!, base[seg]! + given[seg]!.length);
+    rangesOf(v, [{ start: from, end: value.length, kind }], pieces);
+  };
+  /** What the rules on a whole value hide at the end of a pass: the key's rule, else the length limit. */
+  const valueRules = (ends: Iterable<number>, whole: ReadonlySet<number>): Array<Hidden & { seg: number }> => {
+    const pieces: Array<Hidden & { seg: number }> = [];
+    for (const seg of ends) {
+      const length = given[seg]!.length;
+      if (shownLength[seg] === 0) continue;
+      const ranges = hidden[seg];
+      if (ranges?.length === 1 && ranges[0]!.start === 0 && ranges[0]!.end === length) continue;
+      const limit = limitOf?.[seg];
+      const isWhole = whole.has(seg);
+      if (!isWhole && (limit === undefined || shownLength[seg]! <= limit)) continue;
+      spend(shownLength[seg]!);
+      const value = shown(false, seg, 0, length, 0);
+      if (ONE_MARKER.test(value)) continue;
+      if (isWhole) {
+        pieces.push({ seg, start: 0, end: length, kind: "environment_secret" });
+        continue;
+      }
+      cutTail(seg, value, limit!, pieces);
+    }
+    return pieces;
+  };
+  /**
+   * For a document whose work passed W_max: one range over all of it, cut to its strings, so each becomes a single
+   * marker. A string that `stays` is only passed over the first time. False when none was left: nothing remains to be
+   * found.
+   */
+  const settle = (): boolean => {
+    level += 1;
+    maskingWork.settled += 1;
+    const all: Array<Hidden & { seg: number }> = [];
+    let namesLeft = false;
+    for (let seg = 0; seg < count; seg += 1) {
+      const length = given[seg]!.length;
+      const value = shown(false, seg, 0, length, 0);
+      if (length === 0 || ONE_MARKER.test(value)) continue;
+      if (level === 1 && stays[seg] && !TEXT_AFTER_MARKER.test(value)) namesLeft = true;
+      else all.push({ seg, start: 0, end: length, kind: "environment_secret" });
+    }
+    hide(all);
+    work = 0;
+    // The detectors start over: a change one of them had not reached when the work ran out is still read.
+    for (const layout of matched) layout.fill(undefined);
+    return namesLeft;
+  };
+  /** Whether the pass that began at `appliedBefore` was the last; a document past W_max is settled first. */
+  const isDone = (appliedBefore: number): boolean => (over() ? !settle() : applied === appliedBefore);
   for (let pass = 1; ; pass += 1) {
     maskingWork.generations += 1;
     const appliedBefore = applied;
     // The key's rule judges the value as the pass found it, and is applied after the content rules, so a value that
     // is one known secret keeps that secret's kind.
-    const whole: number[] = [];
-    for (const seg of keyedTouched) {
-      if (keyOf[seg] === undefined || !mayBeKeyed(keyOf[seg]!)) continue;
-      if (keyedWhole(keyOf[seg]!, shown(false, seg, 0, given[seg]!.length, 0))) whole.push(seg);
-    }
-    keyedTouched.clear();
+    const whole = keyedWholes();
     // The authorised intervals are in the offsets of the strings as given, so the blocks are read in the first pass only.
     if (pass === 1) applyBlocks();
     const appliedBeforeSweep = applied;
@@ -2118,33 +2411,8 @@ function maskStream(
     for (const seg of touched) ends.add(seg);
     for (const seg of whole) ends.add(seg);
     touched.clear();
-    const pieces: Array<Hidden & { seg: number }> = [];
-    for (const seg of ends) {
-      const length = given[seg]!.length;
-      if (shownLength[seg] === 0) continue;
-      const ranges = hidden[seg];
-      if (ranges?.length === 1 && ranges[0]!.start === 0 && ranges[0]!.end === length) continue;
-      const limit = limitOf?.[seg];
-      const isWhole = whole.includes(seg);
-      if (!isWhole && (limit === undefined || shownLength[seg]! <= limit)) continue;
-      const value = shown(false, seg, 0, length, 0);
-      if (ONE_MARKER.test(value)) continue;
-      if (isWhole) {
-        pieces.push({ seg, start: 0, end: length, kind: "environment_secret" });
-        continue;
-      }
-      // The tail becomes one marker, so the value fits; the next pass sees what is left.
-      const kind = lastMarkerKind(value);
-      let from = Math.max(0, limit! - `[REDACTED:${kind}]`.length);
-      for (const span of markerSpans(value)) if (span.start < from && span.end > from) from = span.start;
-      // A surrogate pair is one character: the cut never leaves half of one before the marker.
-      const code = value.charCodeAt(from - 1);
-      if (code >= 0xd800 && code <= 0xdbff) from -= 1;
-      const v = view(false, base[seg]!, base[seg]! + length);
-      rangesOf(v, [{ start: from, end: value.length, kind }], pieces);
-    }
-    hide(pieces);
-    if (applied === appliedBefore) break;
+    hide(valueRules(ends, whole));
+    if (isDone(appliedBefore)) break;
   }
   if (applied === 0) return undefined;
   const texts = given.slice();
@@ -2174,7 +2442,7 @@ function maskStream(
     }
     made.set(seg, origins);
   }
-  return { texts, redactions, made };
+  return { texts, redactions, made, settles: level + blockSettles };
 }
 
 /**
@@ -2194,6 +2462,7 @@ export function maskedRanges(
     texts: [input],
     keyOf: [undefined],
     named: [false],
+    stays: [false],
     authorized: [spans],
     ...(limit === undefined ? {} : { limitOf: [limit] }),
   });
@@ -2228,6 +2497,7 @@ function maskText(input: string, spans: readonly AuthorizedSpan[] | undefined, l
     texts: [input],
     keyOf: [undefined],
     named: [false],
+    stays: [false],
     authorized: [spans],
     unpaired,
     ...(limit === undefined ? {} : { limitOf: [limit] }),
@@ -2235,7 +2505,12 @@ function maskText(input: string, spans: readonly AuthorizedSpan[] | undefined, l
   const stray = unpaired.filter((tag) => tag.closing).length;
   const tags = { unclosed: unpaired.length - stray, stray };
   return result
-    ? { value: result.texts[0]!, redactions: result.redactions, ...tags }
+    ? {
+        value: result.texts[0]!,
+        redactions: result.redactions,
+        ...tags,
+        ...(result.settles > 0 && { maskedWhole: true as const }),
+      }
     : { value: input, redactions: emptyRedactions(), ...tags };
 }
 
@@ -2251,6 +2526,7 @@ export function ruledItems(items: readonly string[], document: boolean) {
     texts: items,
     keyOf: items.map(() => undefined),
     named: items.map(() => false),
+    stays: items.map(() => false),
     authorized: items.map(() => []),
   });
   return items.map((item, seg) => {
@@ -2307,8 +2583,8 @@ export function storedCallerNames(name: string): string[] {
 
 /** Masks a text one write sent whole and new. */
 export function redactText(input: string, limit?: number): RedactedText {
-  const { value, redactions } = maskText(input, [{ group: 0, start: 0, end: input.length }], limit);
-  return { value, redactions };
+  const { value, redactions, maskedWhole } = maskText(input, [{ group: 0, start: 0, end: input.length }], limit);
+  return { value, redactions, ...(maskedWhole && { maskedWhole }) };
 }
 
 /** As `redactText`, also counting the private tags the write wrote that pair with no other. */
@@ -2376,6 +2652,8 @@ export interface StoredShape {
   readonly props?: ReadonlyMap<string, StoredShape>;
   readonly item?: StoredShape;
   readonly names?: (value: string) => boolean;
+  /** The names are of a closed form (an enum value, a time), not words a writer chose. */
+  readonly closed?: boolean;
 }
 
 /** Own data property: a JSON key such as "__proto__" must not change the prototype. */
@@ -2406,6 +2684,7 @@ function maskValue<T>(input: T, shape: StoredShape | undefined, kind: "new" | "s
       texts: [input],
       keyOf: [undefined],
       named: [false],
+      stays: [false],
       ...(kind === "stored" ? { authorized: [undefined] } : {}),
     });
     return result
@@ -2494,6 +2773,7 @@ function walkValue<T>(
   const keyOf: Array<string | undefined> = [];
   const isKey: boolean[] = [];
   const named: boolean[] = [];
+  const stays: boolean[] = [];
   /** Where each string was copied to, so a masked one can be put in its place. */
   const slotOf: object[] = [];
   const slotKey: Array<string | number> = [];
@@ -2523,7 +2803,9 @@ function walkValue<T>(
     texts.push(value);
     keyOf.push(under);
     isKey.push(asKey);
-    named.push(asKey || at?.names?.(value) === true);
+    const isName = asKey || at?.names?.(value) === true;
+    named.push(isName);
+    stays.push(staysWhenSettled(value, isName, at?.closed));
     slotOf.push(target);
     slotKey.push(key);
   };
@@ -2644,7 +2926,7 @@ function walkValue<T>(
   glue.push(buffer);
   const value = root.target as T;
   const unpaired: UnpairedTag[] = [];
-  const result = lay ? maskStream({ glue, texts, keyOf, named, authorized, unpaired }) : undefined;
+  const result = lay ? maskStream({ glue, texts, keyOf, named, stays, authorized, unpaired }) : undefined;
   {
     const bySeg = new Map<number, UnpairedTags>();
     for (const tag of unpaired) {
@@ -2787,6 +3069,7 @@ export function redactJsonText(
   const listed = copies || blocks;
   const keyOf: Array<string | undefined> = [];
   const named: boolean[] = [];
+  const stays: boolean[] = [];
   const bounds: number[] = [];
   const ARRAY = 1;
   const EXPECTS_KEY = 2;
@@ -2822,10 +3105,13 @@ export function redactJsonText(
         frames[top] = EXPECTS_VALUE;
         keyOf.push(undefined);
         named.push(true);
+        stays.push(staysWhenSettled(value, true, false));
       } else {
         keyOf.push(frames[top] === EXPECTS_VALUE ? keys[top] : undefined);
-        const isName = child(top)?.names?.(value) === true;
+        const at = child(top);
+        const isName = at?.names?.(value) === true;
         named.push(isName);
+        stays.push(staysWhenSettled(value, isName, at?.closed));
         if (listed && !isName) (listOf[top] ?? lists[lists.push([]) - 1]!).push(texts.length - 1);
       }
       index = end;
@@ -2851,6 +3137,7 @@ export function redactJsonText(
     texts,
     keyOf,
     named,
+    stays,
     ...(copied
       ? { authorized: copied }
       : blocks

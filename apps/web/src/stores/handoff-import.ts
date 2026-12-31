@@ -102,6 +102,8 @@ export const useHandoffImportStore = defineStore("handoff-import", () => {
     if (item.reason === "planning_only") return t("projects.planningOnlySkipped");
     if (item.reason === "not_regular_file") return t("projects.notRegularFileSkipped");
     if (item.reason === "invalid_date") return t("projects.invalidDateSkipped");
+    // Excluded, not an error: the file was read, and masking left nothing of it.
+    if (item.reason === "unreadable" && item.decision === "excluded") return t("projects.maskedWholeSkipped");
     if (item.decision === "error") return t("projects.readFailed");
     return t("projects.completionStatusMissing");
   }

@@ -131,6 +131,26 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
     expect(feedback.sizes).toEqual([50, 50, 50, 50, 50, 50]);
   });
 
+  it.each([1, 50, 500])(
+    "tells how many reports there are, withdrawn ones too, with the first page only (%i)",
+    (count) => {
+      const { f, root } = seeded(0, count, { reversedEvery: 3 });
+      const { value: opening, totals } = withReadProbe(f.db, () => first(f, root, 100));
+      const listed = Math.min(count, 100);
+      expect([opening.feedback.total, opening.feedback.items.length]).toEqual([count, listed]);
+      const counting = [...totals.bySql].filter(([sql]) =>
+        /^SELECT COUNT\(\*\) AS total FROM knowledge_feedback/.test(sql),
+      );
+      // A page that holds every report is its own count.
+      expect(counting.map(([, read]) => read.unboundedSteps)).toEqual(count > listed ? [[]] : []);
+      const cursor = nextOf(opening.feedback.completeness);
+      if (!cursor) return;
+      const next = f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 100, cursor });
+      expect(next).toMatchObject({ outcome: "knowledge_history_page", list: "feedback" });
+      expect(next).not.toHaveProperty("total");
+    },
+  );
+
   it.each([0, 1, 2, 5])(
     "reads limit + 1 feedback rows per page whatever the withdrawn count (reversedEvery %i)",
     (reversedEvery) => {
@@ -217,9 +237,9 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
       f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 50, cursor: historyCursor });
       f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 50, cursor: feedbackCursor });
     });
-    // The first read pages both lists and counts the changes, and each cursor reads its own. The trust counts read the feedback from an ID
+    // The first read pages both lists and counts both, and each cursor reads its own. The trust counts read the feedback from an ID
     // list (`json_each ... CROSS JOIN`), not as a page; read-budgets.test.ts checks them.
-    expect(calls).toHaveLength(5);
+    expect(calls).toHaveLength(6);
     for (const call of calls) {
       const index = /^idx_knowledge_(audit_knowledge_occurred|feedback_knowledge_occurred_walk)$/;
       expectBoundedPlan(f.db, call, { index, columns: ["knowledge_id"] });

@@ -79,3 +79,9 @@ c28a063f8	finalize|^daily	寫入時另讀這個 Session 的決定留下了什麼
 50b7825df	^searchKnowledge	Knowledge 的字改由一次 JS 函式比對整筆（#659），工作移進步數算不到的地方
 50b7825df	^listSessionDecisions	每個值改用共用的大小寫折疊函式比對（#659）
 50b7825df	.	Session 的搜尋文字改用共用的大小寫折疊函式建立（#659）
+98d13550a	Session edits|metadata backfill	Agent 的寫入另記「哪些字是 Agent 寫的」，換掉人寫的字時才說得出來（#747）；標記自成一次寫入，每次約 911 步
+98d13550a	Knowledge kept	更新 Knowledge 時從修改紀錄判斷換掉的字是誰寫的（#747）
+98d13550a	report written	存報告時查前一版有沒有使用者寫的字（#747）
+98d13550a	recall evaluator	資料庫結構檢查多列兩個索引名稱（#747）
+98d13550a	.	查詢沒變；樣本裡少了幾筆歷史事件或多了標記欄的內容（#747，推論）
+909c2df31	Knowledge kept	換掉的字是誰寫的，改成照紀錄順序一次讀出，少一次定位（#747）

@@ -2299,7 +2299,7 @@ describe("Work Intelligence MCP server", () => {
     expect(first.outcome).toBe("knowledge_history");
     expect(first.history.items.map((entry) => entry.action)).toEqual(["updated", "updated"]);
     expect(first.history.completeness).toMatchObject({ state: "partial", nextCursor: expect.any(String) });
-    expect(first.feedback).toEqual({ items: [] });
+    expect(first.feedback).toEqual({ items: [], total: 0 });
     const next = await callJson<{ outcome: string; list: string } & Page>(client, "work_get_knowledge_history", {
       projectRoot: root,
       knowledgeId,

@@ -145,6 +145,7 @@ onBeforeUnmount(() => reportsStore.setReportRisksActive(false));
       <UiDisclosure
         v-if="report.notes.items.length > 0"
         plain
+        class="report-chapter__notes"
         :title="t('reports.eventNotes')"
         :count="notes.count"
         data-testid="report-event-notes"
@@ -206,6 +207,12 @@ onBeforeUnmount(() => reportsStore.setReportRisksActive(false));
   margin-inline: calc(-1 * var(--space-2));
   padding-inline: var(--space-2);
   border-radius: var(--radius);
+}
+
+/* Rows inside a frame start where the sentence below them does. */
+.report-chapter__notes :deep(.ui-box-row) {
+  margin-inline: 0;
+  padding-inline: var(--space-3);
 }
 
 .report-chapter__lead {

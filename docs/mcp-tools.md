@@ -150,6 +150,7 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 - `notes.items` 每項有 `code` 與 `say`，`say` 是可以直接照做的一句話。`text_replaced`：換掉的字可能是使用者寫的；`held_by_user`：從 `nextSteps` 拿掉的項目仍待處理，因為是使用者加的或重新開啟的。使用者加的，確定不再需要時用 `work_resolve_outstanding_items` 的 `supersededOutstandingItemIds` 結案；本 Session 結掉後使用者又重新開啟的，留給使用者決定。`held_for_review`：項目正在整理待審，所以仍待處理。
 - `voided`：這筆 Session 已作廢，寫入有保存，但不會出現在任何清單。標題、摘要、工作摘要、metadata、關聯與重送的 finalize 都照常寫入並附這一句；證據、圖表、Knowledge 與未結項結案仍要先還原。
 - `convention_withdrawn`：這次寫入讓使用者設的專案慣例被取消（回報 `contradictedKnowledgeIds`、把完成時間改到較晚，或還原一筆含反駁的 Session）；`convention_stays_withdrawn`：這次收回了反駁（改報 `appliedKnowledgeIds`，或作廢那筆 Session），但慣例不會自己回來。兩者都帶 `knowledgeIds`（最多 3 筆，其餘在 `more`），只有使用者能在網頁重新設定。重送同一個 finalize 時，使用者已重新設定的不再說。
+- `handoff_masked_whole`：交接內容太長又反覆出現疑似憑證，整份換成標記，沒有留下內容；下一筆工作需要知道的寫進工作摘要（只有 finalize 會有）。
 - 放不下時先留 `notes`，依上面的順序；`notes.omitted`、`replaced.omitted` 是沒列出的數量。
 - 清單逐項判斷，標題、摘要與驗證各算一項。這台電腦記下哪些項目是 Agent 放進去、之後沒有別人再寫的；Agent 拿掉或改掉的項目裡，只要有一項不在其中，就把整個欄位原本的內容留一份並列出。被人改過、匯入帶來，或這個版本之前寫的，都當成可能是使用者的；Agent 把使用者的項目原樣送回，那一項仍是使用者的。只在原本的文字後面附加，或寫入的內容與原本相同，不會列出。同一個呼叫重送時，`replaced` 與第一次相同；中間有別的寫入時，被換掉的內容仍在歷史，但回條不再列出。
 
@@ -157,8 +158,8 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 
 Session 以外的寫入，用同樣的兩個欄位：
 
-- `work_update_knowledge`：`replaced.items` 是 `kind`、`title`、`body`、`tags`、`references`、`appliesTo` 中被換掉、而且歷史無法證明是 Agent 寫的欄位。原本的內容在 `work_get_knowledge_history`。判斷方式是從歷史找出被換掉的內容最後一次是誰放進去的，清單逐項看；是 Agent 才算它自己的，歷史裡找不到就列出。
-- `work_save_report_summary` 與沒帶 `reviewToken` 的 `work_save_knowledge_page`：`notes` 的 `earlier_version_text` 表示前一個版本有使用者寫的文字，新的版本沒有。那些文字留在前一個版本，使用者在網頁看得到。
+- `work_update_knowledge`：`replaced.items` 是 `kind`、`title`、`body`、`tags`、`references`、`appliesTo` 中被換掉、而且歷史無法證明是 Agent 寫的欄位。原本的內容在 `work_get_knowledge_history`。判斷方式是看歷史裡每一次放進這段內容的是誰，清單逐項看，不看先後（匯入會把兩台電腦的歷史併在一起）：每一次都是 Agent 才算它自己的。使用者曾經寫過同樣的字、歷史缺了建立那一筆、有一筆讀不出，或歷史裡找不到這段內容，都會列出。
+- `work_save_report_summary` 與沒帶 `reviewToken` 的 `work_save_knowledge_page`：`notes` 的 `earlier_version_text` 表示前一個版本可能有使用者寫的文字，新的版本沒有（那個版本讀不出來時也會說）。那些文字留在前一個版本，使用者在網頁看得到。
 
 `counts` 只列大於 0 的計數：`redacted`（遮蔽的值）、`notNeeded`（本 Session 自己關成 `not_needed` 的項目）、`held`（從 `nextSteps` 拿掉但仍待處理的項目：使用者加的、重新開啟的，或正在整理待審，`notes` 說是哪一種）、`changeStatusMissing`、`serverObservedChanges`（伺服器從 Git 補上的狀態數）、`baselineExcluded`／`baselineReattributed`（排除與因重新修改而保留的基準路徑數；重複 finalize 不附）、`privateTagsUnclosed`、`privateTagsStray`。寫入把 `<private>` 標籤當成文字保存時，`privateTagsUnclosed` 是以文字保存的開頭標籤數，`privateTagsStray` 是以文字保存的結尾標籤數：新建記錄與附加時，表示標籤在這次送出的文字裡沒有配對；整欄更新時，數量等於送出文字中落在選取範圍外的標籤數，出現就表示有區塊沒被選取，內容已照原文保存。這時回條的 `session.writeRevision` 是下一次選取要對照的版本：用它帶 `privateSelection` 再送一次該欄位。只回報次數，不回傳位置與內容，資料照常保存。重播（`duplicate`）回覆第一次寫入時的同一份計數。開工記錄（`verification.status` 為 `in_progress`）的回條也帶 `session.writeRevision`，用同一個 `idempotencyKey` 原位完成時，`privateSelection.baseVersion` 就是它。選取被拒的 finalize 回條是 `{ outcome: "private_selection_rejected", sessionId, reason, currentVersion }`，整筆不保存。
 
@@ -895,7 +896,7 @@ Knowledge 會出現在「知識」頁的「條目」分頁，也會由 `work_get
 
 ## `work_get_knowledge_history`
 
-查詢單筆 Knowledge 的不可變 audit history。只需要 `knowledgeId`（Knowledge id 跨專案唯一）；`projectRoot`（或 `projectId`）可省略，給了不是這筆所屬的專案回 `not_found`。所屬專案的政策閘門在讀取任何 Knowledge 欄位前執行；結果會依最新到最舊回傳建立、更新、封存或恢復事件，包含 `before`、`after` 與 `changedFields`（`after.writer` 是寫入者：`user`、`agent` 或 `system`；只改狀態的事件與舊版本留下的沒有），另有 `feedback`（最新到最舊的確認與推翻，附 Session id 與標題；被撤回的確認也列出並帶 `reversedAt`，不計入 `evidence` 的確認數）。兩者都是分頁物件 `{ items, completeness }`，`limit` 為每頁筆數（1–200，預設 100）；還有下一頁時該清單帶 `completeness`（`partial` 與 `nextCursor`），讀完則省略。把 `nextCursor` 當 `cursor` 再呼叫一次，回傳 `outcome: "knowledge_history_page"`、`list`（`history` 或 `feedback`）與那份清單的下一頁。同一毫秒內的 audit 依寫入順序排列。既有 audit 功能加入前建立的 Knowledge 不會被猜測補造歷史，會從下一次變更開始留下快照；unregistered、paused、ignored 專案會安靜回傳 `outcome: "skipped"`。
+查詢單筆 Knowledge 的不可變 audit history。只需要 `knowledgeId`（Knowledge id 跨專案唯一）；`projectRoot`（或 `projectId`）可省略，給了不是這筆所屬的專案回 `not_found`。所屬專案的政策閘門在讀取任何 Knowledge 欄位前執行；結果會依最新到最舊回傳建立、更新、封存或恢復事件，包含 `before`、`after` 與 `changedFields`（`after.writer` 是寫入者：`user`、`agent` 或 `system`；只改狀態的事件與舊版本留下的沒有），另有 `feedback`（最新到最舊的確認與推翻，附 Session id 與標題；被撤回的確認也列出並帶 `reversedAt`，不計入 `evidence` 的確認數）。兩者都是分頁物件 `{ items, completeness }`，第一次讀取另帶 `total`（全部頁面合計的筆數，`feedback` 的含已撤回的），`limit` 為每頁筆數（1–200，預設 100）；還有下一頁時該清單帶 `completeness`（`partial` 與 `nextCursor`），讀完則省略。把 `nextCursor` 當 `cursor` 再呼叫一次，回傳 `outcome: "knowledge_history_page"`、`list`（`history` 或 `feedback`）與那份清單的下一頁。同一毫秒內的 audit 依寫入順序排列。既有 audit 功能加入前建立的 Knowledge 不會被猜測補造歷史，會從下一次變更開始留下快照；unregistered、paused、ignored 專案會安靜回傳 `outcome: "skipped"`。
 
 `view` 決定回傳多少（預設 `full`，即上一段的完整歷史；REST 只有完整歷史）：
 

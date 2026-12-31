@@ -77,7 +77,7 @@ describe("static bounds", () => {
     expect(KNOWLEDGE_PAGE_RECEIPT_BOUNDS).toEqual({
       work_request_knowledge_page_update: { knowledge_page_update_requested: 923, invalid_page: 202, skipped: 253 },
       work_save_knowledge_page: {
-        knowledge_page_saved: 11_126,
+        knowledge_page_saved: 11_121,
         not_found: 209,
         invalid_sources: 9_937,
         invalid_review_token: 202,
