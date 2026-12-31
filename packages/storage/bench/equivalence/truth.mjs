@@ -4,6 +4,7 @@
  */
 import { taskContextTruth } from "./context-truth.mjs";
 import {
+  CANDIDATE_WAITS_SQL,
   agentReviewTruth,
   attentionTruth,
   compactKnowledgeTruth,
@@ -140,7 +141,8 @@ function candidateTruth(status, time) {
     const ids = db
       .prepare(
         `SELECT c.id FROM knowledge_candidates c JOIN projects p ON p.id = c.project_id
-         WHERE p.status = 'tracked' AND c.status = ? ORDER BY ${time} DESC, c.id DESC`,
+         WHERE p.status = 'tracked' AND c.status = ? AND (c.status <> 'proposed' OR ${CANDIDATE_WAITS_SQL})
+         ORDER BY ${time} DESC, c.id DESC`,
       )
       .all(status)
       .map((row) => row.id);

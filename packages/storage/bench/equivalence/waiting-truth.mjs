@@ -362,12 +362,16 @@ export function unfocusedContextTruth(db, { projectId }) {
   };
 }
 
+/** The proposed candidate `c` waits for a verdict only while the Session it came from is not voided; one deleted counts. */
+export const CANDIDATE_WAITS_SQL =
+  "NOT EXISTS (SELECT 1 FROM sessions source WHERE source.id = c.session_id AND source.voided_at IS NOT NULL)";
+
 /** What an Agent can be asked to review: undecided Agent decisions, proposed candidates, doubted or possibly stale Knowledge. */
 export function agentReviewTruth(db) {
   const candidates = db
     .prepare(
       `SELECT c.project_id FROM knowledge_candidates c JOIN projects p ON p.id = c.project_id
-       WHERE p.status = 'tracked' AND c.status = 'proposed'`,
+       WHERE p.status = 'tracked' AND c.status = 'proposed' AND ${CANDIDATE_WAITS_SQL}`,
     )
     .all();
   const decisions = pendingDecisions(db);
