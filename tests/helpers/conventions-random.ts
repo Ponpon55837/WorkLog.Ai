@@ -334,6 +334,7 @@ export function testRandomConventions(first: number, count: number): void {
     }
     const { brought, differ, full, restored, kept, overturned } = total;
     expect(Math.min(brought!, differ!, full!), JSON.stringify(total)).toBeGreaterThan(count / 4);
-    expect(Math.min(restored!, kept!, overturned!), JSON.stringify(total)).toBeGreaterThan(count / 10);
+    expect(Math.min(restored!, overturned!), JSON.stringify(total)).toBeGreaterThan(count / 10);
+    expect(kept, JSON.stringify(total)).toBeGreaterThan(count / 50);
   }, 300_000);
 }

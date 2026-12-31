@@ -174,6 +174,10 @@ export class ComputerTruth {
 /** The file's copy of a rule over the one here: the marks and what was said of them belong to each computer. */
 function mergedRule(mine: RuleTruth | undefined, sent: RuleTruth, takesNewer: boolean): RuleTruth {
   if (!mine) return { ...sent };
+  if (sent.text === mine.text && sent.own === mine.own && sent.replaces === mine.replaces) {
+    // The same rule on both: nothing is written over, and what was done to either is behind both.
+    return { ...mine, changes: Math.max(mine.changes, sent.changes) };
+  }
   if (!takesNewer || sent.changes <= mine.changes) return { ...mine };
   const { text, own, replaces, changes, took, lost } = sent;
   const merged = { ...mine, text, own, replaces, changes, took, lost };
