@@ -8,6 +8,7 @@ import {
   type Answered,
   type EntryComputer,
 } from "../helpers/entry-computer.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { countByTime } from "../helpers/row-versions.js";
 
 const STARTED = { verification: { status: "in_progress" } };
@@ -239,5 +240,48 @@ describe("text a person wrote on a computer that imports a newer file", () => {
       summary: "Agent summary",
     });
     expect(fieldsOf(receipt)).toEqual([{ field: "summary", author: "unknown" }]);
+  });
+});
+
+describe("the kept text, for who reads the Session", () => {
+  /** What each read an Agent has gives of the Session, as text. */
+  async function readsOf(c: EntryComputer, sessionId: string): Promise<Record<string, string>> {
+    buildProjections(c.store);
+    const read = async (operation: string, input: object) => JSON.stringify(await c.agent(operation, input));
+    const { request } = await c.agent("work_request_report_synthesis", {
+      period: "month",
+      projectId: await c.projectId(),
+      idempotencyKey: "report",
+    });
+    return {
+      whole: await read("work_get_session", { sessionId }),
+      handoff: await read("work_get_session", { sessionId, view: "handoff" }),
+      completion: await read("work_get_session", { sessionId, view: "completion" }),
+      search: await read("work_search", { q: "quokka" }),
+      list: await read("work_list_sessions", { q: "quokka" }),
+      context: await read("work_get_context", { projectRoot: c.root }),
+      report: await read("work_get_report_context", { requestId: request.id }),
+    };
+  }
+
+  it("is in the whole Session alone: no search, view, context or report brings it back, here or once imported", async () => {
+    const [one, two] = [await entryComputer(), await entryComputer({ tracked: false })];
+    const id = (await finalize(one, "work", agentText("Done"))).session.id as string;
+    await edit(one, id, { summary: "Zebra quokka", workSummary: { outcomes: ["Zebra quokka"] } });
+    await one.agent("work_update_session_summary", { sessionId: id, idempotencyKey: "s", summary: "Zebra words" });
+    await one.agent("work_update_session_work_summary", {
+      sessionId: id,
+      idempotencyKey: "w",
+      mode: "patch",
+      workSummary: { outcomes: ["Zebra words"] },
+    });
+    await carry(one, two);
+    for (const c of [one, two]) {
+      const reads = await readsOf(c, id);
+      expect(Object.keys(reads).filter((name) => reads[name]!.includes("Zebra quokka"))).toEqual(["whole"]);
+      expect(reads.report).toContain("Zebra words");
+      expect(JSON.parse(reads.list!).items).toEqual([]);
+      expect(JSON.parse(reads.search!).hits).toEqual([]);
+    }
   });
 });
