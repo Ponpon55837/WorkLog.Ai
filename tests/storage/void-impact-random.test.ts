@@ -17,6 +17,7 @@ const HOUR = 3_600_000;
 interface Computer {
   store: WorkIntelligenceStore;
   projectId: string;
+  projectRoot: string;
 }
 
 let directory = "";
@@ -51,10 +52,10 @@ function itemsOf({ store, projectId }: Computer): ShownOutstandingItem[] {
   return listed.items;
 }
 
-function candidatesOf({ store, projectId }: Computer): KnowledgeCandidate[] {
-  const listed = store.listKnowledgeCandidates({ projectId, limit: 100 });
+function candidatesOf({ store, projectRoot }: Computer): KnowledgeCandidate[] {
+  const listed = store.listKnowledgeCandidates({ projectRoot, limit: 100 });
   if (listed.outcome !== "knowledge_candidates") throw new Error(listed.outcome);
-  expect(listed.items).toHaveLength(listed.total);
+  expect(listed.items.length).toBe(listed.total);
   return listed.items;
 }
 
@@ -70,7 +71,10 @@ function knowledgeOf({ store, projectId }: Computer) {
   );
 }
 
-function sessionsOf({ store, projectId }: Computer): Array<{ id: string; voided: boolean }> {
+function sessionsOf({
+  store,
+  projectId,
+}: Pick<Computer, "store" | "projectId">): Array<{ id: string; voided: boolean }> {
   const rows = store.databaseHandle
     .prepare("SELECT id, voided_at IS NOT NULL AS voided FROM sessions WHERE project_id = ? ORDER BY completed_at, id")
     .all(projectId) as Array<{ id: string; voided: number }>;
@@ -191,7 +195,7 @@ function history(seed: number): void {
   const [here, there] = stores as [WorkIntelligenceStore, WorkIntelligenceStore];
   const projectId = here.addProject(`Fictional ${seed}`, root).id;
   here.updateProject(projectId, { status: "tracked" });
-  const computers = [here, there].map((store): Computer => ({ store, projectId }));
+  const computers = [here, there].map((store): Computer => ({ store, projectId, projectRoot: root }));
 
   const finalize = ({ store }: Computer) => {
     const write = (writes += 1);
