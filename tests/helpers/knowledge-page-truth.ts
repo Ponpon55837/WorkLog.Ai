@@ -160,6 +160,7 @@ function pageTruth(
     else if (page.version === 0) continue;
     else if (session.received > reviewed) {
       if (
+        (session.at === position && !cited.includes(session.id)) ||
         matters(
           now,
           session,

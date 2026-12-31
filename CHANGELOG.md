@@ -240,6 +240,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A Knowledge page lists every new Session that finished at the very instant the page is reviewed through (#659). Handoffs that give only a date all count as noon of that day, so after a page was updated, some of that day's files imported later were left out as unrelated, a different number each time. After the update the state of the pages is worked out again once.
+  完成時間和知識頁檢查到的時間完全相同的新工作，現在全部列為新工作（#659）。只寫日期的交接檔一律算當天中午；頁面更新後再匯入同一天的檔案時，以前會有幾筆被當成無關而沒列出，每次筆數還不同。更新後會重新整理一次知識頁的狀態。
 - On Today, the place in the reader counts reminders the list has not loaded yet and every one of a merged row, from the same total as the foot of the list; it used to count only the loaded rows (56 of 70 and 6 finished). "Next" loads the rest before it goes on to the work finished today.
   「今天」閱讀區的「第幾筆，共幾筆」改用清單底部的同一個總數，還沒載入的提醒與合併列裡的每一筆都算進去；以前只算已載入的。「下一筆」會先載入其餘的提醒，再接到今天完成的工作。
 - The dates under the usage chart no longer overlap on a phone.
