@@ -158,6 +158,25 @@ describe("a file with the same page, reviewed further on another machine (#659)"
 
     expect(here.row()).toMatchObject({ i: next });
     expect([here.state(), apart(here)]).toEqual(["fresh/0", 2]);
+
+    // Nor does a read of other late work name the Session of the new position.
+    const late = here.finalize(["src/a.ts"], at(9));
+    expect([here.state(), listed(here)]).toEqual(["has_new_data/1", [late]]);
+  });
+
+  it("is not held by the Session of the position itself, changed here since it was reviewed", () => {
+    const { open } = reviewedThrough(LEAST);
+    const [here, there] = [open(), open()];
+    const position = there.finalize(["src/z.ts"], POSITION);
+    there.mark();
+    here.load(there.dump());
+    const next = there.finalize(["src/y.ts"], at(12));
+    there.mark();
+    here.setFiles(position, ["src/x.ts"]);
+
+    here.load(there.dump());
+
+    expect(here.row()).toMatchObject({ i: next });
   });
 
   it("is not held by a cited Session of that instant, which the page's sources account for", () => {
