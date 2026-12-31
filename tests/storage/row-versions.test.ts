@@ -376,6 +376,7 @@ describe("migration 96", () => {
     store.close();
     const db = new DatabaseSync(path);
     undo.push(() => db.close());
+    undoSchemaMigration(db, 98);
     undoSchemaMigration(db, 97);
     undoSchemaMigration(db, 96);
     return db;

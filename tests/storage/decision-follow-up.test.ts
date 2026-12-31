@@ -505,6 +505,7 @@ describe("an upgrade to the column", () => {
     const { db, save, stateOf } = world();
     save([user(TOTALS, FINISHED)], []);
     save([user("Say how many are hidden.", { places: [open(0)] })], [AGENT]);
+    undoSchemaMigration(db, 98);
     undoSchemaMigration(db, 97);
     applySchemaMigrations(db, { timeHashes: null });
     expect([stateOf(), stateOf("Say how many are hidden.")]).toEqual(["unknown", "unknown"]);

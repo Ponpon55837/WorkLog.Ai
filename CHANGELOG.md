@@ -242,6 +242,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A record whose stored version cannot be read (`vv`, #659) can be changed again: every change of it was refused before with `malformed JSON`, or left the version unreadable. The database takes a new author code and counts the record from one under it, also when a change of the drawings or decisions, a masking or an import goes on from such a version, so an older file asks before it replaces what was written since. An export gives such a record a version of its own that no other computer knows and leaves the database as it is; before, the other computer refused the whole file. Migration 98 only builds the triggers again; no record is changed by the upgrade.
+  版本（`vv`，#659）讀不到的記錄可以再改了：以前每次修改都會被 `malformed JSON` 擋下，或改完版本仍讀不到。資料庫會換一個新的作者碼，從那一碼的一次重新數起；只改圖表或決策、遮蔽、匯入接在這種版本之後時也一樣，所以舊檔案要蓋掉之後寫的內容前會先詢問。匯出時這種記錄帶一個別台都不認得的版本，資料庫不變；以前另一台會拒絕整份檔案。schema 98 只重建觸發器，升級不改任何記錄。
 - On Today, the place in the reader counts reminders the list has not loaded yet and every one of a merged row, from the same total as the foot of the list; it used to count only the loaded rows and the work finished today. "Next" loads the rest before it goes on to that work, which shows no place: only its newest six are listed.
   「今天」閱讀區的「第幾筆，共幾筆」改用清單底部的同一個總數，還沒載入的提醒與合併列裡的每一筆都算進去；以前只算已載入的，還加上今天完成的工作。「下一筆」會先載入其餘的提醒，再接到今天完成的工作；那裡只列最近 6 筆，所以不寫第幾筆。
 - The dates under the usage chart no longer overlap on a phone.
