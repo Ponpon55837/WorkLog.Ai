@@ -153,6 +153,7 @@ const SAVE_SHAPES = {
     page: PAGE,
     sectionChanges: SECTION_CHANGES,
     next: READ_AGAIN,
+    notes: notesLeaf(["earlier_version_text"]),
     warnings: WARNINGS,
     unreadHistory: COUNT,
     droppedSources: SENT_SOURCES,
@@ -340,6 +341,7 @@ function savedReceipt(input: SaveRequest, result: SavedResult, around: ReceiptSu
     receipt.put("sectionChanges", sectionChangesOf(input, result.sectionChanges));
     receipt.put("next", "work_get_knowledge_page_context");
   }
+  putNotes(receipt, result);
   const said = new Set(result.warningCodes);
   // A whole save without a token is a fact of the request, so the request sent again says it too.
   if (input.sections && input.reviewToken === undefined) said.add("missing_review_token");

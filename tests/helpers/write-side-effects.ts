@@ -9,7 +9,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import type { Answered as Receipt } from "./entry-computer.js";
-import { DERIVED, diagramInput, type WriteEntry, type WriteWorld, PROJECT_TEXT } from "./write-world.js";
+import { DERIVED, diagramInput, reportOf, type WriteEntry, type WriteWorld, PROJECT_TEXT } from "./write-world.js";
 import { KNOWLEDGE_WRITES, REQUEST_WRITES, SESSION_WRITES } from "./mcp-write-entries.js";
 
 export type Changes = Readonly<Record<string, string>>;
@@ -517,6 +517,46 @@ export const DEPENDS: Readonly<Record<string, Dependent>> = {
       ),
     done: (w) => one(w, "SELECT 1 FROM knowledge_pages WHERE title = ?", PERSON) !== undefined,
     told: (receipt) => noted("page_text_stays")(receipt) && receipt.notChanged.join() === "title",
+  },
+  "work_update_knowledge over a person's text": {
+    entry: KNOWLEDGE_WRITES.work_update_knowledge!,
+    present: ({ user, root, ids }) =>
+      void user.updateKnowledge({ projectRoot: root, knowledgeId: ids.rule!, title: PERSON }, "user"),
+    done: (w) =>
+      one(w, "SELECT 1 FROM knowledge_audit WHERE json_extract(before_json, '$.title') = ?", PERSON) !== undefined,
+    told: (receipt) =>
+      noted("text_replaced")(receipt) && JSON.stringify(receipt.replaced) === '{"items":[{"field":"title"}]}',
+  },
+  "work_save_knowledge_page over a section the person wrote": {
+    entry: KNOWLEDGE_WRITES.work_save_knowledge_page!,
+    present: ({ user, ids }) => {
+      const sections = [{ heading: "All", content: PERSON, sourceSessionIds: [ids.first!] }];
+      const saved = user.updateKnowledgePage({ pageId: ids.page!, sections, baseVersion: 1 });
+      if (saved.outcome !== "knowledge_page_updated") throw new Error(saved.outcome);
+    },
+    done: (w) =>
+      one(w, "SELECT 1 FROM knowledge_page_versions WHERE sections_json LIKE ?", `%${PERSON}%`) !== undefined,
+    told: noted("earlier_version_text"),
+    changes: { knowledge_pages: "last_author" },
+  },
+  "work_save_report_summary over a version the person wrote in": {
+    entry: {
+      given: ({ user, projectId }) => {
+        const asked = user.createReportSynthesisRequest({ period: "day", projectId });
+        if (asked.outcome !== "report_synthesis_request") throw new Error(asked.outcome);
+        return { request: asked.request.id };
+      },
+      input: ({ ids, found }) => reportOf(found.request!, ids.first!),
+    },
+    present: ({ user, ids }) => {
+      const overrides = [{ section: "highlights" as const, ordinal: 0, title: PERSON, detail: PERSON }];
+      const state = { pinned: [], hidden: [], overrides };
+      const saved = user.updateReportPresentation({ summaryId: ids.summary!, expectedRevision: 0, state });
+      if (saved.outcome !== "report_presentation") throw new Error(JSON.stringify(saved));
+    },
+    done: (w) => one(w, "SELECT 1 FROM report_presentations WHERE state_json LIKE ?", `%${PERSON}%`) !== undefined,
+    told: noted("earlier_version_text"),
+    changes: { report_summary_replacements: "+" },
   },
   "work_void_session of one that closed an item of another": {
     entry: { given: released, input: SESSION_WRITES.work_void_session!.input },

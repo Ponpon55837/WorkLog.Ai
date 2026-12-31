@@ -87,7 +87,7 @@ describe("static bounds", () => {
         rejected: 684,
         skipped: 253,
       },
-      work_update_knowledge: { knowledge_updated: 991, rejected: 797, not_found: 233, skipped: 253 },
+      work_update_knowledge: { knowledge_updated: 1369, rejected: 797, not_found: 233, skipped: 253 },
     });
     for (const outcomes of Object.values(ITEM_RECEIPT_BOUNDS)) {
       expect(Math.max(...Object.values(outcomes))).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);

@@ -36,6 +36,7 @@ import {
   type Shape,
   everyCode,
 } from "./receipt-shape.js";
+import { KNOWLEDGE_WRITE_NOTES, putReplaced } from "./write-notes.js";
 
 // The receipts of the operations that write one item of a Session or a project: evidence, a diagram, a Knowledge item.
 // Each says which item, its state and its times. Evidence and diagrams are read with work_get_session, Knowledge with
@@ -223,7 +224,7 @@ const RECORD_KNOWLEDGE_SHAPES = {
 } as const satisfies Record<RecordKnowledgeResult["outcome"], Shape>;
 
 const UPDATE_KNOWLEDGE_SHAPES = {
-  knowledge_updated: { outcome: oneOf("knowledge_updated"), ...WRITTEN_KNOWLEDGE },
+  knowledge_updated: { outcome: oneOf("knowledge_updated"), ...KNOWLEDGE_WRITE_NOTES, ...WRITTEN_KNOWLEDGE },
   rejected: {
     outcome: oneOf("rejected"),
     reason: oneOf(
@@ -312,6 +313,7 @@ export function toKnowledgeUpdateReceipt(
   }
   const receipt = new Receipt(UPDATE_KNOWLEDGE_SHAPES.knowledge_updated);
   receipt.put("outcome", result.outcome);
+  putReplaced(receipt, result);
   putWrittenKnowledge(receipt, result, false, around);
   return receipt.value;
 }

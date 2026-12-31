@@ -155,6 +155,11 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 
 更新摘要、工作摘要、標題與 metadata 的回條也有這兩個欄位；`work_apply_metadata_backfill` 的 `replaced` 是 `{ "verification": [位置] }`。
 
+Session 以外的寫入，用同樣的兩個欄位：
+
+- `work_update_knowledge`：`replaced.items` 是 `kind`、`title`、`body`、`tags`、`references`、`appliesTo` 中被換掉、而且歷史無法證明是 Agent 寫的欄位。原本的內容在 `work_get_knowledge_history`。判斷方式是看最後一次改到那個欄位的歷史：由 Agent 寫，而且內容就是現在的值，才算 Agent 自己的。
+- `work_save_report_summary` 與沒帶 `reviewToken` 的 `work_save_knowledge_page`：`notes` 的 `earlier_version_text` 表示前一個版本有使用者寫的文字，新的版本沒有。那些文字留在前一個版本，使用者在網頁看得到。
+
 `counts` 只列大於 0 的計數：`redacted`（遮蔽的值）、`notNeeded`（本 Session 自己關成 `not_needed` 的項目）、`held`（從 `nextSteps` 拿掉但仍待處理的項目：使用者加的、重新開啟的，或正在整理待審，`notes` 說是哪一種）、`changeStatusMissing`、`serverObservedChanges`（伺服器從 Git 補上的狀態數）、`baselineExcluded`／`baselineReattributed`（排除與因重新修改而保留的基準路徑數；重複 finalize 不附）、`privateTagsUnclosed`、`privateTagsStray`。寫入把 `<private>` 標籤當成文字保存時，`privateTagsUnclosed` 是以文字保存的開頭標籤數，`privateTagsStray` 是以文字保存的結尾標籤數：新建記錄與附加時，表示標籤在這次送出的文字裡沒有配對；整欄更新時，數量等於送出文字中落在選取範圍外的標籤數，出現就表示有區塊沒被選取，內容已照原文保存。這時回條的 `session.writeRevision` 是下一次選取要對照的版本：用它帶 `privateSelection` 再送一次該欄位。只回報次數，不回傳位置與內容，資料照常保存。重播（`duplicate`）回覆第一次寫入時的同一份計數。開工記錄（`verification.status` 為 `in_progress`）的回條也帶 `session.writeRevision`，用同一個 `idempotencyKey` 原位完成時，`privateSelection.baseVersion` 就是它。選取被拒的 finalize 回條是 `{ outcome: "private_selection_rejected", sessionId, reason, currentVersion }`，整筆不保存。
 
 `unreportedKnowledge` 列出這段工作讀過、這筆 Session 還沒回報的 Knowledge：`items` 最多 3 筆，每筆只有 `id`，依最後一次讀取由新到舊；超過時 `omitted` 是沒列出的筆數。來源是 Agent 讀取 audit，只算同時符合下列條件的讀取：
@@ -864,7 +869,7 @@ Knowledge 會出現在「知識」頁的「條目」分頁，也會由 `work_get
 
 ## `work_update_knowledge`
 
-維護既有的 explicit Knowledge。必須傳入該筆資料所屬 tracked project 的 `projectRoot`；policy gate 會在讀取 Knowledge 前先執行。可以更新 `title`、`body`、`kind`、`tags`、`references`、`appliesTo` 或 `status`，`confirm: true` 表示檢查後仍然有效（更新最後確認時間、清除「需要檢視」，「可能過時」也會重新從這個時間計算），其中 `status: "archived"` 會將內容從預設 active 搜尋與 Graph 隱藏，`status: "active"` 可以恢復。每次建立、更新、封存或恢復都會保存不可變的前後狀態快照，供 audit history 追溯。這不是刪除操作，也不會讀取 source、handoff 或 Git。
+維護既有的 explicit Knowledge。必須傳入該筆資料所屬 tracked project 的 `projectRoot`；policy gate 會在讀取 Knowledge 前先執行。可以更新 `title`、`body`、`kind`、`tags`、`references`、`appliesTo` 或 `status`，`confirm: true` 表示檢查後仍然有效（更新最後確認時間、清除「需要檢視」，「可能過時」也會重新從這個時間計算），其中 `status: "archived"` 會將內容從預設 active 搜尋與 Graph 隱藏，`status: "active"` 可以恢復。每次建立、更新、封存或恢復都會保存不可變的前後狀態快照，供 audit history 追溯。換掉的內容可能是使用者寫的時，回條以 `replaced` 與 `notes` 說明。這不是刪除操作，也不會讀取 source、handoff 或 Git。
 
 ```json
 {
@@ -884,7 +889,7 @@ Knowledge 會出現在「知識」頁的「條目」分頁，也會由 `work_get
 
 ## `work_get_knowledge_history`
 
-查詢單筆 Knowledge 的不可變 audit history。只需要 `knowledgeId`（Knowledge id 跨專案唯一）；`projectRoot`（或 `projectId`）可省略，給了不是這筆所屬的專案回 `not_found`。所屬專案的政策閘門在讀取任何 Knowledge 欄位前執行；結果會依最新到最舊回傳建立、更新、封存或恢復事件，包含 `before`、`after` 與 `changedFields`，另有 `feedback`（最新到最舊的確認與推翻，附 Session id 與標題；被撤回的確認也列出並帶 `reversedAt`，不計入 `evidence` 的確認數）。兩者都是分頁物件 `{ items, completeness }`，`limit` 為每頁筆數（1–200，預設 100）；還有下一頁時該清單帶 `completeness`（`partial` 與 `nextCursor`），讀完則省略。把 `nextCursor` 當 `cursor` 再呼叫一次，回傳 `outcome: "knowledge_history_page"`、`list`（`history` 或 `feedback`）與那份清單的下一頁。同一毫秒內的 audit 依寫入順序排列。既有 audit 功能加入前建立的 Knowledge 不會被猜測補造歷史，會從下一次變更開始留下快照；unregistered、paused、ignored 專案會安靜回傳 `outcome: "skipped"`。
+查詢單筆 Knowledge 的不可變 audit history。只需要 `knowledgeId`（Knowledge id 跨專案唯一）；`projectRoot`（或 `projectId`）可省略，給了不是這筆所屬的專案回 `not_found`。所屬專案的政策閘門在讀取任何 Knowledge 欄位前執行；結果會依最新到最舊回傳建立、更新、封存或恢復事件，包含 `before`、`after` 與 `changedFields`（`after.writer` 是寫入者：`user`、`agent` 或 `system`；只改狀態的事件與舊版本留下的沒有），另有 `feedback`（最新到最舊的確認與推翻，附 Session id 與標題；被撤回的確認也列出並帶 `reversedAt`，不計入 `evidence` 的確認數）。兩者都是分頁物件 `{ items, completeness }`，`limit` 為每頁筆數（1–200，預設 100）；還有下一頁時該清單帶 `completeness`（`partial` 與 `nextCursor`），讀完則省略。把 `nextCursor` 當 `cursor` 再呼叫一次，回傳 `outcome: "knowledge_history_page"`、`list`（`history` 或 `feedback`）與那份清單的下一頁。同一毫秒內的 audit 依寫入順序排列。既有 audit 功能加入前建立的 Knowledge 不會被猜測補造歷史，會從下一次變更開始留下快照；unregistered、paused、ignored 專案會安靜回傳 `outcome: "skipped"`。
 
 `view` 決定回傳多少（預設 `full`，即上一段的完整歷史；REST 只有完整歷史）：
 

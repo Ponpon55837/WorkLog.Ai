@@ -96,6 +96,7 @@ const KNOWLEDGE_SNAPSHOT: StoredJsonShape = {
         reason: oneOf(KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS),
       },
     },
+    writer: oneOf(KNOWLEDGE_CONVENTION_ACTORS),
     keptSuccessorIds: { item: recordId },
   },
 };

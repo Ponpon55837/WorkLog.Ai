@@ -33,6 +33,7 @@ import type {
   RecordedKnowledgeResult,
   RecordKnowledgeInput,
   RecordKnowledgeResult,
+  ReplacedText,
   KeepKnowledgeForkResult,
   KnowledgeForkQueryResult,
   SetKnowledgeConventionResult,
@@ -46,6 +47,7 @@ import { storableAppliesTo } from "./applies-to-match.js";
 import { broadAppliesToWarning, scanAppliesToBreadth, BreadthWindows } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { ownStatus, type StoredStatus } from "./knowledge-own-status.js";
+import { replacedKnowledgeText } from "./knowledge-replaced-text.js";
 import { sourceBlocksKnowledge } from "./knowledge-candidates.js";
 import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, onCircle, rulesOf } from "./knowledge-forks.js";
 import {
@@ -515,6 +517,8 @@ interface KnowledgeAuditInput {
   action: KnowledgeAuditAction;
   changedFields: string[];
   occurredAt: string;
+  /** Who wrote the text of `knowledge`; none for a change that writes none. */
+  writer?: KnowledgeConventionActor;
 }
 
 /** A record as an audit row keeps it: without what each read works out from its source and its other reports. */
@@ -536,7 +540,7 @@ function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): 
     projectId: input.knowledge.projectId,
     action: input.action,
     ...(input.before ? { before: storedSnapshot(input.before) } : {}),
-    after: storedSnapshot(input.knowledge),
+    after: { ...storedSnapshot(input.knowledge), ...(input.writer ? { writer: input.writer } : {}) },
     changedFields: [...new Set(input.changedFields)],
     occurredAt: input.occurredAt,
   };
@@ -1066,7 +1070,7 @@ export class KnowledgeService {
       const judged = this.judgeSupersede(knowledge, input, actor, verdictId);
       if ("outcome" in judged) return judged;
 
-      this.insertKnowledge(knowledge);
+      this.insertKnowledge(knowledge, actor);
       if (superseded) {
         const archived = archiveBehind(
           this.db,
@@ -1134,7 +1138,7 @@ export class KnowledgeService {
   }
 
   /** Stores a new Knowledge record and the audit row of its creation. */
-  private insertKnowledge(knowledge: KnowledgeRecord): void {
+  private insertKnowledge(knowledge: KnowledgeRecord, writer: KnowledgeConventionActor): void {
     this.db
       .prepare(
         `INSERT INTO knowledge (
@@ -1176,6 +1180,7 @@ export class KnowledgeService {
         ...(knowledge.supersedesId ? ["supersedesId"] : []),
       ],
       occurredAt: knowledge.createdAt,
+      writer,
     });
   }
 
@@ -1294,7 +1299,10 @@ export class KnowledgeService {
     };
   }
 
-  /** Writes what an update leaves behind: the confirmation it carries, its audit entry and the verdict it was. */
+  /**
+   * Writes what an update leaves behind: the confirmation it carries, its audit entry and the verdict it was. Answers
+   * with the text of the user it may have replaced.
+   */
   private auditEdited(
     input: UpdateKnowledgeInput,
     judged: JudgedWrite,
@@ -1307,9 +1315,11 @@ export class KnowledgeService {
       updatedAt: string;
       /** The contradictions the reader was shown, when the caller says. */
       shown: readonly string[] | undefined;
+      actor: KnowledgeConventionActor;
     },
-  ): void {
-    const { current, before, next, changedFields, updatedAt } = edit;
+  ): ReplacedText[] {
+    const { current, before, next, changedFields, updatedAt, actor } = edit;
+    const replaced = actor === "agent" ? replacedKnowledgeText(this.db, before, next) : [];
     const id = judged.verdictId ?? randomUUID();
     const confirmed: string[] = [];
     if (input.confirm) {
@@ -1323,6 +1333,7 @@ export class KnowledgeService {
       action: actionOf(current, next),
       changedFields: [...changedFields, ...confirmed],
       occurredAt: updatedAt,
+      writer: actor,
     });
     this.recordVerdictOf(judged, {
       projectId: next.projectId,
@@ -1332,6 +1343,7 @@ export class KnowledgeService {
       reason: input.review && redactText(input.review.reason.trim()).value,
       at: updatedAt,
     });
+    return replaced;
   }
 
   /**
@@ -1383,13 +1395,15 @@ export class KnowledgeService {
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
       const compared = actor === "agent" && (input.review !== undefined || verdictId !== undefined);
       const shown = shownToReader(current, input, compared);
-      this.auditEdited(input, judged, { current, before: cleanCurrent, next, changedFields, updatedAt, shown });
+      const edit = { current, before: cleanCurrent, next, changedFields, updatedAt, shown, actor };
+      const replaced = this.auditEdited(input, judged, edit);
       const predecessorConventions = this.settleReplaced(current, next, updatedAt);
 
       const updated = this.trustedOnceCommitted<UpdatedKnowledgeResult>({
         outcome: "knowledge_updated",
         knowledge: next,
         redactions,
+        ...(replaced.length > 0 ? { replaced } : {}),
         ...codedWarnings<KnowledgeWarningCode>([
           ...((conventionWithdrawn && actor === "agent") || predecessorConventions > 0
             ? [["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING] as const]

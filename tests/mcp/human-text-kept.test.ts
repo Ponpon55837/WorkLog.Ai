@@ -157,6 +157,21 @@ describe("text a person wrote in a finished record", () => {
     );
   });
 
+  it("is a person's verification when it came over the REST metadata, and is told when an Agent replaces it", async () => {
+    const c = await entryComputer();
+    const id = await c.finalize("work", { verification: { status: "passed", summary: "Agent check" } });
+    const saved = await c.person("PATCH", `/sessions/${id}/metadata`, {
+      verification: { status: "failed", summary: "HUMAN check" },
+    });
+    expect(saved.outcome, JSON.stringify(saved)).toBe("updated");
+    const receipt = await c.agent("work_update_session_metadata", {
+      sessionId: id,
+      verification: { status: "passed", summary: "Agent check" },
+    });
+    expect(fieldsOf(receipt)).toEqual([{ field: "verification" }]);
+    expect((await detail(c, id)).verificationHistory.map(({ source }: Answered) => source)).toContain("web");
+  });
+
   it("stays the person's where the Agent only adds to it, and is kept whole when the Agent replaces it", async () => {
     const { c, id } = await world();
     const before = await kept(c, id);

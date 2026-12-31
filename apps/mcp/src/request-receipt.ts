@@ -60,6 +60,7 @@ import {
   type Shape,
   everyCode,
 } from "./receipt-shape.js";
+import { notesLeaf, putNotes } from "./write-notes.js";
 
 type Result<Method extends keyof AgentStore> = AgentStore[Method] extends (...args: never[]) => infer R ? R : never;
 /** A range the store refuses is answered as invalid input before any receipt (`isCalendarRangeIssue`). */
@@ -339,6 +340,7 @@ const REPORT_SAVE_SHAPES = {
     outcome: oneOf("report_summary_saved"),
     duplicate: BOOL,
     summary: { id: ID, idOmitted: ID_OMITTED, sourceSessionCount: COUNT },
+    notes: notesLeaf(["earlier_version_text"]),
     redactions: REDACTIONS,
     server: SERVER,
   },
@@ -428,6 +430,7 @@ export function toReportSaveReceipt(result: ReportSaveResult, around: ReceiptSur
   receipt.put("summary.id", id);
   if (!id) receipt.put("summary.idOmitted", "too_wide");
   receipt.put("summary.sourceSessionCount", count(countedSources(result.summary).sourceSessionCount));
+  putNotes(receipt, result);
   putRedactions(receipt, result.redactions);
   putServer(receipt, around.server);
   return receipt.value;

@@ -16,7 +16,8 @@ import {
  * What a write changed beside what it was asked, where that depends on what the Session held: the Agent cannot know it
  * before the call, so the receipt says it in a sentence. In the order they are told.
  */
-const READ_IT = "The Session's history keeps it: read it (work_get_session), put back what still holds, tell the user.";
+const READ_IT =
+  "Its history keeps it: read it (work_get_session, work_get_knowledge_history), put back what still holds, tell the user.";
 const SET_AGAIN = "Tell the user: only they can set it again, in the Web UI.";
 const NOTES = {
   text_replaced: `This write replaced text in these fields that may be the user's. ${READ_IT}`,
@@ -32,17 +33,20 @@ const NOTES = {
     "Items you left off nextSteps are still pending: a cleanup request holds them. Do not say they are closed.",
   page_text_stays:
     "The page was here already, so the title or question you sent (notChanged) was not applied. Ask the user to change it in the Web UI.",
+  earlier_version_text:
+    "The version before yours holds text the user wrote in it, which yours has not. Tell the user: it stays with that version, in the Web UI.",
 } as const;
 type NoteCode = keyof typeof NOTES;
 const NOTE_CODES = Object.keys(NOTES) as NoteCode[];
-/** The notes of a write to a Session's record; the others are of voiding one and of a Knowledge page. */
-const RECORD_NOTES = NOTE_CODES.filter((code) => code !== "closed_items_stay" && code !== "page_text_stays");
+/** The notes of a write to a Session's record; the others are of voiding one, of a Knowledge page and of a report. */
+const OTHER_NOTES: readonly NoteCode[] = ["closed_items_stay", "page_text_stays", "earlier_version_text"];
+const RECORD_NOTES = NOTE_CODES.filter((code) => !OTHER_NOTES.includes(code));
 
 /** The contract's half of the notes: what every one of these writes does, and where it says what this one did. */
-export const NOTES_CONTRACT = " `notes`: what this write also changed; do what each says.";
+export const NOTES_CONTRACT = " `notes`: what it also changed; do what each says.";
 export const WRITE_NOTES_CONTRACT = `${NOTES_CONTRACT} \`replaced\`: fields whose text may be the user's.`;
 
-/** Every text field a write can replace (`ReplacedText.field`). */
+/** Every text field a write to a Session can replace (`ReplacedText.field`). */
 const REPLACED_FIELDS = [
   "title",
   "summary",
@@ -53,6 +57,9 @@ const REPLACED_FIELDS = [
   "workSummary.nextSteps",
   "verification",
 ] as const;
+
+/** The same of a Knowledge item. */
+const KNOWLEDGE_FIELDS = ["kind", "title", "body", "tags", "references", "appliesTo"] as const;
 
 export const REPLACED_ITEM = {
   field: oneOf(...REPLACED_FIELDS),
@@ -89,6 +96,8 @@ type Told = SessionSideEffects & {
   voided?: boolean;
   /** The words of a Knowledge page it was sent and did not apply. */
   notChanged?: readonly unknown[];
+  /** Whether the report it took the place of holds words of the user. */
+  replacesManualText?: boolean;
 };
 
 export const replacedItems = ({ replaced = [] }: Told) => replaced.map(({ field }) => ({ field }));
@@ -103,6 +112,7 @@ export function notesOf(told: Told) {
     closedStay = 0,
     voided = false,
     notChanged = [],
+    replacesManualText = false,
   } = told;
   const holds: Record<NoteCode, boolean> = {
     text_replaced: replaced.length > 0,
@@ -113,6 +123,7 @@ export function notesOf(told: Told) {
     held_by_user: held > heldForReview,
     held_for_review: heldForReview > 0,
     page_text_stays: notChanged.length > 0,
+    earlier_version_text: replacesManualText,
   };
   const named: Partial<Record<NoteCode, readonly string[]>> = {
     convention_withdrawn: conventionsWithdrawn,
@@ -132,10 +143,17 @@ const noteShape = (code: NoteCode) => {
 export const notesLeaf = (codes: readonly NoteCode[]) => ({
   items: widthOf(codes.map((code) => boundOf(noteShape(code)))),
 });
+const replacedLeaf = (fields: readonly string[]) => ({
+  items: widthOf(fields.map((field) => boundOf({ field: oneOf(field) }))),
+});
 /** The two lists in a receipt without the finalize limit: whole, each field and each note at most once. */
 export const WRITE_NOTES = {
-  replaced: { items: widthOf(REPLACED_FIELDS.map(() => boundOf(REPLACED_ITEM))) },
+  replaced: replacedLeaf(REPLACED_FIELDS),
   notes: notesLeaf(RECORD_NOTES),
+} as const satisfies Shape;
+export const KNOWLEDGE_WRITE_NOTES = {
+  replaced: replacedLeaf(KNOWLEDGE_FIELDS),
+  notes: notesLeaf(["text_replaced"]),
 } as const satisfies Shape;
 
 export function putNotes(receipt: Pick<Receipt<{ notes: { items: Leaf } }>, "put">, told: Told): void {

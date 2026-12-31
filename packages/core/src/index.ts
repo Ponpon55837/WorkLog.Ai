@@ -1418,13 +1418,19 @@ export interface KnowledgeStaleness {
 export const KNOWLEDGE_AUDIT_ACTIONS = ["created", "updated", "archived", "restored"] as const;
 export type KnowledgeAuditAction = (typeof KNOWLEDGE_AUDIT_ACTIONS)[number];
 
+/** An item as its history keeps it after a change. */
+export interface KnowledgeSnapshot extends KnowledgeRecord {
+  /** Who wrote it; absent on a change of its state alone and on one from before this was kept. */
+  writer?: KnowledgeConventionActor;
+}
+
 export interface KnowledgeAuditRecord {
   id: string;
   knowledgeId: string;
   projectId: string;
   action: KnowledgeAuditAction;
   before?: KnowledgeRecord;
-  after: KnowledgeRecord;
+  after: KnowledgeSnapshot;
   changedFields: string[];
   occurredAt: string;
 }
@@ -1508,6 +1514,8 @@ export interface UpdateKnowledgeInput {
 export interface UpdatedKnowledgeResult {
   outcome: "knowledge_updated";
   knowledge: KnowledgeRecord;
+  /** The fields an Agent's update replaced whose text may be the user's; the item's history keeps it. */
+  replaced?: ReplacedText[];
   /** Present only while `possiblyStale` could not be told. */
   completeness?: PendingCompleteness;
   redactions?: RedactionSummary;
@@ -2651,6 +2659,8 @@ export interface ReportSummarySavedResult {
   outcome: "report_summary_saved";
   duplicate: boolean;
   summary: ReportSummary;
+  /** The version this one took the place of holds words the user wrote in it; they stay there. */
+  replacesManualText?: true;
   redactions?: RedactionSummary;
 }
 
@@ -2882,9 +2892,9 @@ export interface DecisionQuestions {
   placesAllChanged?: number[];
 }
 
-/** A text field of a Session that an Agent's write replaced, where nothing here proves the text to be an Agent's. */
+/** A text field that an Agent's write replaced, where nothing here proves the text to be an Agent's. */
 export interface ReplacedText {
-  /** `title`, `summary`, `workSummary.<section>` or `verification`. */
+  /** Of a Session `title`, `summary`, `workSummary.<section>` or `verification`; of a Knowledge item its own name. */
   field: string;
 }
 
@@ -4418,6 +4428,8 @@ export type SaveKnowledgePageResult =
       page: KnowledgePageRecord;
       redactions?: RedactionSummary;
       sectionChanges?: KnowledgePageSectionChanges;
+      /** Saved without a token over a section the user wrote; it stays with the earlier version. */
+      replacesManualText?: true;
       warnings?: string[];
       /** The code of each warning, in the same order. */
       warningCodes?: KnowledgePageWarningCode[];

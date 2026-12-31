@@ -1551,6 +1551,8 @@ export const storedKnowledgeSnapshotSchema = z.object({
       reason: z.enum(KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS),
     })
     .optional(),
+  /** Who wrote the text, on the record after a write of it. */
+  writer: z.enum(KNOWLEDGE_CONVENTION_ACTORS).optional(),
   /** On the record a user decided to keep every replacement of: the direct replacements the decision covers. */
   keptSuccessorIds: z.array(storedRecordIdSchema).optional(),
 });
