@@ -98,3 +98,49 @@ describe("keeping every rule that replaced one", () => {
     expect(keep()).toMatchObject({ outcome: "knowledge_fork_kept", duplicate: false });
   });
 });
+
+describe("reviewing a decision", () => {
+  let decisionId: string;
+
+  beforeEach(() => {
+    decisionId = session(world, "source").decisionIds[0]!;
+  });
+
+  const review = (reviewStatus: "confirmed" | "rejected", expectedStatus?: "pending" | "confirmed" | "rejected") =>
+    world.store.reviewSessionDecision({
+      projectRoot: world.root,
+      decisionId,
+      reviewStatus,
+      ...(expectedStatus ? { expectedStatus } : {}),
+    });
+
+  it("is refused when somebody reviewed it since, and stored over the review once that was seen", () => {
+    review("rejected");
+    const { answer, untouched } = leaves(() => review("confirmed", "pending"));
+    expect(answer).toMatchObject({ outcome: "version_conflict", decision: { reviewStatus: "rejected" } });
+    expect(untouched).toBe(true);
+    expect(review("confirmed", "rejected")).toMatchObject({
+      outcome: "session_decision_reviewed",
+      decision: { reviewStatus: "confirmed" },
+    });
+  });
+
+  it("is not stopped by another decision's review or by a later Session", () => {
+    const other = session(world, "other", 2).decisionIds[0]!;
+    world.store.reviewSessionDecision({ projectRoot: world.root, decisionId: other, reviewStatus: "rejected" });
+    expect(review("confirmed", "pending")).toMatchObject({ outcome: "session_decision_reviewed", duplicate: false });
+  });
+
+  it("is answered as done when its answer was lost", () => {
+    review("confirmed", "pending");
+    expect(leaves(() => review("confirmed", "pending"))).toMatchObject({
+      answer: { outcome: "session_decision_reviewed", duplicate: true },
+      untouched: true,
+    });
+  });
+
+  it("compares nothing for a caller that says nothing of the review", () => {
+    review("rejected");
+    expect(review("confirmed")).toMatchObject({ outcome: "session_decision_reviewed", duplicate: false });
+  });
+});

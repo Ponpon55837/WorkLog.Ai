@@ -529,6 +529,7 @@
     "knowledgeUpdated": "Knowledge 已更新。",
     "knowledgeUpdatedAndArchived": "Knowledge 已更新並封存。",
     "knowledgeWasCreatedButThe": "Knowledge 已建立，但決策連結未完成；請重試以完成連結。",
+    "decisionReviewedSince": "Knowledge 已建立。你打開之後，這項決策已經有審核結果（{status}），所以還沒有連結；仍要連結時再按一次。",
     "loadingKnowledge": "正在載入 Knowledge…",
     "loadingKnowledgePages": "正在載入知識頁…",
     "more": "更多",

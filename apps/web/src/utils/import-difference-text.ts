@@ -5,6 +5,7 @@ import {
   attachedKindLabel,
   decisionOriginLabel,
   decisionOrigins,
+  decisionReviewLabels,
   knowledgeKindLabels,
   knowledgeStatusLabels,
   outstandingItemStatusLabels,
@@ -19,12 +20,6 @@ const candidateStatusLabels = translatedRecord({
   proposed: "status.awaitingReview",
   accepted: "status.accepted",
   rejected: "common.rejected",
-});
-const decisionReviewLabels = translatedRecord({
-  pending: "session.decisionPending",
-  confirmed: "common.confirmed",
-  rejected: "status.decisionOverturned",
-  promoted: "session.turnedIntoKnowledge",
 });
 const reviewerLabels = translatedRecord({ user: "importDifferences.reviewedByYou", agent: "labels.agent" });
 const linkKindLabels = translatedRecord({ continues: "labels.continues", related: "labels.related" });

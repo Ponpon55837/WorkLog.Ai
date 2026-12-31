@@ -637,6 +637,8 @@ export const contextQuerySchema = z.object({
 const sessionDecisionReviewFields = {
   decisionId: z.string().trim().min(1).max(200),
   projectRoot: z.string().trim().min(1).max(1_000),
+  /** The review the person's screen showed. */
+  expectedStatus: z.enum(SESSION_DECISION_REVIEW_STATUSES).optional(),
 };
 
 export const reviewSessionDecisionInputSchema = z.discriminatedUnion("reviewStatus", [

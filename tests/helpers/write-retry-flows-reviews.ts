@@ -195,6 +195,7 @@ export const REVIEW_FLOWS: readonly Flow[] = [
         projectRoot: world.root,
         decisionId: source.decisionIds[0]!,
         reviewStatus: "confirmed" as const,
+        expectedStatus: "pending" as const,
       };
       return {
         send: (store) => store.reviewSessionDecision(input),

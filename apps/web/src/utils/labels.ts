@@ -8,6 +8,7 @@ import type {
   KnowledgeAuditAction,
   KnowledgeCandidateOverlap,
   OutstandingItemStatus,
+  SessionDecisionReviewStatus,
   ProjectDataCounts,
   ProjectDataTable,
   ProjectDeletionCounts,
@@ -338,4 +339,12 @@ export const graphNodeKindLabels: Record<GraphNode["kind"], string> = translated
   knowledge: "common.workKnowledge",
   evidence: "labels.evidence",
   file: "labels.changedFiles",
+});
+
+/** A person reads a rejected decision as one overturned. */
+export const decisionReviewLabels: Record<SessionDecisionReviewStatus, string> = translatedRecord({
+  pending: "session.decisionPending",
+  confirmed: "common.confirmed",
+  rejected: "status.decisionOverturned",
+  promoted: "session.turnedIntoKnowledge",
 });

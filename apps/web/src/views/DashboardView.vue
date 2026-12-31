@@ -204,7 +204,7 @@ function moveTo(next: AttentionItem | undefined): void {
 
 async function reviewItem(item: AttentionItem, reviewStatus: "confirmed" | "rejected"): Promise<void> {
   const next = item.id === selectedId.value ? neighbor() : undefined;
-  const applied = await review({ id: item.sourceId, projectId: item.projectId }, reviewStatus);
+  const applied = await review({ id: item.sourceId, projectId: item.projectId, reviewStatus: "pending" }, reviewStatus);
   if (applied && item.id === selectedId.value) moveTo(next);
 }
 

@@ -737,12 +737,17 @@ type SessionDecisionListRefusal =
 export type SessionDecisionPageResult = SessionDecisionPage | SessionDecisionListRefusal;
 export type SessionDecisionListQueryResult = SessionDecisionListResult | SessionDecisionListRefusal;
 
-export type ReviewSessionDecisionInput =
-  | { decisionId: string; projectRoot: string; reviewStatus: "confirmed" | "rejected" }
-  | { decisionId: string; projectRoot: string; reviewStatus: "promoted"; knowledgeId: string };
+export type ReviewSessionDecisionInput = {
+  decisionId: string;
+  projectRoot: string;
+  /** The review the person's screen showed. Without it nothing is compared. */
+  expectedStatus?: SessionDecisionReviewStatus;
+} & ({ reviewStatus: "confirmed" | "rejected" } | { reviewStatus: "promoted"; knowledgeId: string });
 
 export type ReviewSessionDecisionResult =
   | { outcome: "session_decision_reviewed"; decision: SessionDecisionRecord; duplicate: boolean }
+  /** Somebody else reviewed it since; nothing was written. */
+  | { outcome: "version_conflict"; decision: SessionDecisionRecord }
   | { outcome: "not_found"; decisionId: string }
   | (Refused & { outcome: "skipped"; decisionId?: string; projectStatus: PolicyStatus; reason?: string });
 

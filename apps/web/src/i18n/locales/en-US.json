@@ -529,6 +529,7 @@
     "knowledgeUpdated": "Knowledge updated.",
     "knowledgeUpdatedAndArchived": "Knowledge updated and archived.",
     "knowledgeWasCreatedButThe": "Knowledge was created, but the decision link was not completed. Retry to finish linking.",
+    "decisionReviewedSince": "Knowledge was created. The decision was reviewed after you opened it ({status}), so it is not linked yet. To link it anyway, press the button again.",
     "loadingKnowledge": "Loading Knowledge…",
     "loadingKnowledgePages": "Loading Knowledge pages…",
     "more": "More",

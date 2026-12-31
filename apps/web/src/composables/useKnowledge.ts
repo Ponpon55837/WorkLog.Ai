@@ -22,6 +22,7 @@ import {
   type KnowledgeEditorForm,
 } from "../utils/knowledge-form";
 import { appliesToBreadthNotice } from "../utils/knowledge-trust";
+import { decisionReviewLabels } from "../utils/labels";
 import { ownEntry } from "../utils/own-entry";
 import { useApi } from "./useApi";
 import { useToast } from "./useToast";
@@ -178,7 +179,16 @@ async function promoteDecision(draft: AgentDecisionDraft, form: KnowledgeEditorF
     projectRoot: draft.project.rootPath,
     reviewStatus: "promoted",
     knowledgeId,
+    expectedStatus: draft.decision.reviewStatus,
   });
+  if (reviewed.outcome === "version_conflict") {
+    // Told of the review it found, the person links the decision by pressing again.
+    useKnowledgeEditorStore().agentDecisionDraft = { ...draft, knowledgeId, decision: reviewed.decision };
+    useKnowledgeEditorStore().knowledgeEditorError = t("knowledge.decisionReviewedSince", {
+      status: decisionReviewLabels[reviewed.decision.reviewStatus],
+    });
+    return;
+  }
   if (reviewed.outcome !== "session_decision_reviewed") {
     useKnowledgeEditorStore().knowledgeEditorError = t("knowledge.knowledgeWasCreatedButThe");
     return;

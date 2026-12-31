@@ -18,7 +18,7 @@ const DECISION_REVIEW_CONCURRENCY = 4;
 
 type DecisionBatchResult = {
   reviewedIds: string[];
-  /** Ids the API no longer knows or that moved out of tracking. */
+  /** Ids the API no longer knows, that moved out of tracking or that somebody else reviewed first. */
   skippedIds: string[];
   failedIds: string[];
   failure?: Error;
@@ -51,7 +51,7 @@ export const useSessionDecisionsStore = defineStore("session-decisions", () => {
   const reviewMutation = useMutation({
     mutation: (input: ReviewSessionDecisionInput) => useApi().client.reviewSessionDecision(input),
     onSuccess: async (result) => {
-      if (result.outcome === "session_decision_reviewed")
+      if (result.outcome === "session_decision_reviewed" || result.outcome === "version_conflict")
         await refreshAfterReview(result.decision.reviewStatus === "promoted");
     },
   });

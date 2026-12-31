@@ -13,6 +13,7 @@ import { useKnowledgeStore } from "../../../apps/web/src/stores/knowledge.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { useSessionDecisionsStore } from "../../../apps/web/src/stores/session-decisions.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import { decisionReviewLabels } from "../../../apps/web/src/utils/labels.js";
 import enUS from "../../../apps/web/src/i18n/locales/en-US.json";
 import zhTW from "../../../apps/web/src/i18n/locales/zh-TW.json";
 import { createStoreHarness } from "../helpers/store-harness.js";
@@ -195,7 +196,10 @@ describe("useKnowledgeActions editor", () => {
       .mockResolvedValueOnce({ outcome: "not_found" } as never)
       .mockResolvedValue({ outcome: "session_decision_reviewed" } as never);
     const actions = useKnowledgeActions();
-    actions.openAgentDecisionEditor({ id: "d-1", sessionId: "s-1", text: "Use port 2" } as never, project);
+    actions.openAgentDecisionEditor(
+      { id: "d-1", sessionId: "s-1", text: "Use port 2", reviewStatus: "pending" } as never,
+      project,
+    );
     actions.knowledgeEditorForm.value.title = "Port";
     await actions.saveKnowledge();
     expect(actions.knowledgeEditorError.value).toBe(t("knowledge.knowledgeWasCreatedButThe"));
@@ -207,9 +211,34 @@ describe("useKnowledgeActions editor", () => {
       projectRoot: "/orchard",
       reviewStatus: "promoted",
       knowledgeId: "k-2",
+      expectedStatus: "pending",
     });
     expect(actions.knowledgeEditorCreating.value).toBe(false);
     expect(lastToast()).toEqual([t("knowledge.knowledgeCreatedAndLinkedTo")]);
+  });
+
+  it("tells of a review found since, and links the decision over it only when asked again", async () => {
+    const record = vi
+      .spyOn(useKnowledgeStore(), "recordKnowledge")
+      .mockResolvedValue({ outcome: "knowledge_recorded", knowledge: { id: "k-2" } } as never);
+    const opened = { id: "d-1", sessionId: "s-1", text: "Use port 2", reviewStatus: "pending" };
+    const review = vi
+      .spyOn(useSessionDecisionsStore(), "reviewDecision")
+      .mockResolvedValueOnce({
+        outcome: "version_conflict",
+        decision: { ...opened, reviewStatus: "rejected" },
+      } as never)
+      .mockResolvedValue({ outcome: "session_decision_reviewed" } as never);
+    const actions = useKnowledgeActions();
+    actions.openAgentDecisionEditor(opened as never, project);
+    actions.knowledgeEditorForm.value.title = "Port";
+    await actions.saveKnowledge();
+    expect(actions.knowledgeEditorError.value).toContain(decisionReviewLabels.rejected);
+    expect(actions.knowledgeEditorForm.value.title).toBe("Port");
+    await actions.saveKnowledge();
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(review.mock.calls.map(([input]) => input.expectedStatus)).toEqual(["pending", "rejected"]);
+    expect(actions.knowledgeEditorCreating.value).toBe(false);
   });
 
   it("says why creating failed when the request throws", async () => {

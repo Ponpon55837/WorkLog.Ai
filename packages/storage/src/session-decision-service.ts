@@ -373,6 +373,9 @@ export class SessionDecisionService {
       ) {
         return { outcome: "session_decision_reviewed", decision: toDecision(row), duplicate: true };
       }
+      if (input.expectedStatus !== undefined && input.expectedStatus !== row.review_status) {
+        return { outcome: "version_conflict", decision: toDecision(row) };
+      }
       const reviewedAt = nowIso();
       this.db
         .prepare(
