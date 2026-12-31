@@ -230,6 +230,8 @@ case "$kind" in prompt-impl-ui-*) : ;; prompt-impl-*) grep -qE '^## 交回方式
 # 雲端會話讀不到 S/，只寫「照 brief-principles.md」等於沒給。原則的優先順序與四問都要寫在任務書本文裡。
 for k in "第一性原理" "疊床架屋" "數學式.*演算法.*一般程式碼" "從根因處理" "同類的地方" "資料不變式" "為了過關"; do
   grep -qE "$k" "$f" || { echo "缺（原則全文）：任務書本文要有「$k」；附上 redesign/principles-block.md"; fail=1; }; done
+# 12-31: seven corrections waited unread through one long turn, and the first version of a brief was built.
+grep -q "任務書版本：" "$f" && grep -q "ReadNotifications" "$f" || { echo "缺（中途更正）：雲端任務書要有 principles-block.md 的「中途更正」段（每次提交後先讀通知、報告寫任務書版本）"; fail=1; }
 # v23（12-26 使用者：「不過你這畫面跟新版介面風格是不是有落差阿」）：會畫畫面的任務（原型也算）要從新版介面開。
 # 判斷：任務書提到截圖且基準不含新版介面的提交，就擋；真的不看風格要寫明「畫面基準：不適用（原因）」。
 S0=${S0:-$(cd "$(dirname "$0")" && pwd)}; UI=3a9ea585ed088b613574f871d44f6ce516bb0d00; ub=$(grep -oE '^(畫面)?基準：[0-9a-f]{40}' "$f" | tail -1 | grep -oE '[0-9a-f]{40}')
