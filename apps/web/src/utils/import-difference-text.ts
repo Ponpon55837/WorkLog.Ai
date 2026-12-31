@@ -27,7 +27,6 @@ const decisionReviewLabels = translatedRecord({
   promoted: "session.turnedIntoKnowledge",
 });
 const reviewerLabels = translatedRecord({ user: "importDifferences.reviewedByYou", agent: "labels.agent" });
-const linkKindLabels = translatedRecord({ continues: "labels.continues", related: "labels.related" });
 const diagramKindLabels = translatedRecord({
   mermaid: "importDifferences.diagramMermaid",
   architecture: "importDifferences.diagramArchitecture",
@@ -37,7 +36,7 @@ const leftLabels = translatedRecord({
   nothing_left: "importDifferences.leftNothing",
   rule: "importDifferences.leftRule",
 });
-const goneLabels = translatedRecord({ voided: "session.voidedLabel", removed: "importDifferences.linkRemoved" });
+const goneLabels = translatedRecord({ voided: "session.voidedLabel" });
 
 const inWords =
   (words: Words): Reader =>
@@ -79,7 +78,6 @@ const TABLE_READERS: Partial<Record<ImportDifferenceRow["table"], Partial<Record
     diagrams: trailing(goneLabels),
   },
   evidence: { kind: attachedKindLabel },
-  session_links: { kind: inWords(linkKindLabels) },
   knowledge: { kind: inWords(knowledgeKindLabels), status: inWords(knowledgeStatusLabels) },
   knowledge_candidates: {
     kind: inWords(knowledgeKindLabels),

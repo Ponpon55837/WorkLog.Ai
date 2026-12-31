@@ -2895,7 +2895,8 @@
       "related": "{from}與{to}一般相關",
       "removed": "{said}（已移除）",
       "ofSide": "{side}：{said}",
-      "title": "「{title}」"
+      "title": "「{title}」",
+      "changed": "修改時間 {time}"
     },
     "willUse": "會用這份",
     "field": {
