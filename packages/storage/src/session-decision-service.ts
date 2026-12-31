@@ -243,10 +243,15 @@ export interface DecisionSaid {
 const joinedMaker = (one: DecisionSaid["origin"], other: DecisionSaid["origin"]) =>
   MAKER_ORDER[Math.max(MAKER_ORDER.indexOf(one), MAKER_ORDER.indexOf(other))]!;
 
+/** When a row left its list; a row that leaves it now left after any other. */
+const leftAt = (row: ProjectDataRow) =>
+  typeof row.retired_at === "string" ? Date.parse(row.retired_at) : Number.POSITIVE_INFINITY;
+
 /**
- * What a decision says once the rows of `going` left its list. A list that holds its words fewer times than before
- * tells of all those rows in the one that stays: what any of them left is still left, and a maker any of them names
- * still made it, unless this write says who did (`origin`).
+ * What a decision says beside the rows of `going`, which its list does not hold. A list that holds its words fewer times
+ * than before tells of all those rows in the one that stays or comes back: what any of them left is still left, and a
+ * maker any of them names still made it, unless this write says who did (`origin`). A row that left before the one it
+ * is told in is not among them: that one told of it then, and may have been corrected since.
  */
 export function saidOnceGone(
   going: readonly ProjectDataRow[],
@@ -257,7 +262,8 @@ export function saidOnceGone(
   );
   const makerOf = (row: ProjectDataRow) => row.origin as DecisionSaid["origin"];
   return (staying, origin = "unspecified") => {
-    const gone = byWords.get(normalizeDecisionText(String(staying.text))) ?? [];
+    const same = byWords.get(normalizeDecisionText(String(staying.text))) ?? [];
+    const gone = same.filter((row) => leftAt(row) >= leftAt(staying));
     return {
       origin: origin === "unspecified" ? gone.map(makerOf).reduce(joinedMaker, makerOf(staying)) : origin,
       left: gone.reduce<DecisionSaid["left"]>((left, row) => joinedLeft(left, row.left_json), staying.left_json),
@@ -283,10 +289,14 @@ export function replaceSessionDecisions(
     stored,
   );
   const used = new Set(matched.flatMap((row) => (row ? [row.id] : [])));
-  const saidOf = saidOnceGone(stored.filter((row) => row.retired_at === null && !used.has(row.id)));
+  const saidOf = saidOnceGone(stored.filter((row) => !used.has(row.id)));
   const unmatched = existing.filter((row) => !used.has(row.id));
-  // A row retired before stays: what kept it then holds still, and this write does not know it.
-  const stays = (row: (typeof existing)[number]) => Boolean(row.verdict) || row.retired_at !== null || keepsLeftOut;
+  // A row retired before stays: what kept it then holds still, and this write does not know it. So does a later row of
+  // its words, which tells what became of it since.
+  const wordsOf = ({ text }: DecisionRow) => normalizeDecisionText(text);
+  const away = new Set(stored.filter((row) => row.retired_at !== null).map(wordsOf));
+  const ofAway = new Set(stored.filter((row) => away.has(wordsOf(row))).map((row) => row.id));
+  const stays = (row: DecisionRow) => Boolean(row.verdict) || ofAway.has(row.id) || keepsLeftOut;
   const dropped = unmatched.filter((row) => !stays(row)).map((row) => row.id);
   const retired = unmatched.filter(stays);
 
