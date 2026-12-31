@@ -127,8 +127,10 @@ const NON_EMPTY = {
   "graph (smallest project, next page)": (result) => result.cursor !== undefined && result.nodes.length > 0,
   "fileHistory (hot file)": (result) => result.files.length > 0 && result.knowledge.length > 0,
   "fileHistory (cold file)": (result) => result.files.length > 0,
-  "hotspots (all time)": (result) => result.items.length > 0 && result.completeness.state === "complete",
-  "hotspots (date range)": (result) => result.items.length > 0 && result.completeness.state === "complete",
+  "hotspots (all time)": (result) =>
+    result.items.length > 0 && result.total >= result.items.length && result.completeness.state !== "pending",
+  "hotspots (date range)": (result) =>
+    result.items.length > 0 && result.total >= result.items.length && result.completeness.state !== "pending",
   "timeline (month)": (result) => result.sessions.length > 0,
   "timeline (year)": (result) => result.sessions.length > 0,
   attention: (result) => result.items.length > 0,

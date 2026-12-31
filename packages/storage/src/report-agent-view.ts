@@ -97,7 +97,7 @@ type ShownBlock = Omit<
       >
     >;
   };
-  notes: Array<WithRecordIds<ReportNote, "sessionId">>;
+  notes: { total: number; items: Array<WithRecordIds<ReportNote, "sessionId">> };
   risks: Array<BoundedSourceIds<ReportInsight>>;
   projects: Array<BoundedSourceIds<WithRecordIds<ReportProjectSummary, "projectId">>>;
   agentAutonomousDecisions: Omit<ReportBlock["agentAutonomousDecisions"], "pendingItems"> & {
@@ -298,51 +298,54 @@ function widestFor(window: Completeness | undefined): Completeness {
   );
 }
 
+/** A list a frame may shorten, by the name its drops are counted under, and how many there are when it is a part. */
+type BoundedList = [key: string, items: unknown[], total?: number];
+
 /** The block's lists that are not sources: the entries the block may drop, last first, to fit its answer. */
 function blockFields(
   block: Pick<
     ShownBlock,
     "decisions" | "notes" | "agentAutonomousDecisions" | "risks" | "projects" | "spanning" | "inProgress" | "trends"
   >,
-): Array<[string, unknown[]]> {
+): BoundedList[] {
   return [
-    ["notes", block.notes],
-    ["decisions", block.decisions.items],
-    ["pendingDecisions", block.agentAutonomousDecisions.pendingItems],
+    ["notes", block.notes.items, block.notes.total],
+    ["decisions", block.decisions.items, block.decisions.total],
+    ["pendingDecisions", block.agentAutonomousDecisions.pendingItems, block.agentAutonomousDecisions.pending],
     ["risks", block.risks],
     ["projects", block.projects],
     ["startedEarlier", block.spanning.startedEarlier],
     ["continuedLater", block.spanning.continuedLater],
     ["updatedInPeriod", block.spanning.updatedInPeriod],
-    ["inProgress", block.inProgress.sessions],
+    ["inProgress", block.inProgress.sessions, block.inProgress.total],
     ["trends", block.trends],
   ];
 }
 
 /**
  * Bounds the block so its frame fits the answer: over the fields in the order given, drops entries, last first, until
- * F <= B, and counts each drop. What stays is the longest prefix, in the fields' reverse order, whose weights fit
+ * F <= B, and counts what the list then leaves out of its total. What stays is the longest prefix, in the fields' reverse order, whose weights fit
  * beside the rest and the counts. Each entry is weighed once and the frame twice: O(|frame|). A frame whose envelope
  * alone is over B fails closed; the context's cannot be (its texts are labels), `work_get_report`'s can.
  */
 function boundFrame(
   frame: { projection: Pick<ReportAgentProjection, "maxCharacters" | "budgetOmitted"> },
-  fields: Array<[string, unknown[]]>,
+  fields: BoundedList[],
   length: (frame: object) => number = frameLength,
 ): void {
   const { maxCharacters, budgetOmitted } = frame.projection;
   let characters = length(frame);
-  for (const [key, items] of fields) {
+  for (const [key, items, known] of fields) {
     if (characters <= maxCharacters) return;
     if (items.length === 0) continue;
-    const before = budgetOmitted[key] ?? 0;
+    const total = known ?? items.length + (budgetOmitted[key] ?? 0);
     let marks = serializedLength(budgetOmitted);
     let kept = items.length;
     while (kept > 0 && characters > maxCharacters) {
       kept -= 1;
       // The first entry of a list has no separator before it.
       characters -= serializedLength(items[kept]) + (kept > 0 ? 1 : 0);
-      budgetOmitted[key] = before + items.length - kept;
+      budgetOmitted[key] = total - kept;
       const counted = serializedLength(budgetOmitted);
       characters += counted - marks;
       marks = counted;
@@ -361,7 +364,7 @@ function boundFrame(
  */
 function fitAnswer<
   T extends { evidence: unknown[]; projection: Pick<ReportAgentProjection, "maxCharacters" | "budgetOmitted"> },
->(answer: T, fields: Array<[string, unknown[]]>): T {
+>(answer: T, fields: BoundedList[]): T {
   boundFrame(answer, [["evidence", answer.evidence], ...fields], (frame) => serializedLength(frame));
   return answer;
 }
@@ -391,7 +394,7 @@ function shownBlock({ project, ...block }: ReportBlock, sources: SessionSources,
           withRecordIds(item, "id", "sessionId", "projectId", "knowledgeId"),
       ),
     },
-    notes: block.notes.map((item) => withRecordIds(item, "sessionId")),
+    notes: { total: block.notes.total, items: block.notes.items.map((item) => withRecordIds(item, "sessionId")) },
     risks: block.risks.map((item) => boundSourceIds(item, item.sourceSessionCount, sourceIdLimit)),
     projects: block.projects.map((item) =>
       boundSourceIds(withRecordIds(item, "projectId"), item.sessionCount, sourceIdLimit),

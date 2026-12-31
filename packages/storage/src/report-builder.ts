@@ -142,7 +142,7 @@ export class ReportBuilder {
       const source = aside(markdownInline(sessionTitle));
       return `- **${markdownInline(decision.text)}** — ${t("decisionOrigin", { origin })} · ${t("decisionReview", { status })}${source}`;
     });
-    const notes = report.notes.map(
+    const notes = report.notes.items.map(
       (note) => `- **${markdownInline(note.summary)}** — ${markdownInline(note.sessionTitle)}${aside(note.occurredAt)}`,
     );
     lines.push(

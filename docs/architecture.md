@@ -127,6 +127,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | `sessions.list.tests` | `session-repository.ts` `SESSION_EXAMINE_LIMIT` | 2,000 | 精確 | 是 | 保留 |
 | `knowledge.breadth` | `knowledge-breadth.ts` `BREADTH_SCAN_LIMIT` | 200 | 精確 | 否 | 保留 |
 | `agentReview.snapshot` | `agent-review-service.ts` `MAX_SNAPSHOT_ITEMS` | 500 | 舊旗標 | 否 | 保留 |
+| `backfill.sources` | `metadata-backfill-service.ts` `METADATA_BACKFILL_SOURCE_LIMIT` | 500 | 舊旗標 | 否 | 保留 |
 | `cleanup.snapshot` | `outstanding-cleanup-service.ts` `MAX_SNAPSHOT_ITEMS` | 10,000 | 舊旗標 | 否 | 保留 |
 | `search.continuation` | `search-repository.ts` `CONTINUATION_WINDOW` | 100 | 精確 | 否 | 保留 |
 | `graph.pathSearch` | `graph-path-search.ts` `PATH_SEARCH_BUDGET` | 1,000 | completeness | 否 | 保留 |
@@ -140,6 +141,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | `knowledge.searchRowBytes` | `list-search-scan.ts` `KNOWLEDGE_SEARCH_ROW_BYTES` | 262,144 | completeness | 否 | 保留 |
 | `search.pathRowBytes` | `list-search-scan.ts` `PATH_SEARCH_ROW_BYTES` | 4,096 | completeness | 否 | 保留 |
 | `knowledgePages.search` | `knowledge-page-search.ts` `PAGE_SEARCH_WORK_BUDGET` | 12,000,000 | completeness | 否 | 保留 |
+| `insights.hotspots` | `hotspot-repository.ts` `HOTSPOT_LIST_LIMIT` | 100 | completeness | 否 | 保留 |
 
 <!-- window-registry:end -->
 
@@ -148,7 +150,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 - **現行停止訊號**：視窗被打到時，呼叫端現在會看到什麼。「舊旗標」是各路徑原有的欄位（`truncated`、`coverage.partial`、`omitted`、`existingKnowledgeOmitted` 等）；「無」表示視窗被打到時結果沒有任何標示。
 - **可續讀**：呼叫端能否從視窗之後繼續讀。「是」表示從停下的地方接著讀，每一筆只出現一次。
 - **階段 1 加標記**：視窗在階段 1 先加上 `completeness: partial`，讓「找不到」不再被誤讀成「不存在」；視窗本身在後續階段才移除。
-- **保留**：`agentReview.snapshot`、`cleanup.snapshot`、`cleanup.completedAfterRequest`、`report.presentationHistory`、`search.continuation`、`candidates.existingTitles`、`candidates.existingTitleLists`、`context.supplementLinks` 是刻意的批次大小、取樣或排序視窗，不會漏掉未列入的資料，或已用明確欄位回報，理由寫在登錄表。
+- **保留**：`agentReview.snapshot`、`backfill.sources`、`cleanup.snapshot`、`cleanup.completedAfterRequest`、`report.presentationHistory`、`search.continuation`、`candidates.existingTitles`、`candidates.existingTitleLists`、`context.supplementLinks` 是刻意的批次大小、取樣或排序視窗，不會漏掉未列入的資料，或已用明確欄位回報，理由寫在登錄表。
 
 沒有列入登錄表的上限有三類：
 

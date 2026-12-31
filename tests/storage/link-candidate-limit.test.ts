@@ -104,13 +104,18 @@ function timelinePages(f: Fixture, projectId: string, hub: string) {
   });
 }
 
-/** VM steps and rows of the link statements of one request. */
+/** VM steps and rows of the link statements of one request; those that count the links, for a total, stand apart. */
 function linkWork(f: Fixture, request: () => unknown) {
   const { totals } = withReadProbe(f.db, request);
-  const statements = [...totals.bySql].filter(([sql]) => LINK_STATEMENT.test(sql)).map(([, statement]) => statement);
+  const ofLinks = [...totals.bySql].filter(([sql]) => LINK_STATEMENT.test(sql));
+  const [counts, reads] = [true, false].map((counting) =>
+    ofLinks.filter(([sql]) => /COUNT\(/.test(sql) === counting).map(([, statement]) => statement),
+  );
+  const steps = (statements: typeof counts) => statements!.reduce((sum, { vmSteps }) => sum + (vmSteps ?? 0), 0);
   return {
-    rows: statements.reduce((sum, statement) => sum + statement.rows, 0),
-    vmSteps: statements.reduce((sum, statement) => sum + (statement.vmSteps ?? 0), 0),
+    rows: reads!.reduce((sum, statement) => sum + statement.rows, 0),
+    vmSteps: steps(reads),
+    countSteps: steps(counts),
   };
 }
 
@@ -132,6 +137,9 @@ describe.each([0, 100])("links of a paused project on the links page (one eligib
     const large = firstLinksPage(world("paused", 20_000, every));
     expect(large.rows).toBe(small.rows);
     expect(large.vmSteps).toBeLessThanOrEqual(small.vmSteps * 1.01);
+    // The first page says how many links there are: one count, at most 15 steps a link.
+    expect(small.countSteps).toBeGreaterThan(0);
+    expect(large.countSteps - small.countSteps).toBeLessThanOrEqual(15 * 16_000);
   });
 });
 

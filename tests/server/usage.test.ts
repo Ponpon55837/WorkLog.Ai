@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { DISPLAY_LANGUAGE_HEADER } from "../../packages/core/src/index.js";
+import { DISPLAY_LANGUAGE_HEADER, type UsageScanResponse } from "../../packages/core/src/index.js";
 import {
   UsageScanAbortedError,
   UsageScanTimeoutError,
@@ -225,6 +225,34 @@ describe("GET /api/usage/projects", () => {
 });
 
 describe("POST /api/usage/scan", () => {
+  it.each([0, 20, 23])("lists the first 20 of %i conversations and of their tools, and counts all", async (count) => {
+    const fixture = createFixture();
+    rmSync(join(fixture.claudeFolder, `${SESSION_ID}.jsonl`));
+    for (let index = 0; index < count; index += 1) {
+      const id = `conversation-${index}`;
+      const content = [`Tool${index}`, "work_custom"].map((name) => ({
+        type: "tool_use",
+        id: `${name}_${index}`,
+        name,
+        input: {},
+      }));
+      const line = {
+        type: "assistant",
+        sessionId: id,
+        timestamp: new Date(Date.now() - 60_000).toISOString(),
+        cwd: fixture.projectRoot,
+        message: { id: `msg_${index}`, role: "assistant", content, usage: { input_tokens: 1, output_tokens: 1 } },
+      };
+      writeFileSync(join(fixture.claudeFolder, `${id}.jsonl`), `${JSON.stringify(line)}\n`);
+    }
+    const base = await listen(fixture.store, new InlineUsageOperations(fixture.context));
+    const response = await post(base, { projectIds: [fixture.projectId], range: "7d" });
+    const { totals, sessions, otherTools } = (await response.json()) as UsageScanResponse;
+    const listed = Math.min(count, 20);
+    expect([sessions.items.length, sessions.total, totals.sessions]).toEqual([listed, count, count]);
+    expect([otherTools.items.length, otherTools.total]).toEqual([listed, count]);
+  });
+
   it("answers with counts only, including the Work Intelligence operations", async () => {
     const fixture = createFixture();
     const base = await listen(fixture.store, new InlineUsageOperations(fixture.context));
@@ -249,10 +277,8 @@ describe("POST /api/usage/scan", () => {
       cacheReadShare: 100 / 115,
     });
     expect(body.operations).toEqual([{ key: "work_read/work_search_memory", calls: 1, resultChars: 40, avgChars: 40 }]);
-    expect(body.otherTools).toEqual([{ name: "Read", calls: 1 }]);
-    expect(body.sessions).toHaveLength(1);
-    expect(body.sessions[0].label).toBe("session-1");
-    expect(body.sessions[0].primary).toBe(30);
+    expect(body.otherTools).toEqual({ total: 1, items: [{ name: "Read", calls: 1 }] });
+    expect(body.sessions).toMatchObject({ total: 1, items: [{ label: "session-1", primary: 30 }] });
     expect(body.models).toEqual([
       {
         agent: "claude-code",

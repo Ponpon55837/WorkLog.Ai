@@ -576,9 +576,10 @@ function backfillContextAnswer<Request>(page: {
   request: Request;
   items: BackfillRowItem[];
   completeness: Completeness;
+  notCollected?: number;
 }) {
-  const { outcome, request, items, completeness } = page;
-  return { outcome, request, items, completeness };
+  const { outcome, request, items, completeness, notCollected } = page;
+  return { outcome, request, items, completeness, ...(notCollected === undefined ? {} : { notCollected }) };
 }
 
 /** A context as it is sent (`fitAnswer`); its own `truncated` also tells of a frame that was cut. */
@@ -1949,7 +1950,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_report", {
     title: "Get a work report",
     description:
-      "Build a deterministic day, week, month, quarter, or year report from finalized tracked-project sessions, or pass from and to (YYYY-MM-DD, up to 366 days) for a custom range such as a sprint (period is then \"custom\" and the comparison is the same number of days before): period summary, previous-period comparison, completed work, verification, risks, decisions (total of the period and its newest 20 as items, each with its source Session, origin and reviewStatus), notes (the newest 8 closings and notes Agents wrote; not decisions), trends (monthly for quarter/year and custom ranges over 92 days), spanning (work that started before, finished after, or was corrected during the period; not counted in the totals), inProgress (start records whose verification is in_progress: listed separately, never counted as completed work), source evidence, and source Session IDs. Calendar dates use the server's local time zone, returned as timezone. A non-tracked project scope is skipped quietly. Default view=agent pages the period's source Sessions, newest first, each as a preview with its own evidence (evidenceKind/evidenceQuery filter the evidence): the first page (no cursor) also carries the period block, a cursor page (outcome report_page) only its sources; each page fits maxCharacters (24000 by default). Read full Session sources before synthesis; projection lists unread fields, and budgetOmitted counts block entries and the evidence of a Session too heavy for one answer left out by the budget (read that Session with work_get_session). Explicit view=full returns the whole report with every evidence entry in one answer, without this budget or a cursor; projection.readWith holds, beside source and details, the arguments that ask details for this same report.",
+      "Build a deterministic day, week, month, quarter, or year report from finalized tracked-project sessions, or pass from and to (YYYY-MM-DD, up to 366 days) for a custom range such as a sprint (period is then \"custom\" and the comparison is the same number of days before): period summary, previous-period comparison, completed work, verification, risks, decisions (total of the period and its newest 20 as items, each with its source Session, origin and reviewStatus), notes (total of the period and its newest 8 as items: closings and notes Agents wrote; not decisions), trends (monthly for quarter/year and custom ranges over 92 days), spanning (work that started before, finished after, or was corrected during the period; not counted in the totals), inProgress (start records whose verification is in_progress: listed separately, never counted as completed work), source evidence, and source Session IDs. Calendar dates use the server's local time zone, returned as timezone. A non-tracked project scope is skipped quietly. Default view=agent pages the period's source Sessions, newest first, each as a preview with its own evidence (evidenceKind/evidenceQuery filter the evidence): the first page (no cursor) also carries the period block, a cursor page (outcome report_page) only its sources; each page fits maxCharacters (24000 by default). Read full Session sources before synthesis; projection lists unread fields, and budgetOmitted counts block entries (of a list with a total: all it does not list) and the evidence of a Session too heavy for one answer left out by the budget (read that Session with work_get_session). Explicit view=full returns the whole report with every evidence entry in one answer, without this budget or a cursor; projection.readWith holds, beside source and details, the arguments that ask details for this same report.",
     inputShape: mcpReportQueryObjectSchema.shape,
     schema: mcpReportQuerySchema,
     validationNotes: [
@@ -2150,7 +2151,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_request_metadata_backfill", {
     title: "Create a metadata backfill request",
     description:
-      "Create a pending metadata backfill request covering the current gaps when the user asks to fill metadata and none is pending. Scope with projectRoot or projectId (omit both for all tracked projects). metadata_backfill_not_needed: no gaps. idempotency_conflict: use a new key. " +
+      "Create a pending metadata backfill request covering the current gaps (at most 500 Sessions, newest first) when the user asks to fill metadata and none is pending. notCollected: gaps of the scope this request does not hold; when it ends and more than 0 are left, tell the user and create another. Scope with projectRoot or projectId (omit both for all tracked projects). metadata_backfill_not_needed: no gaps. idempotency_conflict: use a new key. " +
       implementationDetail,
     inputShape: mcpCreateMetadataBackfillRequestInputSchema.shape,
     schema: mcpCreateMetadataBackfillRequestInputSchema,
@@ -2189,7 +2190,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_metadata_backfill_context", {
     title: "Get metadata backfill context",
     description:
-      "Obtain the request's saved Sessions that still have a gap, with their current metadata, in the order the request saved them, before inspecting their worktree, diff, or handoff evidence. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. Every Session that keeps a gap is listed exactly once while others are filled. The request carries sourceSessionCount. A read advances a pending request to processing; a read from the start completes it once none of its Sessions keeps a gap. An empty list does not mean completed: a paused project's Sessions are not listed and keep the request open. Do not infer changed files from the returned counts or text. " +
+      "Obtain the request's saved Sessions that still have a gap, with their current metadata, in the order the request saved them, before inspecting their worktree, diff, or handoff evidence. Each page is filled up to the answer's size (about 24,000 characters); limit caps it lower. Every Session that keeps a gap is listed exactly once while others are filled. The request carries sourceSessionCount. A read advances a pending request to processing; a read from the start completes it once none of its Sessions keeps a gap, and notCollected then counts the gaps left outside it. An empty list does not mean completed: a paused project's Sessions are not listed and keep the request open. Do not infer changed files from the returned counts or text. " +
       implementationDetail +
       " " +
       metadataBackfillContract,
@@ -2208,6 +2209,7 @@ export function createWorkIntelligenceMcpServer(
               request: countedSources(frame.request),
               items: [],
               completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillContext),
+              ...(frame.request.status === "completed" ? { notCollected: Number.MAX_SAFE_INTEGER } : {}),
             }),
           ) + addedLength({ server }),
         row: backfillRow,
@@ -2234,7 +2236,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_apply_metadata_backfill", {
     title: "Apply session metadata backfill",
     description:
-      "Apply explicit changed-files, verification, and optional Git metadata updates to existing Sessions, with the context's requestId; it completes once no gap is left. Updates are policy-gated and create no Session; duplicate sessionIds are returned as failures after the first occurrence is processed. Receipt: code → 0-based places in updates (project_changed: resend). outcome skipped: the whole batch, nothing written. " +
+      "Apply explicit changed-files, verification, and optional Git metadata updates to existing Sessions, with the context's requestId; it completes once its own gaps are filled, and notCollected then counts the gaps left outside it. Updates are policy-gated and create no Session; duplicate sessionIds are returned as failures after the first occurrence is processed. Receipt: code → 0-based places in updates (project_changed: resend). outcome skipped: the whole batch, nothing written. " +
       implementationDetail +
       " " +
       metadataBackfillContract,

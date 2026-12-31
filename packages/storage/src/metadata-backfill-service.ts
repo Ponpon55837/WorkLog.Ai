@@ -18,11 +18,13 @@ import type {
   MetadataBackfillRequest,
   MetadataBackfillRequestContextQuery,
   MetadataBackfillRequestContextQueryResult,
+  MetadataBackfillRequestCreatedResult,
   MetadataBackfillRequestNotFoundResult,
   MetadataBackfillRequestCursorQuery,
   MetadataBackfillRequestCursorResult,
   MetadataBackfillRequestListQueryResult,
   MetadataBackfillRequestQuery,
+  MetadataBackfillResult,
   MetadataBackfillSkipped,
   PolicyDecision,
   ProjectIdSkippedResult,
@@ -182,13 +184,22 @@ function backfillRowsSql(from: string): string {
     ${from} AND ${metadataBackfillCandidateSql("s")}`;
 }
 
-/**
- * A source of a request (its ids bound as one JSON list) that is not voided and still has a gap, whatever its project's
- * status. Cost: one key seek per source until the first such one.
- */
-const SOURCE_GAP_SQL = `SELECT 1 FROM json_each(?) AS source
+/** The most Sessions one request takes. @internal test-only */
+export const METADATA_BACKFILL_SOURCE_LIMIT = 500;
+
+/** The sources of a request (its ids bound as one JSON list) that are not voided and still have a gap, by key. */
+function sourceGapsSql(selected: string): string {
+  return `SELECT ${selected} FROM json_each(?1) AS source
   CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")}
   WHERE s.id = source.value AND s.voided_at IS NULL AND ${metadataBackfillCandidateSql("s")}`;
+}
+
+/** Whether one is left, whatever its project's status. Cost: one key seek per source until the first such one. */
+const SOURCE_GAP_SQL = sourceGapsSql("1");
+
+/** How many of them the scan of the request's scope counts too (`followUpScan`): in a tracked project, its own if it has one. */
+const COUNTED_SOURCE_GAPS_SQL = `${sourceGapsSql("COUNT(*) AS count")}
+  AND ${PROJECT_COLUMN_SQL("s", "status")} = 'tracked' AND (?2 IS NULL OR s.project_id = ?2)`;
 
 /**
  * A request's open gaps, in the order the request saved its Sessions. Mathematical rule: the key is a Session's position
@@ -480,8 +491,27 @@ export class MetadataBackfillService {
         reason: REASON_ZH.backfillKeyTaken,
       };
     }
-    const request = toMetadataBackfillRequest(asMarkedAt(this.db, BACKFILL_REQUESTS).row(named));
-    return { outcome: "metadata_backfill_request", duplicate: true, request };
+    return this.requestCreated(asMarkedAt(this.db, BACKFILL_REQUESTS).row(named), true);
+  }
+
+  private requestCreated(row: MetadataBackfillRequestRow, duplicate: boolean): MetadataBackfillRequestCreatedResult {
+    const request = toMetadataBackfillRequest(row);
+    return { outcome: "metadata_backfill_request", duplicate, request, notCollected: this.notCollected(request) };
+  }
+
+  /**
+   * The gaps of a request's scope that are not of the request, in the caller's snapshot:
+   *
+   *   notCollected = |gaps open now| − |gaps open now among its sources|
+   *
+   * Both count live Sessions of tracked projects, so the second set is part of the first. Cost: the follow-up scan and a
+   * key seek per source.
+   */
+  private notCollected({ projectId, sourceSessionIds }: MetadataBackfillRequest): number {
+    const { count } = this.db
+      .prepare(COUNTED_SOURCE_GAPS_SQL)
+      .get(JSON.stringify(sourceSessionIds), projectId ?? null) as { count: number };
+    return this.followUpScan(projectId).needsBackfill - count;
   }
 
   public createMetadataBackfillRequest(input: CreateMetadataBackfillRequestInput): CreateMetadataBackfillRequestResult {
@@ -505,24 +535,17 @@ export class MetadataBackfillService {
     return writeFor(this.db, scope, replay, (): CreateMetadataBackfillRequestResult => {
       // A stalled request is not open: one that another writer kept from being failed above is failed here.
       if (gaveUp) failStalledRequests(this.db, BACKFILL_REQUESTS);
-      const preview = this.previewMetadataBackfill({ projectRoot: project?.rootPath, limit: 500 });
-      if (preview.outcome !== "backfill_preview") {
-        return preview;
-      }
-      const sourceSessionIds = preview.items.map((item) => item.sessionId);
-      const scopeType = project ? "project" : "all";
       const open = this.readRequest(
         "idx_metadata_backfill_requests_scope",
         `r.project_id IS ? AND r.status IN ${openStatusSql("metadata_backfill_requests")} ORDER BY r.requested_at DESC, r.walk_seq DESC`,
         projectId,
       );
-      if (open) {
-        return { outcome: "metadata_backfill_request", duplicate: true, request: toMetadataBackfillRequest(open) };
-      }
-      if (sourceSessionIds.length === 0) {
+      if (open) return this.requestCreated(open, true);
+      const gaps = this.readGapSessions(project?.id, METADATA_BACKFILL_SOURCE_LIMIT);
+      if (gaps.items.length === 0) {
         return {
           outcome: "metadata_backfill_not_needed",
-          scannedSessions: preview.scannedSessions,
+          scannedSessions: this.followUpScan(project?.id).scannedSessions,
           reason: REASON_ZH.backfillNotNeeded,
         };
       }
@@ -536,16 +559,16 @@ export class MetadataBackfillService {
         .run({
           id,
           idempotencyKey: givenKey || `metadata-backfill-${randomUUID()}`,
-          scopeType,
+          scopeType: project ? "project" : "all",
           projectId,
           requestedAt: nowIso(),
-          sourceSessionIds: JSON.stringify(sourceSessionIds),
+          sourceSessionIds: JSON.stringify(gaps.items.map((item) => item.sessionId)),
         });
       const row = this.requestById(id);
       if (!row) {
         throw new Error("Metadata backfill request was inserted but could not be loaded.");
       }
-      return { outcome: "metadata_backfill_request", duplicate: false, request: toMetadataBackfillRequest(row) };
+      return this.requestCreated(row, false);
     });
   }
 
@@ -742,7 +765,8 @@ export class MetadataBackfillService {
     if (request.status === "pending") return undefined;
     // A page lists only what can be filled now, so an empty one does not complete: a paused project's gap is still open.
     const nothingListed = options.cursor === undefined && page.items.length === 0;
-    return request.status === "processing" && nothingListed && !this.hasGap(request) ? undefined : page;
+    if (request.status === "processing" && nothingListed && !this.hasGap(request)) return undefined;
+    return options.cursor === undefined ? { ...page, ...this.leftOutOf(request) } : page;
   }
 
   /** Reads each Session once, in the order the batch is applied. A cancelled or unknown request asks Git nothing. */
@@ -956,8 +980,15 @@ export class MetadataBackfillService {
     return undefined;
   }
 
+  /** What a completed request says beside its own gaps: only then could its end be taken for the end of every gap. */
+  private leftOutOf(request: MetadataBackfillRequest): { notCollected?: number } {
+    return request.status === "completed" ? { notCollected: this.notCollected(request) } : {};
+  }
+
   /** The request after a batch, completed when nothing is left, and every gap it still has, page after page. */
-  private leftOf(requestId: string): { request: MetadataBackfillRequest; remainingItems: MetadataBackfillItem[] } {
+  private leftOf(
+    requestId: string,
+  ): Required<Pick<MetadataBackfillResult, "request" | "remainingItems">> & { notCollected?: number } {
     const request = this.completeFilled(requestId) ?? toMetadataBackfillRequest(this.requestById(requestId)!);
     const remainingItems: MetadataBackfillItem[] = [];
     let cursor: string | undefined;
@@ -967,7 +998,7 @@ export class MetadataBackfillService {
       remainingItems.push(...page.items);
       cursor = "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;
     } while (cursor !== undefined);
-    return { request, remainingItems };
+    return { request, remainingItems, ...this.leftOutOf(request) };
   }
 
   private inProject(sessionId: string, projectId: string): boolean {

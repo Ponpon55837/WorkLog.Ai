@@ -4,7 +4,7 @@ import type { AttentionCursorRefusal, PutAwayRecord } from "./attention.js";
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
-import type { Completeness, Page, PendingCompleteness, ScanCompleteness } from "./query-contract.js";
+import type { Completeness, CountedPage, Page, PendingCompleteness, ScanCompleteness } from "./query-contract.js";
 import type { AnswerBudget, AnswerId, AnswerLabel, CountedSources, ListFrame } from "./agent-answer.js";
 
 export * from "./agent-answer.js";
@@ -908,7 +908,7 @@ export interface SessionDetail {
   voidHistory: VoidAuditRecord[];
   verificationHistory: VerificationUpdateRecord[];
   /** The first page of the Session's links in the order they were made; `GET /api/sessions/:id/links` continues it. */
-  links: Page<SessionLinkRecord>;
+  links: CountedPage<SessionLinkRecord>;
   diagrams: SessionDiagramRecord[];
   /** Present only when what later work says of `knowledge` could not be told in full. */
   completeness?: PendingCompleteness;
@@ -979,7 +979,7 @@ export interface SessionLinkRecord {
 
 /** A page of a Session's links: the Session is not found (or not of a tracked project), or the cursor no longer applies. */
 export type SessionLinkPageResult =
-  | ({ outcome: "session_links_page"; sessionId: string } & Page<SessionLinkRecord>)
+  | ({ outcome: "session_links_page"; sessionId: string } & CountedPage<SessionLinkRecord>)
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_cursor"; reason: string };
 
@@ -1815,7 +1815,7 @@ export interface KnowledgeChange {
 export interface KnowledgeChangesResult {
   outcome: "knowledge_changes";
   knowledgeId: string;
-  changes: Page<KnowledgeChange>;
+  changes: CountedPage<KnowledgeChange>;
 }
 
 export interface KnowledgeHistoryQueryResult {
@@ -1825,7 +1825,7 @@ export interface KnowledgeHistoryQueryResult {
   /** Present only when what later work says of the record could not be told in full. */
   completeness?: PendingCompleteness;
   /** Audit rows, newest first. */
-  history: Page<KnowledgeAuditRecord>;
+  history: CountedPage<KnowledgeAuditRecord>;
   /** Confirmations and contradictions, newest first; a withdrawn one carries `reversedAt` and counts for nothing. */
   feedback: Page<KnowledgeFeedbackRecord>;
 }
@@ -2078,6 +2078,13 @@ export interface ReportNote {
   occurredAt: string;
 }
 
+/** The notes of the period's finished work, the newest first. */
+export interface ReportNotes {
+  /** How many the period has; more than `items` when a report lists only the newest of them. */
+  total: number;
+  items: ReportNote[];
+}
+
 /** The decisions of the period's finished work, the ones that wait for the user too, newest work first. */
 export interface ReportDecisions {
   /** How many the period has; more than `items` when a report lists only the first of them. */
@@ -2165,8 +2172,7 @@ export interface WorkReport {
   /** Includes up to five "hotspot" risks: files that at least two of the period's Sessions changed. */
   risks: ReportInsight[];
   decisions: ReportDecisions;
-  /** The newest eight of the period. */
-  notes: ReportNote[];
+  notes: ReportNotes;
   agentAutonomousDecisions: {
     total: number;
     pending: number;
@@ -2697,11 +2703,15 @@ export type SaveReportSummaryResult =
 
 export interface ReportSummaryQuery extends ReportSynthesisRequestQuery {
   currentOnly?: boolean;
+  cursor?: string;
 }
 
 export interface ReportSummaryListResult {
   outcome: "report_summaries";
   summaries: ReportSummary[];
+  completeness: Completeness;
+  /** First page of every version (`currentOnly` false) only: how many versions all pages hold. */
+  total?: number;
 }
 
 export interface ReportSummaryDeletedResult {
@@ -2715,7 +2725,8 @@ export interface ReportSummaryDeleteNotFoundResult {
   summaryId: string;
 }
 
-export type ReportSummaryQueryResult = ReportSummaryListResult | SkippedReportResult;
+export type ReportSummaryQueryResult =
+  ReportSummaryListResult | { outcome: "invalid_cursor"; reason: string } | SkippedReportResult;
 
 export type DeleteReportSummaryResult =
   ReportSummaryDeletedResult | ReportSummaryDeleteNotFoundResult | SkippedReportResult;
@@ -3174,6 +3185,8 @@ export interface MetadataBackfillRequestCreatedResult {
   outcome: "metadata_backfill_request";
   duplicate: boolean;
   request: MetadataBackfillRequest;
+  /** Gaps the request's scope has now that are not of this request: another request takes them once it has ended. */
+  notCollected: number;
 }
 
 export interface MetadataBackfillRequestNotNeededResult {
@@ -3255,6 +3268,8 @@ export interface MetadataBackfillRequestContextResult {
   request: MetadataBackfillRequest;
   items: MetadataBackfillItem[];
   completeness: Completeness;
+  /** On the first page of a completed request, as `MetadataBackfillRequestCreatedResult`. */
+  notCollected?: number;
 }
 
 export interface MetadataBackfillRequestNotFoundResult {
@@ -3318,6 +3333,8 @@ export interface MetadataBackfillResult {
   notices: MetadataBackfillNotice[];
   request?: MetadataBackfillRequest;
   remainingItems?: MetadataBackfillItem[];
+  /** Once `request` is completed, as `MetadataBackfillRequestCreatedResult`. */
+  notCollected?: number;
 }
 
 export type MetadataBackfillPreviewResult = MetadataBackfillPreview | SkippedResult;
@@ -5636,7 +5653,12 @@ export type HotspotResult =
       to?: string;
       timeZone: string;
       items: Hotspot[];
-      /** Pending while the path index is behind, being built, or has passed something over. */
+      /** Every file or folder of the same filters, listed or not; missing while the path index cannot be read. */
+      total?: number;
+      /**
+       * Pending while the path index is behind, being built, or has passed something over. Cut at `limit`, it names the
+       * window `insights.hotspots`: a ranking has no next page, and `total` says how many there are.
+       */
       completeness: Completeness;
     }
   | SkippedContextResult
@@ -5759,7 +5781,7 @@ export interface SessionDetailResult extends Omit<
 > {
   outcome: "session_detail";
   session: Omit<WorkSessionRecord, "checkout"> & AgentSessionRevision & { checkout: SessionSource };
-  links: Page<AgentSessionLink>;
+  links: CountedPage<AgentSessionLink>;
   rawSnapshots: Array<RawSnapshotRecord | RawSnapshotSummary>;
 }
 
@@ -5826,7 +5848,7 @@ export interface SessionProjectionResult {
       >
     > & { checkout: SessionSource; workSummary?: Partial<WorkSummarySections>; files?: SessionFileEntry[] };
   decisions?: SessionDecisionRecord[];
-  links?: Page<AgentSessionLink>;
+  links?: CountedPage<AgentSessionLink>;
   verificationHistory?: VerificationUpdateRecord[];
   voidHistory?: VoidAuditRecord[];
   events?: WorkEventRecord[];
@@ -5842,7 +5864,7 @@ export interface SessionUnchangedResult {
   session: Pick<WorkSessionRecord, "id" | "projectId" | "title" | "voided" | "writeRevision"> & AgentSessionRevision;
 }
 export type AgentSessionLinkPageResult =
-  | ({ outcome: "session_links_page"; sessionId: string } & Page<AgentSessionLink>)
+  | ({ outcome: "session_links_page"; sessionId: string } & CountedPage<AgentSessionLink>)
   | Exclude<SessionLinkPageResult, { outcome: "session_links_page" }>;
 export type SessionAgentReadResult =
   SessionDetailQueryResult | SessionProjectionResult | SessionUnchangedResult | AgentSessionLinkPageResult;

@@ -5,6 +5,7 @@ import {
   reportListQuerySchema,
   reportQuerySchema,
   reportSynthesisContextQuerySchema,
+  reportSummaryQuerySchema,
   reportSynthesisRequestQuerySchema,
   reportSynthesisStateQuerySchema,
   retryReportSynthesisRequestInputSchema,
@@ -168,9 +169,9 @@ export const reportRoutes: Route[] = [
     method: "GET",
     pattern: "/api/reports/summaries",
     handler: validatedRoute(
-      reportSynthesisRequestQuerySchema,
+      reportSummaryQuerySchema,
       "Invalid report summary query.",
-      ({ url }) => synthesisQuery(url),
+      ({ url }) => ({ ...synthesisQuery(url), cursor: textParam(url, "cursor") }),
       ({ store, url }, data) =>
         store.listReportSummaries({ ...data, currentOnly: url.searchParams.get("currentOnly") !== "false" }),
     ),

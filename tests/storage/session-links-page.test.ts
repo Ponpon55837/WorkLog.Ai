@@ -95,8 +95,9 @@ describe("a Session's links as an embedded page", () => {
     expect(read.value!.links.items).toHaveLength(50);
     expect(read.value!.links.completeness).toMatchObject({ state: "partial", reason: "page_limit" });
     const linkReads = [...read.totals.bySql.entries()].filter(([sql]) => /FROM session_links l/.test(sql));
-    expect(linkReads).toHaveLength(1);
-    const [sql, totals] = linkReads[0]!;
+    // The page, and the count of what all pages hold.
+    expect(linkReads).toHaveLength(2);
+    const [sql, totals] = linkReads.find(([text]) => !/COUNT\(/.test(text))!;
     // The 51 links decided and the one read to tell the end.
     expect(totals).toMatchObject({ executions: 1, rows: 52 });
     expect(read.totals.unbounded).toEqual([]);
@@ -116,7 +117,8 @@ describe("a Session's links as an embedded page", () => {
       return result.links;
     };
     // A removed link and one to a paused project are on no page, a voided Session is on one.
-    const { total, ...page } = ask();
+    const page = ask();
+    const { total } = page;
     expect(page).toEqual(f.store.getSessionDetail(f.hub)!.links);
     expect(page.items).toHaveLength(50);
     expect(total).toBe(f.live.length);

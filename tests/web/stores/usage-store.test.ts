@@ -47,16 +47,19 @@ const SCAN: UsageScanResponse = {
   daily: [{ date: "2026-11-18", tokens: { input: 100, output: 50, cacheRead: 1000, cacheCreation: 200 } }],
   blocks: [],
   operations: [{ key: "work_read/work_get_session", calls: 4, resultChars: 4000, avgChars: 1000 }],
-  sessions: [
-    {
-      label: "session-1",
-      turns: 6,
-      toolCalls: 20,
-      tokens: { input: 1, output: 1, cacheRead: 1, cacheCreation: 1 },
-      primary: 2,
-    },
-  ],
-  otherTools: [{ name: "Bash", calls: 30 }],
+  sessions: {
+    total: 1,
+    items: [
+      {
+        label: "session-1",
+        turns: 6,
+        toolCalls: 20,
+        tokens: { input: 1, output: 1, cacheRead: 1, cacheCreation: 1 },
+        primary: 2,
+      },
+    ],
+  },
+  otherTools: { total: 1, items: [{ name: "Bash", calls: 30 }] },
   forAgentText: "Agent usage report\nTurns: 10",
   cache: { reused: 1, appended: 0, parsed: 2, parentProbes: 0 },
   allocation: { groups: [] },
@@ -144,8 +147,8 @@ describe("usage store", () => {
       models: [],
       daily: [],
       operations: [],
-      sessions: [],
-      otherTools: [],
+      sessions: { total: 0, items: [] },
+      otherTools: { total: 0, items: [] },
     };
     harness = createStoreHarness(() => empty);
     const store = useUsageStore();

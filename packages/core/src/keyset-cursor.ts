@@ -29,6 +29,7 @@ export const KEYSET_CURSOR_SHAPES = {
   decisionsByReviewed: { name: "decisions.byReviewed", version: 1, kinds: ["timestamp", "integer", "integer"] },
   knowledgeList: { name: "knowledge.list", version: 2, kinds: ["timestamp", "integer"] },
   cleanupRequests: { name: "outstandingCleanup.requests", version: 1, kinds: ["timestamp", "integer"] },
+  reportSummaries: { name: "report.summaries", version: 1, kinds: ["timestamp", "integer"] },
   synthesisRequests: { name: "reportSynthesis.requests", version: 1, kinds: ["timestamp", "integer"] },
   backfillRequests: { name: "metadataBackfill.requests", version: 1, kinds: ["timestamp", "integer"] },
   backfillPreview: { name: "metadataBackfill.preview", version: 1, kinds: ["timestamp", "integer"] },
