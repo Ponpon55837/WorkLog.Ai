@@ -20,7 +20,12 @@ const whole = ref(false);
 
 const copies = computed(() => ({ local: textOf(props.entry.local), file: textOf(props.entry.file) }));
 const difference = computed(() => textDifference(copies.value.local ?? "", copies.value.file ?? ""));
-const long = computed(() => difference.value.before.length > AROUND || difference.value.after.length > AROUND);
+// A link's statement is read whole: a cut would take away what tells its two ends apart.
+const long = computed(
+  () =>
+    props.entry.field !== "direction" &&
+    (difference.value.before.length > AROUND || difference.value.after.length > AROUND),
+);
 const cut = computed(() => long.value && !whole.value);
 const before = computed(() => (cut.value ? lastOf(difference.value.before) : difference.value.before));
 const after = computed(() => (cut.value ? firstOf(difference.value.after) : difference.value.after));

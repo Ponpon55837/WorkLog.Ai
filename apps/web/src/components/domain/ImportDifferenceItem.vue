@@ -3,6 +3,7 @@ import { computed, useId } from "vue";
 import type { ImportDifferenceRow, ImportSide } from "@work-intelligence/core";
 import { formatDate } from "../../utils/format";
 import type { DifferenceWait } from "../../utils/import-differences";
+import { differenceShown } from "../../utils/import-link-text";
 import { importDifferenceFieldLabels, projectDataTableLabels } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
@@ -36,6 +37,8 @@ const facts = computed(() => [
     ? t("importDifferences.origin.bothChanged")
     : t("importDifferences.origin.orderUnknown"),
 ]);
+const shown = computed(() => differenceShown(props.row));
+const name = computed(() => shown.value.names.join(t("common.listSeparator")));
 const times = computed(() => [
   changedAt("local", props.row.localChangedAt),
   changedAt("file", props.row.fileChangedAt),
@@ -65,7 +68,9 @@ function changedAt(side: ImportSide, at: string | null): string {
     <div class="import-difference__text">
       <div class="import-difference__title">
         <UiLabel>{{ projectDataTableLabels[row.table] }}</UiLabel>
-        <span class="import-difference__name">{{ row.name }}</span>
+        <span class="import-difference__name">
+          <span v-for="line in shown.names" :key="line">{{ line }}</span>
+        </span>
       </div>
       <span class="import-difference__meta">{{ facts.join(" · ") }}</span>
       <span class="import-difference__meta import-difference__times">
@@ -78,7 +83,7 @@ function changedAt(side: ImportSide, at: string | null): string {
           size="sm"
           :aria-expanded="open"
           :aria-controls="open ? panelId : undefined"
-          :aria-label="t('importDifferences.differenceActionOf', { action: toggleLabel, name: row.name })"
+          :aria-label="t('importDifferences.differenceActionOf', { action: toggleLabel, name })"
           @click="open = !open"
           >{{ toggleLabel }}</UiButton
         >
@@ -89,14 +94,14 @@ function changedAt(side: ImportSide, at: string | null): string {
         size="sm"
         :model-value="side"
         :options="sides"
-        :label="t('importDifferences.chooseFor', { name: row.name })"
+        :label="t('importDifferences.chooseFor', { name })"
         @update:model-value="$event !== 'undecided' && emit('choose', $event)"
       />
       <span class="import-difference__meta import-difference__standing">{{ standing }}</span>
     </fieldset>
     <div v-if="open" :id="panelId" class="import-difference__fields">
       <ImportDifferenceField
-        v-for="entry in row.fields"
+        v-for="entry in shown.fields"
         :key="entry.field"
         :table="row.table"
         :entry="entry"
@@ -133,6 +138,7 @@ function changedAt(side: ImportSide, at: string | null): string {
 }
 
 .import-difference__name {
+  display: grid;
   min-width: 0;
   font-weight: 500;
   overflow-wrap: anywhere;

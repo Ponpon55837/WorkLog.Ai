@@ -316,8 +316,9 @@ describe.each(IMPORT_PATHS)("a link nobody can order (%s)", (path) => {
     expect(row!.fields).not.toEqual(other!.fields);
 
     importChoosing(b.store, input, "file");
-    const [seen] = b.store.listSessionLinks({ sessionId: ids[from]! }).items!;
-    expect(seen).toMatchObject({ sessionId: ids[to], relation: "continues" });
+    expect(b.store.listSessionLinks({ sessionId: ids[from]! })).toMatchObject({
+      items: [{ sessionId: ids[to], relation: "continues" }],
+    });
     const again = importChoosing(b.store, input, "file");
     expect([again.asked, again.changed]).toEqual([[], false]);
   });
