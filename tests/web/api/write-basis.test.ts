@@ -1,11 +1,38 @@
 /*
  * What each write of the web app rests on: the content the person had on screen, the field that says so, and what
- * happens when somebody else changed it first. A write that is not declared here turns this red.
+ * happens when somebody else changed it first. A write that is not declared here turns this red, and so does a way the
+ * person takes to one that leaves out a field: each is run on its own, and its request read.
  */
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  AttentionItem,
+  KnowledgeRecord,
+  OutstandingCleanupProposal,
+  ProjectListRecord,
+  ProjectRecord,
+  ReportPresentationState,
+  SessionDecisionRecord,
+  WorkSessionRecord,
+} from "@work-intelligence/core";
+import { knowledgeContentOf, knowledgeSeenOf } from "../../../packages/core/src/index.js";
 import type { ApiClient } from "../../../apps/web/src/api/client.js";
+import { useAgentReviewActions } from "../../../apps/web/src/composables/useAgentReviewActions.js";
+import { useDecisionReview } from "../../../apps/web/src/composables/useDecisionReview.js";
+import { useKnowledgeActions } from "../../../apps/web/src/composables/useKnowledge.js";
+import { useSessionEditor } from "../../../apps/web/src/composables/useSessionEditor.js";
+import { useAttentionStore } from "../../../apps/web/src/stores/attention.js";
+import { useKnowledgeForkStore } from "../../../apps/web/src/stores/knowledge-fork.js";
+import { useKnowledgePagesStore } from "../../../apps/web/src/stores/knowledge-pages.js";
+import { useOutstandingCleanupStore } from "../../../apps/web/src/stores/outstanding-cleanup.js";
+import { useOutstandingItemsStore } from "../../../apps/web/src/stores/outstanding-items.js";
+import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
+import { useReportPresentationStore } from "../../../apps/web/src/stores/report-presentation.js";
+import { createStoreHarness, type StoreRequest } from "../helpers/store-harness.js";
 import { webSourceText } from "../../helpers/web-source-text.js";
+
+vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: () => undefined }) }));
+vi.mock("../../../apps/web/src/composables/useConfirm", () => ({ confirmAction: async () => true }));
 
 /** The names a request of `Method` can carry, at the top of any of its arguments. */
 type SentField<Method> = Method extends (...args: infer Args) => unknown
@@ -68,12 +95,12 @@ const WRITES = {
     changedFirst: "one already decided is answered so, nothing written",
   },
   updateKnowledge: {
-    basis: "an edit: the fields it writes over; a confirmation, an archive or a restore: the whole record",
+    basis: "an edit: the fields it writes over; a confirmation, an archive or a restore: KNOWLEDGE_WRITE_BASIS",
     sends: ["basedOn", "operationId"],
     changedFirst: "version_conflict, nothing written",
   },
   setKnowledgeConvention: {
-    basis: "the whole record",
+    basis: "the rule's words and its mark: KNOWLEDGE_WRITE_BASIS",
     sends: ["basedOn", "operationId"],
     changedFirst: "version_conflict, nothing written",
   },
@@ -87,13 +114,13 @@ const WRITES = {
   createOutstandingCleanupRequest: { basis: NOTHING_READ, changedFirst: ADDS_ONLY },
   cancelOutstandingCleanupRequest: { basis: "the request is open", changedFirst: "a finished one is left as it is" },
   batchUpdateOutstandingItemStatus: {
-    basis: "the items' text, which is never rewritten, and their status",
-    sends: ["expectedStatus"],
+    basis: "the items' text and status",
+    sends: ["expectedStatus", "versions"],
     changedFirst: "refused whole, nothing written",
   },
   updateOutstandingItemStatus: {
-    basis: "the item's text, which is never rewritten",
-    changedFirst: "sets the status asked for",
+    basis: "the item's text and status",
+    changedFirst: "refused for a caller that sends expectedStatus or versions",
     uncalled: true,
   },
   previewProjectDataImport: { basis: NOTHING_READ, changedFirst: "reads only", uncalled: true },
@@ -210,13 +237,290 @@ describe("what a web write rests on", () => {
         .sort(),
     );
   });
+});
 
-  it("is sent by the screens wherever a field carries it", () => {
-    const unsent = Object.entries(declared).flatMap(([name, { sends = [] }]) =>
-      sends
-        .filter((field) => !callers.some(([, text]) => new RegExp(`\\b${field}\\b`).test(text)))
-        .map((field) => [name, field]),
-    );
-    expect(unsent).toEqual([]);
+const project = { id: "p-1", name: "Orchard", rootPath: "/orchard", status: "tracked" } as ProjectRecord;
+const knowledge = {
+  id: "k-1",
+  projectId: "p-1",
+  kind: "gotcha",
+  title: "Gate",
+  body: "The gate opens at dawn.",
+  tags: ["gate"],
+  references: ["docs/gate.md"],
+  appliesTo: ["src/gate.ts"],
+  status: "active",
+  conventionConfirmedAt: "2030-01-01T00:00:00.000Z",
+  conventionWithdrawal: { at: "2030-01-02T00:00:00.000Z", by: "user", reason: "unmarked" },
+} as KnowledgeRecord;
+const archived = { ...knowledge, status: "archived" as const };
+const other = { ...knowledge, id: "k-2", title: "Wall" };
+const decision = { id: "d-1", projectId: "p-1", sessionId: "s-1", text: "A choice", reviewStatus: "rejected" } as const;
+const session = {
+  id: "s-1",
+  projectId: "p-1",
+  title: "Title",
+  summary: "Summary",
+  status: "finalized",
+  changedFiles: [],
+  workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+  writeRevision: "db.4",
+} as unknown as WorkSessionRecord;
+const page = {
+  id: "page-1",
+  projectId: "p-1",
+  slug: "gate",
+  title: "Gate",
+  sections: [],
+  version: 2,
+  status: "current",
+};
+const reminder = { kind: "session", sourceId: "s-1", sourceRevision: "a".repeat(64), preference: { revision: 7 } };
+
+const READS: Record<string, unknown> = {
+  "/api/projects": [project],
+  "/api/knowledge/k-0/fork": {
+    outcome: "knowledge_fork",
+    replaced: { ...archived, id: "k-0" },
+    open: true,
+    branches: [],
+    ruleIds: ["k-1", "k-2"],
+    rules: [knowledge, other],
+  },
+  "/api/attention": {
+    outcome: "attention",
+    items: [reminder as AttentionItem],
+    groups: [],
+    total: 1,
+    completeness: { state: "complete" },
+  },
+  "/api/knowledge-pages": { outcome: "knowledge_pages", items: [page] },
+  "/api/knowledge-pages/page-1/version-count": { outcome: "knowledge_page_version_count", versionCount: 3 },
+};
+const operationId = expect.stringMatching(/^[0-9a-f-]{36}$/) as string;
+const seenAs = (record: KnowledgeRecord) => ({ basedOn: knowledgeSeenOf(record), operationId });
+
+interface Way {
+  /** What the person does. */
+  way: string;
+  write: keyof typeof WRITES;
+  run: () => unknown;
+  /** The end of the path of its request. */
+  to: string;
+  /** What its request says of what was on screen: all of it. */
+  says: Record<string, unknown>;
+}
+
+const actions = () => useKnowledgeActions();
+const WAYS: Way[] = [
+  {
+    way: "edits a Knowledge record",
+    write: "updateKnowledge",
+    run: () => {
+      actions().openKnowledgeEditor(knowledge);
+      actions().knowledgeEditorForm.value.title = "Gate, renamed";
+      return actions().saveKnowledge();
+    },
+    to: "/knowledge/k-1",
+    says: seenAs(knowledge),
+  },
+  {
+    way: "confirms one",
+    write: "updateKnowledge",
+    run: () => actions().confirmKnowledge(knowledge),
+    to: "/knowledge/k-1",
+    says: seenAs(knowledge),
+  },
+  {
+    way: "archives one",
+    write: "updateKnowledge",
+    run: () => actions().setKnowledgeStatus(knowledge, "archived"),
+    to: "/knowledge/k-1",
+    says: seenAs(knowledge),
+  },
+  {
+    way: "restores one",
+    write: "updateKnowledge",
+    run: () => actions().setKnowledgeStatus(archived, "active"),
+    to: "/knowledge/k-1",
+    says: seenAs(archived),
+  },
+  {
+    way: "sets one as a convention",
+    write: "setKnowledgeConvention",
+    run: () => actions().setKnowledgeConvention(knowledge, true),
+    to: "/convention",
+    says: seenAs(knowledge),
+  },
+  {
+    way: "keeps every rule of a fork",
+    write: "keepKnowledgeFork",
+    run: async () => {
+      const store = useKnowledgeForkStore();
+      store.show({ projectId: "p-1", knowledgeId: "k-0" });
+      await vi.waitFor(() => expect(store.fork).toBeDefined());
+      await store.keepAll();
+    },
+    to: "/fork/keep",
+    says: {
+      ruleIds: ["k-1", "k-2"],
+      seenRules: [knowledge, other].map((rule) => ({ id: rule.id, ...knowledgeContentOf(rule) })),
+    },
+  },
+  {
+    way: "overturns an Agent's review",
+    write: "overturnAgentReview",
+    run: () =>
+      useAgentReviewActions().overturn(
+        "knowledge",
+        "k-1",
+        "/orchard",
+        { requestId: "r-1", knowledgeRevision: "17" },
+        "archive",
+      ),
+    to: "/overturn",
+    says: { expectedRequestId: "r-1", expectedKnowledgeRevision: "17" },
+  },
+  {
+    way: "snoozes a reminder",
+    write: "updateAttentionPreference",
+    run: () => useAttentionStore().snoozeSource("session", "p-1", "s-1"),
+    to: "/attention/preferences",
+    says: { expectedRevision: 7, sourceRevision: reminder.sourceRevision },
+  },
+  {
+    way: "saves a Knowledge page",
+    write: "updateKnowledgePage",
+    run: () =>
+      useKnowledgePagesStore().updatePage({ pageId: "page-1", sections: [], baseVersion: 2, seenRequestIds: ["r-1"] }),
+    to: "/knowledge-pages/page-1",
+    says: { baseVersion: 2, seenRequestIds: ["r-1"] },
+  },
+  {
+    way: "deletes a Knowledge page",
+    write: "deleteKnowledgePage",
+    run: async () => {
+      const store = useKnowledgePagesStore();
+      store.setListActive(true);
+      store.showPage("page-1");
+      await vi.waitFor(() => expect(store.openPage?.id).toBe("page-1"));
+      await store.deleteOpenPage();
+    },
+    to: "/knowledge-pages/page-1",
+    says: { expectedVersionCount: 3 },
+  },
+  {
+    way: "closes open items",
+    write: "batchUpdateOutstandingItemStatus",
+    run: () =>
+      useOutstandingItemsStore().batchUpdateStatusInChunks({
+        items: [{ id: "i-1", version: "v-1" }],
+        status: "completed",
+        expectedStatus: "pending",
+      }),
+    to: "/outstanding-items/batch",
+    says: { expectedStatus: "pending", versions: { "i-1": "v-1" } },
+  },
+  {
+    way: "opens again what an Agent closed",
+    write: "batchUpdateOutstandingItemStatus",
+    run: () =>
+      useOutstandingCleanupStore().reopen([
+        { itemId: "i-1", itemVersion: "v-1", itemStatus: "not_needed" } as OutstandingCleanupProposal,
+      ]),
+    to: "/outstanding-items/batch",
+    says: { expectedStatus: "not_needed", versions: { "i-1": "v-1" } },
+  },
+  {
+    way: "saves a repository URL",
+    write: "updateProject",
+    run: () =>
+      useProjectsStore().updateProjectRepository(
+        project,
+        "https://example.invalid/mine",
+        "https://example.invalid/shown",
+        () => undefined,
+      ),
+    to: "/projects/p-1",
+    says: { expectedRepositoryUrl: "https://example.invalid/shown" },
+  },
+  {
+    way: "saves a report's presentation",
+    write: "updateReportPresentation",
+    run: () =>
+      useReportPresentationStore().save({
+        summaryId: "report-1",
+        expectedRevision: 5,
+        state: {} as ReportPresentationState,
+      }),
+    to: "/presentation",
+    says: { expectedRevision: 5 },
+  },
+  {
+    way: "reviews a decision",
+    write: "reviewSessionDecision",
+    run: () => useDecisionReview().review(decision, "confirmed"),
+    to: "/d-1/review",
+    says: { expectedStatus: "rejected" },
+  },
+  {
+    way: "reviews several decisions",
+    write: "reviewSessionDecision",
+    run: () => useDecisionReview().reviewMany([decision], "confirmed"),
+    to: "/d-1/review",
+    says: { expectedStatus: "rejected" },
+  },
+  {
+    way: "makes a decision Knowledge",
+    write: "reviewSessionDecision",
+    run: () => {
+      actions().openAgentDecisionEditor(decision as unknown as SessionDecisionRecord, project);
+      actions().knowledgeEditorForm.value.title = "A rule";
+      return actions().saveKnowledge();
+    },
+    to: "/d-1/review",
+    says: { expectedStatus: "rejected" },
+  },
+  {
+    way: "saves a Session",
+    write: "saveSessionEdits",
+    run: () => {
+      const editor = useSessionEditor();
+      editor.openSessionEditor(session);
+      editor.sessionEditorForm.value.title = "Title, corrected";
+      return editor.saveSessionEditor();
+    },
+    to: "/sessions/s-1/edits",
+    says: { baseVersion: "db.4" },
+  },
+];
+
+describe("the request of a person who", () => {
+  let harness: ReturnType<typeof createStoreHarness>;
+
+  beforeEach(() => {
+    harness = createStoreHarness(({ url, method }: StoreRequest) => {
+      if (method === "GET") return READS[url.pathname] ?? {};
+      return url.pathname === "/api/knowledge"
+        ? { outcome: "knowledge_recorded", knowledge }
+        : { outcome: "not_found" };
+    });
+    vi.spyOn(useProjectsStore(), "projects", "get").mockReturnValue([project as ProjectListRecord]);
+  });
+
+  afterEach(async () => harness.cleanup());
+
+  it.each(WAYS)("$way says what was on screen", async ({ run, to, write, says }) => {
+    await run();
+    const sent = harness.calls.filter(({ method, url }) => method !== "GET" && url.pathname.endsWith(to));
+    expect(sent).toHaveLength(1);
+    const body = sent[0]!.body as Record<string, unknown>;
+    const basis = declared[write]!.sends ?? [];
+    expect(Object.fromEntries(basis.map((field) => [field, body[field]]))).toEqual(says);
+  });
+
+  it("is read for every write that names a field", () => {
+    const naming = Object.keys(declared).filter((name) => declared[name]!.sends);
+    expect([...new Set(WAYS.map(({ write }) => write))].sort()).toEqual(naming.sort());
   });
 });
