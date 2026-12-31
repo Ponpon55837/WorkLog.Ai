@@ -135,6 +135,19 @@ describe("what a permanent deletion owes the full-text indexes", () => {
     expect([owed(db), vacuums.length, indexesWith(db, FIRST)]).toEqual([0, 1, []]);
   });
 
+  it.each(["{", "7", '["a"]', ""])("is paid by a new build where nobody can read what is owed: %s", (text) => {
+    const { store, db, first } = fixture();
+    owedAfterDeleting(store, first);
+    const documents = () => db.prepare("SELECT COUNT(*) AS n FROM search_documents").get()!.n;
+    const indexed = documents();
+    expect(indexed).toBeGreaterThan(0);
+    db.prepare("UPDATE projection_state SET owed_segments = ? WHERE owed_segments IS NOT NULL").run(text);
+    expect(finishDeletion(db, PROJECTIONS)).toBe(true);
+    expect([owed(db), indexesWith(db, FIRST), inFile(store.databasePath, FIRST)]).toEqual([0, [], false]);
+    buildProjections(store);
+    expect(documents()).toBe(indexed);
+  });
+
   it("half done when the process ends, is finished by the sweep of the next one", () => {
     const { directory, store, db, first } = fixture();
     const failing = mergesFailAfter(1);

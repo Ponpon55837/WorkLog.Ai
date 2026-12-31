@@ -23,7 +23,8 @@ import {
   withoutAutomerge,
 } from "../sqlite-fts.js";
 import { runImmediateTransaction, withoutBusyWait } from "../sqlite-transaction.js";
-import { KeptCountError } from "./row-difference.js";
+import { CELLS } from "../stored-cells.js";
+import { KeptCountError, projectionValue, SpoiledProjectionError } from "./row-difference.js";
 
 /** @internal test-only until a product projection is written. */
 export interface EntityRef {
@@ -607,8 +608,9 @@ export type SliceResult = { readonly busy: true } | { readonly busy: false; read
  * One slice: one IMMEDIATE transaction, one projection, one kind of work, then one bounded reclaim (also when the
  * projection did not move or may not be written). It never waits for the write lock: another writer makes it `busy`.
  * A projection with no state row, or stored at a lower version, begins its build first (unless `mayBuild` is false); one
- * stored at a higher version is not written at all. One whose kept counts prove wrong is reset in place of the slice's
- * work, so readers are told it is built again; found during a build that is a defect, which another build would meet too.
+ * stored at a higher version is not written at all. One whose kept counts prove wrong, or that holds a value nobody can
+ * read, is reset in place of the slice's work, so readers are told it is built again. A wrong count found during a build
+ * is a defect, which another build would meet too; an unreadable value goes with the reset.
  */
 export function runProjectionSlice(
   db: DatabaseSync,
@@ -626,7 +628,8 @@ export function runProjectionSlice(
       try {
         done = doWork(sliceOf(db), projection, work, state, options);
       } catch (error) {
-        if (!(error instanceof KeptCountError) || projectionStanding(db, { projection })?.building) throw error;
+        if (!(error instanceof SpoiledProjectionError)) throw error;
+        if (error instanceof KeptCountError && projectionStanding(db, { projection })?.building) throw error;
         resetProjection(db, projection);
       }
     }
@@ -642,7 +645,11 @@ function doWork(
   { last_revision: checkpoint, owed_segments: owed }: State,
   options: SliceOptions,
 ): number {
-  if (work === "purge") return applyPurge(slice.db, projection, JSON.parse(owed ?? "[]") as number[], options);
+  if (work === "purge") {
+    const { owed_segments: segments } = CELLS.projection_state;
+    const left = owed === null ? [] : projectionValue("projection_state.owed_segments", segments, owed);
+    return applyPurge(slice.db, projection, left, options);
+  }
   const units =
     work === "changes" ? applyChanges(slice, projection, checkpoint, options) : applyWalk(slice, projection, options);
   finish(slice, projection);
@@ -759,8 +766,7 @@ function takeDeletionsOut(
  * were still waiting. Deleted facts derive no rows, so the rule takes the entity's rows, skips and aggregate shares away.
  * No checkpoint moves; a slice meets the same rows again and finds nothing to change. The words stay in the segments of
  * a full-text table that this records as owed, and in the file, owed too; `finishDeletion` pays both, the sweep the
- * first. A projection with no state row holds nothing; one stored at a lower version, or whose kept counts prove wrong,
- * is reset; one stored higher cannot be corrected by this build, so the deletion fails whole.
+ * first. A projection with no state row holds nothing; one stored at a lower version, or that proves spoiled, is reset; one stored higher cannot be corrected by this build, so the deletion fails whole.
  *
  * `project`: the `walk_seq` of a project deleted with all it had; its rows leave by set (`forgetProject`). With n rows of
  * it among N, that is O(n log N) in a fixed number of statements, not a number per owner and per path.
@@ -781,7 +787,7 @@ export function applyDeletions(db: DatabaseSync, projections: readonly Projectio
     try {
       takeDeletionsOut(db, slice, projection, state.last_revision, project);
     } catch (error) {
-      if (!(error instanceof KeptCountError)) throw error;
+      if (!(error instanceof SpoiledProjectionError)) throw error;
       slice.unfinished.clear();
       resetProjection(db, projection, { zeroed: true });
     }

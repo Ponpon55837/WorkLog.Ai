@@ -11,6 +11,7 @@ import {
   type ProjectionRead,
 } from "../../packages/storage/src/projector/projector.js";
 import { APPLIES_TO_PATHS, CHANGED_PATHS, SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { broadChangesSince, laterSessions, newestChanges } from "../../packages/storage/src/knowledge-staleness.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
@@ -139,6 +140,31 @@ describe("what a Knowledge waits for", () => {
     expect(few).not.toEqual([]);
     expect(preparedFor(listed)).toEqual(few);
     checkWaiting(w.db);
+  });
+
+  it.each(["{", "7", "[7]", ""])("is built again when nobody can read the patterns it keeps: %s", (text) => {
+    const w = world();
+    const rule = w.rule(["src"]);
+    const first = w.session(3, ["src/a.ts"]);
+    expect(w.latest(rule)).toBe(first);
+    const spoil = () => w.db.prepare("UPDATE knowledge_waiting SET patterns_json = ?").run(text);
+    spoil();
+    // A read says what the Knowledge itself says, and writes nothing.
+    expect([newestChanges(w.db, [rule]).get(rule)?.paths, laterSessions(w.db, [rule]).sessions.size]).toEqual([
+      ["src/a.ts"],
+      1,
+    ]);
+    expect(broadChangesSince(w.db, rule)).toBe(0);
+    expect(all(w.db, "SELECT patterns_json AS text FROM knowledge_waiting")).toEqual([{ text }]);
+
+    const second = w.session(9, ["src/b.ts"]);
+    expect(w.latest(rule)).toBe(second);
+    // Found while it is built, too.
+    resetProjection(w.db, SESSION_PATHS);
+    slice(w.db, SESSION_PATHS, "walk", 1);
+    spoil();
+    const third = w.session(12, ["src/c.ts"]);
+    expect(w.latest(rule)).toBe(third);
   });
 
   it("keeps the newest when an older Session is added later", () => {

@@ -6,6 +6,7 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import {
+  decode,
   isAppliesToGlob,
   type AgentReviewLaterSession,
   type KnowledgeStaleness,
@@ -16,6 +17,7 @@ import { byRowid, throughIndex } from "./database-schema.js";
 import { appliesToBreadthOf, breadthTouched, isBroadAppliesTo, BreadthWindows } from "./knowledge-breadth.js";
 import { directFlags, knowledgeTextRows, mentionSetOf, type KnowledgeTextRow } from "./knowledge-mentions.js";
 import { prepared } from "./prepared-statements.js";
+import { deriveKnowledge } from "./projector/knowledge-applies.js";
 import {
   matchedPaths,
   mayMatchSql,
@@ -35,6 +37,7 @@ import { pathsOfSession } from "./session-path-rows.js";
 import { normalizePath } from "./search-text.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { compareSqlText } from "./sql-text-order.js";
+import { CELLS } from "./stored-cells.js";
 
 const SHOWN_PATHS = 5;
 
@@ -163,6 +166,16 @@ export function hasKnowledgeWithAppliesTo(db: DatabaseSync, projectId?: string):
   return any !== undefined;
 }
 
+/**
+ * A row read outside a slice, which cannot reset the projection: one whose patterns nobody can read is compared by what
+ * the Knowledge itself says, as the next derivation of the row will be.
+ */
+function subjectOfRow(db: DatabaseSync, row: PatternRow): Subject {
+  if (decode(CELLS.knowledge_waiting.patterns_json, row.patterns_json).kind === "value") return toSubject(row);
+  const [derived] = deriveKnowledge(db, row.knowledge_id).rows.knowledge_waiting!;
+  return toSubject({ ...row, patterns_json: String(derived!.patterns_json) });
+}
+
 function subjectsOf(db: DatabaseSync, ids: readonly string[]): Subject[] {
   const rows = db
     .prepare(
@@ -171,7 +184,7 @@ function subjectsOf(db: DatabaseSync, ids: readonly string[]): Subject[] {
        WHERE ${STALE_SQL}`,
     )
     .all(idListJson(ids)) as unknown as PatternRow[];
-  return rows.map(toSubject);
+  return rows.map((row) => subjectOfRow(db, row));
 }
 
 /** The paths of each Session, by its `walk_seq`, that count: each as shown and as its key, in byte order. */
@@ -228,7 +241,7 @@ export function newestChanges(
   ).all(idListJson(ids)) as unknown as Array<
     PatternRow & { latest_at: number; latest_walk_seq: number; session_id: string; title: string }
   >;
-  const subjects = rows.map(toSubject);
+  const subjects = rows.map((row) => subjectOfRow(db, row));
   const labels = breadthLabels(db, subjects, windows);
   const pathsOf = countedPaths(db, new Set(rows.map((row) => row.latest_walk_seq)));
   return new Map(
@@ -468,7 +481,7 @@ export function broadChangesSince(db: DatabaseSync, id: string): number {
     )
     .get(id) as PatternRow | undefined;
   if (!row) return 0;
-  const subject = toSubject(row);
+  const subject = subjectOfRow(db, row);
   if (subject.patterns.length === 0) return 0;
   const { sql, anchors } = mayMatchSql("sp.path_key", [subject]);
   const rows = db

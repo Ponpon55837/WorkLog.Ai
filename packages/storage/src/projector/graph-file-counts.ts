@@ -10,7 +10,8 @@ import { pathExact, pathKey } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { ofPathRowId, rowsOfSpelling } from "../session-path-rows.js";
 import { rebound, type PrepareOnce } from "../prepared-statements.js";
-import { KeptCountError, signedRows } from "./row-difference.js";
+import { CELLS } from "../stored-cells.js";
+import { KeptCountError, projectionValue, signedRows } from "./row-difference.js";
 import type { PathRow } from "./session-paths.js";
 
 type NamedRow = Pick<PathRow, "path_exact" | "stored_as">;
@@ -35,7 +36,9 @@ export function storedAs(exact: string, names: readonly string[]): string | null
 
 /** N(r) of a changed row: the inverse of `storedAs`. */
 function listedNames(row: NamedRow): readonly string[] {
-  return row.stored_as === null ? [row.path_exact] : (JSON.parse(row.stored_as) as string[]);
+  return row.stored_as === null
+    ? [row.path_exact]
+    : projectionValue("session_paths.stored_as", CELLS.session_paths.stored_as, row.stored_as);
 }
 
 function keyOf(name: string): string {

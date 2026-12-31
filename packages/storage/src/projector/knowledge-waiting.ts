@@ -29,8 +29,10 @@ import { idListJson, SESSION_COLUMN_SQL } from "../query/single-candidate.js";
 import { normalizePath, prefixKey, type PathContext } from "../search-text.js";
 import { NEWEST_FIRST_SQL, ofPathRowId, pathsOfSession } from "../session-path-rows.js";
 import { compareSqlText } from "../sql-text-order.js";
+import { CELLS } from "../stored-cells.js";
 import type { PathHash } from "./path-hash.js";
 import type { ProjectionRow } from "./projector.js";
+import { projectionValue } from "./row-difference.js";
 import type { PathRow } from "./session-paths.js";
 
 /** Of the newest changes of a path at most one is a Knowledge's own, as a Session has one counted row per path. */
@@ -175,7 +177,11 @@ export function waitingRow(id: string, facts: WaitingFacts, entries: readonly un
 }
 
 export function toSubject(row: PatternRow): Subject {
-  const patterns = JSON.parse(row.patterns_json) as string[];
+  const patterns = projectionValue(
+    "knowledge_waiting.patterns_json",
+    CELLS.knowledge_waiting.patterns_json,
+    row.patterns_json,
+  );
   // Long patterns cost more to compile than to key, and most rules are never compared with a path.
   let matchers: AppliesToMatcher[] | undefined;
   return {
