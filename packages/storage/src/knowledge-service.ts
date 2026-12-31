@@ -57,6 +57,7 @@ import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
 import { basisOf, sameContent, sentBefore, staleWrite, type StoredOperation } from "./knowledge-person-write.js";
 import {
   conventionEffects,
+  noteStandingDoubt,
   conventionRefusal,
   conventionToPutBack,
   countConventions,
@@ -688,20 +689,15 @@ export class KnowledgeService {
       }
       const before = toKnowledge(row);
       const after = toKnowledge(knowledgeRowById(this.db, id)!);
-      const conventionWithdrawn =
-        after.review !== undefined && withdrawConvention(after, "needs_review", "system", completedAt);
-      if (conventionWithdrawn) writeConventionMark(this.db, after);
-      if (
-        (conventionWithdrawn && before.conventionConfirmedAt) ||
-        (applied && said === "corrected" && lostToDoubt(after))
-      )
+      const convention = noteStandingDoubt(this.db, after, completedAt);
+      if (convention === "taken" || (applied && said === "corrected" && lostToDoubt(after)))
         (applied ? stillWithdrawn : withdrawn).push(id);
       this.insertKnowledgeAudit({
         id: auditId,
         knowledge: after,
         before,
         action: "updated",
-        changedFields: changedByReport(before, after, conventionWithdrawn),
+        changedFields: changedByReport(before, after, convention !== undefined),
         occurredAt: completedAt,
       });
     }
@@ -1639,9 +1635,7 @@ export class KnowledgeService {
     // The row stays as withdrawn so an import from another computer cannot bring the confirmation back.
     this.db.prepare("UPDATE knowledge_feedback SET reversed_at = ? WHERE id = ?").run(updatedAt, confirmation.id);
     const next = toKnowledge(knowledgeRowById(this.db, knowledgeId)!);
-    const conventionWithdrawn =
-      next.review !== undefined && withdrawConvention(next, "needs_review", "system", updatedAt);
-    if (conventionWithdrawn) writeConventionMark(this.db, next);
+    const convention = noteStandingDoubt(this.db, next, updatedAt);
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, projectId);
     this.insertKnowledgeAudit({
       knowledge: next,
@@ -1650,7 +1644,7 @@ export class KnowledgeService {
       changedFields: [
         "lastConfirmedAt",
         ...(isDeepStrictEqual(current.review, next.review) ? [] : ["review"]),
-        ...(conventionWithdrawn ? ["convention"] : []),
+        ...(convention ? ["convention"] : []),
       ],
       occurredAt: updatedAt,
     });

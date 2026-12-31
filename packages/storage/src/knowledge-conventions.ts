@@ -71,6 +71,21 @@ export function withdrawConventionsInDoubt(db: DatabaseSync, knowledgeIds: reado
   return taken;
 }
 
+/**
+ * Stores what a doubt that stands on `record` says of its mark, in the row alone; the caller writes the audit row.
+ * `taken`: it had the mark. `noted`: it had lost the mark earlier. `undefined`: nothing changed.
+ */
+export function noteStandingDoubt(
+  db: DatabaseSync,
+  record: KnowledgeRecord,
+  at: string,
+): "taken" | "noted" | undefined {
+  const marked = record.conventionConfirmedAt !== undefined;
+  if (!record.review || !withdrawConvention(record, "needs_review", "system", at)) return undefined;
+  writeConventionMark(db, record);
+  return marked ? "taken" : "noted";
+}
+
 /** Stores a change of the mark alone, with its audit row. */
 export function storeConventionChange(
   db: DatabaseSync,
