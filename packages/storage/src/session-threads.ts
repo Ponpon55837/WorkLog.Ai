@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { missingTerms, parseListSearchTerms } from "@work-intelligence/core";
 import type {
   Page,
   ThreadFold,
@@ -493,10 +494,10 @@ export function readThreadSegment(
   });
 }
 
-/** What a list of threads is asked for. */
+/** What a list of threads is asked for; `words` are those of a search. */
 interface ThreadQuery {
   projectId?: string;
-  q?: string;
+  words?: readonly string[];
 }
 
 /** The threads `nodes` are in, each once: following upstream leads a Session to one start. */
@@ -512,13 +513,13 @@ function threadsOf(links: Continuations, nodes: readonly Node[]): OpenThread[] {
   return threads;
 }
 
-/** Two visible members or more; of the project its latest is in; `q` is found in the title of its first or latest. */
-function isListed({ visible }: OpenThread, { projectId, q }: ThreadQuery): boolean {
+/** Two visible members or more; of the project its latest is in; each word is in the title of its first or its latest. */
+function isListed({ visible }: OpenThread, { projectId, words = [] }: ThreadQuery): boolean {
   if (visible.length < 2) return false;
   const ends = [visible[0]!, visible.at(-1)!];
   if (projectId !== undefined && ends[1]!.projectId !== projectId) return false;
-  const words = q?.toLowerCase();
-  return !words || ends.some(({ title }) => title.toLowerCase().includes(words));
+  const titles = ends.map(({ title }) => title);
+  return missingTerms(words, titles).length === 0;
 }
 
 /** The links tell a thread by its start; the threads they can tell wrong are walked, and counted as they are. */
@@ -559,13 +560,13 @@ function* threadsByLatest(
   }
 }
 
-/** The threads whose first or latest title holds `q`, newest first: the titles are in no index, so each is read. */
-function threadsNamed(db: DatabaseSync, query: ThreadQuery & { q: string }): ListedThread[] {
-  const words = query.q.toLowerCase();
+/** The threads whose first and latest titles hold every word, newest first: titles are in no index, so each is read. */
+function threadsNamed(db: DatabaseSync, query: ThreadQuery & { words: readonly string[] }): ListedThread[] {
+  const { words } = query;
+  const holdsOne = (title: string) => missingTerms(words, [title]).length < words.length;
   const named: Node[] = [];
   for (const row of linkedSessions(db))
-    if (row.project_status === "tracked" && row.voided_at === null && row.title.toLowerCase().includes(words))
-      named.push(nodeOfRow(row));
+    if (row.project_status === "tracked" && row.voided_at === null && holdsOne(row.title)) named.push(nodeOfRow(row));
   return threadsOf(linksAround(db, named), named)
     .filter((thread) => isListed(thread, query))
     .map(placed)
@@ -579,12 +580,13 @@ function threadsNamed(db: DatabaseSync, query: ThreadQuery & { q: string }): Lis
 export function readThreads(
   db: DatabaseSync,
   totals: DataRevisionCache<number>,
-  request: ThreadQuery & { cursor?: string; limit?: number } = {},
+  request: { projectId?: string; q?: string; cursor?: string; limit?: number } = {},
 ): ThreadListResult {
   return runReadTransaction(db, () => {
     const { projectId, q, ...paging } = request;
     const filter: KeysetFilter = { ...(projectId === undefined ? {} : { projectId }), ...(q ? { q } : {}) };
-    const named = q ? threadsNamed(db, { projectId, q }) : undefined;
+    const words = parseListSearchTerms(q ?? "").terms;
+    const named = words.length > 0 ? threadsNamed(db, { projectId, words }) : undefined;
     const fewLinks = !named && hasFewLinks(db);
     const page = runKeysetRows<SessionKeyRow>(db, THREADS_BY_LATEST, { ...paging, filter }, (plan) =>
       named

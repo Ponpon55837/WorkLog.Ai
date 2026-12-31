@@ -74,15 +74,7 @@ export function searchedLists(texts: readonly string[], lists = "") {
   };
   const thread = (first: object, latest: object): string => {
     const [earlier, later] = [finalize(first), finalize(latest)];
-    store.linkSessions(
-      {
-        sessionId: later,
-        relatedSessionId: earlier,
-        relation: "continues",
-        linked: true,
-      },
-      "agent",
-    );
+    store.linkSessions({ sessionId: later, relatedSessionId: earlier, relation: "continues", linked: true }, "agent");
     return later;
   };
 
@@ -101,6 +93,9 @@ export function searchedLists(texts: readonly string[], lists = "") {
     "knowledge tag": (tag) => knowledge({ tags: [OTHER, tag] }),
     "knowledge reference": (reference) => knowledge({ references: [reference] }),
     "knowledge appliesTo": (path) => knowledge({ appliesTo: [path] }),
+    "evidence of a title": (title) => finalize({ title, events: [noted(OTHER)] }),
+    "evidence of an event": (summary) => finalize({ events: [noted(summary)] }),
+    "evidence of a changed file": (file) => finalize({ changedFiles: [file] }),
     "thread first title": (title) => thread({ title }, {}),
     "thread latest title": (title) => thread({}, { title }),
   };
@@ -151,6 +146,26 @@ export function searchedLists(texts: readonly string[], lists = "") {
     const answer = store.searchKnowledge({ query, ...all });
     return answer.outcome === "knowledge" ? placesOf("knowledge ", idsOf(answer.items)) : refused(answer.outcome);
   };
+  const threads = (q: string): Places => {
+    const answer = store.listThreads({ q, limit: 100 });
+    return answer.outcome === "threads_page"
+      ? placesOf(
+          "thread ",
+          answer.items.map(({ latestSessionId }) => latestSessionId),
+        )
+      : refused(answer.outcome);
+  };
+  const evidence = (evidenceQuery: string): Places => {
+    const answer = store.getReport({
+      period: "day",
+      date: DAY,
+      language: "en-US",
+      evidenceQuery,
+    });
+    return answer.outcome === "report"
+      ? placesOf("evidence ", [...new Set(answer.evidence.map(({ sessionId }) => sessionId))])
+      : refused(answer.outcome);
+  };
   return {
     /** Every list but the works', which answer by their index once `build` has run and by reading the texts before. */
     find: (q: string): Places => ({
@@ -158,6 +173,8 @@ export function searchedLists(texts: readonly string[], lists = "") {
       ...decisions(q),
       ...items(q),
       ...known(q),
+      ...threads(q),
+      ...evidence(q),
     }),
     build: () => settle(db, SESSION_TEXT),
     close: () => closeStore(opened),

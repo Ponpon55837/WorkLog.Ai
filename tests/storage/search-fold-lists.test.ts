@@ -63,3 +63,18 @@ describe("a piece of a stored text", () => {
     expect(missed).toEqual([]);
   });
 });
+
+it("finds in every list a text that holds each word, wherever it stands", () => {
+  const texts = ["north gate repair", "north door"];
+  world = searchedLists(texts);
+  for (const [q, words] of [
+    ["REPAIR north", ["repair", "north"]],
+    ['"gate rep" north', ["gate rep", "north"]],
+    ['"north repair"', ["north repair"]],
+    ["door gate", ["door", "gate"]],
+  ] as const) {
+    const wanted = texts.filter((text) => holdsEvery(text, words)).sort();
+    const found = world.find(q);
+    expect(found, q).toEqual(Object.fromEntries(Object.keys(found).map((place) => [place, wanted])));
+  }
+});

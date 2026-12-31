@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   MAX_LIST_SEARCH_TERM_LENGTH,
   MAX_LIST_SEARCH_TERMS,
+  missingTerms,
   parseListSearchTerms,
 } from "../../packages/core/src/list-search-terms.js";
 
@@ -47,5 +48,15 @@ describe("parseListSearchTerms", () => {
     expect(plural.warnings).toEqual([
       `Only the first ${MAX_LIST_SEARCH_TERMS} search words were used; 2 more were ignored.`,
     ]);
+  });
+});
+
+describe("missingTerms", () => {
+  it("are the words no text holds, however they are spread over the texts", () => {
+    const { terms } = parseListSearchTerms('ΟΔΟΣ "two words" third');
+    expect(missingTerms(terms, ["οδος", "Two Words, THIRD"])).toEqual([]);
+    expect(missingTerms(terms, ["οδος two", "words"])).toEqual(["two words", "third"]);
+    expect(missingTerms(terms, [])).toEqual(terms);
+    expect(missingTerms([], [])).toEqual([]);
   });
 });

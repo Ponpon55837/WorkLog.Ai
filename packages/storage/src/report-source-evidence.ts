@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { missingTerms, parseListSearchTerms } from "@work-intelligence/core";
 import type { ReportEvidence, ReportEvidenceKind, ReportSource, WorkSessionRecord } from "@work-intelligence/core";
 import { REPORT_EVIDENCE_TEXT } from "./report-summary-text.js";
 import type { ReportEventRow } from "./report-utils.js";
@@ -135,37 +136,51 @@ export function buildSourceReportEvidence(
   return evidence;
 }
 
+/** The first three files that hold every word, or else any of them. */
+function namedFiles(files: readonly string[], words: readonly string[]): string[] {
+  const missing = (file: string) => missingTerms(words, [file]).length;
+  const whole = files.filter((file) => missing(file) === 0);
+  return (whole.length ? whole : files.filter((file) => missing(file) < words.length)).slice(0, 3);
+}
+
 /**
- * The evidence a report filter keeps: of one kind, and/or whose text holds the query (case-insensitive). The input holds
- * every candidate, so every reader must pass it here. A Session's events: those that hold the query themselves; with no
- * query, or one that only its title or project name holds, the first. Its changed files: the reference names the first
- * three that hold the query, else the first three.
+ * The evidence a report filter keeps: of one kind, and/or with each word of the query in its own text or in its
+ * Session's title or project name. The input holds every candidate, so every reader must pass it here. A Session's
+ * events: those that hold the words themselves, all but the ones the title and the project name hold; with no such event
+ * and no word left to hold, the first. Its changed files: the reference names the first three found (`namedFiles`), or
+ * else the first three.
  */
 export function filterReportEvidence(
   evidence: readonly EvidenceCandidate[],
   filter: { evidenceKind?: ReportEvidenceKind; evidenceQuery?: string },
 ): ReportEvidence[] {
-  const query = filter.evidenceQuery?.trim().toLowerCase();
-  const holds = (...values: Array<string | undefined>) =>
-    !query || values.some((value) => value?.toLowerCase().includes(query));
-  const holdsItself = (item: ReportEvidence) => holds(item.label, item.detail, item.reference);
-  const toldApart = new Set(
-    query
-      ? evidence.filter((item) => item.kind === "event" && holdsItself(item)).map((item) => item.sessionId)
-      : undefined,
-  );
+  const words = parseListSearchTerms(filter.evidenceQuery ?? "").terms;
+  const missingOf = new Map<string, string[]>();
+  /** The words its Session's title and project name lack. */
+  const missingAbove = ({ sessionId, sessionTitle, projectName = "" }: ReportEvidence): string[] => {
+    const known = missingOf.get(sessionId) ?? missingTerms(words, [sessionTitle, projectName]);
+    missingOf.set(sessionId, known);
+    return known;
+  };
+  const missingIn = (terms: readonly string[], { label, detail, reference = "", files = [] }: EvidenceCandidate) =>
+    missingTerms(terms, [label, detail, reference, ...files]).length;
+  const wantedOf = (item: ReportEvidence): readonly string[] => {
+    const missing = missingAbove(item);
+    return missing.length ? missing : words;
+  };
+  const isTold = (item: EvidenceCandidate) => words.length > 0 && missingIn(wantedOf(item), item) === 0;
+  const kept = evidence.filter(({ kind }) => !filter.evidenceKind || kind === filter.evidenceKind);
+  const told = new Set(kept.filter((item) => item.kind === "event" && isTold(item)).map((item) => item.sessionId));
   const previewed = new Set<string>();
-  return evidence.flatMap(({ files, ...item }) => {
-    if (filter.evidenceKind && item.kind !== filter.evidenceKind) return [];
-    if (item.kind === "event") {
-      if (toldApart.has(item.sessionId)) return holdsItself(item) ? [item] : [];
-      if (previewed.has(item.sessionId) || !holds(item.sessionTitle, item.projectName)) return [];
-      previewed.add(item.sessionId);
-      return [item];
-    }
-    const named = query ? (files?.filter((file) => holds(file)) ?? []) : [];
-    const shown = named.length ? { ...item, reference: named.slice(0, 3).join(", ") } : item;
-    return holdsItself(shown) || holds(shown.sessionTitle, shown.projectName) ? [shown] : [];
+  const isShown = (item: EvidenceCandidate): boolean => {
+    if (item.kind === "event" && told.has(item.sessionId)) return isTold(item);
+    if (item.kind === "event" && previewed.has(item.sessionId)) return false;
+    if (item.kind === "event") previewed.add(item.sessionId);
+    return missingIn(missingAbove(item), item) === 0;
+  };
+  return kept.filter(isShown).map(({ files, ...item }) => {
+    const named = namedFiles(files ?? [], wantedOf(item));
+    return named.length ? { ...item, reference: named.join(", ") } : item;
   });
 }
 

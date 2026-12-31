@@ -45,3 +45,9 @@ export function parseListSearchTerms(query: string): ListSearchTerms {
   }
   return { terms, warnings };
 }
+
+/** Of the words of `parseListSearchTerms`, those that none of `texts` holds: a record with no missing word matches. */
+export function missingTerms(terms: readonly string[], texts: readonly string[]): string[] {
+  const folded = texts.map(foldForSearch);
+  return terms.filter((term) => !folded.some((text) => text.includes(term)));
+}
