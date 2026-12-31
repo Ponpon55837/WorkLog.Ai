@@ -662,6 +662,35 @@ function actionOf(current: KnowledgeRecord, next: KnowledgeRecord): KnowledgeAud
   return next.status === "archived" ? "archived" : "restored";
 }
 
+/** The reports a request asks for, each Knowledge once; one in both lists counts as contradicted. */
+function requestedReports(
+  input: Pick<FinalizeSessionInput, "appliedKnowledgeIds" | "contradictedKnowledgeIds">,
+  warn: (id: string, code: KnowledgeFeedbackWarningCode) => void,
+): Array<{ id: string; applied: boolean }> {
+  const contradicted = new Set(input.contradictedKnowledgeIds ?? []);
+  return [
+    ...[...new Set(input.appliedKnowledgeIds ?? [])]
+      .filter((id) => {
+        if (contradicted.has(id)) {
+          warn(id, "in_both_lists");
+          return false;
+        }
+        return true;
+      })
+      .map((id) => ({ id, applied: true })),
+    ...[...contradicted].map((id) => ({ id, applied: false })),
+  ];
+}
+
+/** What a report changed of the record, as its audit names it. */
+function changedByReport(before: KnowledgeRecord, after: KnowledgeRecord, conventionWithdrawn: boolean): string[] {
+  return [
+    ...(before.lastConfirmedAt !== after.lastConfirmedAt ? ["lastConfirmedAt"] : []),
+    ...(isDeepStrictEqual(storedSnapshot(before).review, storedSnapshot(after).review) ? [] : ["review"]),
+    ...(conventionWithdrawn ? ["convention"] : []),
+  ];
+}
+
 export class KnowledgeService {
   private readonly breadthWindows: BreadthWindows;
   /**
@@ -691,19 +720,7 @@ export class KnowledgeService {
     const warn = (id: string, code: KnowledgeFeedbackWarningCode) => {
       warningItems.push({ id, code });
     };
-    const contradicted = new Set(input.contradictedKnowledgeIds ?? []);
-    const feedback = [
-      ...[...new Set(input.appliedKnowledgeIds ?? [])]
-        .filter((id) => {
-          if (contradicted.has(id)) {
-            warn(id, "in_both_lists");
-            return false;
-          }
-          return true;
-        })
-        .map((id) => ({ id, applied: true })),
-      ...[...contradicted].map((id) => ({ id, applied: false })),
-    ];
+    const feedback = requestedReports(input, warn);
     if (feedback.length === 0) return { warningItems };
 
     const rows = prepared(
@@ -752,11 +769,7 @@ export class KnowledgeService {
         knowledge: after,
         before,
         action: "updated",
-        changedFields: [
-          ...(before.lastConfirmedAt !== after.lastConfirmedAt ? ["lastConfirmedAt"] : []),
-          ...(isDeepStrictEqual(storedSnapshot(before).review, storedSnapshot(after).review) ? [] : ["review"]),
-          ...(conventionWithdrawn ? ["convention"] : []),
-        ],
+        changedFields: changedByReport(before, after, conventionWithdrawn),
         occurredAt: completedAt,
       });
     }
