@@ -122,6 +122,31 @@ describe("work_get_knowledge_history view: current and changes (#526)", () => {
     },
   );
 
+  it("tells an Agent which change cannot be read, in both views, and still lists the others", async () => {
+    const f = fixture();
+    const owner = record(f, [{ title: "First wording" }, { title: "Second wording" }]);
+    f.db.exec(`UPDATE knowledge_audit SET after_json = 'not json' WHERE changed_fields_json LIKE '%title%'
+      AND after_json LIKE '%First wording%'`);
+    const read = await connect(f);
+    const args = { knowledgeId: owner.knowledgeId };
+    for (const [view, list] of [
+      ["full", "history"],
+      ["changes", "changes"],
+    ] as const) {
+      const { isError, value } = await read({ ...args, view });
+      const page = value[list] as { items: Event[]; total: number };
+      expect(isError).toBe(false);
+      expect(page.total).toBe(3);
+      expect(page.items.map((event) => ("unreadable" in event ? "unreadable" : event.after!.title))).toEqual([
+        "Second wording",
+        "unreadable",
+        "Synthetic convention",
+      ]);
+      expect(page.items[1]).toMatchObject({ action: "updated", changedFields: ["title"], unreadable: true });
+      expect(page.items[1]).not.toHaveProperty("after");
+    }
+  });
+
   it("carries no body in the changes of a confirmation or a status change", async () => {
     const f = fixture();
     const owner = record(f, [{ confirm: true }, { status: "archived" }, { status: "active" }]);
