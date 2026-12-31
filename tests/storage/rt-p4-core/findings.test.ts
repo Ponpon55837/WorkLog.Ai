@@ -2,6 +2,7 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { restoreDatabase } from "../../../packages/storage/src/backup.js";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
+import { reviewAsEarlier } from "../../helpers/earlier-review.js";
 import {
   blank,
   bring,
@@ -38,7 +39,7 @@ const learn = (pc: Pc, key: string): string => {
 };
 type Review = { reviewStatus: "rejected" } | { reviewStatus: "promoted"; knowledgeId: string };
 const review = (pc: Pc, given: Review) =>
-  pc.store.reviewSessionDecision({
+  reviewAsEarlier(pc, {
     decisionId: String(row(pc, "session_decisions").id),
     projectRoot: pc.root,
     ...given,

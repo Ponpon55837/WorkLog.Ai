@@ -1,11 +1,12 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef } from "vue";
-import type { KnowledgeRecord } from "@work-intelligence/core";
+import { knowledgeContentOf, type KeepKnowledgeForkInput, type KnowledgeRecord } from "@work-intelligence/core";
 import { ApiError } from "../api/transport";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
+import { rereadAfter, useWrite } from "./api-write";
 import { useProjectsStore } from "./projects";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -76,28 +77,13 @@ export const useKnowledgeForkStore = defineStore("knowledge-fork", () => {
     return projectsStore.initialDataReady && !projectRoot.value ? t("attention.detailFailed") : "";
   });
 
-  const keepMutation = useMutation({
-    mutation: async ({ knowledgeId, ...input }: { knowledgeId: string; projectRoot: string; ruleIds: string[] }) => {
-      const result = await useApi().client.keepKnowledgeFork(knowledgeId, input);
+  const keepMutation = useWrite("keepKnowledgeFork", {
+    send: async (write, { knowledgeId, ...input }: KeepKnowledgeForkInput) => {
+      const result = await write(knowledgeId, input);
       if (result.outcome !== "knowledge_fork_kept") throw new Error(t("attention.detail.gone"));
     },
-    onSuccess: reread,
   });
   const keeping = computed(() => keepMutation.isLoading.value);
-
-  /** Everything that says which rules hold, the fork on screen included. */
-  async function reread(): Promise<void> {
-    await Promise.allSettled(
-      [
-        queryKeys.attention.list,
-        queryKeys.knowledge.list,
-        queryKeys.knowledge.history,
-        queryKeys.knowledge.fork,
-        queryKeys.commandPalette.search,
-        queryKeys.views.graph,
-      ].map((key) => cache.invalidateQueries({ key })),
-    );
-  }
 
   function show(next: ForkTarget): void {
     target.value = next;
@@ -118,7 +104,7 @@ export const useKnowledgeForkStore = defineStore("knowledge-fork", () => {
     await query.refetch();
     if (target.value !== asked || error.value) return "failed";
     if (fork.value && contentOf(fork.value) === shown) return "go";
-    await reread();
+    await rereadAfter(cache, "keepKnowledgeFork");
     changed.value = target.value === asked;
     return "changed";
   }
@@ -130,7 +116,11 @@ export const useKnowledgeForkStore = defineStore("knowledge-fork", () => {
   async function keepAll(): Promise<ForkDecision> {
     const asked = target.value;
     if (!asked || !fork.value || keeping.value) return "failed";
-    const input = { projectRoot: projectRoot.value, ruleIds: fork.value.rules.map(({ id }) => id) };
+    const input = {
+      projectRoot: projectRoot.value,
+      ruleIds: fork.value.rules.map(({ id }) => id),
+      seenRules: fork.value.rules.map((rule) => ({ id: rule.id, ...knowledgeContentOf(rule) })),
+    };
     changed.value = false;
     keepError.value = "";
     try {
@@ -138,7 +128,6 @@ export const useKnowledgeForkStore = defineStore("knowledge-fork", () => {
       return "go";
     } catch (failure) {
       const refused = failure instanceof ApiError && failure.code === "knowledge_fork_changed";
-      if (refused) await reread();
       if (target.value === asked) {
         if (refused) changed.value = true;
         else keepError.value = errorMessage(failure, t("knowledge.couldNotUpdateKnowledge"));

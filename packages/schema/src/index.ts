@@ -96,6 +96,7 @@ import {
   VERSION_COLUMN,
   type ProjectDataCarriedTable,
   type ProjectDataFileScope,
+  type KnowledgePersonWrite,
   type ProjectDataTable,
   type StoredTimeFinding,
   jsonTextExceedsDepth,
@@ -268,6 +269,8 @@ export const updateProjectInputSchema = z.object({
   name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH).optional(),
   status: projectStatusSchema.optional(),
   repositoryUrl: repositoryUrlSchema.nullable().optional(),
+  /** The URL the form opened with; compared as it was read, so one stored under older rules can still be replaced. */
+  expectedRepositoryUrl: z.string().nullable().optional(),
 });
 
 export const updateProjectLocationInputSchema = z.object({
@@ -634,23 +637,6 @@ export const contextQuerySchema = z.object({
     .optional(),
 });
 
-const sessionDecisionReviewFields = {
-  decisionId: z.string().trim().min(1).max(200),
-  projectRoot: z.string().trim().min(1).max(1_000),
-};
-
-export const reviewSessionDecisionInputSchema = z.discriminatedUnion("reviewStatus", [
-  z.object({ ...sessionDecisionReviewFields, reviewStatus: z.literal("confirmed") }).strict(),
-  z.object({ ...sessionDecisionReviewFields, reviewStatus: z.literal("rejected") }).strict(),
-  z
-    .object({
-      ...sessionDecisionReviewFields,
-      reviewStatus: z.literal("promoted"),
-      knowledgeId: z.string().trim().min(1).max(200),
-    })
-    .strict(),
-]);
-
 export const outstandingItemListQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),
   projectId: z.string().trim().min(1).max(200).optional(),
@@ -674,9 +660,15 @@ export const mcpOutstandingItemListQuerySchema = outstandingItemListQuerySchema
   })
   .strict();
 
+const outstandingItemSeenFields = {
+  expectedStatus: z.enum(OUTSTANDING_ITEM_STATUSES).optional(),
+  versions: z.record(z.string().max(200), z.string().max(64)).optional(),
+};
+
 export const updateOutstandingItemStatusInputSchema = z.object({
   itemId: z.string().trim().min(1).max(200),
   status: z.enum(OUTSTANDING_ITEM_STATUSES),
+  ...outstandingItemSeenFields,
 });
 
 /** The viewer's IANA zone for the calendar dates of a read (REST only; Agents read in the server's zone). */
@@ -787,7 +779,7 @@ export const batchUpdateOutstandingItemStatusInputSchema = z
       .max(MAX_OUTSTANDING_ITEM_BATCH_SIZE)
       .refine((ids) => new Set(ids).size === ids.length, "Item ids must be unique."),
     status: z.enum(OUTSTANDING_ITEM_STATUSES),
-    expectedStatus: z.enum(OUTSTANDING_ITEM_STATUSES).optional(),
+    ...outstandingItemSeenFields,
   })
   .strict();
 
@@ -1442,25 +1434,59 @@ const knowledgeVerdictInputSchema = z
     "To archive, replace or confirm Knowledge a person confirmed: seen from work_get_knowledge_history view current, and the evidence.",
   );
 
-export const recordKnowledgeInputSchema = z
-  .object({
-    projectRoot: z.string().trim().min(1).max(1_000),
-    idempotencyKey: chosenKeySchema(300),
-    kind: knowledgeKindSchema,
-    title: z.string().trim().min(1).max(300),
-    body: z.string().trim().min(1).max(20_000),
-    sessionId: z.string().trim().min(1).max(200).optional(),
-    tags: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
-    references: z.array(z.string().trim().min(1).max(1_000)).max(30).optional(),
-    appliesTo: knowledgeAppliesToSchema.optional(),
-    supersedesId: z.string().trim().min(1).max(200).optional(),
-    review: knowledgeVerdictInputSchema.optional(),
-  })
-  .superRefine((input, context) => {
-    if (input.review && !input.supersedesId) {
-      context.addIssue({ code: "custom", path: ["review"], message: "review goes with supersedesId." });
-    }
-  });
+const recordKnowledgeFields = z.object({
+  projectRoot: z.string().trim().min(1).max(1_000),
+  idempotencyKey: chosenKeySchema(300),
+  kind: knowledgeKindSchema,
+  title: z.string().trim().min(1).max(300),
+  body: z.string().trim().min(1).max(20_000),
+  sessionId: z.string().trim().min(1).max(200).optional(),
+  tags: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+  references: z.array(z.string().trim().min(1).max(1_000)).max(30).optional(),
+  appliesTo: knowledgeAppliesToSchema.optional(),
+  supersedesId: z.string().trim().min(1).max(200).optional(),
+  review: knowledgeVerdictInputSchema.optional(),
+});
+
+export const recordKnowledgeInputSchema = recordKnowledgeFields.superRefine((input, context) => {
+  if (input.review && !input.supersedesId) {
+    context.addIssue({ code: "custom", path: ["review"], message: "review goes with supersedesId." });
+  }
+});
+
+const sessionDecisionReviewFields = {
+  decisionId: z.string().trim().min(1).max(200),
+  projectRoot: z.string().trim().min(1).max(1_000),
+  /** The review the person's screen showed. */
+  expectedStatus: z.enum(SESSION_DECISION_REVIEW_STATUSES).optional(),
+};
+
+export const reviewSessionDecisionInputSchema = z.discriminatedUnion("reviewStatus", [
+  z.object({ ...sessionDecisionReviewFields, reviewStatus: z.literal("confirmed") }).strict(),
+  z.object({ ...sessionDecisionReviewFields, reviewStatus: z.literal("rejected") }).strict(),
+  z
+    .object({
+      ...sessionDecisionReviewFields,
+      reviewStatus: z.literal("promoted"),
+      knowledgeId: z.string().trim().min(1).max(200).optional(),
+      /** Recorded and linked in one transaction, from the decision's own project and Session. */
+      knowledge: recordKnowledgeFields
+        .omit({ projectRoot: true, sessionId: true, supersedesId: true, review: true })
+        .strict()
+        .optional(),
+    })
+    .strict()
+    .transform(({ knowledgeId, knowledge, expectedStatus, ...input }, context) => {
+      if (knowledgeId && !knowledge) return { ...input, knowledgeId, ...(expectedStatus ? { expectedStatus } : {}) };
+      if (knowledge && !knowledgeId && expectedStatus) return { ...input, knowledge, expectedStatus };
+      const [field, message] =
+        knowledge && !knowledgeId
+          ? ["expectedStatus", "knowledge goes with expectedStatus."]
+          : ["knowledgeId", "Send either knowledgeId or knowledge."];
+      context.addIssue({ code: "custom", path: [field], message });
+      return z.NEVER;
+    }),
+]);
 
 const AGENT_SAVE_SOURCE_INPUT_MAX = 200;
 
@@ -1509,6 +1535,11 @@ export const storedKnowledgeReviewSchema = z.object({
   sessionId: sessionReferenceSchema.optional(),
   at: storedTimeSchema,
 });
+const storedConventionWithdrawalSchema = z.object({
+  at: storedTimeSchema,
+  by: z.enum(KNOWLEDGE_CONVENTION_ACTORS),
+  reason: z.enum(KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS),
+});
 const storedAgentReviewPageSchema = z.object({
   slug: z.string(),
   title: z.string(),
@@ -1552,13 +1583,7 @@ export const storedKnowledgeSnapshotSchema = z.object({
   supersedesId: storedRecordIdSchema.optional(),
   review: storedKnowledgeReviewSchema.optional(),
   conventionConfirmedAt: storedTimeSchema.optional(),
-  conventionWithdrawal: z
-    .object({
-      at: storedTimeSchema,
-      by: z.enum(KNOWLEDGE_CONVENTION_ACTORS),
-      reason: z.enum(KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS),
-    })
-    .optional(),
+  conventionWithdrawal: storedConventionWithdrawalSchema.optional(),
   /** On the record a user decided to keep every replacement of: the direct replacements the decision covers. */
   keptSuccessorIds: z.array(storedRecordIdSchema).optional(),
 });
@@ -1910,18 +1935,56 @@ function refineKnowledgeUpdate(value: z.infer<typeof updateKnowledgeInputSchemaB
 
 export const updateKnowledgeInputSchema = updateKnowledgeInputSchemaBase.superRefine(refineKnowledgeUpdate);
 
+/**
+ * The content a person's screen showed, sent back as it was read: not trimmed and without the limits of new text, so a
+ * record stored under older limits can still be written.
+ */
+const knowledgeContentSchema = z.object({
+  kind: knowledgeKindSchema,
+  title: z.string(),
+  body: z.string(),
+  tags: z.array(z.string()),
+  references: z.array(z.string()),
+  status: knowledgeStatusSchema,
+  appliesTo: z.array(z.string()),
+});
+
+const knowledgePersonWriteFields = {
+  basedOn: knowledgeContentSchema
+    .extend({
+      conventionConfirmedAt: storedTimeSchema.optional(),
+      conventionWithdrawal: storedConventionWithdrawalSchema.optional(),
+    })
+    .optional(),
+  operationId: z.uuid().optional(),
+};
+
+/**
+ * A write that found nothing to change leaves no trace of its operation, so only what it rested on tells its second
+ * sending from a new one.
+ */
+function refineOperation(value: KnowledgePersonWrite, context: z.RefinementCtx): void {
+  if (value.operationId === undefined || value.basedOn) return;
+  context.addIssue({ code: "custom", path: ["basedOn"], message: "operationId needs basedOn." });
+}
+
 /** A person's update: it also says which contradictions their screen showed. An Agent says it with `review.seen`. */
 export const updateKnowledgeByPersonInputSchema = updateKnowledgeInputSchemaBase
   .extend({
+    ...knowledgePersonWriteFields,
     seenContradictions: z.array(z.string().trim().min(1).max(200)).max(KNOWLEDGE_REVIEW_SESSIONS_MAX).optional(),
   })
-  .superRefine(refineKnowledgeUpdate);
+  .superRefine(refineKnowledgeUpdate)
+  .superRefine(refineOperation);
 
-export const setKnowledgeConventionInputSchema = z.object({
-  projectRoot: z.string().trim().min(1).max(1_000),
-  knowledgeId: storedRecordIdSchema,
-  confirmed: z.boolean(),
-});
+export const setKnowledgeConventionInputSchema = z
+  .object({
+    projectRoot: z.string().trim().min(1).max(1_000),
+    knowledgeId: storedRecordIdSchema,
+    confirmed: z.boolean(),
+    ...knowledgePersonWriteFields,
+  })
+  .superRefine(refineOperation);
 
 export const knowledgeForkQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
@@ -1932,6 +1995,8 @@ export const keepKnowledgeForkInputSchema = knowledgeForkQuerySchema
   .extend({
     /** Every active item the user was shown, so a decision never covers one they did not see. */
     ruleIds: z.array(storedRecordIdSchema).min(2),
+    /** Those items as the user read them, so it never covers words they did not see. */
+    seenRules: z.array(knowledgeContentSchema.extend({ id: storedRecordIdSchema })).optional(),
   })
   .strict();
 

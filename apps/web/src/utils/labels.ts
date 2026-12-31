@@ -8,6 +8,8 @@ import type {
   KnowledgeAuditAction,
   KnowledgeCandidateOverlap,
   OutstandingItemStatus,
+  SessionDecisionRecord,
+  SessionDecisionReviewStatus,
   ProjectDataCounts,
   ProjectDataTable,
   ProjectDeletionCounts,
@@ -340,3 +342,16 @@ export const graphNodeKindLabels: Record<GraphNode["kind"], string> = translated
   evidence: "labels.evidence",
   file: "labels.changedFiles",
 });
+
+/** A person reads a rejected decision as one overturned. */
+export const decisionReviewLabels: Record<SessionDecisionReviewStatus, string> = translatedRecord({
+  pending: "session.decisionPending",
+  confirmed: "common.confirmed",
+  rejected: "status.decisionOverturned",
+  promoted: "session.turnedIntoKnowledge",
+});
+
+/** What to do first about a decision whose Knowledge is in force. The `reason` of the API is worded for its callers. */
+export function decisionPromotedText({ reviewedBy }: Pick<SessionDecisionRecord, "reviewedBy">): string {
+  return reviewedBy === "agent" ? t("knowledge.decisionPromotedByAgent") : t("knowledge.decisionPromotedByUser");
+}

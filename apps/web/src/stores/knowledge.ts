@@ -1,6 +1,6 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
+import { KNOWLEDGE_WRITE_BASIS } from "@work-intelligence/core";
 import type {
   DecideKnowledgeCandidateInput,
   DecideKnowledgeCandidateResult,
@@ -12,21 +12,25 @@ import type {
   KnowledgeKind,
   KnowledgeRecord,
   KnowledgeSearchResult,
+  KnowledgeVersionConflictResult,
   KnowledgeStatus,
   CancelKnowledgeCandidateRequestResult,
   RequestKnowledgeCandidatesResult,
-  RecordKnowledgeInput,
   PendingReason,
-  RecordKnowledgeResult,
   SetKnowledgeConventionResult,
-  UpdateKnowledgeInput,
-  UpdateKnowledgeResult,
+  UpdateKnowledgeByPersonInput,
+  UpdateKnowledgeByPersonResult,
+  KnowledgePersonWrite,
+  SetKnowledgeConventionInput,
 } from "@work-intelligence/core";
 import { errorMessage } from "../utils/format";
+import { holdsContent } from "../utils/knowledge-form";
+import { createOperationIds } from "../utils/operation-ids";
 import { useApi } from "../composables/useApi";
 import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
 import { useGrowingList } from "../composables/useGrowingList";
 import { useQuery } from "../composables/useStoreQuery";
+import { useWrite } from "./api-write";
 import { readEveryPage } from "./every-page";
 import { queryAnswer } from "./query-answer";
 import { queryKeys } from "./query-keys";
@@ -36,15 +40,42 @@ export type KnowledgeChanges = Partial<
   Pick<KnowledgeRecord, "kind" | "title" | "body" | "tags" | "references" | "status" | "appliesTo">
 > & { confirm?: true; seenContradictions?: string[] };
 
+/**
+ * A person's write says what their screen showed; the store says which operation it is. `shownAt` is when the record
+ * shown was last written: a press on a later state of it is another operation, though it says the same.
+ */
+type OnScreen<Input extends KnowledgePersonWrite> = Omit<Input, "operationId"> &
+  Required<Pick<Input, "basedOn">> & { shownAt: string };
 type KnowledgeCandidateDecision = { input: DecideKnowledgeCandidateInput; projectRoot?: string };
 type KnowledgeCandidateRequestInput = { projectRoot: string; refreshProjectRoot?: string };
 type KnowledgeHistoryList = "history" | "feedback";
+
+/** Whether a record still holds what an update asked of it: each field it sent, and the words it confirmed. */
+function holdsUpdate(now: KnowledgeRecord, input: Omit<OnScreen<UpdateKnowledgeByPersonInput>, "shownAt">): boolean {
+  return (
+    holdsContent(now, input) &&
+    (!input.confirm ||
+      (Boolean(now.lastConfirmedAt) && holdsContent(now, input.basedOn, KNOWLEDGE_WRITE_BASIS.confirm)))
+  );
+}
+
+/**
+ * A write sent again after its answer was lost is answered as stored, with the record as it is now. When that no longer
+ * holds what was asked, somebody changed it in between: the person hears that, not that their write is what stands.
+ */
+function unlessUndone<Result extends UpdateKnowledgeByPersonResult | SetKnowledgeConventionResult>(
+  result: Result,
+  holds: (now: KnowledgeRecord) => boolean,
+): Result | KnowledgeVersionConflictResult {
+  if (result.outcome !== "knowledge_updated" || !("duplicate" in result) || holds(result.knowledge)) return result;
+  return { outcome: "version_conflict", reason: t("knowledge.changedSinceRead"), knowledge: result.knowledge };
+}
 
 const STALE_LISTED = 50;
 const CONVENTION_PAGE = 100;
 
 export const useKnowledgeStore = defineStore("knowledge", () => {
-  const queryCache = useQueryCache();
+  const sendOnce = createOperationIds();
   const listEnabled = ref(false);
   const conventionsEnabled = ref(false);
   const knowledgeQuery = ref("");
@@ -189,84 +220,30 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     failureMessage: () => t("knowledge.couldNotLoadKnowledgeCandidates"),
   });
 
-  const updateKnowledgeMutation = useMutation({
-    mutation: (input: UpdateKnowledgeInput) => useApi().client.updateKnowledge(input.knowledgeId, input),
-    onSuccess: async (result, input) => {
-      if (result.outcome !== "knowledge_updated") return;
-      // A read refresh must not turn a committed write into an editor failure.
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.agentReview.root }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.conventions }),
-        queryCache.invalidateQueries({ key: [...queryKeys.knowledge.history, input.knowledgeId] }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.fork }),
-        queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-        queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-      ]);
-    },
+  const updateKnowledgeMutation = useWrite("updateKnowledge", {
+    send: async (write, { shownAt, ...input }: OnScreen<UpdateKnowledgeByPersonInput>) =>
+      unlessUndone(
+        await sendOnce({ shownAt, ...input }, (operationId) => write(input.knowledgeId, { ...input, operationId })),
+        (now) => holdsUpdate(now, input),
+      ),
   });
-  const setConventionMutation = useMutation({
-    mutation: (input: { knowledgeId: string; projectRoot: string; confirmed: boolean }) =>
-      useApi().client.setKnowledgeConvention(input.knowledgeId, {
-        projectRoot: input.projectRoot,
-        confirmed: input.confirmed,
-      }),
-    onSettled: async (_result, _error, input) => {
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-        queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.conventions }),
-        queryCache.invalidateQueries({ key: [...queryKeys.knowledge.history, input.knowledgeId] }),
-      ]);
-    },
+  const setConventionMutation = useWrite("setKnowledgeConvention", {
+    send: async (write, { shownAt, knowledgeId, ...input }: OnScreen<SetKnowledgeConventionInput>) =>
+      unlessUndone(
+        await sendOnce({ shownAt, knowledgeId, ...input }, (operationId) =>
+          write(knowledgeId, { ...input, operationId }),
+        ),
+        (now) => Boolean(now.conventionConfirmedAt) === input.confirmed,
+      ),
   });
-  const recordKnowledgeMutation = useMutation({
-    mutation: (input: RecordKnowledgeInput) => useApi().client.recordKnowledge(input),
-    onSuccess: async (result) => {
-      if (result.outcome !== "knowledge_recorded") return;
-      // A read refresh must not turn a committed write into an editor failure.
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-        queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.fork }),
-        queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-        queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-      ]);
-    },
+  const requestKnowledgeCandidatesMutation = useWrite("requestKnowledgeCandidates", {
+    send: (write, input: KnowledgeCandidateRequestInput) => write(input.projectRoot),
   });
-  const requestKnowledgeCandidatesMutation = useMutation({
-    mutation: (input: KnowledgeCandidateRequestInput) => useApi().client.requestKnowledgeCandidates(input.projectRoot),
-    onSuccess: async (_result, _input) => {
-      await Promise.allSettled([queryCache.invalidateQueries({ key: queryKeys.knowledge.candidates })]);
-    },
+  const cancelCandidateRequestMutation = useWrite("cancelKnowledgeCandidateRequest", {
+    send: (write, requestId: string) => write(requestId),
   });
-  const cancelCandidateRequestMutation = useMutation({
-    mutation: (requestId: string) => useApi().client.cancelKnowledgeCandidateRequest(requestId),
-    onSuccess: async () => {
-      await Promise.allSettled([queryCache.invalidateQueries({ key: queryKeys.knowledge.candidates })]);
-    },
-  });
-  const decideKnowledgeCandidateMutation = useMutation({
-    mutation: ({ input }: KnowledgeCandidateDecision) => useApi().client.decideKnowledgeCandidate(input),
-    onSuccess: async (result, variables) => {
-      if (result.outcome !== "knowledge_candidate_decided" && result.outcome !== "already_decided") return;
-      const invalidations = [
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.candidates }),
-        queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
-        queryCache.invalidateQueries({ key: queryKeys.agentReview.root }),
-      ];
-      if (variables.input.decision === "accept") {
-        invalidations.push(queryCache.invalidateQueries({ key: queryKeys.knowledge.list }));
-      }
-      if (result.outcome === "knowledge_candidate_decided" && result.knowledge) {
-        invalidations.push(
-          queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-          queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-        );
-      }
-      await Promise.allSettled(invalidations);
-    },
+  const decideKnowledgeCandidateMutation = useWrite("decideKnowledgeCandidate", {
+    send: (write, { input }: KnowledgeCandidateDecision) => write(input),
   });
 
   const knowledgeItems = computed(() => (list.data.value?.outcome === "knowledge" ? list.data.value.items : []));
@@ -427,20 +404,16 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     }
   }
 
-  async function updateKnowledge(input: UpdateKnowledgeInput): Promise<UpdateKnowledgeResult> {
+  async function updateKnowledge(
+    input: OnScreen<UpdateKnowledgeByPersonInput>,
+  ): Promise<UpdateKnowledgeByPersonResult> {
     return await updateKnowledgeMutation.mutateAsync(input);
   }
 
-  async function setKnowledgeConvention(input: {
-    knowledgeId: string;
-    projectRoot: string;
-    confirmed: boolean;
-  }): Promise<SetKnowledgeConventionResult> {
+  async function setKnowledgeConvention(
+    input: OnScreen<SetKnowledgeConventionInput>,
+  ): Promise<SetKnowledgeConventionResult> {
     return await setConventionMutation.mutateAsync(input);
-  }
-
-  async function recordKnowledge(input: RecordKnowledgeInput): Promise<RecordKnowledgeResult> {
-    return await recordKnowledgeMutation.mutateAsync(input);
   }
 
   async function loadKnowledgeHistory(knowledgeId: string, projectRoot: string): Promise<KnowledgeRecord | undefined> {
@@ -558,7 +531,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     retryKnowledge,
     updateKnowledge,
     setKnowledgeConvention,
-    recordKnowledge,
     openedKnowledge,
     openedKnowledgePending,
     knowledgeHistory,

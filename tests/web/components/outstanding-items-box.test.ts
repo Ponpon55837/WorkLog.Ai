@@ -3,7 +3,7 @@ import { createSSRApp, h } from "vue";
 import { createMemoryHistory, createRouter } from "vue-router";
 import { renderToString } from "vue/server-renderer";
 import { beforeAll, describe, expect, it, vi } from "vitest";
-import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/core";
+import type { OutstandingItemStatus, ShownOutstandingItem } from "@work-intelligence/core";
 import OutstandingItemsBox from "../../../apps/web/src/components/domain/OutstandingItemsBox.vue";
 import type { ListFoot } from "../../../apps/web/src/composables/useGrowingList.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
@@ -11,7 +11,7 @@ import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 vi.mock("../../../apps/web/src/stores/outstanding-items", () => ({
   useOutstandingItemsStore: () => ({
     batchUpdateStatusInChunks: vi.fn(),
-    listAllPendingIds: vi.fn(),
+    listAllPending: vi.fn(),
   }),
 }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
@@ -23,7 +23,11 @@ vi.mock("../../../apps/web/src/components/domain/OutstandingCleanupPanel.vue", (
 
 const foot: ListFoot = { shown: 50, total: 1284, hasMore: true, capped: false, loading: false, failed: false };
 
-function item(id: string, status: OutstandingItemStatus, overrides: Partial<OutstandingItem> = {}): OutstandingItem {
+function item(
+  id: string,
+  status: OutstandingItemStatus,
+  overrides: Partial<ShownOutstandingItem> = {},
+): ShownOutstandingItem {
   return {
     id,
     sourceSessionId: "session-1",
@@ -36,12 +40,13 @@ function item(id: string, status: OutstandingItemStatus, overrides: Partial<Outs
     status,
     createdAt: "2030-01-01T00:00:00.000Z",
     updatedAt: "2030-01-01T00:00:00.000Z",
+    version: `v-${id}`,
     ...overrides,
   };
 }
 
 async function render(
-  items: OutstandingItem[],
+  items: ShownOutstandingItem[],
   status: OutstandingItemStatus = "pending",
   loaded = true,
   loading = false,

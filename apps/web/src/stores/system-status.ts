@@ -1,4 +1,4 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { SystemStatus } from "@work-intelligence/core";
@@ -9,6 +9,7 @@ import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { readBrowserPreferences } from "../utils/port-handoff";
 import { databaseInspectionStatus } from "../utils/status";
+import { useWrite } from "./api-write";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -23,13 +24,9 @@ export const useSystemStatusStore = defineStore("system-status", () => {
     query: ({ signal }): Promise<SystemStatus> => useApi().client.getSystemStatus(signal),
   });
 
-  const openAgentSetupMutation = useMutation({
-    mutation: () => useApi().client.openDesktopAgentSetup(),
-  });
-
-  const openPortSettingsMutation = useMutation({
-    mutation: (handoff: { preferences: BrowserPreferences; route: string }) =>
-      useApi().client.openDesktopPortSettings(handoff),
+  const openAgentSetupMutation = useWrite("openDesktopAgentSetup", { send: (write) => write() });
+  const openPortSettingsMutation = useWrite("openDesktopPortSettings", {
+    send: (write, handoff: { preferences: BrowserPreferences; route: string }) => write(handoff),
   });
 
   const systemStatus = computed(() => systemStatusQuery.data.value ?? null);

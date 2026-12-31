@@ -163,7 +163,6 @@ export function useAgentReviewActions() {
       const reload =
         error instanceof ApiError && error.code === "conflict" ? RELOAD_MESSAGES[conflictReason(error)] : undefined;
       if (reload) {
-        await store.refreshAfterOverturn();
         showToast(t(reload), "danger");
         return;
       }

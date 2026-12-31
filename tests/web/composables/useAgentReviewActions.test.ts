@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useQueryCache } from "@pinia/colada";
 import { useAgentReviewActions } from "../../../apps/web/src/composables/useAgentReviewActions.js";
-import { useAgentReviewStore } from "../../../apps/web/src/stores/agent-review.js";
 import { useConfirmStore } from "../../../apps/web/src/stores/confirm.js";
+import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 
@@ -80,9 +81,9 @@ describe("useAgentReviewActions overturn", () => {
         : {},
     );
     const { overturn } = useAgentReviewActions();
-    const reload = vi.spyOn(useAgentReviewStore(), "refreshAfterOverturn");
+    const reread = vi.spyOn(useQueryCache(), "invalidateQueries");
     await overturnConfirmed(overturn("decision", "d1", "/work/orchard", { requestId: "r1" }));
-    expect(reload).toHaveBeenCalledOnce();
+    expect(reread).toHaveBeenCalledWith({ key: queryKeys.agentReview.root });
     expect(showToast.mock.calls).toEqual([[t("knowledge.overturnCreatedKept"), "danger"]]);
   });
 

@@ -21,6 +21,10 @@ export const REASON_ZH = {
   candidateKeyTaken: "已有內容不同的 Knowledge 使用了這個候選的內部識別鍵；這次沒有寫入，候選仍待審。",
   knowledgeKeyTaken:
     "這個 idempotencyKey 已經記錄過內容不同的 Knowledge；這次沒有寫入。要另外記錄請換一個 idempotencyKey。",
+  knowledgeKeyOfAnotherWrite:
+    "這個 operationId 已經用在另一次 Knowledge 寫入；這次沒有寫入。另一次操作請換一個 operationId。",
+  knowledgeChangedSinceRead:
+    "這則 Knowledge 在讀取之後已被更新；這次沒有寫入。請先看過 knowledge 裡目前的內容，再決定要不要寫入。",
   knowledgeSourceVoided:
     "來源 Session 已作廢；這次沒有寫入。作廢有誤時先還原它；內容仍成立但與它無關時，不帶 sessionId 再記錄。",
   backfillKeyTaken: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
@@ -53,6 +57,10 @@ export const REASON_ZH = {
   evidenceDiffers: "這筆紀錄已有相同 reference 的證據，內容不同；若是新的觀察請用不同的 reference。",
   evidenceNotHere:
     "這台電腦沒有這筆證據，這次沒有寫入。要更正請先匯入另一台電腦的資料；若是新的觀察，請拿掉 correctsVoidedAt。",
+  decisionPromotedByAgent:
+    "這筆決策已由 Agent 升級為 Knowledge，且那筆 Knowledge 仍有效，這次沒有寫入任何內容；要改判請先推翻 Agent 的判定（POST /api/session-decisions/:id/overturn）。",
+  decisionPromotedByUser:
+    "這筆決策已升級為 Knowledge，且那筆 Knowledge 仍有效，這次沒有寫入任何內容；要改判請先封存那筆 Knowledge。",
   voidedTakesNoEvidence: "已作廢的 Session 不可附加證據；請先還原。",
   voidedTakesNoDiagram: "已作廢的 Session 不可附加圖表；請先還原。",
   updateKeyUnconfirmed:
@@ -79,6 +87,10 @@ export const REASON_EN: Readonly<Record<ReasonName, string>> = {
     "Knowledge with different content already uses this candidate's internal key. Nothing was written, and the candidate still awaits review.",
   knowledgeKeyTaken:
     "This idempotencyKey already recorded Knowledge with different content. Nothing was written. Use another idempotencyKey to record it separately.",
+  knowledgeKeyOfAnotherWrite:
+    "This operationId was already used for another Knowledge write. Nothing was written. Use a new operationId for another operation.",
+  knowledgeChangedSinceRead:
+    "This Knowledge was updated after it was read. Nothing was written. Read its current content in knowledge, then decide again.",
   knowledgeSourceVoided:
     "The source Session is voided. Nothing was written. Restore it first if the void was a mistake, or record the Knowledge again without sessionId if it still holds on its own.",
   backfillKeyTaken:
@@ -118,6 +130,10 @@ export const REASON_EN: Readonly<Record<ReasonName, string>> = {
     "This record already has evidence of the same reference with different content. Use another reference for a new observation.",
   evidenceNotHere:
     "This evidence is not on this computer. Nothing was written. Import the other computer's data before correcting it, or leave out correctsVoidedAt for a new observation.",
+  decisionPromotedByAgent:
+    "An Agent turned this decision into Knowledge that is still active. Nothing was written. To judge it again, overturn the Agent's verdict first (POST /api/session-decisions/:id/overturn).",
+  decisionPromotedByUser:
+    "This decision became Knowledge that is still active. Nothing was written. To judge it again, archive that Knowledge first.",
   voidedTakesNoEvidence: "Evidence cannot be attached to a voided Session. Restore it first.",
   voidedTakesNoDiagram: "A diagram cannot be attached to a voided Session. Restore it first.",
   updateKeyUnconfirmed:
@@ -141,6 +157,7 @@ export const REASONS_OF_OUTCOME: Readonly<Record<string, readonly ReasonName[]>>
   idempotency_conflict: [
     "candidateKeyTaken",
     "knowledgeKeyTaken",
+    "knowledgeKeyOfAnotherWrite",
     "backfillKeyTaken",
     "synthesisKeyTaken",
     "keyNamesSeveralRecords",
@@ -165,6 +182,8 @@ export const REASONS_OF_OUTCOME: Readonly<Record<string, readonly ReasonName[]>>
   skipped: ["knowledgeSourceVoided", "voidedTakesNoEvidence", "voidedTakesNoDiagram"],
   skipped_source_voided: ["candidateSourceVoided"],
   summary_update_idempotency_conflict: ["summaryKeyTaken", "updateKeyUnconfirmed"],
+  decision_promoted: ["decisionPromotedByAgent", "decisionPromotedByUser"],
+  version_conflict: ["knowledgeChangedSinceRead"],
   work_summary_update_idempotency_conflict: ["workSummaryKeyTaken", "updateKeyUnconfirmed"],
 };
 

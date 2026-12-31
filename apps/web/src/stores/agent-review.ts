@@ -1,5 +1,4 @@
 import { computed, ref } from "vue";
-import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { openRequestStatuses } from "@work-intelligence/core";
 import type {
@@ -18,6 +17,7 @@ import { useApi } from "../composables/useApi";
 import { useCursorPages } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
+import { useWrite } from "./api-write";
 import { readAgentReviewRequests } from "./every-page";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -28,7 +28,6 @@ export type AgentReviewListFilter = "pending" | "agent";
 const OPEN_STATUSES = openRequestStatuses("agent_review_requests");
 
 export const useAgentReviewStore = defineStore("agent-review", () => {
-  const queryCache = useQueryCache();
   const active = ref(false);
   const filter = ref<AgentReviewListFilter>("pending");
   const projectId = ref("");
@@ -104,28 +103,14 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     failureMessage: () => t("knowledge.couldNotLoadAgentReviewedKnowledge"),
   });
 
-  const createMutation = useMutation({
-    mutation: (input: CreateAgentReviewRequestInput) => useApi().client.createAgentReviewRequest(input),
-    onSuccess: () =>
-      Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.agentReview.root }),
-      ]),
+  const createMutation = useWrite("createAgentReviewRequest", {
+    send: (write, input: CreateAgentReviewRequestInput) => write(input),
   });
-  const cancelMutation = useMutation({
-    mutation: (requestId: string) => useApi().client.cancelAgentReviewRequest(requestId),
-    onSuccess: () =>
-      Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.agentReview.root }),
-      ]),
+  const cancelMutation = useWrite("cancelAgentReviewRequest", {
+    send: (write, requestId: string) => write(requestId),
   });
-  const overturnMutation = useMutation({
-    mutation: (input: OverturnAgentReviewInput) => useApi().client.overturnAgentReview(input),
-    onSuccess: async (result) => {
-      if (result.outcome !== "agent_review_overturned") return;
-      await refreshAfterOverturn();
-    },
+  const overturnMutation = useWrite("overturnAgentReview", {
+    send: (write, input: OverturnAgentReviewInput) => write(input),
   });
 
   const openRequest = computed(() =>
@@ -232,25 +217,6 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     return overturnMutation.mutateAsync(input);
   }
 
-  /**
-   * Reloads everything an overturn can change. Also used after an overturn refused because the list was out of date.
-   * Refreshes can be superseded by SSE; their errors do not undo a committed overturn.
-   */
-  async function refreshAfterOverturn(): Promise<void> {
-    await Promise.allSettled([
-      queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-      queryCache.invalidateQueries({ key: queryKeys.agentReview.root }),
-      queryCache.invalidateQueries({ key: queryKeys.sessionDecisions.list }),
-      queryCache.invalidateQueries({ key: queryKeys.knowledge.candidates }),
-      queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-      queryCache.invalidateQueries({ key: queryKeys.agentReview.knowledge }),
-      queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
-      queryCache.invalidateQueries({ key: queryKeys.reports.report }),
-      queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-      queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-    ]);
-  }
-
   return {
     active,
     filter,
@@ -294,6 +260,5 @@ export const useAgentReviewStore = defineStore("agent-review", () => {
     createRequest,
     cancelRequest,
     overturn,
-    refreshAfterOverturn,
   };
 });

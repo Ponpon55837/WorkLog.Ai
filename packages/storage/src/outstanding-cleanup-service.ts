@@ -72,6 +72,7 @@ import type { CursorValue } from "./query/cursor-codec.js";
 import { redactText } from "./secret-redaction.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { sessionCheckout } from "./session-record-codecs.js";
+import { itemVersion } from "./outstanding-item-version.js";
 import { newerFirst } from "./query/session-order.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { storedSource, withSource, type Sourced } from "./session-source.js";
@@ -1182,7 +1183,11 @@ export class OutstandingCleanupService {
         requestId: row.request_id,
         itemId: snapshot?.item_id ?? "",
         sourceSessionId: snapshot?.source_session_id ?? "",
-        itemText: snapshot?.text ?? "",
+        // The item as it is now, not as the Agent was given it: a person opens it again from these words.
+        itemText: snapshot?.current_text ?? "",
+        itemVersion: snapshot
+          ? itemVersion({ text: snapshot.current_text, updatedAt: snapshot.current_updated_at })
+          : "",
         status: row.target_status,
         kind: row.kind,
         reason: row.reason,

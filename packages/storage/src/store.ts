@@ -162,8 +162,10 @@ import type {
   ProjectRecord,
   RecordKnowledgeInput,
   RecordKnowledgeResult,
+  KeepKnowledgeForkInput,
   KeepKnowledgeForkResult,
   KnowledgeForkQueryResult,
+  SetKnowledgeConventionInput,
   SetKnowledgeConventionResult,
   ReportExportFormat,
   ReportExportResult,
@@ -216,6 +218,7 @@ import type {
   ListOutstandingItemWalkInput,
   ListOutstandingItemsInput,
   OutstandingItemEventSource,
+  OutstandingItemSeen,
   OutstandingItemIdsResult,
   OutstandingItemWalkResult,
   OutstandingItemListQueryResult,
@@ -254,6 +257,8 @@ import type {
   UpdateSessionWorkSummaryInput,
   UpdateSessionWorkSummaryResult,
   UpdateSessionVerificationResult,
+  UpdateKnowledgeByPersonInput,
+  UpdateKnowledgeByPersonResult,
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
   VerificationSummary,
@@ -1059,6 +1064,7 @@ export class AgentStore {
     );
     this.sessionDecisions = new SessionDecisionService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
+      recordKnowledge: (input, origin) => this.knowledgeService.recordKnowledge(input, origin),
     });
     this.sessionDecisionList = new SessionDecisionList(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
@@ -2088,8 +2094,9 @@ export class AgentStore {
     itemId: string,
     status: OutstandingItemStatus,
     source: Exclude<OutstandingItemEventSource, "migration">,
+    seen?: OutstandingItemSeen,
   ): UpdateOutstandingItemStatusResult {
-    return this.outstandingItems.updateStatus(itemId, status, source);
+    return this.outstandingItems.updateStatus(itemId, status, source, seen);
   }
 
   public requestKnowledgePageUpdate(input: RequestKnowledgePageUpdateInput): RequestKnowledgePageUpdateResult {
@@ -2144,11 +2151,11 @@ export class AgentStore {
     return this.knowledgeService.updateKnowledge(input, actor, verdictId);
   }
 
-  public setKnowledgeConvention(input: {
-    projectRoot: string;
-    knowledgeId: string;
-    confirmed: boolean;
-  }): SetKnowledgeConventionResult {
+  public updateKnowledgeByPerson(input: UpdateKnowledgeByPersonInput): UpdateKnowledgeByPersonResult {
+    return this.knowledgeService.updateKnowledgeByPerson(input);
+  }
+
+  public setKnowledgeConvention(input: SetKnowledgeConventionInput): SetKnowledgeConventionResult {
     return this.knowledgeService.setKnowledgeConvention(input);
   }
 
@@ -2156,11 +2163,7 @@ export class AgentStore {
     return this.knowledgeService.getKnowledgeFork(input);
   }
 
-  public keepKnowledgeFork(input: {
-    projectRoot: string;
-    knowledgeId: string;
-    ruleIds: readonly string[];
-  }): KeepKnowledgeForkResult {
+  public keepKnowledgeFork(input: KeepKnowledgeForkInput): KeepKnowledgeForkResult {
     return this.knowledgeService.keepKnowledgeFork(input);
   }
 

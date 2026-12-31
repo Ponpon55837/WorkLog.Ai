@@ -12,6 +12,8 @@ import type {
   OutstandingItemEventSource,
   OutstandingItemIdsResult,
   OutstandingItemListQueryResult,
+  OutstandingItemSeen,
+  OutstandingItemStatusConflict,
   OutstandingItemWalkResult,
   FinalizedSessionResult,
   FinalizeItemReason,
@@ -49,6 +51,7 @@ import {
   readAsStored,
   turnedByList,
 } from "./outstanding-item-membership.js";
+import { changedItems, itemVersion, shownItem } from "./outstanding-item-version.js";
 import { itemTextFilter, type ItemTextFilter } from "./outstanding-item-text.js";
 import { relatedPendingAnswer, type RelatedPendingAnswer } from "./related-pending.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
@@ -101,7 +104,7 @@ export interface ContextPendingInput {
 export interface ContextPending {
   related?: RelatedPending;
   /** Absent when the project is not tracked. */
-  newest?: OutstandingItemListResult;
+  newest?: OutstandingItemListResult<OutstandingItem>;
 }
 
 type OutstandingItemRow = {
@@ -119,7 +122,7 @@ type OutstandingItemRow = {
   updated_at: string;
 };
 
-/** A row of the walk: the item's columns (the IDs projection reads only `id`) and its key. */
+/** A row of the walk: the item's columns (the IDs projection reads only what `itemVersion` takes) and its key. */
 type WalkedItemRow = OutstandingItemRow & WalkKeyRow;
 
 type OutstandingWarnings = NonNullable<
@@ -193,7 +196,7 @@ export function saysClosed(code: string | null | undefined): boolean {
 }
 
 /** Whether a write of the list did anything to an item but keep it. */
-export function changedItems({ retained: _retained, ...changed }: OutstandingItemSyncSummary): boolean {
+export function syncChangedItems({ retained: _retained, ...changed }: OutstandingItemSyncSummary): boolean {
   return Object.values(changed).some((items) => items > 0);
 }
 
@@ -586,11 +589,16 @@ export class OutstandingItemService {
   public list(input: ListOutstandingItemsInput = {}): OutstandingItemListQueryResult {
     const scope = this.resolveScope(input);
     if ("outcome" in scope) return scope;
-    return this.page(scope, input, this.countMatching(scope));
+    const page = this.page(scope, input, this.countMatching(scope));
+    return { ...page, items: page.items.map(shownItem) };
   }
 
   /** One page of the scope's items beside their total, which the caller has. */
-  private page(scope: ItemScope, input: ListOutstandingItemsInput, total: number): OutstandingItemListResult {
+  private page(
+    scope: ItemScope,
+    input: ListOutstandingItemsInput,
+    total: number,
+  ): OutstandingItemListResult<OutstandingItem> {
     const { params } = scope;
     const sessionsParams = sessionsParameters(scope);
     const pageInfo = createPageInfo(input.page, input.pageSize, total, 100);
@@ -678,7 +686,7 @@ export class OutstandingItemService {
       : { sql: PROJECT_NAME_SQL("i"), parameters: [] };
     const columns = items
       ? `${itemColumns(name.sql, (column) => SESSION_COLUMN_SQL("i", column, "source_session_id"))}, i.walk_seq AS walk_seq`
-      : "i.id AS id, i.walk_seq AS walk_seq";
+      : "i.id AS id, i.text AS text, i.updated_at AS updated_at, i.walk_seq AS walk_seq";
     const projects = scope.projectId
       ? [scope.projectId]
       : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map((row) => row.id);
@@ -709,6 +717,9 @@ export class OutstandingItemService {
       return {
         outcome: "outstanding_item_ids",
         itemIds: page.items.map((row) => row.id),
+        versions: Object.fromEntries(
+          page.items.map(({ id, text, updated_at: updatedAt }) => [id, itemVersion({ text, updatedAt })]),
+        ),
         completeness: page.completeness,
         ...timeZone,
         ...scope.text.said,
@@ -806,9 +817,8 @@ export class OutstandingItemService {
       const byId = new Map(rows.map((row) => [row.id, row]));
       const invalidItemIds = itemIds.filter((id) => !byId.has(id));
       if (invalidItemIds.length) return { outcome: "rejected", reason: "invalid_items", invalidItemIds };
-      const conflicts =
-        expectedStatus === undefined ? [] : rows.filter((row) => row.status !== expectedStatus).map((row) => row.id);
-      if (conflicts.length) return { outcome: "rejected", reason: "status_conflict", invalidItemIds: conflicts };
+      const conflict = this.statusConflict(rows, input);
+      if (conflict) return conflict;
       const at = nowIso();
       const updatedItemIds: string[] = [];
       for (const id of itemIds) {
@@ -822,17 +832,28 @@ export class OutstandingItemService {
       const fresh = new Map(this.rowsOfItems(itemIds).map((row) => [row.id, row]));
       return {
         outcome: "outstanding_items_updated",
-        items: itemIds.map((id) => toOutstandingItem(fresh.get(id) ?? byId.get(id)!)),
+        items: itemIds.map((id) => shownItem(toOutstandingItem(fresh.get(id) ?? byId.get(id)!))),
         updatedItemIds,
         duplicate: updatedItemIds.length === 0,
       };
     });
   }
 
+  /** Asked in the write transaction: the answer when an item is no longer as the person's screen showed it. */
+  private statusConflict(
+    rows: readonly OutstandingItemRow[],
+    seen: OutstandingItemSeen,
+  ): OutstandingItemStatusConflict | undefined {
+    const items = changedItems(rows.map(toOutstandingItem), seen);
+    if (!items.length) return undefined;
+    return { outcome: "rejected", reason: "status_conflict", invalidItemIds: items.map(({ id }) => id), items };
+  }
+
   public updateStatus(
     itemId: string,
     status: OutstandingItemStatus,
     source: OutstandingItemEventSource,
+    seen: OutstandingItemSeen = {},
   ): UpdateOutstandingItemStatusResult {
     const projectRow = this.db.prepare("SELECT project_id FROM outstanding_items WHERE id = ?").get(itemId) as
       { project_id: string } | undefined;
@@ -855,6 +876,8 @@ export class OutstandingItemService {
       return "refused" in asked ? asked : { found: row };
     };
     return writeAdmitted(this.db, admit, UNDER_LOCK, (row): UpdateOutstandingItemStatusResult => {
+      const conflict = this.statusConflict(this.rowsOfItems([itemId]), seen);
+      if (conflict) return conflict;
       const duplicate = row.status === status;
       if (!duplicate) {
         const item = { id: itemId, projectId: row.project_id, from: row.status };
@@ -862,7 +885,7 @@ export class OutstandingItemService {
       }
       const updated = this.getRow(itemId);
       return updated
-        ? { outcome: "outstanding_item_updated", item: toOutstandingItem(updated), duplicate }
+        ? { outcome: "outstanding_item_updated", item: shownItem(toOutstandingItem(updated)), duplicate }
         : { outcome: "not_found", itemId };
     });
   }
