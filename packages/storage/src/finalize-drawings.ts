@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataRow } from "@work-intelligence/core";
+import type { ProjectDataRow, ProjectDataValue } from "@work-intelligence/core";
 import { prepared } from "./prepared-statements.js";
-import { NEXT_VERSION_SQL } from "./row-versions.js";
+import { NEXT_VERSION_SQL, renewUnreadable } from "./row-versions.js";
 
 /** `finalizeSessionInputSchema.diagrams` allows no more. */
 const MAX_FINALIZE_DIAGRAMS = 5;
@@ -53,7 +53,8 @@ export function finalizeDrawings(db: DatabaseSync, sessionId: string): string {
  * Counts one change of a Session whose drawings or decisions alone changed. `before` is its vector at the start of the
  * transaction: where the text changed too, the triggers have counted it already.
  */
-export function countContentChanged(db: DatabaseSync, sessionId: string, before: string): void {
+export function countContentChanged(db: DatabaseSync, sessionId: string, before: ProjectDataValue): void {
+  renewUnreadable(db, "sessions", { column: "id", key: sessionId }, before);
   prepared(db, `UPDATE sessions SET vv = ${NEXT_VERSION_SQL} WHERE id = ? AND vv = ?`).run(sessionId, before);
 }
 

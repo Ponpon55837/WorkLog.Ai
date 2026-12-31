@@ -43,7 +43,13 @@ import { writeFirstVersions } from "./first-versions.js";
 import { landSourceMarks } from "./knowledge-page-source-landing.js";
 import { OPEN_SESSIONS_SQL } from "./open-sessions-schema.js";
 import { allowElsewhereStatus } from "./request-status-migration.js";
-import { FIRST_VERSION_SQL, NEXT_VERSION_SQL, renewVersionAuthor, versionChangedSql } from "./row-versions.js";
+import {
+  FIRST_VERSION_SQL,
+  NEXT_VERSION_SQL,
+  renewedAuthorSql,
+  renewVersionAuthor,
+  versionChangedSql,
+} from "./row-versions.js";
 import { settleLinks, type LinkRow } from "./session-link-merge.js";
 import { CURRENT_REVISION_SQL, withoutTableTriggers } from "./table-triggers.js";
 import { rankSuccessor } from "./version-rank.js";
@@ -741,8 +747,9 @@ export function stampedTableSql(db: DatabaseSync, stamped: StampedTable): string
     const name = `trg_${changes ? "queue" : "stamp"}_${table}_${operation.toLowerCase()}`;
     const when = operation === "UPDATE" && stamps.length ? ` WHEN ${businessWriteSql(stamps)}` : "";
     const primaryKey = info.find(({ pk }) => pk)!.name;
+    const author = operation === "UPDATE" && versioned ? `, ${renewedAuthorSql(versioned)}` : "";
     const body = [
-      "UPDATE change_revisions SET data_revision = data_revision + 1 WHERE singleton = 1;",
+      `UPDATE change_revisions SET data_revision = data_revision + 1${author} WHERE singleton = 1;`,
       ...stampWrite,
       ...queueSql(changes ?? [], primaryKey, operation),
     ];
@@ -3514,6 +3521,12 @@ const MIGRATIONS: SchemaMigration[] = [
         "ALTER TABLE session_decisions ADD COLUMN left_json TEXT CHECK (left_json IS NULL OR json_valid(left_json))",
       ),
     sql: (db) => versionedTableSql(db, "session_decisions"),
+  },
+  {
+    version: 98,
+    name: "unreadable-versions",
+    // The triggers of migration 96 stopped every write of a row whose version is no JSON (`renewedAuthorSql`).
+    sql: (db) => VERSIONED_TABLES.map((table) => versionedTableSql(db, table)).join("\n"),
   },
 ];
 

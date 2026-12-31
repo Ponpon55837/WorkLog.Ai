@@ -33,7 +33,7 @@ function readContent(db: DatabaseSync, sessionId: string) {
     ...CONTENT_COLUMNS.map((column) => row[column]),
     storedSessionParts(db, sessionId, row),
   ]);
-  return { said, vv: String(row.vv), rank: versionRank("sessions", row)! };
+  return { said, vv: row.vv!, rank: versionRank("sessions", row)! };
 }
 
 /**
