@@ -161,7 +161,7 @@ describe("static bounds", () => {
     // docs/mcp-tools.md and CHANGELOG.md name these.
     expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_665);
     expect(BATCH_RECEIPT_BOUNDS[CLEANUP].rejected).toBe(7_778);
-    expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_149);
+    expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_255);
     expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_822);
     expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
       backfill_applied: 5_206,
@@ -682,6 +682,8 @@ describe(VERDICTS, () => {
       conventionWithdrawn: true,
     }));
     const slugs = times(12, (index) => `${"p".repeat(38)}${10 + index}`);
+    const unresumable = { window: "agentReview.completionPages", examined: 9_999_999, limit: 9_999_999 };
+    const completeness = { state: "pending", reason: "newer_version", projection: IMPORTED, unresumable };
     const reasons = ["cites_reviewed_session", "queued_for_update", IMPORTED];
     const receipt = made(
       VERDICTS,
@@ -689,7 +691,11 @@ describe(VERDICTS, () => {
         { verdicts: decisions(ids) },
         submitted(results, {
           redactions: EVERY_KIND,
-          completion: { knowledgePages: slugs.map((slug) => ({ slug, title: IMPORTED, reasons })) },
+          completion: {
+            knowledgePages: slugs.map((slug) => ({ slug, title: IMPORTED, reasons })),
+            total: 1e12,
+            completeness,
+          },
         }),
         AROUND,
       ),
@@ -703,6 +709,9 @@ describe(VERDICTS, () => {
     expect(receipt.knowledgeIds[7]).toBe(results[7]!.knowledgeId);
     expect(receipt.completion).toEqual({
       knowledgePages: { cites_reviewed_session: slugs, queued_for_update: slugs, other: slugs },
+      total: 9_999_999,
+      morePagesWaiting: 9_999_999,
+      completeness: { state: "pending", reason: "newer_version", unresumable },
     });
     expect(receipt).toMatchObject({ redactions: EVERY_KIND, idRule: ID_RULE });
   });
@@ -725,6 +734,7 @@ describe(VERDICTS, () => {
                 { slug: "page", reasons: [] },
                 { slug: "twice", reasons: [IMPORTED, "newer", "queued_for_update"] },
               ],
+              total: null,
             },
           },
         ),
@@ -739,6 +749,7 @@ describe(VERDICTS, () => {
       knowledgeIdsOmitted: 1,
       completion: {
         knowledgePages: { other: ["page", "twice"], queued_for_update: ["twice"] },
+        total: null,
         morePagesWaiting: 1,
       },
     });

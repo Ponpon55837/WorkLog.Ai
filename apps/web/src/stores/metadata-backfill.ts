@@ -1,9 +1,7 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import type {
-  CancelMetadataBackfillRequestResult,
-  CreateMetadataBackfillRequestResult,
   MetadataBackfillItem,
   MetadataBackfillPreviewResult,
   MetadataBackfillRequest,
@@ -14,6 +12,7 @@ import { useApi } from "../composables/useApi";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
+import { useWrite } from "./api-write";
 import { queryKeys } from "./query-keys";
 import { useProjectsStore } from "./projects";
 import { useSessionsStore } from "./sessions";
@@ -53,13 +52,6 @@ export const useMetadataBackfillStore = defineStore("metadata-backfill", () => {
       }),
   });
 
-  async function invalidateRequestQueries(): Promise<void> {
-    await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.projects.metadataBackfillView }),
-      queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-    ]);
-  }
-
   function setRequestQueryData(requests: MetadataBackfillRequest[]): void {
     if (requests.length && (requests[0]!.projectId ?? "") !== projectId.value) return;
     if (requests.length && requestId.value && requests[0]!.id !== requestId.value) return;
@@ -69,30 +61,27 @@ export const useMetadataBackfillStore = defineStore("metadata-backfill", () => {
     } satisfies MetadataBackfillRequestListQueryResult);
   }
 
-  const createRequestMutation = useMutation({
-    mutation: (projectId?: string): Promise<CreateMetadataBackfillRequestResult> =>
-      useApi().client.createMetadataBackfillRequest(projectId),
-    onSuccess: (result, scope) => {
+  const createRequestMutation = useWrite("createMetadataBackfillRequest", {
+    send: (write, projectId: string | undefined) => write(projectId),
+    place: (result, scope) => {
       // A response that arrives after the user changed projects says nothing about the one on screen.
       const onScreen = (scope ?? "") === projectId.value;
       if (result.outcome === "metadata_backfill_request") {
         // Show the request the server answered with: the scope's open one may be older than its newest ended one.
         if (onScreen) requestId.value = result.request.id;
         setRequestQueryData([result.request]);
-        void invalidateRequestQueries().catch(() => undefined);
       } else if (result.outcome === "metadata_backfill_not_needed" && onScreen) {
         setRequestQueryData([]);
       }
     },
+    background: true,
   });
-  const cancelRequestMutation = useMutation({
-    mutation: (requestId: string): Promise<CancelMetadataBackfillRequestResult> =>
-      useApi().client.cancelMetadataBackfillRequest(requestId),
-    onSuccess: (result) => {
-      if (result.outcome !== "metadata_backfill_request_cancelled") return;
-      setRequestQueryData([result.request]);
-      void invalidateRequestQueries().catch(() => undefined);
+  const cancelRequestMutation = useWrite("cancelMetadataBackfillRequest", {
+    send: (write, requestId: string) => write(requestId),
+    place: (result) => {
+      if (result.outcome === "metadata_backfill_request_cancelled") setRequestQueryData([result.request]);
     },
+    background: true,
   });
 
   const metadataBackfillPreview = computed(() => {

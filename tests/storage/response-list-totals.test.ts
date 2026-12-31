@@ -160,6 +160,7 @@ const OVER_THE_LIMIT: Record<string, (limit: number) => [listed: number, total: 
 /** Limits another test already crosses: its file and its name. */
 const CROSSED_ELSEWHERE: Record<string, [file: string, name: string]> = {
   "agentReview.snapshot": ["agent-review", "persists how many eligible items the 500 item cap left out"],
+  "agentReview.completionPages": ["agent-review-pages", 'it.each([0, 12, 13, 40])("says %i, on both answers'],
   "backfill.sources": ["metadata-backfill-total", "says how many of %s a new request did not take"],
   "candidates.existingTitleLists": ["knowledge-omitted-titles", "existingKnowledgeOmitted).toEqual({ active: 5"],
   "page.contextSessions": ["knowledge-page-read-on", "lists $fresh new and $late late Sessions once each"],

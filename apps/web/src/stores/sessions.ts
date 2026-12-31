@@ -1,4 +1,4 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import type {
@@ -28,6 +28,7 @@ import { useCursorPages } from "../composables/useCursorPages";
 import { LIST_BATCH, LIST_LIMIT, useGrowingList } from "../composables/useGrowingList";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
+import { useWrite } from "./api-write";
 import { newest, placeAnswer } from "./cached-records";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -190,147 +191,41 @@ export const useSessionsStore = defineStore("sessions", () => {
       useApi().client.listSessions({ q: linkCandidateSearchTerm.value.trim() || undefined, pageSize: 8 }, signal),
   });
 
-  const saveSessionEditsMutation = useMutation({
-    mutation: async (input: SessionEditorSaveInput) => {
+  const saveSessionEditsMutation = useWrite("saveSessionEdits", {
+    send: async (write, input: SessionEditorSaveInput) => {
       // One request, one outcome: a refusal of any part (409) leaves every part as it was.
-      const result = await useApi().client.saveSessionEdits(input);
+      const result = await write(input);
       if (result.outcome !== "session_edits_saved") {
         throw new Error(updateFailureMessage(result));
       }
       return result;
     },
-    onSuccess: async (result, input) => {
-      placeSession(result.session);
-      const invalidations = [
-        queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.sessionId], exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.related }),
-      ];
-      if (input.title || input.summary) {
-        invalidations.push(
-          queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
-          queryCache.invalidateQueries({ key: queryKeys.commandPalette.search, exact: true }),
-          queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-          queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-        );
-      }
-      if (input.title || input.summary || input.workSummary || input.verification) {
-        invalidations.push(queryCache.invalidateQueries({ key: queryKeys.views.reports }));
-      }
-      if (input.workSummary) {
-        invalidations.push(
-          queryCache.invalidateQueries({ key: queryKeys.outstandingItems.list }),
-          queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }),
-        );
-      }
-      // Refresh failures belong to the reading views; the write above has already succeeded.
-      await Promise.allSettled(invalidations);
+    place: (result) => placeSession(result.session),
+  });
+  const linkSessionsMutation = useWrite("linkSession", {
+    send: (write, input: SessionLinkInput) => write(input.sessionId, input.relatedSessionId, input.relation),
+  });
+  const unlinkSessionMutation = useWrite("unlinkSession", {
+    send: (write, input: { sessionId: string; relatedSessionId: string }) =>
+      write(input.sessionId, input.relatedSessionId),
+  });
+  const setSessionVoidMutation = useWrite("setSessionVoid", {
+    send: (write, input: SetSessionVoidInput) => write(input),
+    place: (result) => {
+      if (result.outcome === "session_void_updated") placeSession(result.session);
     },
   });
-  const linkSessionsMutation = useMutation({
-    mutation: (input: SessionLinkInput) =>
-      useApi().client.linkSession(input.sessionId, input.relatedSessionId, input.relation),
-    onSuccess: async (result, input) => {
-      if (result.outcome !== "session_link_updated") return;
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.sessionId], exact: true }),
-        queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.relatedSessionId], exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.related }),
-      ]);
-    },
-  });
-  const unlinkSessionMutation = useMutation({
-    mutation: (input: { sessionId: string; relatedSessionId: string }) =>
-      useApi().client.unlinkSession(input.sessionId, input.relatedSessionId),
-    onSuccess: async (result, input) => {
-      if (result.outcome !== "session_link_updated") return;
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.sessionId], exact: true }),
-        queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.relatedSessionId], exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.related }),
-      ]);
-    },
-  });
-  const setSessionVoidMutation = useMutation({
-    mutation: (input: SetSessionVoidInput) => useApi().client.setSessionVoid(input),
-    onSuccess: async (result, input) => {
-      if (result.outcome !== "session_void_updated") return;
-      placeSession(result.session);
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.sessionId], exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.related }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.agents, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.linkCandidates }),
-        queryCache.invalidateQueries({ key: queryKeys.projects.metadataBackfillView }),
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.activity }),
-        queryCache.invalidateQueries({ key: queryKeys.commandPalette.search, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.views.reports }),
-        queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-        queryCache.invalidateQueries({ key: queryKeys.outstandingItems.list }),
-        queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }),
-      ]);
-    },
-  });
-  const deleteSessionMutation = useMutation({
-    mutation: (sessionId: string) => useApi().client.deleteSession(sessionId),
-    onSuccess: async (_result, sessionId) => {
+  const deleteSessionMutation = useWrite("deleteSession", {
+    send: (write, sessionId: string) => write(sessionId),
+    place: (_result, sessionId) => {
       if (selectedSessionId.value === sessionId) selectedSessionId.value = null;
-      // The deleted Session can appear anywhere a voided one could; the new snapshot shows up in backups.
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.projects.backups, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.sessionDecisions.list }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.pages }),
-        queryCache.invalidateQueries({ key: queryKeys.outstandingCleanup.requests }),
-        queryCache.invalidateQueries({ key: queryKeys.outstandingCleanup.proposals }),
-        queryCache.invalidateQueries({ key: queryKeys.agentReads.list }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.related }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.agents, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.linkCandidates }),
-        queryCache.invalidateQueries({ key: queryKeys.projects.metadataBackfillView }),
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.activity }),
-        queryCache.invalidateQueries({ key: queryKeys.commandPalette.search, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.views.reports }),
-        queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-        queryCache.invalidateQueries({ key: queryKeys.outstandingItems.list }),
-        queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }),
-      ]);
     },
   });
-  const setDiagramVoidMutation = useMutation({
-    mutation: ({ sessionId: _sessionId, ...input }: DiagramVoidMutationInput) => useApi().client.setDiagramVoid(input),
-    onSuccess: async (result, input) => {
-      if (result.outcome !== "diagram_void_updated") return;
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.sessionId], exact: true }),
-      ]);
-    },
+  const setDiagramVoidMutation = useWrite("setDiagramVoid", {
+    send: (write, { sessionId: _sessionId, ...input }: DiagramVoidMutationInput) => write(input),
   });
-  const setEvidenceVoidMutation = useMutation({
-    mutation: ({ sessionId: _sessionId, ...input }: EvidenceVoidMutationInput) =>
-      useApi().client.setEvidenceVoid(input),
-    onSuccess: async (result, input) => {
-      if (result.outcome !== "evidence_void_updated") return;
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: [...queryKeys.sessions.detail, input.sessionId], exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.commandPalette.search, exact: true }),
-        queryCache.invalidateQueries({ key: queryKeys.views.reports }),
-        queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-        queryCache.invalidateQueries({ key: queryKeys.sessions.related }),
-      ]);
-    },
+  const setEvidenceVoidMutation = useWrite("setEvidenceVoid", {
+    send: (write, { sessionId: _sessionId, ...input }: EvidenceVoidMutationInput) => write(input),
   });
 
   const sessions = computed(() => sessionList.data.value?.items ?? []);

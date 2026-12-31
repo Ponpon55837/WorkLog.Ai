@@ -205,7 +205,7 @@ export function recordDirectVerdict(
     `INSERT INTO agent_review_requests
        (id, project_id, idempotency_key, status, requested_at, started_at, completed_at, item_count, omitted_count,
         completion_pages_json)
-     VALUES (?, ?, ?, 'completed', ?, ?, ?, 1, 0, '[]')`,
+     VALUES (?, ?, ?, 'completed', ?, ?, ?, 1, 0, '{"total":0,"items":[]}')`,
   ).run(requestId, verdict.projectId, recordKeyOf(requestId), verdict.at, verdict.at, verdict.at);
   db.prepare(
     `INSERT INTO agent_review_request_items

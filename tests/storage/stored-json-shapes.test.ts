@@ -72,7 +72,8 @@ const COLUMN_SCHEMAS: Readonly<Record<string, Parameters<typeof storedShapeOf>[0
 const NAME_COUNTS = new Map<unknown, number>([
   [verificationSchema, 1],
   [storedReportBlocksSchema, 1],
-  [storedAgentReviewPagesSchema, 1],
+  // The same name in each form.
+  [storedAgentReviewPagesSchema, 2],
   [storedAgentReviewResultsSchema, 3],
   [reportPresentationStateSchema, 3],
   [storedKnowledgePageSectionsSchema, 3],

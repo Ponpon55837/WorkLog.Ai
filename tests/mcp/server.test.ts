@@ -2756,6 +2756,15 @@ describe("Work Intelligence MCP server", () => {
       duplicate: true,
     });
 
+    for (let index = 0; index < 12; index += 1) {
+      await callJson(client, "work_request_knowledge_page_update", {
+        projectRoot: root,
+        slug: `page-${index}`,
+        title: `Page ${index}`,
+        question: "What holds?",
+      });
+    }
+    buildProjections(store);
     const completed = await callJson<{ completion?: { knowledgePages: Record<string, string[]> } }>(
       client,
       "work_submit_agent_review_verdicts",
@@ -2775,7 +2784,18 @@ describe("Work Intelligence MCP server", () => {
       },
     );
     expect(completed).toMatchObject({ request: { status: "completed", openCount: 0 } });
-    expect(Object.values(completed.completion?.knowledgePages ?? {}).flat()).toContain("pitfalls");
+    const listed = Object.values(completed.completion?.knowledgePages ?? {}).flat();
+    expect(listed).toContain("pitfalls");
+    expect(listed).toHaveLength(12);
+    expect(completed.completion).toMatchObject({
+      total: 13,
+      morePagesWaiting: 1,
+      completeness: {
+        state: "partial",
+        reason: "scan_window",
+        unresumable: { window: "agentReview.completionPages", examined: 12, limit: 12 },
+      },
+    });
   });
 
   describe("Agent review of Knowledge in doubt", () => {

@@ -54,7 +54,6 @@
     "AgentContextResult.relevant.sessions": "The best few matches for a task, never said to be all.",
     "AgentContextResult.relevant.supplements": "The best few matches for a task, never said to be all.",
     "AgentKnowledgeQueryResult.relaxedMatches": "The best few matches for a task, never said to be all.",
-    "AgentReviewRequest.knowledgePages": "The first 12 pages a finished review touched, with no count: not yet said.",
     "ContextResult.knowledgePages": "The best few matches for a task, never said to be all.",
     "ContextResult.pendingRequests.knowledgeCandidates": "The newest 5 requests an Agent can take up; answering one brings up the next.",
     "ContextResult.pendingRequests.knowledgePages": "The first 10 pages to update; answering one brings up the next.",

@@ -2,6 +2,7 @@
 // played by the product.
 import { afterAll, describe, expect, it } from "vitest";
 import { firstVersion } from "../../../packages/storage/src/first-versions.js";
+import { reviewAsEarlier } from "../../helpers/earlier-review.js";
 import { alike, answerFile, later, listed, oldFile, redact, upgrade } from "./seven.js";
 import { bring, cleanup, conflicts, DIAGRAM, fileOf, row, type Pc } from "./world.js";
 
@@ -18,7 +19,7 @@ const knowledge = (pc: Pc, key: string) => row(pc, "knowledge", `idempotency_key
 const decision = (pc: Pc) => row(pc, "session_decisions");
 function review(pc: Pc, input: { reviewStatus: string; knowledgeId?: string }): string {
   later();
-  const done = pc.store.reviewSessionDecision({
+  const done = reviewAsEarlier(pc, {
     decisionId: String(decision(pc).id),
     projectRoot: pc.root,
     ...input,

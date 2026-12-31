@@ -67,6 +67,7 @@ export const API_ERROR_CODES = [
   "project_location_confirmation_required",
   "project_location_conflict",
   "project_location_invalid",
+  "project_repository_url_changed",
   "git_source_not_checkout",
   "git_source_not_containing",
   "git_source_not_witnessed",
@@ -465,6 +466,27 @@ export interface OutstandingItem {
   updatedAt: string;
 }
 
+/** An item as the web shows it. */
+export interface ShownOutstandingItem extends OutstandingItem {
+  /** Another one whenever the text or the status was written, also when the status was put back. */
+  version: string;
+}
+
+/** What a person's write of items says of what their screen showed. Without it nothing is compared. */
+export interface OutstandingItemSeen {
+  expectedStatus?: OutstandingItemStatus;
+  /** The `version` of each item by its id; one it leaves out is taken for changed. */
+  versions?: Record<string, string>;
+}
+
+/** An item changed since it was shown, which stops the whole write; `items` are the changed ones as they are now. */
+export interface OutstandingItemStatusConflict {
+  outcome: "rejected";
+  reason: "status_conflict";
+  invalidItemIds: string[];
+  items: ShownOutstandingItem[];
+}
+
 export interface ListOutstandingItemsInput {
   projectRoot?: string;
   projectId?: string;
@@ -482,9 +504,9 @@ export interface ListOutstandingItemsInput {
   q?: string;
 }
 
-export interface OutstandingItemListResult {
+export interface OutstandingItemListResult<Item extends OutstandingItem = ShownOutstandingItem> {
   outcome: "outstanding_items";
-  items: OutstandingItem[];
+  items: Item[];
   pageInfo: PageInfo;
   /** The zone of `from` and `to`, when the read had either. */
   timeZone?: string;
@@ -545,6 +567,8 @@ export type OutstandingItemIdsResult =
   | {
       outcome: "outstanding_item_ids";
       itemIds: string[];
+      /** The `version` of each item by its id. */
+      versions: Record<string, string>;
       completeness: Completeness;
       timeZone?: string;
       warnings?: string[];
@@ -552,25 +576,31 @@ export type OutstandingItemIdsResult =
   | { outcome: "invalid_cursor"; reason: string }
   | Exclude<OutstandingItemListQueryResult, OutstandingItemListResult>;
 
-export interface UpdateOutstandingItemStatusInput {
+export interface UpdateOutstandingItemStatusInput extends OutstandingItemSeen {
   itemId: string;
   status: OutstandingItemStatus;
 }
 
 export type UpdateOutstandingItemStatusResult =
-  | { outcome: "outstanding_item_updated"; item: OutstandingItem; duplicate: boolean }
+  | { outcome: "outstanding_item_updated"; item: ShownOutstandingItem; duplicate: boolean }
+  | OutstandingItemStatusConflict
   | { outcome: "not_found"; itemId: string }
   | (Refused & { outcome: "skipped"; itemId: string; projectStatus: PolicyStatus; reason?: string });
 
-export interface BatchUpdateOutstandingItemStatusInput {
+export interface BatchUpdateOutstandingItemStatusInput extends OutstandingItemSeen {
   itemIds: string[];
   status: OutstandingItemStatus;
-  expectedStatus?: OutstandingItemStatus;
 }
 
 export type BatchUpdateOutstandingItemStatusResult =
-  | { outcome: "outstanding_items_updated"; items: OutstandingItem[]; updatedItemIds: string[]; duplicate: boolean }
-  | { outcome: "rejected"; reason: "invalid_batch" | "invalid_items" | "status_conflict"; invalidItemIds: string[] }
+  | {
+      outcome: "outstanding_items_updated";
+      items: ShownOutstandingItem[];
+      updatedItemIds: string[];
+      duplicate: boolean;
+    }
+  | { outcome: "rejected"; reason: "invalid_batch" | "invalid_items"; invalidItemIds: string[] }
+  | OutstandingItemStatusConflict
   | (Refused & { outcome: "skipped"; projectStatus: PolicyStatus; reason?: string });
 
 export type OutstandingItemRejectionCode =
@@ -745,12 +775,39 @@ type SessionDecisionListRefusal =
 export type SessionDecisionPageResult = SessionDecisionPage | SessionDecisionListRefusal;
 export type SessionDecisionListQueryResult = SessionDecisionListResult | SessionDecisionListRefusal;
 
-export type ReviewSessionDecisionInput =
-  | { decisionId: string; projectRoot: string; reviewStatus: "confirmed" | "rejected" }
-  | { decisionId: string; projectRoot: string; reviewStatus: "promoted"; knowledgeId: string };
+export type ReviewSessionDecisionInput = {
+  decisionId: string;
+  projectRoot: string;
+  /** The review the person's screen showed. Without it nothing is compared. */
+  expectedStatus?: SessionDecisionReviewStatus;
+} & (
+  | { reviewStatus: "confirmed" | "rejected" }
+  | { reviewStatus: "promoted"; knowledgeId: string }
+  | PromoteDecisionToNewKnowledge
+);
+
+/** Records the Knowledge and links the decision to it in one transaction: both are stored, or neither. */
+export interface PromoteDecisionToNewKnowledge {
+  reviewStatus: "promoted";
+  /** Its project and source Session are the decision's. */
+  knowledge: Omit<RecordKnowledgeInput, "projectRoot" | "sessionId" | "supersedesId" | "review">;
+  expectedStatus: SessionDecisionReviewStatus;
+}
 
 export type ReviewSessionDecisionResult =
-  | { outcome: "session_decision_reviewed"; decision: SessionDecisionRecord; duplicate: boolean }
+  | {
+      outcome: "session_decision_reviewed";
+      decision: SessionDecisionRecord;
+      duplicate: boolean;
+      /** What recording the Knowledge sent along answered. */
+      recorded?: RecordedKnowledgeResult;
+    }
+  /** Why the Knowledge sent along was not recorded; nothing was written. */
+  | Exclude<RecordKnowledgeResult, RecordedKnowledgeResult>
+  /** Somebody else reviewed it since; nothing was written. */
+  | { outcome: "version_conflict"; decision: SessionDecisionRecord }
+  /** It became Knowledge that is in force, which another verdict would leave without its decision; nothing was written. */
+  | { outcome: "decision_promoted"; reason: string; decision: SessionDecisionRecord }
   | { outcome: "not_found"; decisionId: string }
   | (Refused & { outcome: "skipped"; decisionId?: string; projectStatus: PolicyStatus; reason?: string });
 
@@ -1502,6 +1559,57 @@ export interface RecordedKnowledgeResult {
   redactions?: RedactionSummary;
 }
 
+/** Every field an edit of a Knowledge record can change, as an audit names them: what a person reads and judges. */
+export const KNOWLEDGE_CONTENT_FIELDS = ["kind", "title", "body", "tags", "references", "status", "appliesTo"] as const;
+export type KnowledgeContentField = (typeof KNOWLEDGE_CONTENT_FIELDS)[number];
+export type KnowledgeContent = Pick<KnowledgeRecord, KnowledgeContentField>;
+
+export function knowledgeContentOf(record: KnowledgeContent): KnowledgeContent {
+  const { kind, title, body, tags, references, status, appliesTo } = record;
+  return { kind, title, body, tags, references, status, appliesTo };
+}
+
+/**
+ * What a person's screen shows of a record: its content, and whether it is a convention with the time of that mark or
+ * of its withdrawal, so a mark set and taken away again is told from one nobody touched.
+ */
+export type KnowledgeSeen = KnowledgeContent & Pick<KnowledgeRecord, "conventionConfirmedAt" | "conventionWithdrawal">;
+
+export function knowledgeSeenOf(record: KnowledgeSeen): KnowledgeSeen {
+  const { conventionConfirmedAt, conventionWithdrawal } = record;
+  return {
+    ...knowledgeContentOf(record),
+    ...(conventionConfirmedAt ? { conventionConfirmedAt } : {}),
+    ...(conventionWithdrawal ? { conventionWithdrawal } : {}),
+  };
+}
+
+/**
+ * What each judgement of a person rests on: it is stored only while these are as their screen showed them. An edit
+ * rests on the fields it writes over. The table in docs/rest-api.md is this one.
+ */
+export const KNOWLEDGE_WRITE_BASIS = {
+  confirm: ["title", "body", "appliesTo"],
+  status: ["title", "body", "status"],
+  convention: ["title", "body", "appliesTo", "conventionConfirmedAt", "conventionWithdrawal"],
+} as const satisfies Record<string, ReadonlyArray<keyof KnowledgeSeen>>;
+
+/** What a person's write of a Knowledge record says of itself. */
+export interface KnowledgePersonWrite {
+  /** The record as their screen showed it. Without it nothing is compared. */
+  basedOn?: KnowledgeSeen;
+  /** A UUID of this one operation, sent again when its answer was lost. It becomes the id of its audit row. */
+  operationId?: string;
+}
+
+/** The record no longer holds what the write was based on; nothing was written. */
+export interface KnowledgeVersionConflictResult {
+  outcome: "version_conflict";
+  reason: string;
+  /** The record as it is now. */
+  knowledge: KnowledgeRecord;
+}
+
 export interface UpdateKnowledgeInput {
   projectRoot: string;
   knowledgeId: string;
@@ -1535,9 +1643,17 @@ export interface UpdatedKnowledgeResult {
 /** Why a record cannot be marked as a project convention now. */
 export type KnowledgeConventionRefusal = "not_active" | "needs_review" | "convention_limit_reached";
 
+export interface SetKnowledgeConventionInput extends KnowledgePersonWrite {
+  projectRoot: string;
+  knowledgeId: string;
+  confirmed: boolean;
+}
+
 export type SetKnowledgeConventionResult =
   | {
       outcome: "knowledge_updated";
+      /** This operation was stored before; the record is as it is now. */
+      duplicate?: true;
       knowledge: KnowledgeRecord;
       conventionCount: number;
       /** Present only while `possiblyStale` could not be told. */
@@ -1545,6 +1661,8 @@ export type SetKnowledgeConventionResult =
     }
   | { outcome: "not_found"; knowledgeId: string }
   | { outcome: "rejected"; reason: KnowledgeConventionRefusal; knowledgeId: string }
+  | KnowledgeVersionConflictResult
+  | ReplayConflictResult
   | KnowledgeSkippedResult;
 
 /** The replacements of one Knowledge item, for the user who decides which of them holds. */
@@ -1567,6 +1685,15 @@ export interface KnowledgeForkResult {
 }
 
 export type KnowledgeForkQueryResult = KnowledgeForkResult | KnowledgeUpdateNotFoundResult | KnowledgeSkippedResult;
+
+export interface KeepKnowledgeForkInput {
+  projectRoot: string;
+  knowledgeId: string;
+  /** Every active rule the person was shown. */
+  ruleIds: string[];
+  /** Those rules as their screen showed them. Without it only the ids are compared. */
+  seenRules?: (KnowledgeContent & { id: string })[];
+}
 
 export type KeepKnowledgeForkResult =
   | { outcome: "knowledge_fork_kept"; knowledgeId: string; ruleIds: string[]; duplicate: boolean }
@@ -1593,6 +1720,18 @@ export type UpdateKnowledgeResult =
   | KnowledgeRestoreRejectedResult
   | KnowledgeVerdictRefusedResult
   | KnowledgeSkippedResult;
+
+export interface UpdateKnowledgeByPersonInput extends UpdateKnowledgeInput, KnowledgePersonWrite {}
+
+/** This operation was stored before; the record is as it is now. */
+export interface StoredBeforeResult extends UpdatedKnowledgeResult {
+  duplicate: true;
+}
+
+/** What a person's write is answered besides what every update is. */
+export type KnowledgePersonWriteAnswer = StoredBeforeResult | KnowledgeVersionConflictResult | ReplayConflictResult;
+
+export type UpdateKnowledgeByPersonResult = UpdateKnowledgeResult | KnowledgePersonWriteAnswer;
 
 export interface KnowledgeSessionNotFoundResult {
   outcome: "not_found";
@@ -4982,6 +5121,8 @@ export interface OutstandingCleanupProposal {
   itemId: string;
   sourceSessionId: string;
   itemText: string;
+  /** The `version` of the item with the text shown here: another one once the text or the status was written. */
+  itemVersion: string;
   status: "completed" | "not_needed";
   kind: OutstandingCleanupProposalKind;
   reason: string;
@@ -5147,7 +5288,12 @@ export interface AgentReviewRequest {
   openCount: number;
   /** Only the Web list of completed requests carries this; MCP results never do. */
   knowledgePages?: AgentReviewRequestPage[];
-  /** Present while the state of the pages is behind the records: the list may miss a page, and one may be unconfirmed. */
+  /** As `total` of a completion. */
+  knowledgePagesTotal?: number | null;
+  /**
+   * `pending` while the state of the pages is behind the records: the list may miss a page, and one may be unconfirmed.
+   * `partial` when there are more pages than are listed.
+   */
   knowledgePagesCompleteness?: Completeness;
 }
 
@@ -5431,8 +5577,14 @@ export type SubmitAgentReviewVerdictsResult =
       duplicate: boolean;
       redactions?: RedactionSummary;
       warnings?: string[];
-      /** `completeness` is present only while the state of the pages is behind the records: the list may miss a page. */
-      completion?: { knowledgePages: AgentReviewKnowledgePage[]; completeness?: Completeness };
+      completion?: {
+        /** The first 12 of the pages the review touched. */
+        knowledgePages: AgentReviewKnowledgePage[];
+        /** Of all of them; null when it is not known: an earlier version kept the list alone, or `pending`. */
+        total: number | null;
+        /** `pending` while the state of the pages is behind the records, `partial` when more than 12 are touched. */
+        completeness?: Completeness;
+      };
     }
   | {
       outcome: "rejected";

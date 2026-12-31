@@ -90,12 +90,19 @@ export async function entryComputer({ tracked = true } = {}) {
   const project = `projectRoot=${encodeURIComponent(root)}`;
   const knowledge = async (status: "active" | "archived"): Promise<Answered[]> =>
     (await person("GET", `/knowledge?${project}&status=${status}&pageSize=100`)).items;
+  /** Settles the reports against it that the page shows, then marks it: one in doubt takes no mark. */
+  const setConvention = async (id: string): Promise<void> => {
+    const { review } = (await knowledge("active")).find((item) => item.id === id)!;
+    const seenContradictions = review ? (review.sessionIds ?? [review.sessionId]) : [];
+    await person("PATCH", `/knowledge/${id}`, { projectRoot: root, confirm: true, seenContradictions });
+    await person("PUT", `/knowledge/${id}/convention`, { projectRoot: root, confirmed: true });
+  };
   const knowledgeHistory = async (id: string): Promise<Answered[]> => {
     const { history } = await person("GET", `/knowledge/${id}/history?${project}`);
     return history.items;
   };
   const file = async (): Promise<Answered> => person("POST", "/export", { projectIds: [await projectId()] });
-  return { root, project, store, agent, person, finalize, projectId, knowledge, knowledgeHistory, file };
+  return { root, project, store, agent, person, finalize, projectId, knowledge, setConvention, knowledgeHistory, file };
 }
 
 let edits = 0;

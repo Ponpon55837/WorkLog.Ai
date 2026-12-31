@@ -1,7 +1,6 @@
-import { useMutation } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, watch } from "vue";
-import { useApi } from "../composables/useApi";
+import { useWrite } from "./api-write";
 import { usePreferencesStore } from "./preferences";
 import { useSystemStatusStore } from "./system-status";
 import type { Locale } from "../i18n";
@@ -14,8 +13,8 @@ function toLocale(shellLocale: "zh-TW" | "en"): Locale {
 export const useDesktopLanguageStore = defineStore("desktop-language", () => {
   const preferencesStore = usePreferencesStore();
   const systemStatusStore = useSystemStatusStore();
-  const setLanguageMutation = useMutation({
-    mutation: (shellLocale: "zh-TW" | "en") => useApi().client.setDesktopLanguage(shellLocale),
+  const setLanguageMutation = useWrite("setDesktopLanguage", {
+    send: (write, shellLocale: "zh-TW" | "en") => write(shellLocale),
   });
 
   const desktop = computed(() => systemStatusStore.systemStatus?.desktop);

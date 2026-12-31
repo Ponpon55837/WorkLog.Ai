@@ -195,6 +195,25 @@ export const REVIEW_FLOWS: readonly Flow[] = [
         projectRoot: world.root,
         decisionId: source.decisionIds[0]!,
         reviewStatus: "confirmed" as const,
+        expectedStatus: "pending" as const,
+      };
+      return {
+        send: (store) => store.reviewSessionDecision(input),
+        stored: { outcome: "session_decision_reviewed", duplicate: false },
+        again: { outcome: "session_decision_reviewed", duplicate: true },
+      };
+    },
+  },
+  {
+    name: "make a work decision Knowledge",
+    prepare: (world) => {
+      const source = session(world, "source");
+      const input = {
+        projectRoot: world.root,
+        decisionId: source.decisionIds[0]!,
+        reviewStatus: "promoted" as const,
+        knowledge: { idempotencyKey: "made", kind: "decision" as const, title: "Rows", body: "Plant in rows." },
+        expectedStatus: "pending" as const,
       };
       return {
         send: (store) => store.reviewSessionDecision(input),

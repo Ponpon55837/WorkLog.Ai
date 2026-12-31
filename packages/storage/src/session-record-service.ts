@@ -144,7 +144,7 @@ import {
 import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
-import { changedItems, type OutstandingItemSync } from "./outstanding-item-service.js";
+import { syncChangedItems, type OutstandingItemSync } from "./outstanding-item-service.js";
 import { originAndLeft, storeDecisionsLeft } from "./decision-left.js";
 import { decisionQuestions, toldDecisions } from "./decision-questions.js";
 import { hideSessionCopies } from "./database-redaction.js";
@@ -1575,7 +1575,7 @@ export class SessionRecordService {
             maskedRequest: printed.value,
             redactions: applied.redactions,
             ...(privateTagWarnings ? { privateTagWarnings } : {}),
-            ...(changedItems(outstandingSummary) ? { outstandingItems: outstandingSummary } : {}),
+            ...(syncChangedItems(outstandingSummary) ? { outstandingItems: outstandingSummary } : {}),
             ...applied.effects,
             ...(source === "agent" ? this.leftOpen(session, sentPatch) : {}),
             ...decisionQuestions(this.db, input.sessionId, {

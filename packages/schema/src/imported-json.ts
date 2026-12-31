@@ -90,8 +90,13 @@ export const importedReportBlocksSchema = z.array(
   z.looseObject({ title: text, detail: text, sourceSessionIds: importedTextListSchema }),
 );
 
-/** `parseStoredPages` reads a list with any other page as not stored. */
-export const importedAgentReviewPagesSchema = z.array(z.looseObject({ slug: text, title: text, reasons: anyList }));
+const agentReviewPagesSchema = z.array(z.looseObject({ slug: text, title: text, reasons: anyList }));
+
+/** `parseStoredPages` reads any other value as not stored. A version before 1.8.0 stored the list alone. */
+export const importedAgentReviewPagesSchema = z.union([
+  agentReviewPagesSchema,
+  z.looseObject({ total: z.int(), items: agentReviewPagesSchema }).refine(({ total, items }) => total >= items.length),
+]);
 
 /** `matchVerdicts` of the MCP receipt finds a verdict's result by both. */
 export const importedAgentReviewResultsSchema = z.array(z.looseObject({ itemKind: text, itemId: text }));

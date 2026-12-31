@@ -1,4 +1,4 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type { UsageProjectsResponse, UsageScanRequest, UsageScanResponse } from "@work-intelligence/core";
@@ -8,6 +8,7 @@ import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { fillDailyRange, usageErrorMessage, usageSharedRows } from "../utils/usage";
 import { localDate } from "../utils/format";
+import { useWrite } from "./api-write";
 import { useTodayStore } from "./today";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -31,9 +32,8 @@ export const useUsageStore = defineStore("usage", () => {
     query: ({ signal }): Promise<UsageProjectsResponse> => useApi().client.getUsageProjects(signal),
   });
 
-  const scanMutation = useMutation({
-    mutation: ({ request, signal }: { request: UsageScanRequest; signal: AbortSignal }): Promise<UsageScanResponse> =>
-      useApi().client.scanUsage(request, signal),
+  const scanMutation = useWrite("scanUsage", {
+    send: (write, { request, signal }: { request: UsageScanRequest; signal: AbortSignal }) => write(request, signal),
   });
 
   const projectsStore = useProjectsStore();

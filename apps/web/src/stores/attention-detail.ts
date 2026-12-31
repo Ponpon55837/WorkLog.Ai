@@ -6,7 +6,7 @@ import type {
   KnowledgeRecord,
   MetadataBackfillPreview,
   MetadataBackfillRequest,
-  OutstandingItem,
+  ShownOutstandingItem,
   PendingReason,
   ReportSynthesisRequest,
   SessionDetail,
@@ -32,7 +32,7 @@ type AttentionContent =
       pending?: PendingReason;
     }
   | { kind: "knowledge_page"; page: KnowledgePageRecord }
-  | { kind: "outstanding"; items: OutstandingItem[]; total: number; source?: SessionDetail }
+  | { kind: "outstanding"; items: ShownOutstandingItem[]; total: number; source?: SessionDetail }
   | { kind: "synthesis"; request: ReportSynthesisRequest }
   | { kind: "backfill"; request: MetadataBackfillRequest }
   | { kind: "metadata"; preview: MetadataBackfillPreview };
