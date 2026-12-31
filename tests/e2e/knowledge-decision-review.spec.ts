@@ -322,27 +322,35 @@ test.describe("Work knowledge entry", () => {
 
   test("counts what waits for an answer and is not put away on its tab", async ({ page, request }) => {
     await seed(request, 2);
-    const decisions = (await (await request.get("/api/session-decisions?status=pending&limit=1")).json()) as {
-      pendingCount: number;
+    const waiting = async () => {
+      const decisions = (await (await request.get("/api/session-decisions?status=pending&limit=1")).json()) as {
+        pendingCount: number;
+      };
+      const candidates = (await (await request.get("/api/knowledge/candidates")).json()) as { total: number };
+      const stale = (await (
+        await request.get("/api/knowledge?status=active&possiblyStale=true&page=1&pageSize=1")
+      ).json()) as { pageInfo: { total: number } };
+      // Other specs of this server put reminders away, and the number leaves those records out.
+      const away = (await (await request.get("/api/attention?view=suppressed&limit=50")).json()) as {
+        items: Array<{ kind: string; reason: string }>;
+        completeness: { state: string };
+      };
+      expect(away.completeness.state).toBe("complete");
+      const putAway = away.items.filter(
+        ({ kind, reason }) => kind === "decision" || (kind === "knowledge" && reason !== "forked"),
+      ).length;
+      return decisions.pendingCount + candidates.total + stale.pageInfo.total - putAway;
     };
-    const candidates = (await (await request.get("/api/knowledge/candidates")).json()) as { total: number };
-    const stale = (await (
-      await request.get("/api/knowledge?status=active&possiblyStale=true&page=1&pageSize=1")
-    ).json()) as { pageInfo: { total: number } };
-    // Other specs of this server put reminders away, and the number leaves those records out.
-    const away = (await (await request.get("/api/attention?view=suppressed&limit=50")).json()) as {
-      items: Array<{ kind: string; reason: string }>;
-      completeness: { state: string };
-    };
-    expect(away.completeness.state).toBe("complete");
-    const putAway = away.items.filter(
-      ({ kind, reason }) => kind === "decision" || (kind === "knowledge" && reason !== "forked"),
-    ).length;
-    const total = decisions.pendingCount + candidates.total + stale.pageInfo.total - putAway;
-    expect(total).toBeGreaterThanOrEqual(2);
 
-    await page.goto("/knowledge/list");
-
-    await expect(page.getByRole("tab", { name: tt("knowledge.pendingTab") })).toContainText(String(total));
+    // Another spec may write to this server between the count and the page, so both are read again until they agree.
+    await expect(async () => {
+      const total = await waiting();
+      expect(total).toBeGreaterThanOrEqual(2);
+      await page.goto("/knowledge/list");
+      await expect(page.getByRole("tab", { name: tt("knowledge.pendingTab") })).toHaveText(
+        `${tt("knowledge.pendingTab")}${total}`,
+        { timeout: 2_000 },
+      );
+    }).toPass({ timeout: 20_000 });
   });
 });
