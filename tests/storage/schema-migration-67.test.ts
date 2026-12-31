@@ -74,7 +74,9 @@ function schema66({ before72 = false } = {}): DatabaseSync {
     -- Migration 95 adds a column to \`knowledge\`, which this file does not test.
     (95, 'knowledge-own-status', 'fixture'), (96, 'row-versions', 'fixture'),
     -- Migration 97 adds a column to \`session_decisions\`, whose triggers it makes over the ones of 96.
-    (97, 'decision-left', 'fixture')`);
+    (97, 'decision-left', 'fixture'),
+    -- Migration 98 adds a column to \`outstanding_cleanup_proposals\`, which this file does not test.
+    (98, 'cleanup-evidence-count', 'fixture')`);
   if (before72)
     db.exec(`INSERT INTO schema_migrations VALUES (72, 'knowledge-page-review-basis', 'fixture'),
       (73, 'outstanding-item-membership', 'fixture'), (74, 'one-open-request-per-scope', 'fixture'),

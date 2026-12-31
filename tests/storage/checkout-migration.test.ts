@@ -69,7 +69,9 @@ function schema67(): DatabaseSync {
     -- Migration 95 adds a column to \`knowledge\`, which this file does not test.
     (95, 'knowledge-own-status', 'fixture'), (96, 'row-versions', 'fixture'),
     -- Migration 97 adds a column to \`session_decisions\`, whose triggers it makes over the ones of 96.
-    (97, 'decision-left', 'fixture')`);
+    (97, 'decision-left', 'fixture'),
+    -- Migration 98 adds a column to \`outstanding_cleanup_proposals\`, which this file does not test.
+    (98, 'cleanup-evidence-count', 'fixture')`);
   applySchemaMigrations(db, { timeHashes: null });
   restoreStoredTimeTriggers(db, { timeHashes: null });
   db.exec("DELETE FROM schema_migrations WHERE name LIKE 'held back%'");
