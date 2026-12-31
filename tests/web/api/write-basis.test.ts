@@ -275,7 +275,7 @@ const page = {
   version: 2,
   status: "current",
 };
-const reminder = { kind: "session", sourceId: "s-1", sourceRevision: "a".repeat(64), preference: { revision: 7 } };
+const reminder = { kind: "decision", sourceId: "s-1", sourceRevision: "a".repeat(64), preference: { revision: 7 } };
 
 const READS: Record<string, unknown> = {
   "/api/projects": [project],
@@ -384,7 +384,7 @@ const WAYS: Way[] = [
   {
     way: "snoozes a reminder",
     write: "updateAttentionPreference",
-    run: () => useAttentionStore().snoozeSource("session", "p-1", "s-1"),
+    run: () => useAttentionStore().snoozeSource("decision", "p-1", "s-1"),
     to: "/attention/preferences",
     says: { expectedRevision: 7, sourceRevision: reminder.sourceRevision },
   },

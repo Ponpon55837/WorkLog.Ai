@@ -11,6 +11,7 @@ type Stored = { id: string; title: string; body: string; tags: string[]; lastCon
 
 const BODY = "The gate opens at dawn.";
 const NEWER_BODY = "The gate opens at noon since the wall moved.";
+const MY_BODY = "The gate opens at dawn, except in winter.";
 const roots: string[] = [];
 test.afterAll(() => {
   for (const root of roots) rmSync(root, { recursive: true, force: true });
@@ -82,7 +83,7 @@ const field = (editor: Locator, label: string) =>
 const latest = (editor: Locator, text: string) =>
   editor.getByRole("group", { name: tt("knowledge.latestVersion") }).filter({ hasText: text });
 
-test("two tabs on one Knowledge: the later save keeps its draft and writes over nothing until both were read", async ({
+test("two tabs that change the same words: the later save keeps its draft and writes over nothing until both were read", async ({
   page,
   request,
 }) => {
@@ -100,10 +101,11 @@ test("two tabs on one Knowledge: the later save keeps its draft and writes over 
   await page.bringToFront();
   const renamed = `${gate.title}, renamed`;
   await field(editorA, tt("knowledge.title")).fill(renamed);
+  await field(editorA, tt("common.body")).fill(MY_BODY);
   await saveButton(editorA).click();
   await expect(editorA).toContainText(tt("knowledge.knowledgeChangedWhileEditing"));
   await expect(field(editorA, tt("knowledge.title"))).toHaveValue(renamed);
-  await expect(field(editorA, tt("common.body"))).toHaveValue(BODY);
+  await expect(field(editorA, tt("common.body"))).toHaveValue(MY_BODY);
   expect(await gate.stored()).toMatchObject({ title: gate.title, body: NEWER_BODY });
 
   await editorA.getByRole("button", { name: tt("knowledge.viewLatestVersion") }).click();
@@ -115,6 +117,30 @@ test("two tabs on one Knowledge: the later save keeps its draft and writes over 
   await latest(editorA, gate.title)
     .getByRole("button", { name: tt("knowledge.keepMine") })
     .click();
+  await saveButton(editorA).click();
+  await expect(editorA).toBeHidden();
+  expect(await gate.stored()).toMatchObject({ title: renamed, body: NEWER_BODY });
+  await other.close();
+});
+
+test("two tabs that change different fields: both changes are kept, and neither writer is stopped", async ({
+  page,
+  request,
+}) => {
+  const gate = await seeded(request);
+  const other = await page.context().newPage();
+  await read(page, gate);
+  await read(other, gate);
+  const editorA = await edit(page);
+  const editorB = await edit(other);
+
+  await field(editorB, tt("common.body")).fill(NEWER_BODY);
+  await saveButton(editorB).click();
+  await expect(editorB).toBeHidden();
+
+  await page.bringToFront();
+  const renamed = `${gate.title}, renamed`;
+  await field(editorA, tt("knowledge.title")).fill(renamed);
   await saveButton(editorA).click();
   await expect(editorA).toBeHidden();
   expect(await gate.stored()).toMatchObject({ title: renamed, body: NEWER_BODY });
