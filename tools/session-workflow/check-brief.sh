@@ -34,8 +34,12 @@ fi
 # v4（12-19 使用者：顧問要讀完參考資料）：顧問任務書（檔名 prompt-adv-*）要有「## 必讀清單」，並要求報告有「## 參考資料對照」。
 # v32（12-31 使用者：「不是要經過規則要求嗎 而且也要四問阿 怎麼會沒抓到同類問題」）：以前只看檔名，雲端任務書不叫 prompt-impl-* 就整批繞過。
 # 種類改看內容：輪次行寫「產品改動：有」的都是實作任務書，不論檔名。
-kind=$(basename "$f"); case "$kind" in prompt-impl-*|prompt-adv-*|prompt-advisor-*|prompt-research-*|prompt-rt-*) : ;; *) head -5 "$f" | grep -qE '^輪次：.*產品改動：有' && kind="prompt-impl-${kind#prompt-}" ;; esac
-case "$kind" in prompt-adv-*)
+# v34（12-31 外部審查）：輪次行只解析一次（上面的 p），不再另外掃前幾行；宣告互相矛盾就擋。角色由檔名加查，不能抵掉實作檢查。
+decl=$(grep -oE "輪次：[^｜]+ 第 [0-9]+ 輪｜產品改動：(有|無)" "$f" | sort -u)
+[ "$(echo "$decl" | grep -oE '產品改動：(有|無)' | sort -u | wc -l)" -le 1 ] || { echo "擋（宣告矛盾）：同一份任務書同時寫了「產品改動：有」與「無」"; fail=1; }
+kind=$(basename "$f"); role=$kind
+[ "${p:-}" = "有" ] && case "$kind" in prompt-impl-*) : ;; *) kind="prompt-impl-${kind#prompt-}" ;; esac
+case "$role" in prompt-adv-*)
   grep -qF "## 必讀清單" "$f" || { echo "缺：顧問任務書要有「## 必讀清單」"; fail=1; }
   grep -qF "## 參考資料對照" "$f" || { echo "缺：要求顧問報告有「## 參考資料對照」"; fail=1; } ;;
 esac
@@ -56,10 +60,10 @@ case "$kind" in prompt-impl-*)
   fi ;;
 esac
 # v6：顧問與研究不得搶 CPU，除非明寫理由（主 session 要確認當時沒有在量效能的實作者）。
-case "$kind" in prompt-adv-*|prompt-research-*)
+case "$role" in prompt-adv-*|prompt-research-*)
   grep -qE "資源：(不安裝依賴、不跑建置與測試|可跑測試：.{4,})" "$f" || { echo "缺：「資源：不安裝依賴、不跑建置與測試」或「資源：可跑測試：<理由>」"; fail=1; } ;;
 esac
-case "$kind" in prompt-adv-*|prompt-research-*)
+case "$role" in prompt-adv-*|prompt-research-*)
   grep -qF "主張分級" "$f" && grep -qF "反例嘗試" "$f" || { echo "缺：任務書要要求報告有「## 主張分級」（實測／讀碼／前例／推論；第三方工具行為要附 ≤5 秒最小實驗）與「## 反例嘗試」"; fail=1; } ;;
 esac
 
@@ -119,7 +123,7 @@ case "$kind" in prompt-impl-*)
   inv_ok || { echo "擋（同類範圍）：要引用盤點 redesign/research-*-inventory|exits|writes.md（單點也要）"; fail=1; } ;;
 esac
 # v12b：盤點研究的任務書（prompt-research-*，寫到「盤點」）要要求報告附 ```inv 查詢區塊與「基準：<SHA>」，讓 inv-refresh.sh 可重算。
-case "$kind" in prompt-research-*) if grep -qF "盤點" "$f" && ! grep -qF '```inv' "$f"; then
+case "$role" in prompt-research-*) if grep -qF "盤點" "$f" && ! grep -qF '```inv' "$f"; then
   echo "缺（盤點刷新）：盤點研究要要求報告附「基準：<40 位 SHA>」與 \`\`\`inv 區塊（每列：ID<TAB>預期筆數<TAB>查詢指令），格式見 S/inv-refresh.sh 開頭"; fail=1; fi;; esac
 # v12（12-21）：盤點是查詢，不是快照。引用的研究檔若含 ```inv 區塊（基準 SHA＋查詢列），就要有 inv-refresh.sh 的輸出
 # <檔名>.refresh.out：它記的 head 必須等於該 worktree 現在的 HEAD（派工前剛刷新），且每個 CHANGED 列的 ID 都要在任務書裡出現（寫明處置）。
