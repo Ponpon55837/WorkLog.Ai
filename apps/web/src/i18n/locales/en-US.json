@@ -1865,6 +1865,7 @@
     "voidImpactKnowledge": "{count} Knowledge record came from this Session and will show that its source is voided; it waits for you unless something else confirms it.|{count} Knowledge records came from this Session and will show that their source is voided; those nothing else confirms wait for you.",
     "voidImpactLoading": "Checking which Knowledge pages, reports and Knowledge use this Session…",
     "voidImpactNone": "No Knowledge page or report cites this Session, and no Knowledge came from it.",
+    "voidImpactReplaced": "Replaced “{title}”, which stays archived",
     "voidImpactShowList": "Show the list",
     "voidImpactSummary": "Knowledge pages to check: {pages}. Reports that will mark a voided source: {reports}.",
     "voidImpactTruncated": "Each list shows 50 entries at most.",

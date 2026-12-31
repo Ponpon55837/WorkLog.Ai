@@ -86,6 +86,9 @@ function reportLocation(report: VoidImpactReport) {
           </li>
           <li v-for="item in impact.knowledge.items" :key="item.id">
             <RouterLink :to="knowledgeRoute(undefined, item.id)" @click="emit('navigate')">{{ item.title }}</RouterLink>
+            <span v-if="item.replaced" class="void-impact__meta">{{
+              t("session.voidImpactReplaced", { title: item.replaced.title })
+            }}</span>
           </li>
         </ul>
         <p v-if="truncated" class="void-impact__meta">{{ t("session.voidImpactTruncated") }}</p>

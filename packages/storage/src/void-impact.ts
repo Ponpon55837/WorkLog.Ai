@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   REPORT_SECTION_KEYS,
   REPORT_SOURCE_SESSION_LIMIT,
+  type KnowledgeReview,
   type SessionDeletionImpactResult,
   type SessionVoidImpactResult,
   type SessionVoidItems,
@@ -14,6 +15,7 @@ import { importedReportBlocksSchema } from "@work-intelligence/schema";
 import { citesSessionsSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
 import { countProposedFrom } from "./knowledge-candidate-pages.js";
+import { REPLACED_SQL } from "./knowledge-feedback.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { APPLIED_ITEMS_SQL, HANGING_ITEMS_SQL } from "./query/closing-event.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
@@ -21,7 +23,7 @@ import { REPORT_GROUP_COLUMNS, reportGroupUnreplaced, type ReportGroup } from ".
 import { redactText } from "./secret-redaction.js";
 import type { SessionAdmission } from "./session-record-service.js";
 import { REPORT_BLOCK_COLUMNS } from "./stored-json-shapes.js";
-import { parseJson } from "./stored-json.js";
+import { parseJson, parseStoredObject } from "./stored-json.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface VoidImpactDependencies {
@@ -114,13 +116,19 @@ export function readSessionDeletionImpact(db: DatabaseSync, sessionId: string): 
 function knowledgeFrom(db: DatabaseSync, sessionId: string): SourcedKnowledge {
   const from = `FROM ${throughIndex("idx_knowledge_session_active", "k")} WHERE k.session_id = ? AND k.status = 'active'`;
   const listed = db
-    .prepare(`SELECT k.id, k.title ${from} ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?`)
-    .all(sessionId, VOID_IMPACT_LIST_LIMIT) as Array<{ id: string; title: string }>;
+    .prepare(
+      `SELECT k.id, k.title, ${REPLACED_SQL("k")} AS replaced
+       ${from} ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?`,
+    )
+    .all(sessionId, VOID_IMPACT_LIST_LIMIT) as Array<{ id: string; title: string; replaced: string | null }>;
   const marks = forkMarks(
     db,
     listed.map(({ id }) => id),
   );
-  const items = listed.map((item) => (marks.has(item.id) ? { ...item, forked: true as const } : item));
+  const items = listed.map(({ id, title, replaced: stored }) => {
+    const replaced = parseStoredObject<NonNullable<KnowledgeReview["replaced"]>>(stored);
+    return { id, title, ...(marks.has(id) ? { forked: true as const } : {}), ...(replaced ? { replaced } : {}) };
+  });
   const { total } = db.prepare(`SELECT COUNT(*) AS total ${from}`).get(sessionId) as { total: number };
   return { items, total };
 }

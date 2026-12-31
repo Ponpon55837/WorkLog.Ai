@@ -1302,8 +1302,8 @@ export interface VoidImpactReport {
 
 /** The active Knowledge that came from a Session: at most 50 items, `total` holds them all. */
 export interface SourcedKnowledge {
-  /** `forked`: on an undecided fork. */
-  items: Array<Pick<KnowledgeRecord, "id" | "title"> & { forked?: true }>;
+  /** `forked`: on an undecided fork. `replaced`: what its review will name once the Session is voided. */
+  items: Array<Pick<KnowledgeRecord, "id" | "title"> & { forked?: true } & Pick<KnowledgeReview, "replaced">>;
   total: number;
 }
 

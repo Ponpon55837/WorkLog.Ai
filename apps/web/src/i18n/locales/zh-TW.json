@@ -1865,6 +1865,7 @@
     "voidImpactKnowledge": "{count} 筆 Knowledge 出自這筆 Session，會標示來源已作廢；沒有其他確認的會列入待確認。",
     "voidImpactLoading": "正在查詢哪些知識頁、報告與 Knowledge 用到這筆 Session…",
     "voidImpactNone": "沒有知識頁或報告引用這筆 Session，也沒有 Knowledge 出自它。",
+    "voidImpactReplaced": "取代了「{title}」，那一條仍是封存狀態",
     "voidImpactShowList": "查看清單",
     "voidImpactSummary": "知識頁 {pages} 頁需要核對、報告 {reports} 份會標示來源已作廢。",
     "voidImpactTruncated": "清單各只列出 50 筆。",

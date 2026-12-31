@@ -91,6 +91,12 @@ describe("what cites the Session about to be voided", () => {
     expect(html).toContain('href="/knowledge/list?knowledge=k1"');
     expect(html).not.toContain(t("session.voidImpactSummary", { pages: 0, reports: 0 }));
     expect(html).not.toContain(t("session.voidImpactTruncated"));
+    expect(html).not.toContain(t("session.voidImpactReplaced", { title: "Fictional older rule" }));
+    const replaced = { id: "k0", title: "Fictional older rule" };
+    const listed = { items: [{ ...knowledge.items[0]!, replaced }], total: 1 };
+    expect(await render({ impact: { ...empty, knowledge: listed }, failed: false })).toContain(
+      t("session.voidImpactReplaced", { title: "Fictional older rule" }),
+    );
     expect(await render({ impact: { ...empty, knowledge: { ...knowledge, total: 51 } }, failed: false })).toContain(
       t("session.voidImpactTruncated"),
     );
