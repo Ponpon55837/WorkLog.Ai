@@ -273,6 +273,53 @@ describe("a later write of the same Session", () => {
     expect(stateOf()).toBe("done");
   });
 
+  it.each<[string, WorkSummaryDecisionInput[], WorkSummaryDecisionInput[], string[]]>([
+    ["a part that is open", [user(TOTALS, FINISHED), user(TOTALS, { places: [open(0)] })], [user(TOTALS)], ["open"]],
+    ["a part nobody spoke for", [user(TOTALS, FINISHED), user(TOTALS)], [user(TOTALS)], ["unknown"]],
+    [
+      "that it is a rule",
+      [user(TOTALS, FINISHED), user(TOTALS, { ...FINISHED, rule: true })],
+      [user(TOTALS)],
+      ["rule"],
+    ],
+    [
+      "each part, in every place that stays",
+      [user(TOTALS, FINISHED), user(TOTALS, FINISHED), user(TOTALS, { places: [open(0)] })],
+      [user(TOTALS), user(TOTALS)],
+      ["open", "open"],
+    ],
+    [
+      "but for what the write says",
+      [user(TOTALS, FINISHED), user(TOTALS, { places: [open(0)] })],
+      [user(TOTALS, FINISHED)],
+      ["done"],
+    ],
+    ["not of other words", [user(TOTALS, FINISHED), user("Another.", { places: [open(0)] })], [user(TOTALS)], ["done"]],
+  ])(
+    "keeps what each place of a decision left where a write lists it fewer times: %s",
+    (_what, before, after, states) => {
+      const { store, save, patch } = world();
+      patch(save(before, [WEB]), { decisions: after });
+      const list = store.listSessionDecisions({ status: "all" });
+      if (list.outcome !== "session_decisions") throw new Error(list.outcome);
+      expect(list.items.map(({ followUp }) => followUp!.state)).toEqual(states);
+    },
+  );
+
+  it("doubts one that was off the list while a step came, where it is back with what it said", () => {
+    const { store, owner, save, patch, db, stateOf } = world();
+    const byAgent = { text: TOTALS, origin: "agent_autonomous" as const, ...FINISHED };
+    const id = save([byAgent, user("Another.")], []);
+    const decisionId = String(db.prepare("SELECT id FROM session_decisions WHERE text = ?").get(TOTALS)!.id);
+    // Only a reviewed decision keeps its row off the list.
+    const input = { projectRoot: owner.root, decisionId, reviewStatus: "confirmed" as const };
+    expect(store.reviewSessionDecision(input).outcome).toBe("session_decision_reviewed");
+    patch(id, { decisions: [user("Another.")] });
+    patch(id, { nextSteps: [WEB] });
+    patch(id, { decisions: [user(TOTALS), user("Another.")] });
+    expect(stateOf()).toBe("unknown");
+  });
+
   it("asks again for a decision whose words changed", () => {
     const { save, patch, stateOf } = world();
     const id = save([user(TOTALS, FINISHED)], []);
@@ -368,6 +415,17 @@ describe("what happens to an item it left", () => {
     expect(stateOf()).toBe("done");
     store.setSessionVoid({ sessionId: closer, voided: true, reason: "A duplicate." });
     expect(store.deleteSession(closer).outcome).toBe("session_deleted");
+    expect(followUpOf()).toMatchObject({ state: "unknown", parts: [{ reason: "voided" }] });
+  });
+
+  it("knows who closed it where an earlier release dated that before the item itself", () => {
+    const { store, db, save, itemOf, followUpOf } = world();
+    save([user(TOTALS, { places: [open(0)] })], [WEB]);
+    const closer = save([], [], { resolvedOutstandingItemIds: [itemOf(WEB)] });
+    db.exec(`DROP TRIGGER trg_outstanding_item_events_no_update;
+      UPDATE outstanding_item_events SET created_at = '2020-01-01T00:00:00.000Z' WHERE to_status = 'completed'`);
+    expect(followUpOf()).toMatchObject({ state: "done" });
+    store.setSessionVoid({ sessionId: closer, voided: true, reason: "A mistake." });
     expect(followUpOf()).toMatchObject({ state: "unknown", parts: [{ reason: "voided" }] });
   });
 

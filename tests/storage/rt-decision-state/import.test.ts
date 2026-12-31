@@ -180,17 +180,22 @@ describe("one step two computers wrote by themselves", () => {
 });
 
 describe("M: an item that only left its list, on two computers", () => {
-  it("does not read as one nobody needs after an import wrote it again", () => {
-    const [a, b] = pair();
-    save(a, { decisions: [user(leaves(0))], nextSteps: [WEB, SORT] });
-    take(b, fileOf(a));
-    a.store.updateOutstandingItemStatus(itemOf(a, WEB), "completed", "web");
-    const input = { sessionId: sessionOf(b), idempotencyKey: "app", mode: "patch" as const };
-    b.store.updateSessionWorkSummary({ ...input, workSummary: { nextSteps: [SORT] } }, "web");
-    expect(stateOf(b)).toBe("unknown");
-    take(a, fileOf(b), "file");
-    expect(stateOf(a)).toBe("unknown");
-  });
+  it.each(["before", "after"])(
+    "does not read as one nobody needs, done by hand %s it left, once written again",
+    (when) => {
+      const [a, b] = pair();
+      save(a, { decisions: [user(leaves(0))], nextSteps: [WEB, SORT] });
+      take(b, fileOf(a));
+      const byHand = () => a.store.updateOutstandingItemStatus(itemOf(a, WEB), "completed", "web");
+      if (when === "before") byHand();
+      const input = { sessionId: sessionOf(b), idempotencyKey: "app", mode: "patch" as const };
+      b.store.updateSessionWorkSummary({ ...input, workSummary: { nextSteps: [SORT] } }, "web");
+      if (when === "after") byHand();
+      expect(stateOf(b)).toBe("unknown");
+      take(a, fileOf(b), "file");
+      expect(stateOf(a)).toBe("unknown");
+    },
+  );
 });
 
 describe("L, as before #747: one import after another", () => {

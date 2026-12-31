@@ -99,7 +99,7 @@ export function storeDecisionsLeft(
       db,
       `UPDATE session_decisions SET left_json = json_insert(left_json, '$.items[#]', NULL)
        WHERE session_id = ? AND left_json IS NOT NULL
-         AND NOT (retired_at IS NULL AND position IN (SELECT value FROM json_each(?)))
+         AND position NOT IN (SELECT value FROM json_each(?))
          AND NOT EXISTS (SELECT 1 FROM json_each(left_json, '$.items') part WHERE part.value IS NULL)`,
     ).run(sessionId, JSON.stringify(said.map(({ position }) => position)));
   }

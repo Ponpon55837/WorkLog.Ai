@@ -15,6 +15,8 @@ const WEB = "Give the web list its total.";
 const AGENT = "Give the Agent list its total.";
 const DONE = { places: [{ place: "The report" }] };
 const leaves = (...steps: number[]) => ({ places: steps.map((nextStep) => ({ place: `List ${nextStep}`, nextStep })) });
+const itemOf = (pc: Pc, text: string) =>
+  String(pc.db.prepare("SELECT id FROM outstanding_items WHERE text = ?").get(text)!.id);
 let sent = 0;
 
 const user = (said: Partial<WorkSummaryDecisionInput> = {}, text = TOTALS): WorkSummaryDecisionInput => ({
@@ -49,6 +51,8 @@ function take(to: Pc, bundle: ProjectDataExport, side: ImportTake = "undecided")
   to.store.updateProject(to.projectId, { status: "tracked" });
   return [...asked, ...conflictDetails].map(({ table }) => table);
 }
+const changedDecisions = (to: Pc, bundle: ProjectDataExport) =>
+  to.store.previewProjectDataImport({ bundle, strategy: "newer-wins" }).updates.session_decisions;
 /** Every row the import could write, with its counts. */
 const written = (pc: Pc) => [
   allVectors(pc),
@@ -73,6 +77,7 @@ describe("what is left of a decision, in a file", () => {
     // The older copy changes nothing where the newer one is.
     expect(take(b, fileOf(a))).toEqual([]);
     expect(says(b)).toEqual([`open: ${AGENT}`]);
+    expect(changedDecisions(a, fileOf(b))).toBe(1);
     expect(take(a, fileOf(b))).toEqual([]);
     expect([says(a), stored(a)]).toEqual([says(b), stored(b)]);
   });
@@ -147,13 +152,13 @@ describe("what is left of a decision, in a file", () => {
       local: `${TOTALS}\n\tnothing_left`,
       file: `${TOTALS}\n\trule\n  ${WEB}`,
     });
-    for (const [side, state] of [
-      ["undecided", "done"],
-      ["file", "open"],
-    ] as const) {
-      expect(take(b, fileOf(a), side)).toEqual(["sessions"]);
-      expect(followUp(b)[0]!.state).toBe(state);
-    }
+    // Left open, nothing of either copy is taken or counted.
+    const before = b.db.prepare("SELECT * FROM session_decisions ORDER BY id").all();
+    expect(take(b, fileOf(a))).toEqual(["sessions"]);
+    expect(b.db.prepare("SELECT * FROM session_decisions ORDER BY id").all()).toEqual(before);
+    expect(says(b)).toEqual(["done"]);
+    expect(take(b, fileOf(a), "file")).toEqual(["sessions"]);
+    expect(followUp(b)[0]!.state).toBe("open");
     expect(take(a, fileOf(b))).toEqual([]);
     expect(stored(a)).toEqual(stored(b));
   });
@@ -226,8 +231,7 @@ describe("a file from before a decision could say what is left", () => {
     save(a, { decisions: [user(DONE)], nextSteps: [WEB] });
     take(b, fileOf(a));
     retitle(b);
-    const id = String(a.db.prepare("SELECT id FROM outstanding_items WHERE text = ?").get(WEB)!.id);
-    a.store.updateOutstandingItemStatus(id, "completed", "web");
+    a.store.updateOutstandingItemStatus(itemOf(a, WEB), "completed", "web");
     expect(take(a, withoutLeft(fileOf(b)))).toEqual([]);
     expect(says(a)).toEqual(["done"]);
   });
@@ -247,6 +251,22 @@ describe("a file from before a decision could say what is left", () => {
     const once = written(a);
     expect(take(a, file)).toEqual([]);
     expect(written(a)).toEqual(once);
+  });
+
+  it("doubts it where a step that was closed here is open work again", () => {
+    const [a, b] = pair();
+    save(a, { decisions: [user(DONE)], nextSteps: [WEB] });
+    take(b, fileOf(a));
+    a.store.updateOutstandingItemStatus(itemOf(a, WEB), "completed", "web");
+    save(b, { nextSteps: [] });
+    save(b, { nextSteps: [WEB] });
+    take(a, withoutLeft(fileOf(b)), "file");
+    expect(a.db.prepare("SELECT status FROM outstanding_items WHERE text = ? AND retired_at IS NULL").get(WEB)).toEqual(
+      {
+        status: "pending",
+      },
+    );
+    expect(says(a)).toEqual(["unknown: unsaid"]);
   });
 
   it("says nothing of a decision that is new here", () => {
