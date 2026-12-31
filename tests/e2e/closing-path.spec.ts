@@ -11,6 +11,8 @@ test.afterAll(() => {
 });
 
 const STEPS = ["日光節約切換日尚未測試", "匯出檔的日期欄位要一起改", "舊報表補上時區說明"] as const;
+/** The later Session whose verification failed. */
+const FAILED_WORK = "匯出日期欄位改用 UTC";
 
 async function finalize(request: APIRequestContext, data: Record<string, unknown>): Promise<string> {
   const saved = await request.post("/api/work/finalize", {
@@ -25,7 +27,7 @@ async function seed(request: APIRequestContext) {
   const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const projectRoot = mkdtempSync(join(tmpdir(), "closing-fictional-"));
   roots.push(projectRoot);
-  const created = await request.post("/api/projects", { data: { name: `報表服務 ${tag}`, rootPath: projectRoot } });
+  const created = await request.post("/api/projects", { data: { name: `Reports ${tag}`, rootPath: projectRoot } });
   const { id: projectId } = (await created.json()) as { id: string };
   await request.patch(`/api/projects/${projectId}`, { data: { status: "tracked" } });
   const source = await finalize(request, {
@@ -50,7 +52,7 @@ async function seed(request: APIRequestContext) {
   const failed = await finalize(request, {
     projectRoot,
     idempotencyKey: `${tag}-failed`,
-    title: "匯出日期欄位改用 UTC",
+    title: FAILED_WORK,
     completedAt: "2026-12-15T03:00:00.000Z",
     verification: { status: "failed" },
     resolvedOutstandingItemIds: [itemOf(STEPS[1])],
@@ -86,7 +88,7 @@ for (const width of [1440, 390]) {
     await row(STEPS[1]).click();
     const reader = page.getByTestId("outstanding-reader");
     await expect(reader.getByTestId("outstanding-closing")).toContainText(tt("outstanding.closerFailed"));
-    await tabTo(page, tt("outstanding.readWholeSession", { title: "匯出日期欄位改用 UTC" }));
+    await tabTo(page, tt("outstanding.readWholeSession", { title: FAILED_WORK }));
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(new RegExp(`session=${failed}`));
   });
@@ -101,9 +103,9 @@ for (const width of [1440, 390]) {
     await page.goto(`/sessions?project=${projectId}&session=${source}`);
     const summary = page.getByTestId("session-work-summary");
     await expect(summary).toContainText(tt("outstanding.closerFailed"));
-    await tabTo(page, tt("outstanding.closedBySession", { title: "匯出日期欄位改用 UTC" }));
+    await tabTo(page, tt("outstanding.closedBySession", { title: FAILED_WORK }));
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(new RegExp(`session=${failed}`));
-    await expect(page.getByRole("heading", { name: "匯出日期欄位改用 UTC" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: FAILED_WORK })).toBeVisible();
   });
 }
