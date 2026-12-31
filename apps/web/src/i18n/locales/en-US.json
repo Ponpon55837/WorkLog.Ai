@@ -2894,7 +2894,8 @@
       "related": "{from} is related to {to}",
       "removed": "{said} (removed)",
       "ofSide": "{side}: {said}",
-      "title": "“{title}”"
+      "title": "“{title}”",
+      "changed": "Changed {time}"
     },
     "willUse": "Will be used",
     "field": {
