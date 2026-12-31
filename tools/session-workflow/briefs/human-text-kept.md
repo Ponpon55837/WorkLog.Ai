@@ -1,22 +1,37 @@
 # 人改過的字不可無聲消失，做了動作要說出連帶改變（#747、#659，雲端）
 
 輪次：human-text-kept 第 1 輪｜產品改動：有
-不變式範圍：全部（人在網頁改得到的每一段工作紀錄文字；Agent 每個寫入操作的連帶改變）
-共用狀態：work_events 的歷史事件、outstanding_items、回條的 2,000 字額度
+不變式範圍：全部（人在網頁改得到的每一段文字，不限工作紀錄；Agent 每個寫入操作的連帶改變）
+範圍外：人在網頁蓋掉別人的字＝由 claude/stale-write 處理；使用者自己改自己的字＝裁定不留舊值；網頁的提示文字＝要先給使用者看圖
+共用狀態：有（work_events 的歷史事件、outstanding_items、回條的 2,000 字額度；入口是 finalize、更新摘要、更新 workSummary、匯入、知識更新）
 先前 WI：S/wi-q/q-human-text-kept-ctx.out、S/wi-q/q-human-text-kept-rec.out、S/wi-q/q-human-text-kept-kn.out（派工會話看，你不要讀）
 前例研究：S/redesign/research-human-text-kept.md；盤點研究：S/redesign/research-use-journeys-inventory.md；顧問意見：S/redesign/advice-human-text-kept.md（全文在同一個資料夾的 human-text-kept-advice.md；盤點與重現在 use-journeys-redteam.md，兩份都先整份讀）
 規則模型：models/decision-state.mjs（只在碰到「清單多出待辦」時沿用；本件不改它）
 例外：無
 
+處置：S/redesign/advice-overwrite-design-disposition.md
+設計紅隊：S/redesign/rt-overwrite-design.md、S/redesign/rt-overwrite-design-2.md（同資料夾的 overwrite-design-redteam.md 與 overwrite-design-redteam-2.md，先整份讀；兩份不同時以第二份為準，這一節又以裁定為準）；模型：S/redesign/overwrite.mjs，輸出 S/redesign/overwrite.model.out
 基準：claude/decision-state 的 d4876f8f65ce3cfea4990a5358d7d61d0c417d2f。分支：claude/human-text-kept（只推這個）。基準之後若有新提交，用合併帶進來。
 
 不變式：適用對象＝人寫過的一段文字，或 Agent 的一次寫入｜時間點＝寫入提交並回覆之後｜正確答案＝人的舊字找得回來；回條說得出這次寫入改了哪些請求沒指名的東西；回條說做了的，現在真的是那個狀態
 
 ## 派工會話的裁定（顧問留的三題）
-- U1 做：升級前更新過、沒有歷史事件的工作，作者當成不明，第一次被覆寫時多留一份。
+- U1 做：沒有標記的欄位當作者不明，第一次被覆寫時多留一份。
 - U2 不做：自己換掉自己的字不留；標題維持現狀。
 - U3：人加的下一步，Agent 沒列時留著待處理，不補回清單。
 其餘照顧問意見第 1、3、6 節。覺得有更簡單的式子就先回報，不要自己換。
+
+## 設計更正（紅隊之後的裁定；和顧問意見不同處以這裡為準）
+- **H2，P1 的式子換掉**：不看「最新事件的來源」。`留 ⟺ 舊值 ≠ 新值 ∧ 摘要值(舊值) ≠ 標記(欄位)`。`標記′ = 摘要值(新值) ⟺ 舊值已被標記證明 ∨ 新值不含舊值的任何一項`，否則標記不動（清單以整項相等判斷；標題與摘要算一項，附加視為含舊項）。標記放 `sessions.request_fingerprint` 那格，每欄 16 碼，只屬於本機、不匯出、匯入不可寫；完成時第二次寫那格要帶著它，更新摘要只換標記、不可弄丟指紋。隱藏私密內容時清掉該欄標記。錯的方向只能是多留。
+- **H1，知識頁**：既有的頁，Agent 的更新請求不改標題與提問；帶了不同的值時，回條說沒有改、請使用者在網頁改。建立新頁照舊。不加版本、不碰空頁的 version 0。claude/stale-write 不做這件，人的舊編輯器那一側也由你補一條測試。
+- **M1**：人要的(i) ⟺ 有 web 改成 pending 的事件（建立與重新開啟同一條件）。
+- **M2**：人加的項目仍參加改寫配對，只在沒配到、要離開清單時留住；和整理請求的 held 不共用排除條件，回條分兩種原因。
+- **M3**：決定那一欄判定為要留時，這次離開清單的決定列改成 retired，不刪；**已經 retired 的列之後也不可刪**：replaceSessionDecisions 的 dropped 與匯入合併的 placeDecisions 兩處都要保留。測試要做「離開清單之後再寫一次」。
+- **M5，知識**：稽核快照加寫入者（schema 一起登記）。逐欄看：`是 Agent 自己的(f) ⟺ changedFields 含 f 的最後一列，寫入者是 agent，而且那列的 after[f] = 現值`，其餘當不明；順序用 sequence。寫入者不可進入 claude/stale-write 的內容比對。人確認過的條目本來就擋 Agent 改標題與正文，只處理其餘的。
+- **M8，匯入時的私密標籤**：標題與新欄位都維持現在的遮蔽，不改那些隱私測試。沒關上的標籤會讓舊字從標籤起被遮掉，寫成已知限制：寧可少留，不可露出。
+- **撞檔**：knowledge-service.ts 的 updateKnowledge 與 auditEdited，你只動稽核與結果，核對放在開頭的那個函式由 claude/stale-write 寫。
+- L1（REST metadata 的驗證記成 agent）一起補來源。L2：留住的項目，同一筆工作要能標成不再需要的，回條要說怎麼做。
+- 模型的錯版要在你的測試裡各有一條會紅。
 
 ## 做什麼（依序，各自獨立提交；每件先寫會紅的測試）
 1. **P0 剩下的三件**：整理請求開著時的 held 計數；not_pending 分成 already_completed 與 already_not_needed；人重新開啟後再結，回 reopened、不再說 alreadyApplied（已套用 ⟺ 這筆工作結過它 ∧ 它現在仍是那個狀態）。
@@ -27,10 +42,12 @@
 6. 回條額度先算：P1 到 P3 全部加上後最寬多少，放不下的順序寫進報告，再動工。
 
 7. **同類補查（派工會話追加，獨立提交）**：工作紀錄以外，人寫的字被 Agent 換掉的地方。
-   - 已重現：人把知識條目的正文改過，Agent 用 work_update_knowledge 換掉，回條只有 knowledge_updated，沒說換掉的是人寫的。舊字在 knowledge_audit 裡還有。回條要用同一條規則說出來（換手 ⟺ 值不同 ∧ 原作者不是這次的寫入者），舊字照用既有的稽核紀錄，不要再存一份。
-   - 逐一盤點：知識條目每個欄位、知識頁、候選知識、報告內容、圖、證據、專案設定。各列：人改得到嗎、Agent 換得掉嗎、舊字還在嗎、回條說了嗎。舊字不在的一律修；回條沒說的，用同一個欄位名與同一句話補上。已經用版本擋下的（知識頁）寫明即可。
+   - 已重現：人把知識條目的正文改過，Agent 用 work_update_knowledge 換掉，回條只有 knowledge_updated，沒說換掉的是人寫的。舊字在 knowledge_audit 裡還有。回條要用同一條規則說出來（式子見設計更正 M5），舊字照用既有的稽核紀錄，不要再存一份。
+   - 逐一盤點：知識條目每個欄位、知識頁、候選知識、報告內容、圖、證據、專案設定。各列：人改得到嗎、Agent 換得掉嗎、舊字還在嗎、回條說了嗎。舊字不在的一律修；回條沒說的，用同一個欄位名與同一句話補上。知識頁的段落已用版本擋下，標題與提問照設計更正。
    - 哨兵測試的欄位跟著擴到這些表。
    - claude/stale-write 同時在改知識的網頁寫入核對：你只動 Agent 這一側。
+
+8. **誰結掉的說錯了（審查找到，獨立提交）**：outstanding-item-service.ts 的 CLOSED_BY_SQL 取「最後一則事件」，決定狀態的讀取取「不晚於資料列的最後一則」，兩份規則。重現：甲手動完成一筆，乙由一件工作結掉同一筆後又重開，甲匯入選本機，清單說是 later_session，應該是 user。收成一份規則，兩處共用；另外找還有誰自己選「最後一則事件」。
 
 ## 不做
 - 不改網頁的提示文字與對話框（另一件，先給使用者看圖）；但網頁要顯示的新事件與新數字，資料要備好。

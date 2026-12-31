@@ -2,12 +2,15 @@
 
 輪次：stale-write 第 1 輪｜產品改動：有
 不變式範圍：全部（人在網頁的每一個寫入）
-共用狀態：knowledge 的內容與 change_seq、knowledge_audit、網頁的查詢快取
+範圍外：Agent 換掉人寫的字＝由 claude/human-text-kept 處理；匯入兩邊都改過＝已有逐筆選擇的畫面
+共用狀態：有（knowledge 的內容與 change_seq、knowledge_audit、網頁的查詢快取；入口是盤點出的每個網頁寫入）
 先前 WI：S/wi-q/q-stale-write-ctx.out、S/wi-q/q-stale-write-rec.out、S/wi-q/q-stale-write-kn.out（派工會話看，你不要讀）
 前例研究：S/redesign/research-human-text-kept.md（HTTP If-Match／412、MediaWiki 編輯衝突、本專案的 baseVersion）；盤點研究：S/redesign/research-stale-write-inventory.md（重點抄在下面）
 規則模型：無新規則（沿用本專案已有的 baseVersion：依據的版本不同就拒絕）
 
 畫面基準：d4876f8f65ce3cfea4990a5358d7d61d0c417d2f
+處置：S/redesign/advice-overwrite-design-disposition.md
+設計紅隊：S/redesign/rt-overwrite-design.md、S/redesign/rt-overwrite-design-2.md（同資料夾的 overwrite-design-redteam.md 與 overwrite-design-redteam-2.md，先整份讀；兩份不同時以第二份為準，這一節又以裁定為準）；模型：S/redesign/overwrite.mjs，輸出 S/redesign/overwrite.model.out
 基準：claude/decision-state 的 d4876f8f65ce3cfea4990a5358d7d61d0c417d2f。分支：claude/stale-write（只推這個）。另有一條分支 claude/human-text-kept 正在改 Agent 端的知識回報與回條：不要動 Agent 的回條與契約。
 
 不變式：適用對象＝人在網頁送出的一次編輯或確認｜時間點＝寫入交易內｜正確答案＝允許寫入 ⇔ 這次操作所依據的內容，在畫面讀取時與交易內仍相同；不同就不寫，草稿留著，讓人看過新版再決定
@@ -16,12 +19,23 @@
 1. 分頁 A 開著正文 v1，B 把正文改成 v2；A 只改標題後存檔，網頁送整份表單，正文被寫回 v1，回應是成功。
 2. A 看過 v1 按確認，請求在 B 存成新版之後才到；沒看過的新版得到 lastConfirmedAt。
 
-已有的東西：知識頁 PATCH 有 baseVersion 與衝突畫面（KnowledgePageEditorDialog.vue）；工作紀錄編輯有 baseVersion 與 session_edits_stale；未結項有 expectedStatus；知識條目已有 readKnowledgeRevision（agent-decision-order.ts，審查用）。先沿用，不要再造一種。
+已有的東西：知識頁 PATCH 有 baseVersion 與衝突畫面（KnowledgePageEditorDialog.vue）；工作紀錄編輯有 baseVersion 與 session_edits_stale；未結項有 expectedStatus。先沿用，不要再造一種。
+
+## 設計更正（紅隊之後的裁定）
+（和下面舊的說法不同時，以這一節為準。）
+- **M6，版本不用 readKnowledgeRevision**：它對四種不相干的變動都會誤擋。`允許 ⟺ 對這次操作依據的每個欄位 f，現值(f) = 讀到的值(f)`。編輯＝表單真的改過的欄位，網頁只送改過的欄位；確認與設慣例＝標題與正文；封存與還原再加狀態。版本記號由伺服器一次回傳各欄的摘要值。
+- 沒帶 seenContradictions 時一筆矛盾回報都不結（現在會全部結掉），**只限寫入者是人的這條路**；Agent 的確認行為、警告文字與測試都不變。讀取與送出之間新增回報不必拒絕，但不可替它背書。
+- **M4，未結項**：expectedStatus 只比狀態，擋不到字被換過。核對看到的狀態與文字的摘要值，走現有的 status_conflict；單筆 REST 入口同樣要核對。全選時網頁只有 id：listOutstandingItemIds 一併回每筆文字的摘要值，批次改送兩者。整批被拒時，畫面要說得出是哪幾筆。
+- **M9，決定的裁決**：帶畫面看到的裁決狀態，不同就回衝突。**看到的就是已升級時也要擋**：已有連到的知識，而新裁決不是同一筆升級，就拒絕並指向撤銷入口；人自己升級的，回應說清楚要先封存知識。
+- **知識頁的標題與提問**由 claude/human-text-kept 處理，你不要改，也不用放等它合併才會過的測試。
+- **撞檔**：knowledge-service.ts 的 updateKnowledge，你把核對收在開頭的一個函式；稽核 auditEdited 與結果由 claude/human-text-kept 改。
+- 重送識別碼仍要做：內容比對擋不住同一個確認送兩次。
+- 網頁編輯已作廢的工作仍拒絕，這是刻意的，和 Agent 那側不同，寫進說明。
 
 ## 做什麼（各自獨立提交，先寫會紅的測試）
 1. **盤點**：網頁每一個寫入各列「依據的內容是什麼、現在有沒有核對、被別人先改過會怎樣」。結果做成測試登記表：新增一個網頁寫入而沒有宣告就紅。
 2. **知識條目**：編輯、確認、封存、還原、設為專案慣例都帶上畫面讀到的版本，在寫入交易內核對。
-   - 版本用哪個，自己找反例決定並寫進報告：readKnowledgeRevision 對不相干的變動（只是多了一次引用、別的欄位）會不會誤擋；確認要比的是使用者實際看過的內容，編輯要比的是會被覆寫的欄位。
+   - 版本用逐欄摘要值（見設計更正 M6），不用 readKnowledgeRevision。
    - 舊版網頁或別的呼叫者沒帶版本時怎麼回（沿用知識頁的做法，寫明理由）。
 3. **同一個確認重送兩次**：重送識別碼判斷是不是同一次操作，版本判斷對象是不是看過的那版；兩個都要，共用測試情境。現在重送會多寫一筆確認。
 4. **網頁**：衝突時編輯器不關、草稿不丟，沿用知識頁編輯器已有的衝突樣子與字句。中英文字都要。不要設計新元件；沿用不了就停下來回報。
