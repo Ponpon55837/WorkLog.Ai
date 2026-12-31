@@ -1,6 +1,6 @@
 // The designed table kept up to date owner by owner: TEMP triggers mark the owner of a changed fact row, `step` derives
 // that owner again in SQL. The stored database is not changed. A formal projection adds a driver with these methods.
-import { issueSpansIn } from "../../../packages/storage/dist/outstanding-item-relevance.js"; // Not exported by the root.
+import { issueSpansIn } from "../../../packages/core/dist/outstanding-item-relevance.js";
 import { World } from "./world.mjs";
 
 /** Each owner table and its src_type. Every owner is one row, named by its id: a mark is (table, id). */
