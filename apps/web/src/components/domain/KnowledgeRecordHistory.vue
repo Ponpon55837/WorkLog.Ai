@@ -48,6 +48,13 @@ const newFeedback = useFirstNewRow(() => knowledgeFeedback.value.map((entry) => 
 
 const root = useTemplateRef<HTMLElement>("root");
 
+const feedback = computed(() =>
+  listCount({
+    listed: knowledgeFeedback.value.length,
+    total: knowledgeFeedbackTotal.value,
+    complete: !knowledgeFeedbackHasMore.value,
+  }),
+);
 const changes = computed(() =>
   listCount({
     listed: knowledgeHistory.value.length,
@@ -112,7 +119,7 @@ defineExpose({ reveal });
       heading
       data-section="feedback"
       :title="t('knowledge.confirmationsAndContradictions')"
-      :count="knowledgeFeedbackTotal"
+      :count="feedback.count"
     >
       <ul class="history__feedback-list" data-testid="knowledge-feedback">
         <li
@@ -147,7 +154,7 @@ defineExpose({ reveal });
         v-if="knowledgeFeedbackHasMore"
         name="knowledge-feedback"
         :shown="knowledgeFeedback.length"
-        :total="null"
+        :total="feedback.count"
         :has-more="knowledgeFeedbackHasMore"
         :loading="knowledgeHistoryPageLoading"
         @more="loadMoreFeedback"

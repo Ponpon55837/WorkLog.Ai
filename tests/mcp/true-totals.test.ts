@@ -176,6 +176,10 @@ describe("the totals REST and an Agent are given", () => {
     const add = copyRows(f.db, "knowledge_audit", { ...change, changed_fields_json: "[]", occurred_at: at(1) });
     const page = `/api/knowledge/rk-0/history?${new URLSearchParams({ projectRoot: owner.root, limit: "5" })}`;
     const { total: before } = (await f.rest(page)).history as { total: number };
+    const report = { knowledge_id: "rk-0", project_id: owner.id, session_id: null, kind: "manual_confirm" };
+    const confirm = copyRows(f.db, "knowledge_feedback", { ...report, id: "", occurred_at: "", reversed_at: null });
+    for (let index = 0; index < 7; index += 1)
+      confirm({ id: `f-${index}`, occurred_at: at(index), reversed_at: index === 0 ? at(9) : null });
     for (let index = 0; index < 8; index += 1) add({ id: `a-${index}` });
     const history = await f.rest(page);
     const input = { knowledgeId: "rk-0", limit: 5 };
@@ -185,6 +189,10 @@ describe("the totals REST and an Agent are given", () => {
       [before + 8, 5],
       [before + 8, 5],
       [before + 8, 5],
+    ]);
+    expect([history.feedback, full.feedback].map(shown)).toEqual([
+      [7, 5],
+      [7, 5],
     ]);
   });
 });
