@@ -124,6 +124,21 @@ function noticeOf(result: UpdatedSessionMetadataResult): MetadataBackfillNotice 
   return Object.keys(notice).length > 0 ? { sessionId: session.id, ...notice } : undefined;
 }
 
+/** Why an update of the batch was not written. */
+function failureOf(
+  sessionId: string,
+  result: Exclude<UpdateSessionMetadataResult, { outcome: "updated" | "skipped" }>,
+): MetadataBackfillFailure {
+  switch (result.outcome) {
+    case "rejected":
+      return { sessionId, code: "commit_unconfirmed", reason: `${result.reason} ${result.fix}` };
+    case "stored_value_unreadable":
+      return { sessionId, code: result.outcome, reason: result.reason };
+    case "not_found":
+      return { sessionId, code: "not_found", reason: "Session was not found." };
+  }
+}
+
 /**
  * The live Sessions of the tracked projects (alias `s`), each tracked project id driving a seek of its live-Session
  * index; `given` binds one project's id first (`perTrackedProject`). Cost: the live Sessions of those projects.
@@ -874,21 +889,7 @@ export class MetadataBackfillService {
             reason: result.reason,
             ...(result.cause ? { cause: result.cause } : {}),
           });
-        } else if (result.outcome === "rejected") {
-          failures.push({
-            sessionId: update.sessionId,
-            code: "commit_unconfirmed",
-            reason: `${result.reason} ${result.fix}`,
-          });
-        } else if (result.outcome === "stored_value_unreadable") {
-          failures.push({ sessionId: update.sessionId, code: result.outcome, reason: result.reason });
-        } else {
-          failures.push({
-            sessionId: result.sessionId,
-            code: "not_found",
-            reason: "Session was not found.",
-          });
-        }
+        } else failures.push(failureOf(update.sessionId, result));
       } catch (error) {
         // The environment's error is the batch's, not this Session's.
         if (isDatabaseEnvironmentError(error)) throw error;
