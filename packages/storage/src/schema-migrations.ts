@@ -29,11 +29,7 @@ import {
   reportGroupParameters,
   type ReportGroup,
 } from "./report-versions.js";
-import {
-  MAX_RECORDED_POSITION,
-  missingItemEventId,
-  missingItemId,
-} from "./outstanding-item-membership.js";
+import { MAX_RECORDED_POSITION, missingItemEventId, missingItemId } from "./outstanding-item-membership.js";
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { clearDerived } from "./projector/derived-tables.js";
 import { leftActive } from "./knowledge-forks.js";
