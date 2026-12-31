@@ -14,9 +14,11 @@ import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 import { formatDate } from "../../../apps/web/src/utils/format.js";
 
 const decisions = ref<SessionDecisionRecord[]>([]);
+const decisionsTotal = ref<number>();
 const decisionsLoaded = ref(true);
 const candidates = ref<KnowledgeCandidate[]>([]);
 const candidatesHasMore = ref(false);
+const candidatesTotal = ref<number>();
 const reviewedKnowledge = ref<AgentReviewedKnowledge[]>([]);
 const staleKnowledge = ref<KnowledgeRecord[]>([]);
 const staleKnowledgeTotal = ref(0);
@@ -45,7 +47,7 @@ vi.mock("vue-router", async () => {
   };
 });
 vi.mock("../../../apps/web/src/stores/session-decisions", () => ({
-  useSessionDecisionsStore: () => reactive({ decisions, decisionsLoaded, decisionsError: ref("") }),
+  useSessionDecisionsStore: () => reactive({ decisions, decisionsTotal, decisionsLoaded, decisionsError: ref("") }),
 }));
 vi.mock("../../../apps/web/src/stores/knowledge", () => ({
   useKnowledgeStore: () =>
@@ -54,6 +56,7 @@ vi.mock("../../../apps/web/src/stores/knowledge", () => ({
       candidatesLoaded: ref(true),
       candidatesError: ref(""),
       candidatesHasMore,
+      candidatesTotal,
       candidatesLoadingMore: ref(false),
       candidatesMoreError: ref(""),
       candidatesCheckedNothing: ref(false),
@@ -88,6 +91,8 @@ vi.mock("../../../apps/web/src/stores/agent-review", () => ({
       reviewedKnowledgeLoadingMore: ref(false),
       reviewedKnowledgeMoreError: ref(""),
       reviewedKnowledgeCheckedNothing: ref(false),
+      reviewedKnowledgeTotal: ref(undefined),
+      reviewedCandidateTotal: ref(undefined),
     }),
 }));
 vi.mock("../../../apps/web/src/stores/work-knowledge-pending", () => ({
@@ -210,6 +215,7 @@ beforeAll(async () => {
 
 beforeEach(() => {
   decisions.value = [decision("d1", "Use the registry"), decision("d2", "Keep SQLite")];
+  decisionsTotal.value = 2;
   decisionsLoaded.value = true;
   candidates.value = [candidate(1)];
   candidatesHasMore.value = false;
@@ -324,9 +330,9 @@ describe("KnowledgePending", () => {
 
   it("offers the next page of candidates while one remains", async () => {
     candidatesHasMore.value = true;
-    expect(await render()).toContain(t("knowledge.loadMoreCandidates"));
+    expect(await render()).toContain('data-testid="knowledge-candidates-more"');
     candidatesHasMore.value = false;
-    expect(await render()).not.toContain(t("knowledge.loadMoreCandidates"));
+    expect(await render()).not.toContain('data-testid="knowledge-candidates-more"');
   });
 
   it("has no review actions on the Agent-processed list, and marks a retired decision", async () => {

@@ -4,8 +4,13 @@ import { storeToRefs } from "pinia";
 import { PhCheckCircle, PhFolder } from "@phosphor-icons/vue";
 import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
 import { useToast } from "../../composables/useToast";
-import { metadataBackfillInstruction, useMetadataBackfillStore } from "../../stores/metadata-backfill";
-import { formatDate, formatDayTime } from "../../utils/format";
+import {
+  BACKFILL_REQUEST_LIMIT,
+  metadataBackfillInstruction,
+  useMetadataBackfillStore,
+} from "../../stores/metadata-backfill";
+import { formatCount, formatDate, formatDayTime } from "../../utils/format";
+import { listCount } from "../../utils/list-count";
 import { metadataGapsOf, metadataGapStatus, requestStatus, sessionVerificationVisual } from "../../utils/status";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
@@ -71,6 +76,15 @@ const requestMessage = computed(() => {
     ? t("projects.thisMetadataBackfillDidNotFinishCreateA")
     : t("projects.thisMetadataBackfillDidNot");
 });
+
+const listed = computed(() =>
+  listCount(
+    { listed: preview.value?.items.length ?? 0, total: preview.value?.totals.needsBackfill, complete: false },
+    { part: "projects.backfillListed" },
+  ),
+);
+/** How many a request leaves for the next one. */
+const beyondRequest = computed(() => Math.max(0, (listed.value.count ?? 0) - BACKFILL_REQUEST_LIMIT));
 </script>
 
 <template>
@@ -120,7 +134,7 @@ const requestMessage = computed(() => {
 
     <UiBox v-if="preview" sticky-header>
       <template #header>
-        <UiBoxTitle :title="t('projects.sessionsThatNeedBackfill')" :count="preview.items.length" />
+        <UiBoxTitle :title="t('projects.sessionsThatNeedBackfill')" :count="listed.count" />
       </template>
       <template v-if="preview">
         <UiStatGrid class="backfill__stats">
@@ -183,8 +197,14 @@ const requestMessage = computed(() => {
             </UiBoxRow>
           </template>
         </VirtualList>
-        <p v-if="preview.truncated" class="backfill__note">
-          {{ t("projects.resultsReachedTheDisplayLimit") }}
+        <p v-if="listed.note" class="backfill__note" data-testid="backfill-listed">
+          {{ listed.note
+          }}<template v-if="beyondRequest > 0">{{
+            t("projects.backfillRequestLimit", {
+              limit: formatCount(BACKFILL_REQUEST_LIMIT),
+              rest: formatCount(beyondRequest),
+            })
+          }}</template>
         </p>
       </template>
     </UiBox>

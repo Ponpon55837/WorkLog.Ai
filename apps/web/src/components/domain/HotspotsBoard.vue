@@ -9,6 +9,8 @@ import { useHotspotsStore, type HotspotPeriod } from "../../stores/hotspots";
 import { useHotspotSessionsStore } from "../../stores/hotspot-sessions";
 import type { GraphTab } from "../../utils/graph-tabs";
 import { hotspotKey } from "../../utils/hotspots";
+import { listCount } from "../../utils/list-count";
+import { listPosition } from "../../utils/list-position";
 import Workbench from "../layout/Workbench.vue";
 import UiCounter from "../ui/UiCounter.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
@@ -48,6 +50,7 @@ const {
   searchText,
   search,
   hotspots,
+  hotspotsTotal,
   hotspotsPeriod,
   hotspotsPending,
   hotspotsLoading,
@@ -74,9 +77,13 @@ const selected = computed(
 );
 const selectedKey = computed(() => (selected.value ? hotspotKey(selected.value) : ""));
 const position = computed(() => hotspots.value.findIndex((item) => hotspotKey(item) === selectedKey.value));
-const positionText = computed(() =>
-  position.value < 0 ? "" : t("attention.position", { index: position.value + 1, total: hotspots.value.length }),
+const listed = computed(() =>
+  listCount(
+    { listed: hotspots.value.length, total: hotspotsTotal.value, complete: false },
+    { part: "graph.hotspotsListed" },
+  ),
 );
+const positionText = computed(() => listPosition(position.value + 1, listed.value.count));
 const periodLabel = computed(() => periodOptions.find((option) => option.value === period.value)?.label ?? "");
 const showAllSessions = computed(() => hotspotsPeriod.value?.groupBy === "file");
 
@@ -146,8 +153,9 @@ onBeforeUnmount(() => {
         <p v-if="period === 'all'" class="hotspots-board__count">{{ t("graph.findNeedsAPeriod") }}</p>
         <p class="hotspots-board__count">
           {{ t("graph.mostChanged") }}
-          <UiCounter v-if="!unsettled || hotspots.length > 0" :count="hotspots.length" />
+          <UiCounter v-if="listed.count !== undefined" :count="listed.count" />
         </p>
+        <p v-if="listed.note" class="hotspots-board__count" data-testid="hotspots-listed">{{ listed.note }}</p>
         <UiFlash v-if="hotspotsError" tone="danger">{{ hotspotsError }}</UiFlash>
         <PendingNotice v-if="hotspotsPending" :reason="hotspotsPending" />
       </GraphListHead>

@@ -1,15 +1,16 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted } from "vue";
 import { storeToRefs } from "pinia";
-import type { ProjectDataImportStrategy } from "@work-intelligence/core";
+import type { ProjectDataImportHistoryItem, ProjectDataImportStrategy } from "@work-intelligence/core";
 import { useProjectDataTransferStore } from "../../stores/project-data-transfer";
 import { t, translatedRecord } from "../../i18n";
 import { formatDayTime } from "../../utils/format";
-import { projectDataTableLabels } from "../../utils/labels";
+import { differencesResultText, importLeftOutText, projectDataTableLabels } from "../../utils/labels";
 import {
   importBreakdown,
   importCountKinds,
   recordedTotal,
+  totalCount,
   type ImportBreakdownRow,
   type ImportCountKind,
 } from "../../utils/project-data-import";
@@ -17,6 +18,8 @@ import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
+
+type ReadableImport = Extract<ProjectDataImportHistoryItem, { unreadable?: never }>;
 
 const strategyLabels: Record<ProjectDataImportStrategy, string> = translatedRecord({
   "newer-wins": "projects.importStrategyNewerWins",
@@ -45,6 +48,13 @@ function countsLine(row: ImportBreakdownRow): string {
     .filter((kind) => row.counts[kind] !== undefined)
     .map((kind) => `${countLabels[kind]} ${row.counts[kind]}`)
     .join(" · ");
+}
+
+/** What the import took of the records that differed, and what it left out; nothing of what it did not record. */
+function differenceLines({ taken, deletedHere, deletedAlone }: ReadableImport): string[] {
+  const differed = taken ? taken.file + taken.local + taken.undecided > 0 : false;
+  const leftOut = importLeftOutText(totalCount(deletedHere ?? {}), totalCount(deletedAlone ?? {}));
+  return [...(taken && differed ? [differencesResultText(taken)] : []), ...(leftOut ? [leftOut] : [])];
 }
 
 onMounted(() => setImportHistoryActive(true));
@@ -85,6 +95,14 @@ onBeforeUnmount(() => setImportHistoryActive(false));
                     .map((kind) => `${countLabels[kind]} ${recorded(recordedTotal(item[kind]))}`)
                     .join(" · ")
                 }}
+              </p>
+              <p
+                v-for="line in differenceLines(item)"
+                :key="line"
+                class="import-history__line"
+                data-testid="project-import-history-line"
+              >
+                {{ line }}
               </p>
               <UiDisclosure :title="t('projects.breakdownByRecordType')">
                 <ul class="import-history__detail">
@@ -131,6 +149,10 @@ onBeforeUnmount(() => setImportHistoryActive(false));
 .import-history__detail {
   gap: var(--space-1);
   padding: var(--space-3);
+}
+
+.import-history__line {
+  color: var(--fg-muted);
 }
 
 .import-history__head {

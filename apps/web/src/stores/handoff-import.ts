@@ -6,6 +6,7 @@ import type {
   HandoffImportPreview,
   HandoffImportPreviewItem,
   HandoffImportPreviewResult,
+  HandoffImportReason,
   ProjectRecord,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
@@ -14,7 +15,23 @@ import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { useWrite } from "./api-write";
 import { queryKeys } from "./query-keys";
-import { t } from "../i18n";
+import { t, type MessageKey } from "../i18n";
+
+/** The reasons a preview gives. Its `detail` is written in one language, so the page says each in its own. */
+const reasonKeys: Partial<Record<HandoffImportReason, MessageKey>> = {
+  excluded_by_user: "handoffReasons.excludedByUser",
+  blocked: "handoffReasons.blocked",
+  pending: "handoffReasons.pending",
+  planning_only: "handoffReasons.planningOnly",
+  no_explicit_completion: "handoffReasons.noExplicitCompletion",
+  invalid_date: "handoffReasons.invalidDate",
+  already_imported: "handoffReasons.alreadyImported",
+  changed_since_import: "handoffReasons.changedSinceImport",
+  record_deleted: "handoffReasons.recordDeleted",
+  unreadable: "handoffReasons.unreadable",
+  not_regular_file: "handoffReasons.notRegularFile",
+  invalid_path: "handoffReasons.invalidPath",
+};
 
 function previewKey(project: ProjectRecord): readonly string[] {
   return [...queryKeys.projects.handoffImportPreview, project.id, project.rootPath];
@@ -87,6 +104,11 @@ export const useHandoffImportStore = defineStore("handoff-import", () => {
     if (item.reason === "invalid_date") return t("projects.invalidDateSkipped");
     if (item.decision === "error") return t("projects.readFailed");
     return t("projects.completionStatusMissing");
+  }
+
+  function handoffReasonText(item: HandoffImportPreviewItem): string {
+    const key = item.reason && reasonKeys[item.reason];
+    return key ? t(key) : "";
   }
 
   async function previewHandoffs(project: ProjectRecord): Promise<void> {
@@ -180,6 +202,7 @@ export const useHandoffImportStore = defineStore("handoff-import", () => {
     selectAllHandoffs,
     clearHandoffSelection,
     handoffDecisionLabel,
+    handoffReasonText,
     previewHandoffs,
     closeHandoffImport,
     applyHandoffImport,

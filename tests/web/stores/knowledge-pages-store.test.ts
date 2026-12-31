@@ -57,6 +57,7 @@ function responder({ url, method }: StoreRequest): unknown {
           pageId: "page-1",
           versions: [summary(2)],
           completeness: { state: "partial", reason: "page_limit", nextCursor: "older" },
+          total: 2,
         };
   }
   if (url.pathname === "/api/knowledge-pages/page-1/version-count") {
@@ -166,7 +167,9 @@ describe("Knowledge pages store", () => {
     store.setListActive(true);
     store.showPage("page-1");
     await vi.waitFor(() => expect(store.hasOlderVersions).toBe(true));
+    expect(store.versionsTotal).toBe(2);
     await store.loadOlderVersions();
+    expect(store.versionsTotal).toBe(2);
     expect(store.versions.map((version) => version.id)).toEqual(["v2", "v1"]);
     expect(store.hasOlderVersions).toBe(false);
     expect(harness.calls.find((call) => call.url.searchParams.get("cursor") === "older")).toBeDefined();

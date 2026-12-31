@@ -55,6 +55,8 @@ export const useReportPresentationStore = defineStore("report-presentation", () 
   );
   const state = computed(() => data.value?.state ?? emptyReportPresentation());
   const history = computed(() => (data.value ? [...data.value.history.items, ...historyExtra.value] : []));
+  /** Every revision, as counted with the first page. */
+  const historyTotal = computed(() => data.value?.history.total);
   const historyHasMore = computed(() => Boolean(historyCursor.value));
   const loading = computed(() => query.isLoading.value);
   const saving = computed(() => mutation.isLoading.value);
@@ -124,6 +126,7 @@ export const useReportPresentationStore = defineStore("report-presentation", () 
     data,
     state,
     history,
+    historyTotal,
     historyHasMore,
     historyLoadingMore,
     historyError,

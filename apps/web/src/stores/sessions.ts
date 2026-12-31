@@ -2,6 +2,7 @@ import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import type {
+  CountedPage,
   AdjacentSessionsResult,
   DeleteSessionResult,
   LinkSessionsResult,
@@ -165,7 +166,7 @@ export const useSessionsStore = defineStore("sessions", () => {
       return useApi().client.getAdjacentSessions(sessionId, filter, signal);
     },
   });
-  const linkPages = useCursorPages<SessionLinkRecord>({
+  const linkPages = useCursorPages<SessionLinkRecord, CountedPage<SessionLinkRecord>>({
     key: () => [...queryKeys.sessions.detail, selectedSessionId.value, "links"],
     firstPage: () => detailQuery.data.value?.links,
     loadPage: async (cursor, signal) => {
@@ -251,6 +252,8 @@ export const useSessionsStore = defineStore("sessions", () => {
   const selectedDetail = computed(() => detailQuery.data.value ?? null);
   /** The selected Session's links: the page its detail embeds, then the pages loaded after it. */
   const selectedLinks = linkPages.items;
+  /** Every link of the Session, as counted with the first page on show. */
+  const linksTotal = computed(() => linkPages.first.value?.total);
   const linksHaveMore = linkPages.hasMore;
   const linksCheckedNothing = linkPages.checkedNothing;
   const linksLoading = linkPages.loading;
@@ -608,6 +611,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     selectedDetail,
     evidenceFocus,
     selectedLinks,
+    linksTotal,
     linksHaveMore,
     linksCheckedNothing,
     linksLoading,

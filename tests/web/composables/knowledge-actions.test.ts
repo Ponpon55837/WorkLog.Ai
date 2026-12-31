@@ -94,6 +94,20 @@ describe("useKnowledgeActions record changes", () => {
     expect(lastToast()).toEqual(said(t("knowledge.knowledgeUpdated")));
   });
 
+  it("says when a restored version ends the convention of the one it replaces", async () => {
+    update({ outcome: "knowledge_updated", knowledge: item, warningCodes: ["convention_withdrawn"] });
+    await useKnowledgeActions().setKnowledgeStatus(item, "active");
+    expect(lastToast()).toEqual([t("knowledge.knowledgeRestored") + t("knowledge.replacedConventionEnded")]);
+
+    update({
+      ...{ outcome: "knowledge_updated", knowledge: item },
+      ...{ warningCodes: ["convention_withdrawn"], convention: "restored" },
+    });
+    await useKnowledgeActions().setKnowledgeStatus({ ...item, status: "archived" }, "active");
+    const back = t("knowledge.overturnedConventionRestored", { message: t("knowledge.knowledgeRestored") });
+    expect(lastToast()).toEqual([back + t("knowledge.replacedConventionEnded")]);
+  });
+
   it("confirms what the record on screen showed, and says when a report it did not show is left", async () => {
     const at = "2030-01-01T00:00:00.000Z";
     const shown = { reason: "contradicted" as const, sessionId: "s-2", at };

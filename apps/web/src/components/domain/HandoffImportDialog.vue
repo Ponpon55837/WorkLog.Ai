@@ -25,6 +25,7 @@ const {
   selectAllHandoffs,
   clearHandoffSelection,
   handoffDecisionLabel,
+  handoffReasonText,
   closeHandoffImport,
   applyHandoffImport,
 } = handoffImportStore;
@@ -121,7 +122,7 @@ function filesText(item: HandoffImportPreviewItem): string {
               <small>
                 <template v-if="item.recordedDate"
                   >{{ t("projects.recorded", { recordedDate: item.recordedDate }) }} </template>{{ filesText(item)
-                }}<template v-if="item.detail"> · {{ item.detail }}</template>
+                }}<template v-if="handoffReasonText(item)"> · {{ handoffReasonText(item) }}</template>
               </small>
             </span>
           </label>

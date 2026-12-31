@@ -3330,6 +3330,17 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
   };
 }
 
+/** The rows left out with the projects deleted here, by table over all of them. */
+function deletedWithProjects(projects: ProjectDataImportPreview["selectedProjects"]): ProjectDataCounts {
+  const total: ProjectDataCounts = {};
+  for (const { deletedHere = {} } of projects) {
+    for (const table of PROJECT_DATA_TABLES) {
+      if (deletedHere[table]) total[table] = (total[table] ?? 0) + deletedHere[table];
+    }
+  }
+  return total;
+}
+
 function rowValues(table: ProjectDataTable, row: ProjectDataRow, columns: readonly string[]): ProjectDataValue[] {
   return columns.map((column) => {
     const value = projectDataColumnValue(table, row, column);
@@ -3628,6 +3639,7 @@ export class ProjectDataTransferService {
       writeVersions(this.db, plan);
       const preview = previewFromPlan(plan);
       const importedAt = nowIso();
+      const taken = plan.differences.length > 0 ? countTaken(plan.differences) : undefined;
       // Counts only: the audit never stores paths or row contents.
       const remapCounts = JSON.stringify({
         explicit: plan.remappedPaths,
@@ -3638,6 +3650,9 @@ export class ProjectDataTransferService {
         renumbered: preview.renumbered,
         replacedLocal: preview.replacedLocal,
         changed,
+        taken,
+        deletedHere: deletedWithProjects(preview.selectedProjects),
+        deletedAlone: preview.deletedAlone,
       });
       this.db
         .prepare(
@@ -3666,7 +3681,7 @@ export class ProjectDataTransferService {
         importedAt,
         changed,
         redactions: validated.redactions,
-        ...(plan.differences.length > 0 ? { taken: countTaken(plan.differences) } : {}),
+        ...(taken ? { taken } : {}),
         ...(backupFileName ? { backupFileName } : {}),
       };
     });

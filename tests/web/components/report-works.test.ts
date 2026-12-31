@@ -31,6 +31,7 @@ vi.mock("../../../apps/web/src/stores/report-presentation", async () => {
         saving: ref(false),
         loading: ref(false),
         history: ref([]),
+        historyTotal: ref(0),
         historyHasMore: ref(false),
         historyLoadingMore: ref(false),
         historyError: ref(""),

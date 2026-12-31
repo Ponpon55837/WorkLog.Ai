@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { nextTick, useTemplateRef, watch } from "vue";
+import { computed, nextTick, useTemplateRef, watch } from "vue";
 import { PhArrowSquareOut, PhClockCounterClockwise } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
+import { useFirstNewRow } from "../../composables/useFirstNewRow";
 import { useKnowledgeActions } from "../../composables/useKnowledge";
 import { useKnowledgeStore } from "../../stores/knowledge";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatDate, formatRelative } from "../../utils/format";
 import { knowledgeAuditActionLabels } from "../../utils/labels";
+import { listCount } from "../../utils/list-count";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiLabel from "../ui/UiLabel.vue";
+import UiLoadMore from "../ui/UiLoadMore.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import { t } from "../../i18n";
 
@@ -25,6 +28,7 @@ const {
   knowledgeFeedback,
   knowledgeHistoryLoading,
   knowledgeHistoryError,
+  knowledgeHistoryTotal,
   knowledgeHistoryHasMore,
   knowledgeFeedbackHasMore,
   knowledgeFeedbackTotal,
@@ -39,8 +43,32 @@ const feedbackVisual = {
   manual_confirm: { tone: "done", label: t("knowledge.confirmedByHand") },
   contradicted: { tone: "danger", label: t("knowledge.contradictedBySession") },
 } as const;
+const newChanges = useFirstNewRow(() => knowledgeHistory.value.map((entry) => entry.id), focusRow);
+const newFeedback = useFirstNewRow(() => knowledgeFeedback.value.map((entry) => entry.id), focusRow);
 
 const root = useTemplateRef<HTMLElement>("root");
+
+const changes = computed(() =>
+  listCount({
+    listed: knowledgeHistory.value.length,
+    total: knowledgeHistoryTotal.value,
+    complete: !knowledgeHistoryLoading.value && !knowledgeHistoryError.value && !knowledgeHistoryHasMore.value,
+  }),
+);
+
+function focusRow(id: string): void {
+  root.value?.querySelector<HTMLElement>(`[data-history-id="${CSS.escape(id)}"]`)?.focus();
+}
+
+function loadMoreFeedback(): void {
+  newFeedback.expect();
+  void knowledgeStore.loadMoreKnowledgeHistory("feedback");
+}
+
+function loadMoreChanges(): void {
+  newChanges.expect();
+  void knowledgeStore.loadMoreKnowledgeHistory("history");
+}
 
 function openFeedbackSession(sessionId: string): void {
   void sessionsStore.openSessionDetail(sessionId, {
@@ -90,6 +118,8 @@ defineExpose({ reveal });
         <li
           v-for="entry in knowledgeFeedback"
           :key="entry.id"
+          :data-history-id="entry.id"
+          tabindex="-1"
           :class="{ 'history__feedback-withdrawn': entry.reversedAt }"
           :data-withdrawn="entry.reversedAt ? 'true' : undefined"
         >
@@ -113,23 +143,17 @@ defineExpose({ reveal });
           }}</time>
         </li>
       </ul>
-      <UiButton
+      <UiLoadMore
         v-if="knowledgeFeedbackHasMore"
-        size="sm"
-        variant="invisible"
-        data-testid="knowledge-feedback-more"
-        :disabled="knowledgeHistoryPageLoading"
-        @click="knowledgeStore.loadMoreKnowledgeHistory('feedback')"
-        >{{ t("knowledge.loadMoreFeedback") }}</UiButton
-      >
+        name="knowledge-feedback"
+        :shown="knowledgeFeedback.length"
+        :total="null"
+        :has-more="knowledgeFeedbackHasMore"
+        :loading="knowledgeHistoryPageLoading"
+        @more="loadMoreFeedback"
+      />
     </UiDisclosure>
-    <UiDisclosure
-      flat
-      heading
-      data-section="history"
-      :title="t('knowledge.changeHistory')"
-      :count="knowledgeHistoryLoading ? undefined : knowledgeHistory.length"
-    >
+    <UiDisclosure flat heading data-section="history" :title="t('knowledge.changeHistory')" :count="changes.count">
       <p class="history__note">{{ t("knowledge.showsTheBeforeAndAfter") }}</p>
       <UiSkeleton v-if="knowledgeHistoryLoading" variant="text" :count="4" />
       <UiFlash v-else-if="knowledgeHistoryError" tone="danger">{{ knowledgeHistoryError }}</UiFlash>
@@ -141,7 +165,13 @@ defineExpose({ reveal });
         :description="t('knowledge.thisKnowledgeMayPredateAudit')"
       />
       <ul v-else class="history__list" :aria-label="t('knowledge.knowledgeChangeHistoryList')">
-        <li v-for="entry in knowledgeHistory" :key="entry.id" class="history__entry">
+        <li
+          v-for="entry in knowledgeHistory"
+          :key="entry.id"
+          class="history__entry"
+          :data-history-id="entry.id"
+          tabindex="-1"
+        >
           <div class="history__entry-head">
             <UiLabel :tone="actionTone[entry.action]">{{ knowledgeAuditActionLabels[entry.action] }}</UiLabel>
             <span class="history__fields">{{ knowledgeAuditFields(entry) }}</span>
@@ -149,7 +179,13 @@ defineExpose({ reveal });
               formatRelative(entry.occurredAt)
             }}</time>
           </div>
-          <div class="history__snapshots">
+          <p v-if="entry.unreadable" class="history__unreadable" data-testid="knowledge-change-unreadable">
+            {{ t("knowledge.changeUnreadable") }}
+          </p>
+          <div v-else class="history__snapshots">
+            <p v-if="!entry.before && entry.action !== 'created'" class="history__unreadable">
+              {{ t("knowledge.beforeUnreadable") }}
+            </p>
             <div v-if="entry.before" class="history__snapshot">
               <span class="history__snapshot-label">{{ t("knowledge.before") }}</span>
               <strong>{{ entry.before.title }}</strong>
@@ -157,7 +193,7 @@ defineExpose({ reveal });
             </div>
             <div class="history__snapshot history__snapshot--after">
               <span class="history__snapshot-label">{{
-                entry.before ? t("knowledge.after") : t("knowledge.initialContent")
+                entry.action === "created" ? t("knowledge.initialContent") : t("knowledge.after")
               }}</span>
               <strong>{{ entry.after.title }}</strong>
               <p>{{ entry.after.body }}</p>
@@ -166,22 +202,22 @@ defineExpose({ reveal });
         </li>
       </ul>
       <UiFlash v-if="knowledgeHistoryPageError" tone="danger">{{ knowledgeHistoryPageError }}</UiFlash>
-      <UiButton
+      <UiLoadMore
         v-if="!knowledgeHistoryLoading && !knowledgeHistoryError && knowledgeHistoryHasMore"
-        class="history__more"
-        size="sm"
-        variant="invisible"
-        data-testid="knowledge-history-more"
-        :disabled="knowledgeHistoryPageLoading"
-        @click="knowledgeStore.loadMoreKnowledgeHistory('history')"
-        >{{ t("knowledge.loadMoreHistory") }}</UiButton
-      >
+        name="knowledge-history"
+        :shown="knowledgeHistory.length"
+        :total="changes.count"
+        :has-more="knowledgeHistoryHasMore"
+        :loading="knowledgeHistoryPageLoading"
+        @more="loadMoreChanges"
+      />
     </UiDisclosure>
   </div>
 </template>
 
 <style scoped>
-.history__note {
+.history__note,
+.history__unreadable {
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
@@ -213,10 +249,6 @@ defineExpose({ reveal });
 
 .history__feedback-withdrawn {
   color: var(--fg-muted);
-}
-
-.history__more {
-  margin-top: var(--space-2);
 }
 
 .history__list {

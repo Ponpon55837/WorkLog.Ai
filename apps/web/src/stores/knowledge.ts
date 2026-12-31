@@ -2,6 +2,7 @@ import { defineStore } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
 import { KNOWLEDGE_WRITE_BASIS } from "@work-intelligence/core";
 import type {
+  CountedPage,
   DecideKnowledgeCandidateInput,
   DecideKnowledgeCandidateResult,
   KnowledgeAuditRecord,
@@ -206,7 +207,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     query: ({ signal }): Promise<KnowledgeCandidateListResult> =>
       useApi().client.listKnowledgeCandidates(candidateProjectRoot.value, signal),
   });
-  const candidatePages = useCursorPages<KnowledgeCandidate>({
+  const candidatePages = useCursorPages<KnowledgeCandidate, CountedPage<KnowledgeCandidate>>({
     key: () => [...queryKeys.knowledge.candidates, candidateProjectRoot.value ?? "all"],
     firstPage: () =>
       candidatesQuery.data.value?.outcome === "knowledge_candidates" ? candidatesQuery.data.value : undefined,
@@ -313,6 +314,10 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     if (result?.outcome !== "knowledge_history") return undefined;
     return (result.knowledge.evidence?.confirmed ?? 0) + (result.knowledge.evidence?.contradicted ?? 0);
   });
+  /** Every change of the open Knowledge, as counted with the first page. */
+  const knowledgeHistoryTotal = computed(() =>
+    historyQuery.data.value?.outcome === "knowledge_history" ? historyQuery.data.value.history.total : undefined,
+  );
   const knowledgeHistoryHasMore = computed(() => Boolean(historyAuditCursor.value));
   const knowledgeFeedbackHasMore = computed(() => Boolean(historyFeedbackCursor.value));
   const knowledgeHistoryPageLoading = computed(() => historyPageLoading.value);
@@ -329,6 +334,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   /** The history could not be read, which says nothing about whether the record exists. */
   const knowledgeHistoryUnread = computed(() => Boolean(historyQuery.error.value));
   const candidates = candidatePages.items;
+  const candidatesTotal = computed(() => candidatePages.first.value?.total);
   const candidatesHasMore = computed(() => candidatePages.hasMore.value);
   const candidatesLoadingMore = computed(() => candidatePages.loading.value);
   const candidatesMoreError = computed(() => candidatePages.error.value);
@@ -535,6 +541,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     openedKnowledgePending,
     knowledgeHistory,
     knowledgeFeedback,
+    knowledgeHistoryTotal,
     knowledgeHistoryHasMore,
     knowledgeFeedbackHasMore,
     knowledgeFeedbackTotal,
@@ -547,6 +554,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     loadKnowledgeHistory,
     closeKnowledgeHistory,
     candidates,
+    candidatesTotal,
     candidatesHasMore,
     candidatesLoadingMore,
     candidatesMoreError,

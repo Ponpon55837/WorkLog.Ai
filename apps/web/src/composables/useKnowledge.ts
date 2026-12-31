@@ -51,6 +51,12 @@ function unwritten(result: Exclude<UpdateKnowledgeByPersonResult, { outcome: "kn
   }
 }
 
+/** `text`, what became of the mark of a restored record, and that the version it replaces lost its own. */
+function restoredMessage(text: string, { convention, warningCodes }: UpdatedKnowledgeResult): string {
+  const said = withConventionPutBack(text, convention);
+  return warningCodes?.includes("convention_withdrawn") ? said + t("knowledge.replacedConventionEnded") : said;
+}
+
 /** Writes changes of a record as `item` shows it; one changed since goes to `onNewer`, or is only told of. */
 async function patchKnowledge(
   item: KnowledgeRecord,
@@ -203,9 +209,11 @@ async function saveEdit(item: KnowledgeRecord, form: KnowledgeEditorForm): Promi
       useKnowledgeEditorStore().knowledgeEditorNewer = latest;
     });
     if (!saved) return;
-    const message =
-      changes.status === "archived" ? t("knowledge.knowledgeUpdatedAndArchived") : t("knowledge.knowledgeUpdated");
-    useToast().showToast(withConventionPutBack(message, saved.convention));
+    useToast().showToast(
+      changes.status === "archived"
+        ? t("knowledge.knowledgeUpdatedAndArchived")
+        : restoredMessage(t("knowledge.knowledgeUpdated"), saved),
+    );
     const notice = appliesToBreadthNotice(saved);
     if (notice) useToast().showToast(notice);
   }
@@ -241,8 +249,9 @@ async function saveKnowledge(): Promise<void> {
 async function setKnowledgeStatus(item: KnowledgeRecord, status: KnowledgeStatus): Promise<void> {
   const saved = await patchKnowledge(item, { status });
   if (!saved) return;
-  const message = status === "archived" ? t("knowledge.knowledgeArchived") : t("knowledge.knowledgeRestored");
-  useToast().showToast(withConventionPutBack(message, saved.convention));
+  useToast().showToast(
+    status === "archived" ? t("knowledge.knowledgeArchived") : restoredMessage(t("knowledge.knowledgeRestored"), saved),
+  );
 }
 
 /** False also when a report the person was not shown leaves the record waiting. */
