@@ -4,7 +4,7 @@ import {
   type ReportPresentationHistoryEntry,
   type ReportPresentationHistoryPage,
 } from "@work-intelligence/core";
-import { keysetScope, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
+import { firstPageTotal, keysetScope, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
 
 interface RevisionRow {
   revision: number;
@@ -25,6 +25,7 @@ const PRESENTATION_HISTORY_BY_REVISION: KeysetSpec<RevisionRow> = {
   maxLimit: 100,
 };
 
+/** One page and, on the first, the number of all revisions; in the caller's read transaction. */
 export function readPresentationHistoryPage(
   db: DatabaseSync,
   summaryId: string,
@@ -50,5 +51,9 @@ export function readPresentationHistoryPage(
       actor: row.actor,
     })),
     completeness: page.completeness,
+    ...firstPageTotal(request.cursor, page, () => {
+      const counted = db.prepare("SELECT COUNT(*) AS total FROM report_presentations WHERE summary_id = ?");
+      return (counted.get(summaryId) as { total: number }).total;
+    }),
   };
 }

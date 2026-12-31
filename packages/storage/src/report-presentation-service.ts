@@ -223,7 +223,7 @@ export class ReportPresentationService {
       revision: latest?.revision ?? 0,
       state,
       updatedAt: latest?.created_at,
-      history: { items: history.items, completeness: history.completeness },
+      history,
       sources,
     };
   }

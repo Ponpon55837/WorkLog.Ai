@@ -17,6 +17,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Added
 
+- The links of a Session, the changes of a Knowledge and the adjustments of a report say how many there are (#659; REST, MCP): the first page has `total`, as other lists do. `sessions` and `otherTools` of `POST /api/usage/scan` are now `{ total, items }`; `items` are the first 20.
+  Session 的關聯、Knowledge 的變更歷史與報告的調整歷程會說出總共幾筆（#659；REST、MCP）：和其他清單一樣，第一頁帶 `total`。`POST /api/usage/scan` 的 `sessions` 與 `otherTools` 改成 `{ total, items }`，`items` 是前 20 名。
 - `GET /api/insights/hotspots` gives `total`, every file or folder of the same filters (#659; REST). It listed the first 20, at most 100, and called that complete; a list that is cut is now `partial`, with the window `insights.hotspots`.
   `GET /api/insights/hotspots` 會回 `total`，也就是同一組篩選下全部的檔案或目錄數（#659；REST）。以前只列前 20 個（最多 100），卻說是完整的；現在沒有列完時是 `partial`，視窗為 `insights.hotspots`。
 - `GET /api/reports/summaries` is read by cursor (#659; REST): it stopped at 20 versions, 100 at most, without saying so. `completeness.nextCursor` goes on, and the first page of `currentOnly=false` gives `total`, the number of versions all pages hold.

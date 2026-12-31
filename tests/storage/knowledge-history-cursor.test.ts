@@ -217,9 +217,9 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
       f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 50, cursor: historyCursor });
       f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, limit: 50, cursor: feedbackCursor });
     });
-    // The first read pages both lists and each cursor reads its own. The trust counts read the feedback from an ID
+    // The first read pages both lists and counts the changes, and each cursor reads its own. The trust counts read the feedback from an ID
     // list (`json_each ... CROSS JOIN`), not as a page; read-budgets.test.ts checks them.
-    expect(calls).toHaveLength(4);
+    expect(calls).toHaveLength(5);
     for (const call of calls) {
       const index = /^idx_knowledge_(audit_knowledge_occurred|feedback_knowledge_occurred_walk)$/;
       expectBoundedPlan(f.db, call, { index, columns: ["knowledge_id"] });

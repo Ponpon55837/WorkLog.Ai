@@ -68,6 +68,11 @@ export interface Page<Item> {
   completeness: Completeness;
 }
 
+/** A page that says, when it is the list's first, how many items all its pages hold. */
+export interface CountedPage<Item> extends Page<Item> {
+  total?: number;
+}
+
 export const COMPLETE: { readonly state: "complete" } = Object.freeze({ state: "complete" });
 
 export function isComplete(value: Completeness | undefined): boolean {

@@ -4,7 +4,7 @@ import type { AttentionCursorRefusal, PutAwayRecord } from "./attention.js";
 import type { ReportSectionKey } from "./report-presentation.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
-import type { Completeness, Page, PendingCompleteness, ScanCompleteness } from "./query-contract.js";
+import type { Completeness, CountedPage, Page, PendingCompleteness, ScanCompleteness } from "./query-contract.js";
 import type { AnswerBudget, AnswerId, AnswerLabel, CountedSources, ListFrame } from "./agent-answer.js";
 
 export * from "./agent-answer.js";
@@ -903,7 +903,7 @@ export interface SessionDetail {
   voidHistory: VoidAuditRecord[];
   verificationHistory: VerificationUpdateRecord[];
   /** The first page of the Session's links in the order they were made; `GET /api/sessions/:id/links` continues it. */
-  links: Page<SessionLinkRecord>;
+  links: CountedPage<SessionLinkRecord>;
   diagrams: SessionDiagramRecord[];
   /** Present only when what later work says of `knowledge` could not be told in full. */
   completeness?: PendingCompleteness;
@@ -974,7 +974,7 @@ export interface SessionLinkRecord {
 
 /** A page of a Session's links: the Session is not found (or not of a tracked project), or the cursor no longer applies. */
 export type SessionLinkPageResult =
-  | ({ outcome: "session_links_page"; sessionId: string } & Page<SessionLinkRecord>)
+  | ({ outcome: "session_links_page"; sessionId: string } & CountedPage<SessionLinkRecord>)
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_cursor"; reason: string };
 
@@ -1808,7 +1808,7 @@ export interface KnowledgeChange {
 export interface KnowledgeChangesResult {
   outcome: "knowledge_changes";
   knowledgeId: string;
-  changes: Page<KnowledgeChange>;
+  changes: CountedPage<KnowledgeChange>;
 }
 
 export interface KnowledgeHistoryQueryResult {
@@ -1818,7 +1818,7 @@ export interface KnowledgeHistoryQueryResult {
   /** Present only when what later work says of the record could not be told in full. */
   completeness?: PendingCompleteness;
   /** Audit rows, newest first. */
-  history: Page<KnowledgeAuditRecord>;
+  history: CountedPage<KnowledgeAuditRecord>;
   /** Confirmations and contradictions, newest first; a withdrawn one carries `reversedAt` and counts for nothing. */
   feedback: Page<KnowledgeFeedbackRecord>;
 }
@@ -5771,7 +5771,7 @@ export interface SessionDetailResult extends Omit<
 > {
   outcome: "session_detail";
   session: Omit<WorkSessionRecord, "checkout"> & AgentSessionRevision & { checkout: SessionSource };
-  links: Page<AgentSessionLink>;
+  links: CountedPage<AgentSessionLink>;
   rawSnapshots: Array<RawSnapshotRecord | RawSnapshotSummary>;
 }
 
@@ -5838,7 +5838,7 @@ export interface SessionProjectionResult {
       >
     > & { checkout: SessionSource; workSummary?: Partial<WorkSummarySections>; files?: SessionFileEntry[] };
   decisions?: SessionDecisionRecord[];
-  links?: Page<AgentSessionLink>;
+  links?: CountedPage<AgentSessionLink>;
   verificationHistory?: VerificationUpdateRecord[];
   voidHistory?: VoidAuditRecord[];
   events?: WorkEventRecord[];
@@ -5854,7 +5854,7 @@ export interface SessionUnchangedResult {
   session: Pick<WorkSessionRecord, "id" | "projectId" | "title" | "voided" | "writeRevision"> & AgentSessionRevision;
 }
 export type AgentSessionLinkPageResult =
-  | ({ outcome: "session_links_page"; sessionId: string } & Page<AgentSessionLink>)
+  | ({ outcome: "session_links_page"; sessionId: string } & CountedPage<AgentSessionLink>)
   | Exclude<SessionLinkPageResult, { outcome: "session_links_page" }>;
 export type SessionAgentReadResult =
   SessionDetailQueryResult | SessionProjectionResult | SessionUnchangedResult | AgentSessionLinkPageResult;

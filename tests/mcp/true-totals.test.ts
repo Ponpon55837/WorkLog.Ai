@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
-import { at, copyRows, fixture } from "../helpers/repro-fixture.js";
+import { at, copyRows, fixture, seedKnowledge } from "../helpers/repro-fixture.js";
 
 type Value = Record<string, unknown>;
 
@@ -137,5 +137,54 @@ describe("the totals REST and an Agent are given", () => {
     expect(next.summaries).toHaveLength(1);
     expect(next).toMatchObject({ completeness: { state: "complete" } });
     expect(next).not.toHaveProperty("total");
+  });
+
+  it("say the same number of links and of changes, on the first page alone", async () => {
+    const f = await world();
+    const { owner } = seedKnowledge(f, 1, false);
+    const hub = f.finalize(owner, "hub", { completedAt: at(20), files: [] });
+    const addSession = copyRows(
+      f.db,
+      "sessions",
+      f.db.prepare("SELECT * FROM sessions WHERE id = ?").get(hub) as Value,
+    );
+    const link = { id: "", session_id: "", related_session_id: hub, relation: "continues", source: "agent" };
+    const addLink = copyRows(f.db, "session_links", { ...link, created_at: at(21) });
+    for (let index = 0; index < 53; index += 1) {
+      addSession({ id: `s-${index}`, idempotency_key: `s-${index}` });
+      addLink({ id: `l-${index}`, session_id: `s-${index}` });
+    }
+    const shown = (page: unknown) => {
+      const { total, items } = page as { total?: number; items: unknown[] };
+      return [total, items.length];
+    };
+    const detail = await f.rest(`/api/sessions/${hub}`);
+    const read = await f.agent("work_read", "work_get_session", { sessionId: hub, select: ["links"] });
+    expect([detail.links, read.links].map(shown)).toEqual([
+      [53, 50],
+      [53, 50],
+    ]);
+    const { nextCursor } = (read.links as { completeness: { nextCursor: string } }).completeness;
+    const next = await f.agent("work_read", "work_get_session", { sessionId: hub, linksCursor: nextCursor });
+    const continued = await f.rest(`/api/sessions/${hub}/links?${new URLSearchParams({ cursor: nextCursor })}`);
+    expect([next, continued].map(shown)).toEqual([
+      [undefined, 3],
+      [undefined, 3],
+    ]);
+
+    const change = { id: "", knowledge_id: "rk-0", project_id: owner.id, action: "updated", after_json: "{}" };
+    const add = copyRows(f.db, "knowledge_audit", { ...change, changed_fields_json: "[]", occurred_at: at(1) });
+    const page = `/api/knowledge/rk-0/history?${new URLSearchParams({ projectRoot: owner.root, limit: "5" })}`;
+    const { total: before } = (await f.rest(page)).history as { total: number };
+    for (let index = 0; index < 8; index += 1) add({ id: `a-${index}` });
+    const history = await f.rest(page);
+    const input = { knowledgeId: "rk-0", limit: 5 };
+    const changes = await f.agent("work_read", "work_get_knowledge_history", { ...input, view: "changes" });
+    const full = await f.agent("work_read", "work_get_knowledge_history", { ...input, view: "full" });
+    expect([history.history, changes.changes, full.history].map(shown)).toEqual([
+      [before + 8, 5],
+      [before + 8, 5],
+      [before + 8, 5],
+    ]);
   });
 });

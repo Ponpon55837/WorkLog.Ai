@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   KEYSET_CURSOR_SHAPES,
   type Completeness,
+  type CountedPage,
   type KnowledgeAuditRecord,
   type KnowledgeChange,
   type KnowledgeFeedbackKind,
@@ -11,9 +12,10 @@ import {
 import { storedListSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
 import { COUNTED_TIME_SQL, parseReportTotals, REPORT_TOTALS_SQL, type ReportTotals } from "./knowledge-feedback.js";
-import { keysetScope, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
+import { firstPageTotal, keysetScope, runKeyset, type KeysetScope, type KeysetSpec } from "./query/keyset.js";
 import { SESSION_TITLE_SQL } from "./query/single-candidate.js";
 import { parseJson, toKnowledgeAudit, type KnowledgeAuditRow } from "./session-record-codecs.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
 
 const HISTORY_PAGE_DEFAULT = 100;
 const HISTORY_PAGE_MAX = 200;
@@ -72,29 +74,42 @@ export interface HistoryPageRequest {
 
 type InvalidCursor = { outcome: "invalid_cursor"; reason: string };
 
-export type HistoryPage<Item> = { items: Item[]; completeness: Completeness } | InvalidCursor;
+export type HistoryPage<Item> = CountedPage<Item> | InvalidCursor;
 
-/** One page of a Knowledge's audit rows, newest first, with the columns the reader asks for beside the key. */
-function auditRows<Row extends AuditKeyRow>(
+/**
+ * One page of a Knowledge's audit rows, newest first, with the columns the reader asks for beside the key. The first
+ * page and the number of all its rows are of one read transaction.
+ */
+function auditPage<Row extends AuditKeyRow, Item>(
   db: DatabaseSync,
   knowledgeId: string,
   projectId: string,
   request: HistoryPageRequest,
   scope: KeysetScope,
   columns: string,
-) {
-  return runKeyset<Row>(
-    db,
-    KNOWLEDGE_AUDIT_BY_OCCURRED,
-    { ...request, filter: { knowledgeId, projectId } },
-    (plan) => ({
-      sql: `SELECT ${columns}, a.occurred_at, a.sequence, a.walk_seq
-            FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")}
-            WHERE a.knowledge_id = ? AND a.project_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
-      parameters: [knowledgeId, projectId, ...plan.whereParameters],
-    }),
-    scope,
-  );
+  toItem: (row: Row) => Item,
+): HistoryPage<Item> {
+  const from = `FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")}
+            WHERE a.knowledge_id = ? AND a.project_id = ?`;
+  return runReadTransaction(db, () => {
+    const page = runKeyset<Row>(
+      db,
+      KNOWLEDGE_AUDIT_BY_OCCURRED,
+      { ...request, filter: { knowledgeId, projectId } },
+      (plan) => ({
+        sql: `SELECT ${columns}, a.occurred_at, a.sequence, a.walk_seq
+            ${from} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+        parameters: [knowledgeId, projectId, ...plan.whereParameters],
+      }),
+      scope,
+    );
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+    const total = firstPageTotal(request.cursor, page, () => {
+      const counted = db.prepare(`SELECT COUNT(*) AS total ${from}`).get(knowledgeId, projectId);
+      return (counted as { total: number }).total;
+    });
+    return { items: page.items.map(toItem), completeness: page.completeness, ...total };
+  });
 }
 
 export function readAuditPage(
@@ -104,16 +119,15 @@ export function readAuditPage(
   request: HistoryPageRequest,
   scope: KeysetScope = keysetScope(db),
 ): HistoryPage<KnowledgeAuditRecord> {
-  const page = auditRows<KnowledgeAuditRow & AuditKeyRow>(
+  return auditPage<KnowledgeAuditRow & AuditKeyRow, KnowledgeAuditRecord>(
     db,
     knowledgeId,
     projectId,
     request,
     scope,
     "a.id, a.knowledge_id, a.project_id, a.action, a.before_json, a.after_json, a.changed_fields_json",
+    toKnowledgeAudit,
   );
-  if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
-  return { items: page.items.map(toKnowledgeAudit), completeness: page.completeness };
 }
 
 /**
@@ -158,7 +172,7 @@ export function readChangesPage(
   projectId: string,
   request: HistoryPageRequest,
 ): HistoryPage<KnowledgeChange> {
-  const page = auditRows<ChangeRow>(
+  return auditPage<ChangeRow, KnowledgeChange>(
     db,
     knowledgeId,
     projectId,
@@ -168,9 +182,8 @@ export function readChangesPage(
      CASE WHEN a.action <> 'created' AND a.before_json IS NOT NULL THEN ${changedValuesSql("a.before_json")} END
        AS before_values,
      CASE WHEN a.action = 'created' THEN a.after_json ELSE ${changedValuesSql("a.after_json")} END AS after_values`,
+    toKnowledgeChange,
   );
-  if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
-  return { items: page.items.map(toKnowledgeChange), completeness: page.completeness };
 }
 
 /** One page of a Knowledge's reports, newest first, with the columns the reader asks for beside the item's own. */
