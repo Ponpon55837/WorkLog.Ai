@@ -4,7 +4,7 @@
  * `tests/storage/validity.test.ts` checks that each SQL form and its in-memory form agree.
  */
 
-import { LAST_INSTANT } from "@work-intelligence/core";
+import { LAST_INSTANT, type KnowledgeSourceState, type ReportVerificationStatus } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { LONG_SESSION_SECONDS, TOP_LENGTH_CLASS, verificationStateSql } from "./session-index-sql.js";
 
@@ -21,13 +21,69 @@ export function isLiveDecision(row: { retired_at?: StateValue }): boolean {
 }
 
 /**
+ * stands(s) ⟺ the Session is stored ∧ not voided: whether something can rest on it. A left join gives a deleted Session
+ * a row of NULLs, which does not stand.
+ */
+export function SESSION_STANDS_SQL(alias: string): string {
+  return `(${alias}.id IS NOT NULL AND ${alias}.voided_at IS NULL)`;
+}
+
+/** `SESSION_STANDS_SQL` for a row in memory; one that is not stored is undefined. */
+export function sessionStands(row: { voided_at?: StateValue } | undefined): boolean {
+  return row !== undefined && (row.voided_at === null || row.voided_at === undefined);
+}
+
+/**
+ * What a reader says of a Session something rests on, NULL for nothing: `voided` where it does not stand; where it does,
+ * `verification_failed` only marks what rests on it.
+ */
+export function SOURCE_STATE_SQL(alias: string): string {
+  return `CASE WHEN NOT ${SESSION_STANDS_SQL(alias)} THEN 'voided'
+    WHEN ${SESSION_VERIFICATION_SQL(alias)} = 'failed' THEN 'verification_failed' END`;
+}
+
+/**
+ * stands(group) ⟺ |its rows whose Session stands| = |its rows when it was made| ∧ that is not 0: evidence given together
+ * supports a claim together. Rows alone cannot tell, as a deleted Session takes its row with it. `standing` counts the
+ * first in SQL.
+ */
+export function GROUP_STANDS_SQL(standing: string, original: string): string {
+  return `(${original} > 0 AND ${standing} = ${original})`;
+}
+
+/** `GROUP_STANDS_SQL` for rows in memory; only the test that holds the two together reads it. @internal test-only */
+export function groupStands(sessions: readonly ({ voided_at?: StateValue } | undefined)[], original: number): boolean {
+  return original > 0 && sessions.filter(sessionStands).length === original;
+}
+
+/** `SOURCE_STATE_SQL` for a row in memory; only the test that holds the two together reads it. @internal test-only */
+export function sourceStateOf(
+  row: { voided_at?: StateValue; verificationStatus?: ReportVerificationStatus } | undefined,
+): KnowledgeSourceState | undefined {
+  if (!sessionStands(row)) return "voided";
+  return row?.verificationStatus === "failed" ? "verification_failed" : undefined;
+}
+
+/**
  * valid(f) ⟺ f is not withdrawn (`reversed_at`) ∧ its Session is neither voided nor gone. A person's report has no
  * Session, so only its withdrawal counts.
  */
 export function LIVE_FEEDBACK_SQL(alias: string): string {
   return `${alias}.reversed_at IS NULL AND (${alias}.session_id IS NULL OR EXISTS (
     SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "reporting_session")}
-    WHERE reporting_session.id = ${alias}.session_id AND reporting_session.voided_at IS NULL))`;
+    WHERE reporting_session.id = ${alias}.session_id AND ${SESSION_STANDS_SQL("reporting_session")}))`;
+}
+
+/**
+ * Whether the source of the Knowledge candidate row `candidate` lets it become Knowledge: the Session it names stands, in
+ * its own project, or it names none any more, which is what a permanent deletion leaves. A proposed one it does not let is
+ * listed, counted and judged nowhere until the Session is restored.
+ */
+export function SOURCE_ADMITS_SQL(candidate: string): string {
+  return `(${candidate}.session_id IS NULL OR EXISTS (
+    SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "source")}
+    WHERE source.id = ${candidate}.session_id AND source.project_id = ${candidate}.project_id
+      AND ${SESSION_STANDS_SQL("source")}))`;
 }
 
 /** A Session link a person has not removed (`removed_at` is set by an unlink; a later link clears it). */

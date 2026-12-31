@@ -384,8 +384,9 @@ export type DecisionFollowUpState = (typeof DECISION_FOLLOW_UP_STATES)[number];
 
 /**
  * Why nobody knows what became of a part: `unsaid` = no save said what is left; `missing` = its item is not here;
- * `voided` = the Session that closed it was voided or deleted; `dropped` = its own Session took it off `nextSteps`;
- * `replaced` = a later Session closed it as not needed, without saying whether it was done.
+ * `voided` = the Session that closed it, or one a cleanup review closed it on, was voided or deleted; `dropped` = its own
+ * Session took it off `nextSteps`; `replaced` = a later Session closed it as not needed, without saying whether it was
+ * done.
  */
 export type DecisionUnknownReason = "unsaid" | "missing" | "voided" | "dropped" | "replaced";
 
@@ -397,12 +398,16 @@ export interface DecisionFollowUpPart {
   text?: string;
   /** The Session whose write gave the item its status; none where a person or a cleanup review did. */
   closedBySession?: { id: string; title: string };
+  /** The verification of a Session it was closed on failed. That only marks it; its state is as it would be. */
+  sourceState?: "verification_failed";
 }
 
 export interface DecisionFollowUp {
   state: DecisionFollowUpState;
   /** `done` on the word of the Agent that saved the decision alone: no later work confirms it. */
   selfReported?: true;
+  /** As on a part, for an answer with nothing open or unknown: of a part it left, or with none of its own Session. */
+  sourceState?: "verification_failed";
   parts: DecisionFollowUpPart[];
 }
 
@@ -1330,6 +1335,8 @@ export interface KnowledgeReview {
   reason: "contradicted" | "source_voided";
   sessionId?: string;
   at: string;
+  /** With `source_voided`: the rule this one replaced, still archived. Nothing makes it active again by itself. */
+  replaced?: { id: string; title: string };
   /** With more than one contradiction that stands: their Sessions by id, the first `KNOWLEDGE_REVIEW_SESSIONS_MAX`. */
   sessionIds?: string[];
 }
@@ -1871,8 +1878,11 @@ export interface GraphNode {
   label: string;
   projectId?: string;
   sessionId?: string;
-  /** `verification` is a Session node's, as the screens show it. */
-  metadata: Record<string, string | number | boolean> & { verification?: SessionVerificationFilter };
+  /** `verification` is a Session node's, as the screens show it; `sourceState` a Knowledge node's. */
+  metadata: Record<string, string | number | boolean> & {
+    verification?: SessionVerificationFilter;
+    sourceState?: KnowledgeSourceState;
+  };
 }
 
 export type GraphEdgeProvenance = "recorded" | "derived";
@@ -5152,7 +5162,7 @@ export interface AgentReviewKnowledgeDoubt {
   possiblyStale?: Pick<KnowledgeStaleness, "reason" | "sessionCount" | "directSessions" | "areaSessions">;
   contradicted?: { sessionId?: string; sessionTitle?: string; at: string };
   /** The item's own source Session, voided with nothing else to support the item; `at` is when it was voided. */
-  sourceVoided?: { sessionId?: string; sessionTitle?: string; at: string };
+  sourceVoided?: { sessionId?: string; sessionTitle?: string; at: string } & Pick<KnowledgeReview, "replaced">;
 }
 
 export interface AgentReviewContextItem {

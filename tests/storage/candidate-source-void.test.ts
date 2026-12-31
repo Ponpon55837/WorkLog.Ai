@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { KnowledgeCandidateInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { asRead } from "../helpers/submit-as-read.js";
 
 const stores: WorkIntelligenceStore[] = [];
@@ -73,6 +74,36 @@ function statusOf(fixture: Fixture, status: "proposed" | "accepted" | "rejected"
   return listed.items.map((item) => item.id);
 }
 
+/** How many wait for a person and how many a review would hand an Agent, which count what their lists hold. */
+function counted({ store, root }: Fixture): { list: number | undefined; waiting: number; review: number } {
+  const listed = store.listKnowledgeCandidates({ projectRoot: root });
+  const waiting = store.getWaitingKnowledge();
+  const review = store.listAgentReviewPending();
+  if (listed.outcome !== "knowledge_candidates" || waiting.outcome !== "waiting_knowledge") throw new Error("skipped");
+  if (listed.items.length !== listed.total) throw new Error("The list is miscounted.");
+  return {
+    list: listed.total,
+    waiting: waiting.candidates.listed,
+    review: review.projects[0]?.candidateCount ?? 0,
+  };
+}
+
+function openReview({ store, root }: Fixture, idempotencyKey: string) {
+  const opened = store.requestAgentReview({ projectRoot: root, idempotencyKey });
+  if (opened.outcome !== "agent_review_request") throw new Error(opened.outcome);
+  return opened.request;
+}
+
+function judge(fixture: Fixture, requestId: string, itemId: string, verdict: "accept" | "reject", key: string) {
+  return fixture.store.submitAgentReviewVerdicts(
+    asRead(fixture.store, {
+      requestId,
+      idempotencyKey: key,
+      verdicts: [{ itemKind: "candidate", itemId, verdict, reason: "Fictional." }],
+    }),
+  );
+}
+
 describe("Knowledge candidates of a voided source Session (#605)", () => {
   it("stores the rest of a batch and says which positions it left out", () => {
     const fixture = setup();
@@ -110,8 +141,9 @@ describe("Knowledge candidates of a voided source Session (#605)", () => {
       candidate: { id, status: "proposed" },
       reason: expect.any(String),
     });
-    expect([written(fixture), statusOf(fixture, "proposed")]).toEqual([0, [id]]);
+    expect([written(fixture), statusOf(fixture, "proposed")]).toEqual([0, []]);
     voidSession(fixture, fixture.a, false);
+    expect(statusOf(fixture, "proposed")).toEqual([id]);
     expect(fixture.store.decideKnowledgeCandidate({ candidateId: id, decision: "accept" })).toMatchObject({
       outcome: "knowledge_candidate_decided",
     });
@@ -167,26 +199,77 @@ describe("Knowledge candidates of a voided source Session (#605)", () => {
     expect(written(fixture)).toBe(1);
   });
 
-  it("does not let an open Agent review accept while the source is void, and keeps the item open", () => {
+  it.each(["accept", "reject"] as const)(
+    "takes no %s of an open review while the source is void, and hands the candidate out again once it is restored",
+    (verdict) => {
+      const fixture = setup();
+      const id = proposed(fixture, fixture.a);
+      const { id: requestId } = openReview(fixture, "review");
+      const stored = () => fixture.db.prepare("SELECT * FROM knowledge_candidates").get();
+      const before = stored();
+      voidSession(fixture, fixture.a);
+      const context = fixture.store.getAgentReviewContext({ requestId });
+      if (context.outcome !== "agent_review_context") throw new Error(context.outcome);
+      expect(context.items.find((item) => item.id === id)).toMatchObject({ state: "stale" });
+      const result = judge(fixture, requestId, id, verdict, "while-void");
+      expect(result).toMatchObject({ results: [{ outcome: "skipped_stale" }] });
+      expect([written(fixture), stored()]).toEqual([0, before]);
+      fixture.store.cancelAgentReviewRequest(requestId);
+      voidSession(fixture, fixture.a, false);
+      const again = judge(fixture, openReview(fixture, "again").id, id, "accept", "restored");
+      expect(again).toMatchObject({ results: [{ outcome: "applied" }] });
+      expect(written(fixture)).toBe(1);
+    },
+  );
+
+  it("lets an open review judge a candidate whose source was voided and restored in between", () => {
     const fixture = setup();
     const id = proposed(fixture, fixture.a);
-    const opened = fixture.store.requestAgentReview({ projectRoot: fixture.root, idempotencyKey: "review" });
-    if (opened.outcome !== "agent_review_request") throw new Error(opened.outcome);
-    const accept = (idempotencyKey: string) =>
-      fixture.store.submitAgentReviewVerdicts(
-        asRead(fixture.store, {
-          requestId: opened.request.id,
-          idempotencyKey,
-          verdicts: [{ itemKind: "candidate", itemId: id, verdict: "accept", reason: "Fictional." }],
-        }),
-      );
+    const { id: requestId } = openReview(fixture, "review");
     voidSession(fixture, fixture.a);
-    expect(accept("while-void")).toMatchObject({
-      results: [{ outcome: "knowledge_rejected", knowledgeOutcome: "rejected", knowledgeReason: "source_voided" }],
-    });
-    expect([written(fixture), statusOf(fixture, "proposed")]).toEqual([0, [id]]);
     voidSession(fixture, fixture.a, false);
-    expect(accept("restored")).toMatchObject({ results: [{ outcome: "applied" }] });
-    expect(written(fixture)).toBe(1);
+    expect(judge(fixture, requestId, id, "accept", "restored")).toMatchObject({ results: [{ outcome: "applied" }] });
+  });
+
+  it("is in no list, count or review request while the source is void, and in each once it is restored or deleted", () => {
+    const fixture = setup(true);
+    const batch = submit(fixture, [candidate(fixture.a, "One"), candidate(fixture.b, "Two")]);
+    if (batch.outcome !== "knowledge_candidates_submitted") throw new Error(batch.outcome);
+    const [one, two] = batch.candidates.map(({ id }) => id) as [string, string];
+    let reviews = 0;
+    const reviewed = () => {
+      const request = openReview(fixture, `review-${reviews++}`);
+      fixture.store.cancelAgentReviewRequest(request.id);
+      return request.candidateCount;
+    };
+    expect([counted(fixture), reviewed()]).toEqual([{ list: 2, waiting: 2, review: 2 }, 2]);
+    voidSession(fixture, fixture.a);
+    expect([counted(fixture), reviewed()]).toEqual([{ list: 1, waiting: 1, review: 1 }, 1]);
+    expect(statusOf(fixture, "proposed")).toEqual([two]);
+    voidSession(fixture, fixture.a, false);
+    expect(counted(fixture)).toEqual({ list: 2, waiting: 2, review: 2 });
+    voidSession(fixture, fixture.a);
+    fixture.store.deleteSession(fixture.a);
+    expect([counted(fixture), reviewed()]).toEqual([{ list: 2, waiting: 2, review: 2 }, 2]);
+    expect(statusOf(fixture, "proposed").sort()).toEqual([one, two].sort());
+  });
+
+  it("is taken off neither side alone where a person had overturned a verdict on it", () => {
+    const fixture = setup();
+    const id = proposed(fixture, fixture.a);
+    judge(fixture, openReview(fixture, "review").id, id, "reject", "verdict");
+    overturnAsListed(fixture.store, fixture.db, { projectRoot: fixture.root, itemKind: "candidate", itemId: id });
+    expect(counted(fixture)).toEqual({ list: 1, waiting: 1, review: 0 });
+    voidSession(fixture, fixture.a);
+    expect(counted(fixture)).toEqual({ list: 0, waiting: 0, review: 0 });
+    expect(fixture.store.listAgentReviewPending().projects[0]?.candidateCount ?? 0).toBe(0);
+  });
+
+  it("stays in the list of what was decided, whatever became of its source", () => {
+    const fixture = setup();
+    const id = proposed(fixture, fixture.a);
+    fixture.store.decideKnowledgeCandidate({ candidateId: id, decision: "reject" });
+    voidSession(fixture, fixture.a);
+    expect(statusOf(fixture, "rejected")).toEqual([id]);
   });
 });

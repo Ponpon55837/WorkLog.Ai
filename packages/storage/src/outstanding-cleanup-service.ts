@@ -909,8 +909,8 @@ export class OutstandingCleanupService {
         )
         .run(submissionId, current.id, current.project_id, input.idempotencyKey, hash, at);
       const insertProposal = this.db.prepare(`INSERT INTO outstanding_cleanup_proposals
-        (id, request_id, project_id, request_item_id, submission_id, target_status, kind, reason, review_status, created_at, decided_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'accepted', ?, ?)`);
+        (id, request_id, project_id, request_item_id, submission_id, target_status, kind, reason, evidence_count, review_status, created_at, decided_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', ?, ?)`);
       const insertEvidence = this.db.prepare(`INSERT INTO outstanding_cleanup_proposal_evidence
         (id, proposal_id, project_id, session_id, session_updated_at, session_fingerprint, session_completed_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)`);
@@ -936,6 +936,7 @@ export class OutstandingCleanupService {
           targetStatus,
           acknowledged ? "acknowledged" : "resolution",
           redactText(proposal.reason).value,
+          proposal.evidenceSessionIds.length,
           at,
           at,
         );

@@ -4,6 +4,7 @@ import type {
   GraphEdge,
   GraphNode,
   GraphResult,
+  KnowledgeSourceState,
   SessionVerificationFilter,
   VerificationSummary,
 } from "../../packages/core/src/index.js";
@@ -111,17 +112,31 @@ function model(db: DatabaseSync, store: WorkIntelligenceStore, projectId: string
     updated_at: string;
     walk_seq: number;
   };
+  type SourceRow = { id: string; voided_at: string | null; verification_json: string | null };
+  const sources = new Map((db.prepare("SELECT * FROM sessions").all() as SourceRow[]).map((row) => [row.id, row]));
   const knowledge = (db.prepare("SELECT * FROM knowledge WHERE status = 'active'").all() as KnowledgeRow[]).filter(
     (row) => inScope.has(row.project_id),
   );
   knowledge.sort((a, b) => newestFirst([a.updated_at, a.walk_seq], [b.updated_at, b.walk_seq]));
+  const sourceStateOf = (id: string | null): KnowledgeSourceState | undefined => {
+    const source = sources.get(id ?? "");
+    if (!source) return undefined;
+    if (source.voided_at !== null) return "voided";
+    const recorded = JSON.parse(source.verification_json ?? "{}") as { status?: string };
+    return recorded.status === "failed" ? "verification_failed" : undefined;
+  };
   const knowledgeNode = (row: KnowledgeRow): GraphNode => ({
     id: `knowledge:${row.id}`,
     kind: "knowledge",
     label: row.title,
     projectId: row.project_id,
     ...(row.session_id ? { sessionId: row.session_id } : {}),
-    metadata: { kind: row.kind, status: row.status, tagsCount: (JSON.parse(row.tags_json) as string[]).length },
+    metadata: {
+      kind: row.kind,
+      status: row.status,
+      tagsCount: (JSON.parse(row.tags_json) as string[]).length,
+      ...(sourceStateOf(row.session_id) ? { sourceState: sourceStateOf(row.session_id) } : {}),
+    },
   });
   type EvidenceRow = {
     id: string;

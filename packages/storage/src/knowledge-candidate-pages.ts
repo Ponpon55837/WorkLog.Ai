@@ -3,6 +3,7 @@ import { KEYSET_CURSOR_SHAPES, type Completeness, type KnowledgeCandidateStatus 
 import { keysetScope, runKeysetMerged, type KeysetFilter, type KeysetPlan, type KeysetSpec } from "./query/keyset.js";
 import type { CandidateRow } from "./knowledge-candidates.js";
 import { PROJECT_NAME_SQL, SESSION_TITLE_SQL, TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
+import { SOURCE_ADMITS_SQL } from "./query/validity.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 
 /** A list row carries the tail of its key. */
@@ -66,7 +67,8 @@ function listedProjects(db: DatabaseSync, projectId: string | undefined): string
 
 /**
  * The rows of one project the list holds, and the index whose key order is the list's. For a status list the scope is
- * an equality prefix of that index, so the count reads the index only.
+ * an equality prefix of that index. The count of a decided status reads the index only; a proposed one is listed while
+ * its source admits it, which costs it a row and a Session seek each.
  */
 function scopeSql(filter: CandidateListFilter): { sql: string; parameters: SQLInputValue[]; index: NamedReadIndex } {
   if (filter.reviewedBy === "agent")
@@ -75,14 +77,14 @@ function scopeSql(filter: CandidateListFilter): { sql: string; parameters: SQLIn
       parameters: [],
       index: "idx_knowledge_candidates_reviewed_by",
     };
-  return {
-    sql: "c.project_id = ? AND c.status = ?",
-    parameters: [filter.status],
-    index:
-      filter.status === "proposed"
-        ? "idx_knowledge_candidates_project_status"
-        : "idx_knowledge_candidates_project_status_decided",
-  };
+  const ofStatus = "c.project_id = ? AND c.status = ?";
+  return filter.status === "proposed"
+    ? {
+        sql: `${ofStatus} AND ${SOURCE_ADMITS_SQL("c")}`,
+        parameters: [filter.status],
+        index: "idx_knowledge_candidates_project_status",
+      }
+    : { sql: ofStatus, parameters: [filter.status], index: "idx_knowledge_candidates_project_status_decided" };
 }
 
 /**

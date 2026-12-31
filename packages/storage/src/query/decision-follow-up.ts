@@ -3,8 +3,11 @@ import type {
   DecisionFollowUpPart,
   DecisionFollowUpState,
   DecisionUnknownReason,
+  KnowledgeSourceState,
 } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
+import { CLEANUP_SOURCE_STATE_SQL, CLEANUP_STANDS_SQL } from "./cleanup-evidence.js";
+import { SESSION_STANDS_SQL, SOURCE_STATE_SQL } from "./validity.js";
 
 /**
  * How far a part of a decision is from done, in the order in which the largest part answers for the decision. `closed`
@@ -21,7 +24,8 @@ const STATE_OF_LEVEL: readonly DecisionFollowUpState[] = ["done", "done", "not_n
 const NEVER_SAID = `'{"items":[null]}'`;
 
 /**
- * The parts decision `d` left: each item (`i`) with the event that gave it its status (`e`) and who wrote that (`a`).
+ * The parts decision `d` left: each item (`i`) with the event that gave it its status (`e`) and who wrote that: a
+ * Session (`a`) or a cleanup verdict (`v`).
  * An import keeps one side's status and both sides' events, so an event later than the row is of the side that lost.
  */
 const partsOf = (d: string) => `json_each(COALESCE(${d}.left_json, ${NEVER_SAID}), '$.items') part
@@ -32,10 +36,20 @@ const partsOf = (d: string) => `json_each(COALESCE(${d}.left_json, ${NEVER_SAID}
       SELECT latest.id FROM ${throughIndex("idx_outstanding_item_events_item", "latest")}
       WHERE latest.item_id = i.id AND latest.to_status = i.status AND latest.created_at <= i.updated_at
       ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)
-  LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "a")} ON a.id = e.actor_session_id`;
+  LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "a")} ON a.id = e.actor_session_id
+  LEFT JOIN ${throughIndex("sqlite_autoindex_outstanding_cleanup_proposals_1", "v")} ON v.id = e.cleanup_proposal_id`;
 
-/** The Session that closed an item no longer stands. */
-const CLOSER_GONE = "e.actor_session_id IS NOT NULL AND (a.id IS NULL OR a.voided_at IS NOT NULL)";
+/**
+ * What `e` rests on: a Session, the Sessions of a cleanup verdict, or neither where a person closed it. A verdict a
+ * person accepted (`web`, before schema 43) rests on that person.
+ */
+const ofCloser = (session: string, verdict: string, neither: string) =>
+  `CASE WHEN e.actor_session_id IS NOT NULL THEN ${session}
+    WHEN e.source <> 'web' AND v.id IS NOT NULL THEN ${verdict} ELSE ${neither} END`;
+
+const CLOSER_GONE = ofCloser(`NOT ${SESSION_STANDS_SQL("a")}`, `NOT ${CLEANUP_STANDS_SQL("v")}`, "0");
+/** Apart from `CLOSER_GONE`, so that the levels and the counts parse no verification. */
+const CLOSER_STATE = ofCloser(SOURCE_STATE_SQL("a"), CLEANUP_SOURCE_STATE_SQL("v"), "NULL");
 /** A person closed it, or a cleanup review. */
 const REVIEWED = "(e.source = 'web' OR e.cleanup_proposal_id IS NOT NULL)";
 /**
@@ -67,7 +81,8 @@ const answerOf = (d: string, largest: string) =>
 
 /**
  * The level of the user's decision `d` now: `max` over what it left, and of nothing left `LEVEL.said`. It is read from
- * the rows each time and never stored. Two seeks an item, and one for the Session that closed it.
+ * the rows each time and never stored. Two seeks an item, and one for the Session that closed it or, for a cleanup verdict, one
+ * and two for each of its at most ten Sessions.
  */
 export function followUpLevelSql(d: string): string {
   return `(SELECT ${answerOf(d, `MAX(${levelOf(d)})`)} FROM ${partsOf(d)})`;
@@ -82,26 +97,48 @@ export function followUpOfLevel(level: number): Pick<DecisionFollowUp, "state" |
   return { state: STATE_OF_LEVEL[level]!, ...(level === LEVEL.said ? { selfReported: true } : {}) };
 }
 
+/** The state of the Session that made decision `d`, which alone answers for one that left nothing. */
+const ownStateOf = (d: string) => `(SELECT ${SOURCE_STATE_SQL("own")}
+    FROM ${throughIndex("sqlite_autoindex_sessions_1", "own")} WHERE own.id = ${d}.session_id)`;
+
 /** `followUpLevelSql` with the parts it is made of, as `readFollowUp` reads it; NULL for a decision no user asked for. */
 export function followUpSql(d: string): string {
   return `CASE WHEN ${d}.origin = 'user_requested' THEN (
-    SELECT json_array(${answerOf(d, `MAX(${levelOf(d)})`)}, json_group_array(json_array(
-      ${levelOf(d)}, ${reasonOf(d)}, i.id, i.text, iif(${REVIEWED}, NULL, a.id), a.title))) FROM ${partsOf(d)}) END`;
+    SELECT json_array(${answerOf(d, `MAX(${levelOf(d)})`)}, iif(COUNT(*) = 0, ${ownStateOf(d)}, NULL),
+      json_group_array(json_array(${levelOf(d)}, ${reasonOf(d)}, i.id, i.text, iif(${REVIEWED}, NULL, a.id), a.title,
+        ${CLOSER_STATE}))) FROM ${partsOf(d)}) END`;
 }
 
-type StoredPart = [number, DecisionUnknownReason, string | null, string | null, string | null, string | null];
+type StoredState = KnowledgeSourceState | null;
+type StoredPart = [
+  level: number,
+  reason: DecisionUnknownReason,
+  itemId: string | null,
+  itemText: string | null,
+  closerId: string | null,
+  closerTitle: string | null,
+  closerState: StoredState,
+];
+
+/** A closer that does not stand has made the part unknown already, and what is open rests on nobody. */
+function markOf(level: number, state: StoredState): Pick<DecisionFollowUpPart, "sourceState"> {
+  const answered = level !== LEVEL.unknown && level !== LEVEL.open;
+  return answered && state === "verification_failed" ? { sourceState: state } : {};
+}
 
 export function readFollowUp(text: string): DecisionFollowUp {
-  const [level, parts] = JSON.parse(text) as [number, StoredPart[]];
-  return {
-    ...followUpOfLevel(level),
-    parts: parts.map(([at, reason, itemId, itemText, closerId, closerTitle]): DecisionFollowUpPart => ({
+  const [level, ownState, stored] = JSON.parse(text) as [number, StoredState, StoredPart[]];
+  const parts = stored.map(
+    ([at, reason, itemId, itemText, closerId, closerTitle, closerState]): DecisionFollowUpPart => ({
       state: STATE_OF_LEVEL[at]!,
       ...(at === LEVEL.unknown ? { reason } : {}),
       ...(itemId !== null && itemText !== null ? { itemId, text: itemText } : {}),
       ...(closerId !== null && closerTitle !== null && at !== LEVEL.open
         ? { closedBySession: { id: closerId, title: closerTitle } }
         : {}),
-    })),
-  };
+      ...markOf(at, closerState),
+    }),
+  );
+  const marked = parts.find(({ sourceState }) => sourceState)?.sourceState ?? ownState;
+  return { ...followUpOfLevel(level), ...markOf(level, marked), parts };
 }

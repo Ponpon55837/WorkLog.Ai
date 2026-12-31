@@ -326,6 +326,7 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   knowledge_feedback: ["reversed_at"],
   // The whole row: it is merged with the row its pair has here.
   session_links: projectDataExportTableColumns.session_links,
+  outstanding_cleanup_proposals: ["evidence_count"],
   // Read and written by the rule that removes a citation of another project's Session, whatever else reads them.
   knowledge: KNOWLEDGE_CITATION_RULE_COLUMNS,
 };
@@ -338,6 +339,8 @@ const REASSIGNED_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> =
   knowledge_page_versions: ["version", "read_from_completed_at", "read_from_session_id"],
   knowledge_audit: ["sequence"],
   agent_review_request_items: MERGED_CHILDREN.agent_review_request_items.reassigned,
+  // `takingEvidenceCount` joins it.
+  outstanding_cleanup_proposals: MERGED_CHILDREN.outstanding_cleanup_proposals.reassigned,
 };
 /** A page's body travels with its history; every other page column is maintenance state or the row's identity. */
 const PAGE_BODY_COLUMNS: readonly string[] = ["sections_json", "sourced_through", "last_author"];
@@ -1597,6 +1600,9 @@ function keepLocalValues(table: ProjectDataTable, current: ProjectDataRow, row: 
     // this far is later than that, so this never changes its version.
     if (laterTimestamp(row.updated_at, current.updated_at)) row.updated_at = current.updated_at!;
   }
+  if (table === "outstanding_cleanup_proposals") {
+    row.evidence_count = Math.max(Number(current.evidence_count), Number(row.evidence_count));
+  }
 }
 
 /** What decides a row that is here beside the row itself. */
@@ -1896,6 +1902,13 @@ function normalizeLegacyCleanupRows(tables: FileRows): void {
   );
 }
 
+/** Counts, as migration 99 does, the evidence of a verdict in a file from before its count, rows left out here included. */
+function countFileEvidence(proposals: ProjectDataRow[], evidence: readonly ProjectDataRow[]): ProjectDataRow[] {
+  const counts = new Map<string, number>();
+  for (const { proposal_id } of evidence) counts.set(String(proposal_id), (counts.get(String(proposal_id)) ?? 0) + 1);
+  return proposals.map((row) => ({ ...row, evidence_count: row.evidence_count ?? counts.get(String(row.id)) ?? 0 }));
+}
+
 /**
  * Whether writing a file's Knowledge row takes a citation away here, given the columns whose citation the rule removed
  * from it (`emptied`, undefined when none): a row added brings one the file had; a row updated takes one only if the
@@ -1945,6 +1958,25 @@ function takingReferences(current: ProjectDataRow | undefined, columns: readonly
     const filled: ProjectDataRow = { ...current, ...(row.vv === undefined ? {} : { vv: row.vv }) };
     for (const column of columns) filled[column] = row[column] ?? null;
     addPlan(table, filled, "update");
+  };
+}
+
+/**
+ * count(verdict) = max(here, file): both copies are of one submission, and one upgraded after a deletion counted fewer.
+ * The row here takes the larger count also where nothing else of the file's copy is written; an update joins it itself.
+ */
+function takingEvidenceCount(
+  table: ProjectDataTable,
+  current: ProjectDataRow | undefined,
+  row: ProjectDataRow,
+  addPlan: AddPlan,
+): AddPlan {
+  if (table !== "outstanding_cleanup_proposals" || !current) return addPlan;
+  if (Number(row.evidence_count) <= Number(current.evidence_count)) return addPlan;
+  return (planned, plannedRow, disposition, reason, category) => {
+    if (disposition === "skip" || disposition === "keep")
+      addPlan(planned, { ...current, evidence_count: row.evidence_count! }, "update");
+    else addPlan(planned, plannedRow, disposition, reason, category);
   };
 }
 
@@ -2014,6 +2046,10 @@ function fileContents(db: DatabaseSync, { input, rewritten }: ValidatedProjectDa
       content_updated_at: null,
     }));
   normalizeLegacyCleanupRows(rows);
+  rows.outstanding_cleanup_proposals = countFileEvidence(
+    rows.outstanding_cleanup_proposals,
+    input.bundle.tables.outstanding_cleanup_proposal_evidence,
+  );
   completeFileRequests(rows);
   // After the completions: an open request whose items are all concluded is a finished one, not work elsewhere.
   projectFileRequests(rows);
@@ -2569,7 +2605,7 @@ class ImportPlanner {
       moved,
       writeOnce,
       dependencyError,
-      plan: takingReferences(current, writeOnce, this.addPlan),
+      plan: takingReferences(current, writeOnce, takingEvidenceCount(table, current, row, this.addPlan)),
     };
   }
 

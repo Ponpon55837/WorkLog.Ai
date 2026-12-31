@@ -60,6 +60,11 @@ function queueNothing(db: DatabaseSync, version: number, table: string): void {
 
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
+  if (version === 99) {
+    db.exec("ALTER TABLE outstanding_cleanup_proposals DROP COLUMN evidence_count");
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 98) {
     const written = db
       .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND instr(sql, ', author = CASE') > 0")

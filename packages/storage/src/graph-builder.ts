@@ -11,6 +11,7 @@ import type {
   GraphQueryResult,
   GraphResult,
   GraphSkippedResult,
+  KnowledgeSourceState,
   PartialReason,
   PolicyDecision,
   ProjectRecord,
@@ -46,7 +47,7 @@ import {
 } from "./query/link-candidates.js";
 import { PAGE_ANCHORS, withPageAnchors, type PageAnchors } from "./query/page-anchors.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
-import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { SESSION_VERIFICATION_SQL, SOURCE_STATE_SQL } from "./query/validity.js";
 import { parseJson } from "./session-record-codecs.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
@@ -308,18 +309,43 @@ function knowledgeNode(row: Omit<KnowledgeRow, "anchor">): GraphNode {
   };
 }
 
-/** Marks the Knowledge nodes on an undecided fork, in one read for the list. */
-function withForkMarks(db: DatabaseSync, nodes: readonly GraphNode[]): GraphNode[] {
-  const marks = forkMarks(
+/** What is wrong with each of the Sessions `ids`; one with nothing wrong, or not stored, has no entry. */
+function sourceStates(db: DatabaseSync, ids: readonly string[]): Map<string, KnowledgeSourceState> {
+  if (ids.length === 0) return new Map();
+  const rows = db
+    .prepare(
+      `SELECT s.id, ${SOURCE_STATE_SQL("s")} AS source_state
+       FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+       WHERE source_state IS NOT NULL`,
+    )
+    .all(idListJson(ids)) as Array<{ id: string; source_state: KnowledgeSourceState }>;
+  return new Map(rows.map(({ id, source_state }) => [id, source_state]));
+}
+
+/** Marks the Knowledge nodes on an undecided fork and those whose source has something wrong, in one read each. */
+function withKnowledgeMarks(db: DatabaseSync, nodes: readonly GraphNode[]): GraphNode[] {
+  const knowledge = nodes.filter(({ kind }) => kind === "knowledge");
+  const forks = forkMarks(
     db,
-    nodes.flatMap(({ id, kind }) => (kind === "knowledge" ? [id.slice("knowledge:".length)] : [])),
+    knowledge.map(({ id }) => id.slice("knowledge:".length)),
   );
-  if (marks.size === 0) return [...nodes];
-  return nodes.map((node) =>
-    node.kind === "knowledge" && marks.has(node.id.slice("knowledge:".length))
-      ? { ...node, metadata: { ...node.metadata, forked: true } }
-      : node,
+  const sources = sourceStates(
+    db,
+    knowledge.flatMap(({ sessionId }) => sessionId ?? []),
   );
+  if (forks.size === 0 && sources.size === 0) return [...nodes];
+  return nodes.map((node) => {
+    if (node.kind !== "knowledge") return node;
+    const sourceState = node.sessionId === undefined ? undefined : sources.get(node.sessionId);
+    return {
+      ...node,
+      metadata: {
+        ...node.metadata,
+        ...(forks.has(node.id.slice("knowledge:".length)) ? { forked: true } : {}),
+        ...(sourceState ? { sourceState } : {}),
+      },
+    };
+  });
 }
 
 function emptyGraph(nodeLimit: number, edgeLimit: number, sessionLimit: number): RecordedGraphResult {
@@ -352,10 +378,9 @@ export class GraphBuilder {
       return result;
     }
     const { pageSessions, ...recorded } = result;
-    const page = { ...recorded, nodes: withForkMarks(this.db, recorded.nodes) };
-    const edges: GraphEdge[] = page.edges.map((edge) => ({ ...edge, provenance: "recorded" }));
+    const edges: GraphEdge[] = recorded.edges.map((edge) => ({ ...edge, provenance: "recorded" }));
     if (options.includeDerived) {
-      const fileNodeIds = new Set(page.nodes.filter((node) => node.kind === "file").map((node) => node.id));
+      const fileNodeIds = new Set(recorded.nodes.filter((node) => node.kind === "file").map((node) => node.id));
       if (fileNodeIds.size >= 2)
         edges.push(
           ...coChangedEdges(
@@ -366,7 +391,7 @@ export class GraphBuilder {
           ),
         );
     }
-    return { ...page, edges };
+    return { ...recorded, edges };
   }
 
   /** The search over relations read from the database, so a relay older than any display window is found. */
@@ -375,7 +400,7 @@ export class GraphBuilder {
     return runReadTransaction(this.db, () => {
       const found = new GraphPathSearch(this.db, this.dependencies).run(query);
       if (found.outcome !== "graph_path" || !found.found) return found;
-      const ends = withForkMarks(
+      const ends = withKnowledgeMarks(
         this.db,
         found.steps.flatMap(({ from, to }) => [from, to]),
       );
@@ -433,7 +458,8 @@ export class GraphBuilder {
       const projects = scopedProject
         ? [scopedProject]
         : this.dependencies.listTrackedProjects().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-      return this.page(options, scopedProject, projects, { sessionLimit, nodeLimit, edgeLimit });
+      const page = this.page(options, scopedProject, projects, { sessionLimit, nodeLimit, edgeLimit });
+      return page.outcome === "graph" ? { ...page, nodes: withKnowledgeMarks(this.db, page.nodes) } : page;
     });
   }
 

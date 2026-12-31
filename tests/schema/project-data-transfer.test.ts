@@ -210,6 +210,7 @@ function validRow(table: ProjectDataCarriedTable, id: string): Record<string, st
   }
   if (table === "outstanding_cleanup_requests") row.item_count = 1;
   if (table === "outstanding_cleanup_request_items") row.position = 0;
+  if (table === "outstanding_cleanup_proposals") row.evidence_count = 1;
   if (table === "agent_review_requests") {
     row.item_count = 1;
     row.omitted_count = 0;

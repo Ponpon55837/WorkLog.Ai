@@ -348,6 +348,7 @@ export const PROJECT_DATA_EXPORT_COLUMNS = {
     "created_at",
     "decided_at",
     "kind",
+    "evidence_count",
   ],
   outstanding_cleanup_proposal_evidence: [
     "id",

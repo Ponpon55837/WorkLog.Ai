@@ -138,7 +138,8 @@ const ANSWERS: Partial<Record<ProjectDataCarriedTable, Record<string, Answer>>> 
     source_updated_at: "once",
     source_completed_at: "once",
   },
-  outstanding_cleanup_proposals: { created_at: "once", decided_at: "with" },
+  // `evidence_count` is given with the submission; a copy upgraded after a deletion counted fewer.
+  outstanding_cleanup_proposals: { created_at: "once", decided_at: "with", evidence_count: "joined" },
   outstanding_cleanup_proposal_evidence: { session_updated_at: "once", session_completed_at: "once" },
   agent_review_requests: {
     item_count: "once",

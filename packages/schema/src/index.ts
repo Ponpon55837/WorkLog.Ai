@@ -2731,6 +2731,7 @@ const projectDataNumericColumns: Partial<Record<ProjectDataCarriedTable, readonl
   outstanding_items: ["position"],
   outstanding_cleanup_requests: ["item_count"],
   outstanding_cleanup_request_items: ["position"],
+  outstanding_cleanup_proposals: ["evidence_count"],
   agent_review_requests: ["item_count", "omitted_count"],
   agent_review_request_items: ["position", "decision_sequence"],
   knowledge_pages: ["version"],
@@ -2777,7 +2778,8 @@ export const projectDataColumnDefaults: Partial<
   evidence: { ...NOT_COUNTED, state_changed_at: null },
   session_diagrams: { ...NOT_COUNTED, format_version: 1, state_changed_at: null },
   outstanding_item_events: { cleanup_request_id: null, cleanup_proposal_id: null },
-  outstanding_cleanup_proposals: { kind: "resolution" },
+  // An import counts the evidence in a file from before the column (`countFileEvidence`); no count never stands.
+  outstanding_cleanup_proposals: { kind: "resolution", evidence_count: 0 },
   // Required and numeric columns still fail the row check when null, so only absent rows pass.
   agent_review_requests: omittedColumns("agent_review_requests"),
   agent_review_submissions: omittedColumns("agent_review_submissions"),

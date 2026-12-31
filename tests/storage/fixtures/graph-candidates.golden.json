@@ -393,7 +393,8 @@
         "metadata": {
           "kind": "pattern",
           "status": "active",
-          "tagsCount": 0
+          "tagsCount": 0,
+          "sourceState": "verification_failed"
         }
       },
       {
@@ -3217,7 +3218,8 @@
         "metadata": {
           "kind": "pattern",
           "status": "active",
-          "tagsCount": 0
+          "tagsCount": 0,
+          "sourceState": "verification_failed"
         }
       },
       {

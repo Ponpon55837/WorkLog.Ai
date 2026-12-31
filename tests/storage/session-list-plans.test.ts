@@ -405,6 +405,7 @@ describe("Sessions list query plans", () => {
           opened.createOutstandingCleanupRequest({ projectId: project.id, idempotencyKey: `named-${Math.random()}` }),
         idx_outstanding_cleanup_proposals_review: (opened) => opened.listOutstandingCleanupRequests({}),
         idx_outstanding_cleanup_evidence_session: (opened) => opened.deleteSession(deletable),
+        idx_outstanding_cleanup_evidence_proposal: (opened) => opened.listSessionDecisions({}),
         idx_knowledge_project_status_updated_walk: (opened) =>
           opened.searchKnowledge({ projectRoot, status: "active" }),
         idx_projects_status_updated: (opened) => opened.getGraph({}),
