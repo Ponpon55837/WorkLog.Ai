@@ -15,6 +15,9 @@ export function parseJson<T>(value: string | null, fallback: T): T {
   }
 }
 
+export const isTexts = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
 /** The column has no CHECK constraint, so a legacy row may hold malformed JSON or non-string entries. */
 export function parseChangedFiles(json: string | null | undefined): string[] {
   const parsed = parseJson<unknown>(json ?? null, []);
