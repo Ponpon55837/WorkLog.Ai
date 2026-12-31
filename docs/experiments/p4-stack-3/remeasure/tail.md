@@ -12,7 +12,6 @@
 |---|---|---|---|
 | searchKnowledgeCompactForAgent | `project-repository.ts#ProjectRepository.readByRootPath:7d0797422e` | 沒有→多問 1 次 | 確認範圍時先用路徑、再用編號各查一次專案，這是原有的做法，`searchKnowledge` 與 `searchKnowledgeForAgent` 早已登記同一條；這次把頁面與總數放進同一個讀取交易，所以才數得到（讀碼）。每次一列、走唯一索引 — 放寬 |
 | decideKnowledgeCandidate | `projector/projector.ts#replaceRows:2a6b78e08d` | 沒有→多問 1 次 | 知識來源狀態（a7ed6cfe9，併入 1896175b6）。接受候選時，新的 Knowledge 和它的來源 Session 都在佇列裡；Session 變了要重算以它為來源的 Knowledge，所以同一筆在一輪裡算兩次（步數差異為量測，兩個來由為讀碼）。同一個查詢在 finalizeSession、setKnowledgeConvention 已各登記 1 次；可以省，見第 12 節 — 必要 |
-| updateSessionTitle、updateSessionSummary、updateSessionWorkSummary、updateSessionVerification、updateSessionMetadata、applyMetadataBackfill；saveSessionEdits | `replaced-text.ts#readCell:e32717163d` | 沒有→多問 1 次；saveSessionEdits 多問 2 次 | 保留人寫的字（7c4a1d00d）。寫入前讀一次文字標記，寫標記時又讀同一格，都在同一筆寫入交易裡，每次依主鍵讀一筆。**便宜可修，先不改**：把讀到的傳下去就省掉 — 登記等於放寬 |
 | finalizeSession | `projector/projector.ts#replaceRows:2a6b78e08d` | 1 次→0 次 | 結案規則（f675c4cff）併入後不再重問；repeats.json 的 1 可以降為 0 — 變好 |
 
 ## 5. packages/storage/bench/scale-answer-costs.json（公式，已提交，仍請核准）
@@ -34,6 +33,8 @@
 | read budget: knowledgePage.versions／版本數（**還沒寫，read-budgets 目前紅 1 項（一條公式，兩句訊息）**） | 新案例：3×版本＋11，列數＝版本數；例外 growth（#659） | 第一頁附真正總數，只走清單的索引（併入 967b4774d，分支上沒有回報這一項）。20、200 個版本在測試裡量得 71、611 步；分支另報 1、50、500 個版本是 14、161、1,511 步，全在直線上；一頁列得完就不另外數，後續頁也不數 — 必要（執行 +1、步 +3×版本＋11，沒有一項變少） |
 | read budget: knowledge.history／回報筆數（**還沒寫；和稽核筆數同一項測試，紅的項數不變**） | 新增 3×回報＋11，列數＝回報筆數（已撤回的也算） | 第一頁的回報清單附真正總數，只走清單的索引（併入 9f2419c43）。測試裡 40、400 筆量得 131、1,211 步；另外單獨量 0、1、5、50 筆是 12、15、27、162 步（多 1 步：索引後面還有別筆 Knowledge 的列要看一眼才知道結束），排在索引最後的 500 筆是 1,511 步；差的 1 步在容許範圍內。一頁列得完就不另外數，後續頁也不數 — 必要（執行 +1，沒有一項變少） |
 | read budget: outstanding.ids（**還沒寫，read-budgets 目前紅 1 項**） | 10 筆的回應 926→1,361 位元組；預算 54×項目＋760＝1,300，差 61 | 每個 ID 附 `version`，全選後才能核對項目有沒有被改過（併入 88a9f5686）。隨項目數線性增加，不隨歷史增加 — 必要 |
+| report (year)／期間最新的備註（重推，已提交，仍請核准） | 18×專案＋15×Session＋4×先看的 200 筆＋6×其他事件＋16×結束那筆的備註＋31×列出的備註＋6×找到的事件＋20×找到的備註＋1×伺服器寫的＋52 | 查詢在 18854ba30 改寫，舊公式認不到。每一項從位元組碼的迴圈來，寫在公式的 reason；S、M 共 46 種形狀差 −24～5 步 — 公式重推 |
+| report (year)／備註總數（新案例，已提交，仍請核准） | 18×專案＋9×Session＋6×事件＋8×備註＋23，聚合列數＝備註數 | 名單排滿 8 筆才數，才知道另外還有幾筆；S 110,317、M 439,716 步，差 0～16 步（隨期間的事件數成長） — 必要 |
 | session.detail／這筆工作的事件 | 步數不變（10×事件＋11，列數＝事件數）；新增位元組 ≤ 這些事件存的內容 | 原本是「一頁預算」的例外；多讀一欄或別筆的列就會紅 — 變好 |
 | session.detail／工作本身那一列 | 新增 50 步；位元組 ≤ 92×檔案＋600 | 每個檔案的路徑與來源各存一次 — 變好 |
 | session.detail／其餘 | 例外→預算 20 列、5,400 位元組（預算數值不變） | S、M、L 都是 12 列；M、L 都是 1,141 位元組 — 變好 |
@@ -42,7 +43,44 @@
 
 @STALE@
 
-負的是量到的比公式少。「newest notes of the period」量到 0，是因為備註的查詢在 18854ba30 改寫，公式還照舊字找，認不到；不是工作消失，要照新句子重寫這條公式。
+這些句子在基準 036b0724c 用同一支量測（Node 26，S、M 兩個規模）全部對得上（差 −21～39 步，容許 50）；「符合筆數」是這次才有的公式，基準沒有。逐句分成三類：
+
+| 句子 | 類別 | 主要案例的步數 S、M（基準→現在） | 原因與提交 |
+|---|---|---|---|
+| 熱點的 changes of the range | **真的多做** | 141,405→169,359、560,626→667,337 | 每個檔案的分組先存起來一次，才能同時數總數與取前幾名：每檔 +14、每次擠下名單 +5（79050cd3e、aa7c18687） — 必要（真正總數） |
+| recall、getContext 的 feedback of the ranked Knowledge | **真的多做** | 11,932→12,230、28,415→29,069；getContext 主要案例不變 | 「這筆工作還算不算數」多判斷那一列在不在：工作的確認 +2、反駁 +4（70d187c42） — 必要（規則集中一處） |
+| 時間軸的 feedback of each project、totals of feedback（月、年） | **真的多做** | 主要案例不變；回報最多的形狀 +804 | 同上，每筆工作的回報 +2（70d187c42） — 必要 |
+| agentReview.pending 的 what waits in each project | **真的多做** | 43,687→55,147、111,559→129,419 | 候選知識要查來源工作是否作廢，每筆約 +22（bb219ef41）；只靠作廢來源的知識也要列出，被回報的知識多一次合併去重（a7ed6cfe9 起的來源規則） — 必要（以前漏列） |
+| attention 的 the shown Knowledge | **真的多做** | 9,825→11,356、17,034→17,577 | 每筆列出的知識多答來源狀態、所有還成立的反駁（c83064e55、c35567dcc、8dca07f70） — 必要 |
+| attention 的 count of possibly stale、count of contradicted | 公式認不到 | 2,211→2,195、11,613→11,497；1,276→1,324、2,202→2,362 | 每筆仍是 4 步。只靠作廢來源的知識改記在「有疑問」這一組，公式的事實還照舊規則數（a7ed6cfe9 起） — 事實要補 |
+| attention 的 reports against the shown Knowledge | 公式認不到（變少） | 2,621→2,470、5,230→4,418 | 一般使用不再讀進來比對（0054f91da） — 重推 |
+| knowledge.search.compact 的 exact total of the matches | 公式認不到 | 新句子；現在 8,394、33,394 | 比對改由一次 JS 函式讀整筆（50b7825df）；步數少是移進 JS，不是變快 — 重推 |
+
+**多做兩成的兩句：同一趟能不能順便算出來，不另存一份？** 都不能，沒有改。毫秒是同一台、機器空著時交錯各 41 次的中位數（Node 26，只算查詢本身，含取列）。
+
+熱點 range：總數要等最後一組分完才知道，那時取前幾名的排序已經丟掉其他組，所以 SQL 一定要存一份。`COUNT(*) OVER ()` 看似同一趟，其實也存一份，而且更慢。
+
+| 做法 | S 步數／毫秒 | M 步數／毫秒 |
+|---|---|---|
+| 不給總數（改前） | 141,420／1.36 | 560,586／5.23 |
+| **現在：分組先存一次** | 169,389／1.81 | 667,187／6.86 |
+| `COUNT(*) OVER ()` | 204,479／2.25 | 803,149／8.59 |
+| 每組呼叫一次 JS 計數函式 | 145,348／1.51 | 575,730／5.71 |
+
+計數函式答案相同、最省，但總數對不對要靠「SQLite 對每組剛好呼叫一次」，沒查到文件保證，換版本可能悄悄算錯；M 省 1.15 毫秒，不採用。
+
+agentReview.pending：候選的索引沒有來源工作，知道作廢與否一定要多讀一列。把來源放進索引就是另存一份。
+
+| 做法 | S 步數／毫秒 | M 步數／毫秒 |
+|---|---|---|
+| 改前（來源作廢的照樣算，答案不同） | 43,631／1.71 | 111,153／4.99 |
+| **現在** | 55,147／2.35 | 129,419／6.18 |
+| 先列出作廢的工作再比對 | 79,374／3.02 | 232,977／9.98 |
+| 有疑問的知識兩組分開列，不合併去重 | 52,642／2.30 | 125,270／6.14 |
+
+最後一種答案相同，步數少 3～5%，毫秒只差 0.05，要多一段排除條件，不採用。候選查來源本身占 0.38（S）、0.42（M）毫秒，換來作廢工作的候選不再要人審。
+
+「newest notes of the period」已照 18854ba30 改寫後的句子重推並提交，見本節前面的表。
 
 **這些公式在 GitHub 何時判定。** 「多掃整張事件表」的錯版只有 M 級會紅，S 級看不出來。`scale-bench.yml` 的 `Scale tiers S and M` 每次執行都跑 S 和 M，不能只挑部分案例，也沒有會被跳過的條件。它在這三種情況執行：每個 PR、整合線 `claude/backend-redesign-1.8`（含 `-*`）的每次推送、手動執行。**只推送 `claude/phase4-stack-3` 不會跑**，要手動啟動。這條分支最近一次是 0ffbd3907（手動，2026-12-30），M 級有判定 session.detail；公式是之後的 f2217a79f 才加入，所以還沒有在 GitHub 上判定過，本機 M 級通過。
 
@@ -52,7 +90,7 @@
 | session.detail 的預算，M、L 級 | 例外結束（各追加一筆 `retired`，已提交，仍請核准）；原上限 17,063、112,245 位元組，現在 17,055、112,237 | 變長的是這筆工作自己的內容，不是清單，改由上面的公式判定；名單從此沒有有效的例外 — 變好 |
 
 ## 6. packages/storage/bench/equivalence/
-S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；不合項目基準 10 個案例、這條分支 22 個。下面把 22 個案例逐項核對，**全部是「預期」，沒有「要修」**。核對方法：舊版（3028c80aa）、基準（036b0724c）、這條分支各自對同一份 S 資料作答，逐欄比對。
+S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；不合項目基準 10 個案例、這條分支 32 個。**目前都判為「預期」，沒有「要修」**。前 22 個用舊版（3028c80aa）、基準（036b0724c）、這條分支各自對同一份 S 資料作答，逐欄比對過；後來併入的分支再多 10 個案例，另有已列案例多了新的不同，都列在第一張表最後幾列，依據是「列出的項目與筆數和純 SQL 的對照式一致」加上讀提交，還沒逐欄比。對照式改過一處：來源已作廢的待確認候選不算在等（f7f5a5b3a；改之前 S 級有 6 個 forbidden，都是這 4 筆候選）。
 
 ### 這條分支才有的不同
 | 案例 | 不同在哪 | 判定與依據 |
@@ -65,6 +103,14 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | attention、(grouped) | 知識頁提醒的 sourceRevision 換新 | 預期。它只供畫面送回這次選擇時核對，不存進資料庫。列出的提醒、順序、筆數相同（第 5 組） |
 | listSessionsForAgent、searchKnowledgeCompactForAgent、knowledge.appliesTo (search) | 新欄位 total | 預期。第一頁附真正總數，列出的項目與順序都相同（4ea04ddd2） |
 | previewProjectDataImport | 五處 knowledge_page_update_requests: 0；新欄位 deletedAlone | 預期。新資料表的筆數（第 5 組）；單獨刪除過而不匯入的筆數另列一欄（匯入選擇） |
+| candidates.pending | old_extra 0→4 | 預期。來源已作廢的 4 筆不再列出，還原後回來（bb219ef41） |
+| agentReview.pending | fact_corrected 1→2；candidateCount、knowledgeCount | 預期。候選筆數扣掉上面那 4 筆；Knowledge 筆數與對照式一致 |
+| attention | old_dropped 87→95、order_corrected 670→668；completeness、groups 的 total、total | 預期。列出的提醒與筆數和對照式一致；多出的 8 則來自來源作廢與知識判斷的新規則（推論） |
+| knowledge.list、graph | 新欄位 sourceState；knowledge.list 的 review | 預期。說出來源已作廢或驗證失敗（a7ed6cfe9） |
+| knowledgePage.versions、getSessionDetail 與 Agent 讀法的 links、hotspots 三種 | 新欄位 total；hotspots 的 completeness | 預期。附真正總數（true-totals） |
+| listSessionDecisions (pending) | 新欄位 total、completeness、projectName、sessionOpenItemCount、unspecifiedOriginCount | 預期。列出的決定與順序相同 |
+| report 三種 | decisions 與 notes 分開 | 預期。結語與備註改名 notes（47ed2e1fc） |
+| matchingProjects | 陣列改成 { items, total } | 預期。說出總共對到幾個（ab60a579d），列出的專案相同 |
 
 升級後藏起來的提醒會不會回來，實際試過：基準版把 11 則全部藏起來，再用這條分支打開，9 則仍藏著，2 則「已要求更新」的知識頁會再出現一次，因為請求改用編號辨認。基準版沒有發行過；從 1.7.36 升級的人本來就會看到每則提醒再出現一次，更新紀錄已寫明。
 
@@ -105,8 +151,9 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | report-agent-bytes 的 paged、full、context 雜湊（200、201、450 與最舊那筆有最新註記，共 10 個） | 換新 | 期間摘要「檔案變更 metadata」改成「檔案變更」（#724）；把舊字放回去，10 個都和舊值相同 — 必要 |
 | report-agent-bytes 的 paged、full、context 雜湊（200、201、450 與最舊那筆有最新註記） | 換新 | 中文報告把「Changed files metadata」「變更檔案 metadata 未提供」改成「變更的檔案」「沒有記錄變更的檔案」（併入 4d2e17675）；把舊字放回去，全部和舊值相同 — 必要 |
 | report-agent-bytes 的 paged、full、context 雜湊（0、200、201、450 與最舊那筆有最新註記，共 13 個） | 換新 | 報告的 `decisions` 改成期間內的決策，結語與備註改名 `notes`（併入 47ed2e1fc）。把三個中文用詞放回去，13 個都等於該分支自己的值；和併入前逐欄比對，不同的只有 `decisions`、`notes` 和它們的 `budgetOmitted` 計數。最舊那筆有最新註記時，第一頁由 19 筆 Session 變 10 筆（最新 20 筆決策占了位置）；五種情況（0、200、201、450 筆，以及最舊那筆有最新註記）併入前後的總頁數都是 1、6、6、12、6，各頁合起來的 Session 與證據列逐列相同 — 必要 |
-| tests/mcp/batch-receipt-bound.test.ts | agent_review_verdicts_submitted 7,149→7,255（核准前已提交：cac3d036f） | 審查完成時附上受影響知識頁的總數（併入 6272b415e），仍在一次 Agent 回答的上限內 — 必要 |
+| tests/mcp/batch-receipt-bound.test.ts | agent_review_verdicts_submitted 7,149→7,281（核准前已提交：cac3d036f、7ab6b86b3） | 審查完成時附上受影響知識頁的總數（併入 6272b415e，+106）；拒絕專案外的路徑時有自己的代碼（併入 last-pieces，+26），仍在一次 Agent 回答的上限內 — 必要 |
 | tests/storage/fixtures/response-lists-without-total.json（**還沒寫，response-list-totals 目前紅 1 項**） | 新增 OutstandingItemStatusConflict.items | stale-write（併入 88a9f5686，分支上就漏列）：列出這次請求裡被改過的未結項，全部都給，最多就是請求帶的 100 筆，沒有省略 — 必要 |
+| 同上（**還沒寫，同一個測試**） | 移除 FinalizedSessionResult.knowledgeToReview、WorkIntelligenceStore.matchingProjects 兩筆 | receipt-merge（併入 0e56837d8）：兩個清單現在都有總數，登記過時 — 變好 |
 | tests/storage/session-revision-kept.test.ts | 兩個版本摘要換新（核准前已提交：63e744cac） | `links` 第一頁附 `total`（true-totals 490ffafb8，併入 aa7c18687，分支上就漏改）；逐欄比過，只多這一欄。Agent 手上的舊版本值會失效一次，下次讀取拿到全文 — 必要 |
 | 同上（**還沒寫，測試目前是紅的**） | 同樣兩個摘要再換一次 | 未結事項多了 `step`（第幾個下一步，b7430d031），進了版本摘要，是預期的。Agent 手上的舊版本值再失效一次 — 必要 |
 | tests/mcp 的收據上限與 tests/storage/fixtures/response-lists-without-total.json | outstanding_items_resolved 2,577→2,665、backfill_applied 4,089→5,417、finalized 1,711→1,713、idempotency_conflict 464→449；名單新增 SessionSideEffects.replaced（都在 closing-path f675c4cff 的提交裡） | 收據說明換掉了誰寫的文字、撤下了哪些慣例、項目現在的狀態；1,900 那條沒動，仍是綠的 — 必要 |
@@ -126,7 +173,7 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | tests/storage/stored-json-shapes.test.ts（**20→21 還沒寫，紅 1 項**） | 知識快照的欄位 19→20（核准前已提交：33927aece）→21 | 快照多記「誰寫的」（writer）與「慣例有沒有放回」（conventionPutBack）（#747、#659） — 必要 |
 | tests/storage/adv675-p6-inventory.test.ts（**還沒寫，同一項目前是紅的**） | knowledge-page-service.ts 的 redactText 4→5 | 請求送來的標題與問題先遮蔽，再和存著的頁面比 — 必要 |
 | tests/storage/version-rank-scan.test.ts（**還沒寫，測試目前是紅的**） | 新增 replaced-text.ts 寫 sessions.request_fingerprint 的 2 處豁免 | 隨文字寫入移動「哪些字是 Agent 寫的」標記，以及遮蔽內容後清掉標記（併入 0f361fa85）。這一欄只屬於這台電腦，沒有匯出檔帶著它，所以不必升版本 — 放寬（多一種豁免） |
-| tests/mcp 的收據上限 | knowledge_updated 991→1,369、knowledge_page_update_requested 702→923、knowledge_page_saved 10,929→11,121、report_summary_saved 667→859、backfill_applied 5,417→5,206（核准前已提交，human-text-kept） | 收據說明這次換掉了使用者寫的字；1,900 那條沒動，仍是綠的 — 必要（四項變大，換一項變小） |
+| tests/mcp 的收據上限 | knowledge_updated 991→1,369、knowledge_page_update_requested 702→923、knowledge_page_saved 10,929→11,121、report_summary_saved 667→859、backfill_applied 5,417→5,232（核准前已提交；human-text-kept 降到 5,206，last-pieces 的新代碼 +26） | 收據說明這次換掉了使用者寫的字；1,900 那條沒動，仍是綠的 — 必要（四項變大，換一項變小） |
 | tests/scripts/interface-language.test.ts 的 LEFT，packages/core/src/index.ts | 7→8 | 預設知識頁以前的一句題目，只拿來和已存的資料比對，好讓英文畫面顯示英文；網頁分支漏改名單 — 放寬 |
 | runtime-gc 的 sleep 測試 | 比較毫秒→比較 10／20／30 毫秒的先後 | 原測法偶發失敗；不睡、忽略時間、睡太久仍會紅 — 必要 |
 
@@ -171,6 +218,8 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | human-text-kept 0f361fa85（其餘部分） | −107 | 4,314,434 | 135,566 |
 | web-totals 9f2419c43 | 325 | 4,314,759 | 135,241 |
 | 長文字遮蔽的上限 0f2843bb0（派工會話直接提交） | 6,559 | 4,321,318 | 128,682 |
+| last-pieces 95e3f2df8（含重複指紋與備註公式兩件、提醒改句） | 3,805 | 4,325,123 | 124,877 |
+| receipt-merge 0e56837d8 | 556 | 4,325,679 | 124,321 |
 
 ## 10. listThreads 第一頁的毫秒（不是登記值，供第 1 節參考）
 同一份合成資料各跑 20 次，資料每次都先變動一次，所以總數不能沿用；格內是中位數／p90。基準不給總數，標「空」的格子回的是空的第一頁：讀取額度用完就停。「同資料再讀」是總數可沿用時。
@@ -212,7 +261,6 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | 清理提議清單（100 筆） | `SELECT *` 帶出沒用到的版本等欄 | 只列用到的欄 | 800 位元組 | 量測 |
 | 接受候選、設定慣例、完成工作時的重算 | Knowledge 與它的來源 Session 同時在佇列，同一筆算兩次 | 同一輪裡已算過、之後沒再變的就不再算 | 每筆一次重算（約 5 次查詢） | 讀碼 |
 | Agent 更新 Session 的文字、補登資料 | 「哪些字是 Agent 寫的」標記另寫一次 `UPDATE sessions`，每次都帶動這張表的觸發器 | 和同一筆交易裡的 `updated_at` 寫成一次 | 每次寫入約 911 步 | 步數是量測；能合併是讀碼 |
-| Agent 更新 Session 的文字、補登資料（7 個入口） | 同一筆交易裡把 `sessions.request_fingerprint` 讀兩次（saveSessionEdits 三次） | 把第一次讀到的傳給寫標記的那一步 | 每次 1 次主鍵讀取（saveSessionEdits 2 次） | 工作檢查 |
 | 跨專案的決定清單 | 每個專案各問一次分組數 | 合成一句 | P 個專案少 P−1 次查詢 | 讀碼；步數沒量 |
 
 ### 兩個問過的地方
