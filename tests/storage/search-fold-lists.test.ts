@@ -1,5 +1,6 @@
 // A piece of a stored text, pasted into the search of any list, finds the record it is from (#659).
 import { afterEach, describe, expect, it } from "vitest";
+import { randomFrom } from "../helpers/random-text.js";
 import { holdsEvery, searchedLists } from "../helpers/searched-lists.js";
 
 let world: ReturnType<typeof searchedLists> | undefined;
@@ -77,4 +78,40 @@ it("finds in every list a text that holds each word, wherever it stands", () => 
     const found = world.find(q);
     expect(found, q).toEqual(Object.fromEntries(Object.keys(found).map((place) => [place, wanted])));
   }
+});
+
+describe("random texts of letters whose case has rules of its own", () => {
+  const LETTERS = [..."ΣσςΑάΟИйЖÄßẞüİıIiaZ", "i\u0307", '"', '"', " ", " ", " "];
+
+  it.each([1, 2, 3, 4])("are found by any piece of them, and by no other word (seed %i)", (seed) => {
+    const next = randomFrom(seed);
+    const pick = () => LETTERS[next(LETTERS.length)]!;
+    const texts = Array.from({ length: 8 }, () =>
+      `${Array.from({ length: 24 }, pick).join("").replace(/ +/g, " ")}`.trim(),
+    );
+    world = searchedLists(texts);
+    for (const built of [false, true]) {
+      if (built) world.build();
+      for (let asked = 0; asked < 40; asked += 1) {
+        const source = texts[next(texts.length)]!;
+        const from = next(source.length);
+        const piece = source.slice(from, from + 1 + next(8));
+        if (!/[^\s"]/.test(piece)) continue;
+        const found = Object.entries(world.find(piece));
+        const label = JSON.stringify({ source, piece, built });
+        expect(
+          found.filter(([, held]) => !held.includes(source)).map(([place]) => place),
+          label,
+        ).toEqual([]);
+        const words = piece.trim().split(" ");
+        // The product adds texts of its own to a record, in English: a word of plain letters may be found in those.
+        if (piece.includes('"') || words.some((word) => /^[aiz]+$/i.test(word))) continue;
+        const wanted = texts.filter((text) => holdsEvery(text, words)).sort();
+        expect(
+          found.filter(([, held]) => held.join("\n") !== wanted.join("\n")),
+          label,
+        ).toEqual([]);
+      }
+    }
+  });
 });
