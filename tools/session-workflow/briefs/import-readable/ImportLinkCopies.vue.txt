@@ -1,0 +1,37 @@
+<script setup lang="ts">
+import { computed } from "vue";
+import type { ImportLinkCopy, ImportLinkEnd, ImportSide } from "@work-intelligence/core";
+import { formatDate } from "../../utils/format";
+import { t } from "../../i18n";
+const props = defineProps<{ link: Record<ImportSide, ImportLinkCopy>; side: ImportSide | "undecided"; times: string[] }>();
+const swapped = computed(() => props.link.local.from.id !== props.link.file.from.id);
+const kind = computed(() => props.link.local.relation !== props.link.file.relation);
+const used = (copy: ImportSide) => props.side === copy || (props.side === "undecided" && copy === "local");
+const when = (end: ImportLinkEnd) => (end.time ? formatDate(end.time) : t("importDifferences.timeUnknown")) + (end.shortId ? ` · ${end.shortId}` : "");
+</script>
+<template>
+  <div class="copies">
+    <section v-for="(copy, index) in ['local', 'file'] as const" :key="copy" :class="['copy', { 'is-used': used(copy) }]">
+      <header class="copy__head"><span class="copy__side">{{ t(`importDifferences.${copy}`) }}</span><span v-if="used(copy)" class="copy__used">{{ t("importDifferences.willUse") }}</span></header>
+      <div class="copy__end"><span class="copy__title">{{ link[copy].from.title }}</span><span :class="['copy__time', { 'is-different': swapped && !kind }]">{{ when(link[copy].from) }}</span></div>
+      <div :class="['copy__relation', { 'is-different': kind }]">{{ link[copy].relation === "continues" ? "↓ 接續自" : "↕ 一般相關" }}</div>
+      <div class="copy__end"><span class="copy__title">{{ link[copy].to.title }}</span><span :class="['copy__time', { 'is-different': swapped && !kind }]">{{ when(link[copy].to) }}</span></div>
+      <footer class="copy__changed">修改時間 {{ times[index]?.replace(/^(本機|檔案) /, "") }}</footer>
+    </section>
+  </div>
+</template>
+<style scoped>
+.copies { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-2); }
+.copy { display: grid; align-content: start; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--border-muted); border-radius: var(--radius); background: var(--bg-canvas); }
+.copy.is-used { border-color: var(--accent); }
+.copy__head { display: flex; justify-content: space-between; font-size: var(--text-sm); }
+.copy__side { font-weight: 600; }
+.copy__used { color: var(--accent); }
+.copy__end { display: grid; gap: 2px; }
+.copy__title { font-weight: 500; overflow-wrap: anywhere; }
+.copy__time { justify-self: start; color: var(--fg-muted); font-size: var(--text-sm); }
+.copy__relation { justify-self: start; padding: 1px var(--space-2); border-radius: var(--radius); background: var(--bg-muted); font-size: var(--text-sm); font-weight: 600; }
+.is-different { background: var(--attention-soft); color: var(--attention); }
+.copy__changed { padding-top: var(--space-2); border-top: 1px solid var(--border-muted); color: var(--fg-muted); font-size: var(--text-sm); }
+@media (max-width: 639px) { .copies { grid-template-columns: minmax(0, 1fr); } }
+</style>
