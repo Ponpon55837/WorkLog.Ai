@@ -17,6 +17,7 @@ import type {
 } from "@work-intelligence/core";
 import {
   LIST_SEARCH_CHARGE_FUNCTION,
+  recordHoldsSql,
   KNOWLEDGE_SEARCH_ROW_BYTES,
   runListSearchScan,
   widestOverBoundWarning,
@@ -24,10 +25,9 @@ import {
 import { searchedPageFields, type SearchCount } from "./list-search-page.js";
 import type { SearchedText } from "./session-text-predicate.js";
 import { createPageInfo } from "./pagination.js";
-import { holdsWordSql } from "./search-fold.js";
-import { listHoldsWordSql } from "./stored-list-word.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { prepared } from "./prepared-statements.js";
+import { wellFormed } from "./outstanding-item-membership.js";
 import { knowledgeColumns } from "./session-record-codecs.js";
 import { throughIndex } from "./database-schema.js";
 import { staleFlags } from "./stale-flags.js";
@@ -114,21 +114,13 @@ interface KnowledgeRepositoryDependencies {
   inDoubt(projectId?: string): { answer: readonly string[]; pending?: PendingCompleteness };
 }
 
-const SEARCHED_TEXTS = ["title", "body"] as const;
-/** Each a JSON array, searched by its values. */
-const SEARCHED_LISTS = ["tags_json", "references_json", "applies_to_json"] as const;
-const SEARCHED_COLUMNS = [...SEARCHED_TEXTS, ...SEARCHED_LISTS];
-const HOLDS_WORD_SQL = [
-  ...SEARCHED_TEXTS.map((column) => holdsWordSql(`k.${column}`)),
-  ...SEARCHED_LISTS.map((column) => listHoldsWordSql(`k.${column}`)),
-].join(" OR ");
-/** The parameters of `HOLDS_WORD_SQL`, in its order. */
-const wordParameters = (term: string): string[] => [
-  ...SEARCHED_TEXTS.map(() => term),
-  ...SEARCHED_LISTS.flatMap(() => [term, term]),
-];
+const SEARCHED_TEXTS = ["k.title", "k.body"] as const;
+const SEARCHED_LISTS = ["k.tags_json", "k.references_json", "k.applies_to_json"] as const;
+const HOLDS_WORDS_SQL = recordHoldsSql(SEARCHED_TEXTS, SEARCHED_LISTS);
 /** octet_length reads the record header, so the text is measured without being loaded. */
-const SEARCHED_BYTES = SEARCHED_COLUMNS.map((column) => `COALESCE(octet_length(k.${column}), 0)`).join(" + ");
+const SEARCHED_BYTES = [...SEARCHED_TEXTS, ...SEARCHED_LISTS]
+  .map((column) => `COALESCE(octet_length(${column}), 0)`)
+  .join(" + ");
 
 const RECORD_COLUMNS = `${knowledgeColumns("k")}, tracked_project.name AS project_name`;
 const COMPACT_COLUMNS = `k.id, k.project_id, tracked_project.name AS project_name, k.kind, k.status, k.title, k.updated_at, k.supersedes_id,
@@ -503,12 +495,11 @@ export class KnowledgeRepository {
     }
     const { terms, warnings } = parseListSearchTerms(options.query?.trim() || options.q?.trim() || "");
     if (terms.length > 0) {
-      // The charge sits in a CASE WHEN condition, which SQLite evaluates left to right and short-circuits; in a THEN
-      // branch the OR was computed as a value and every column was searched.
+      // The charge sits in a CASE WHEN condition, which SQLite evaluates left to right and short-circuits, so the texts
+      // of a record past the cap are not read.
       const charge = searched === "every" ? "" : `${LIST_SEARCH_CHARGE_FUNCTION}(${SEARCHED_BYTES}) AND`;
-      const termClauses = terms.map(() => `CASE WHEN ${charge} (${HOLDS_WORD_SQL}) THEN 1 ELSE 0 END`);
-      clauses.push(`(${termClauses.join(" AND ")})`);
-      for (const term of terms) parameters.push(...wordParameters(term));
+      clauses.push(`CASE WHEN ${charge} ${HOLDS_WORDS_SQL} THEN 1 ELSE 0 END`);
+      parameters.push(JSON.stringify(terms.map(wellFormed)));
     }
     return { where: clauses.join(" AND ") || "1", parameters, terms, warnings, pending };
   }
