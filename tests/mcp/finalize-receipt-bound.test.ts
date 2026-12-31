@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
+import type { SessionSideEffects } from "../../packages/core/src/index.js";
 import {
   FINALIZE_RECEIPT_BOUNDS,
   FINALIZE_RECEIPT_BUDGET,
@@ -300,10 +301,14 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       timestampWarningCodes: undefined,
     });
     const read = { changedFiles: ["a.ts", "b.ts"] };
+    const { replaced = [] } = plain as SessionSideEffects;
     // What the write replaced is told before anything else: the sentences, then the fields.
-    const told = holds("finalized, every text replaced", toFinalizeReceipt(read, { ...plain, heldItems: 1 }, {}));
+    const told = holds(
+      "finalized, every text replaced",
+      toFinalizeReceipt(read, Object.assign({}, plain, { heldItems: 1 }), {}),
+    );
     const { items: named, omitted = 0 } = told.text.replaced as { items: unknown[]; omitted?: number };
-    expect(named).toEqual(plain.replaced!.slice(0, named.length));
+    expect(named).toEqual(replaced.slice(0, named.length));
     expect(named.length + omitted).toBe(8);
     const notes = told.text.notes as { items: Array<{ code: string }>; omitted: number };
     expect(notes.items.map(({ code }) => code)).toEqual(["text_replaced", "convention_withdrawn"]);
