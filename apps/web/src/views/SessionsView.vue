@@ -109,6 +109,7 @@ const {
   reload: reloadOutstandingItems,
   loadMore: loadMoreOutstandingItems,
   setListActive: setOutstandingItemsListActive,
+  setPendingTotalActive: setPendingOutstandingTotalActive,
   applySearch: applyOutstandingSearch,
 } = outstandingItemsStore;
 
@@ -346,12 +347,16 @@ watchListPreview({
   firstId: () => sessions.value[0]?.id,
 });
 
-onMounted(() => activityStore.setActive(true));
+onMounted(() => {
+  activityStore.setActive(true);
+  setPendingOutstandingTotalActive(true);
+});
 onBeforeUnmount(() => {
   activityStore.setActive(false);
   dayInsightsStore.scope = null;
   setSessionsListActive(false);
   setOutstandingItemsListActive(false);
+  setPendingOutstandingTotalActive(false);
 });
 </script>
 

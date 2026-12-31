@@ -112,7 +112,7 @@ const fileHistory = (store, project, path) => ({
 });
 
 /**
- * The hotspots of a range of days, which say how many files they list and not how many they counted.
+ * The hotspots of a range of days: how many files they list, and how many there are.
  * @param {Store} store
  * @param {string} from
  * @param {string} to
@@ -121,7 +121,8 @@ const fileHistory = (store, project, path) => ({
 const hotspots = (store, from, to, limit = 20) => ({
   read: () => store.getHotspots({ from, to, limit }),
   facts: () => hotspotFacts(store.databaseHandle, { from, to, limit }),
-  answered: ({ items }) => ({
+  answered: ({ items, total }) => ({
+    files: total,
     listedFiles: items.length,
     previews: items.reduce((sum, { recentSessions }) => sum + recentSessions.length, 0),
     shortFiles: items.filter(({ sessionCount }) => sessionCount < 5).length,

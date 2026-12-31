@@ -100,7 +100,9 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 
 **Knowledge 自己的狀態**（#659，schema 95）：自己的狀態 `own` 是人或 Agent 給的；`knowledge.status` 存的是顯示的狀態。`status_overridden = 1` ⟺ `own` 是 active，而且取代鏈上（同專案、不在環上）有另一筆 `own` 也是 active 的後繼，這時 `status` 存 `archived`。`own` 只在 `knowledge-own-status.ts` 定義（SQL 與記憶體各一種寫法）。它是算出來的：匯入只在尾端寫這兩欄，不改 `updated_at`、不寫稽核；匯出的 `status` 是 `own`，旗標不離開這台電腦。在本機取代或封存是人的寫入，會清掉旗標並真的封存。
 
-**資料列的版本向量**（#659，schema 96）：九張會在多台電腦上被改的表（`VERSIONED_TABLES`）各有一欄 `vv`，內容是 `{"<作者碼>": 次數}`，記每個資料庫改過這一列的內容幾次。作者碼是資料庫自己的 64 bit 隨機數（`change_revisions.author`）；從備份還原、或把永久刪除的專案放回來時換新的一碼，因為之後的次數可能和別台已經有的重複。次數只由觸發器加一：`project-data-fields.ts` 裡歸為 `content`、`parent` 的欄位換了值，或 `state` 的有無改變才算；`choice`（決策、候選成為哪一筆 Knowledge）換成另一筆才算，被清空不算；時間、排列位置與衍生欄位不算，Knowledge 看自己的狀態。匯出帶著它；匯入新增的列照抄，兩邊相同或取了檔案那一份時逐個作者取較大的次數。升級前改過的列沒有記下次數，第一個版本碼由內容算出（`first-versions.ts`）：表名、這一列的 ID、內容與最後改動時間（換算成毫秒）的 64 bit 雜湊，次數 1，每一張表都一樣。互相匯入過的兩台因此得到同一個版本；在 1.7 改了又改回原樣的時間不同，碼就不同。〔代價〕Session 的時間在 1.7 也會因為加關聯、加證據而改變，內容相同時不影響，內容不同時會多問一次。沒有次數的舊匯出檔用同一個函式（`project-data-file-versions.ts`），先套用升級會做的改動（封存已被取代卻仍啟用的 Knowledge，`leftActive`），所以和它的電腦升級後相同。算進去的欄位固定寫在那個檔案裡，之後加欄位不改變已經給出的碼。〔限制〕在產品之外直接複製資料庫檔會得到同一個作者碼，兩份的次數從此分不開，次數較多的一份會被當成看過另一份；同步請用匯出匯入，或用備份還原。
+**整理審查依據幾件工作**（#659，schema 99）：〔不變式〕整理審查結掉的項目還算數 ⟺ 依據的工作中還在、沒作廢的件數 = 提出時的件數，而且不是 0；只確認過、沒有依據的（`acknowledged`）不看件數。永久刪除一件工作會連它的依據列一起刪，光看剩下的列分不出來，所以提案存著提出時的件數（`outstanding_cleanup_proposals.evidence_count`）。匯出帶著它；沒有這一欄的舊檔用檔案裡的列數；兩邊都有這筆提案時取大的，因為件數只會因為刪除而少算，所以匯入的順序和次數不影響結果。〔限制〕升到 99 之前就已經刪掉的依據補不回來，那筆提案只算還留著的件數。
+
+**資料列的版本向量**（#659，schema 96）：九張會在多台電腦上被改的表（`VERSIONED_TABLES`）各有一欄 `vv`，內容是 `{"<作者碼>": 次數}`，記每個資料庫改過這一列的內容幾次。作者碼是資料庫自己的 64 bit 隨機數（`change_revisions.author`）；從備份還原、或把永久刪除的專案放回來時換新的一碼，因為之後的次數可能和別台已經有的重複。存著的版本讀不到時（`parseVersionVector` 讀不出，SQL 用同一條件 `readableVersionSql`），那一列原來數到幾已經不知道，所以下一次接著它往下數的寫入（觸發器、只改圖表或決策、遮蔽、匯入合併）也換新的一碼，從 `{"<新碼>": 1}` 重新數起；匯出不改資料庫，只在檔案裡給那一列一個用一次的新碼。次數只由觸發器加一：`project-data-fields.ts` 裡歸為 `content`、`parent` 的欄位換了值，或 `state` 的有無改變才算；`choice`（決策、候選成為哪一筆 Knowledge）換成另一筆才算，被清空不算；時間、排列位置與衍生欄位不算，Knowledge 看自己的狀態。匯出帶著它；匯入新增的列照抄，兩邊相同或取了檔案那一份時逐個作者取較大的次數。升級前改過的列沒有記下次數，第一個版本碼由內容算出（`first-versions.ts`）：表名、這一列的 ID、內容與最後改動時間（換算成毫秒）的 64 bit 雜湊，次數 1，每一張表都一樣。互相匯入過的兩台因此得到同一個版本；在 1.7 改了又改回原樣的時間不同，碼就不同。〔代價〕Session 的時間在 1.7 也會因為加關聯、加證據而改變，內容相同時不影響，內容不同時會多問一次。沒有次數的舊匯出檔用同一個函式（`project-data-file-versions.ts`），先套用升級會做的改動（封存已被取代卻仍啟用的 Knowledge，`leftActive`），所以和它的電腦升級後相同。算進去的欄位固定寫在那個檔案裡，之後加欄位不改變已經給出的碼。〔限制〕在產品之外直接複製資料庫檔會得到同一個作者碼，兩份的次數從此分不開，次數較多的一份會被當成看過另一份；同步請用匯出匯入，或用備份還原。
 
 匯入以它判斷這九張表（`project-data-row-verdict.ts`；Session 關聯在這之後還有自己的規則，見上方）。〔式〕x ≤ y ⟺ 每個作者的次數 x 都不大於 y。兩邊的 `choice` 都有值而且不同，才是內容不同；只有一邊有值時，次數較新的一邊說了算，分不出時取有值的。兩邊有同一個第一碼時，其餘的第一碼不比。內容相同 → 合併次數，兩邊的第一碼都留；本機 < 檔案 → 取檔案（「只新增」時列出）；檔案 < 本機 → 保留；取了會被本機規則改掉文字的列為衝突 `blocked`。其餘內容不同的由人選：各有對方沒有的次數、而且有共同的碼是 `both_changed`，沒有共同的碼（升級前就不同，或兩台各自建立）是 `order_unknown`。時間只用來告訴使用者哪一邊較晚、先選哪一邊，不決定結果。第一個碼（開頭是 `~`）的身分在關聯是兩端的 Session；Session 的內容另加收尾時附的圖表（含作廢與原因）與清單上每個決策的出處（`session-content.ts`，寫入、匯入比對與第一碼共用）。〔式〕選了一邊之後，內容＝那一邊，次數＝兩邊逐個作者取較大的，本機再加一；所以它大於兩份舊的，另一台會直接取它。沒選的那一列不寫，下次再列出。選擇只在這次匯入的請求裡，不儲存；差異清單（`project-data-difference-rows.ts`）是暫存檔旁的檔案，跟著暫存檔刪除。
 
@@ -125,6 +127,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | `sessions.list.tests` | `session-repository.ts` `SESSION_EXAMINE_LIMIT` | 2,000 | 精確 | 是 | 保留 |
 | `knowledge.breadth` | `knowledge-breadth.ts` `BREADTH_SCAN_LIMIT` | 200 | 精確 | 否 | 保留 |
 | `agentReview.snapshot` | `agent-review-service.ts` `MAX_SNAPSHOT_ITEMS` | 500 | 舊旗標 | 否 | 保留 |
+| `backfill.sources` | `metadata-backfill-service.ts` `METADATA_BACKFILL_SOURCE_LIMIT` | 500 | 舊旗標 | 否 | 保留 |
 | `cleanup.snapshot` | `outstanding-cleanup-service.ts` `MAX_SNAPSHOT_ITEMS` | 10,000 | 舊旗標 | 否 | 保留 |
 | `search.continuation` | `search-repository.ts` `CONTINUATION_WINDOW` | 100 | 精確 | 否 | 保留 |
 | `graph.pathSearch` | `graph-path-search.ts` `PATH_SEARCH_BUDGET` | 1,000 | completeness | 否 | 保留 |
@@ -138,6 +141,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | `knowledge.searchRowBytes` | `list-search-scan.ts` `KNOWLEDGE_SEARCH_ROW_BYTES` | 262,144 | completeness | 否 | 保留 |
 | `search.pathRowBytes` | `list-search-scan.ts` `PATH_SEARCH_ROW_BYTES` | 4,096 | completeness | 否 | 保留 |
 | `knowledgePages.search` | `knowledge-page-search.ts` `PAGE_SEARCH_WORK_BUDGET` | 12,000,000 | completeness | 否 | 保留 |
+| `insights.hotspots` | `hotspot-repository.ts` `HOTSPOT_LIST_LIMIT` | 100 | completeness | 否 | 保留 |
 
 <!-- window-registry:end -->
 
@@ -146,7 +150,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 - **現行停止訊號**：視窗被打到時，呼叫端現在會看到什麼。「舊旗標」是各路徑原有的欄位（`truncated`、`coverage.partial`、`omitted`、`existingKnowledgeOmitted` 等）；「無」表示視窗被打到時結果沒有任何標示。
 - **可續讀**：呼叫端能否從視窗之後繼續讀。「是」表示從停下的地方接著讀，每一筆只出現一次。
 - **階段 1 加標記**：視窗在階段 1 先加上 `completeness: partial`，讓「找不到」不再被誤讀成「不存在」；視窗本身在後續階段才移除。
-- **保留**：`agentReview.snapshot`、`cleanup.snapshot`、`cleanup.completedAfterRequest`、`report.presentationHistory`、`search.continuation`、`candidates.existingTitles`、`candidates.existingTitleLists`、`context.supplementLinks` 是刻意的批次大小、取樣或排序視窗，不會漏掉未列入的資料，或已用明確欄位回報，理由寫在登錄表。
+- **保留**：`agentReview.snapshot`、`backfill.sources`、`cleanup.snapshot`、`cleanup.completedAfterRequest`、`report.presentationHistory`、`search.continuation`、`candidates.existingTitles`、`candidates.existingTitleLists`、`context.supplementLinks` 是刻意的批次大小、取樣或排序視窗，不會漏掉未列入的資料，或已用明確欄位回報，理由寫在登錄表。
 
 沒有列入登錄表的上限有三類：
 

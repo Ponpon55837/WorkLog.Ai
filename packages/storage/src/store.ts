@@ -422,7 +422,7 @@ import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { KnowledgeCandidateService } from "./knowledge-candidates.js";
 import { DiagramService } from "./diagram-service.js";
 import { ActivityRepository } from "./activity-repository.js";
-import { HotspotRepository, type HotspotOptions } from "./hotspot-repository.js";
+import { HOTSPOT_LIST_LIMIT, HotspotRepository, type HotspotOptions } from "./hotspot-repository.js";
 import { TimelineRepository } from "./timeline-repository.js";
 import { SearchRepository } from "./search-repository.js";
 import { ContextRecallService, type ContextFocus } from "./context-recall-service.js";
@@ -2622,7 +2622,7 @@ export class AgentStore {
     if (isCalendarRangeIssue(range)) return range;
     const groupBy = query.groupBy ?? "file";
     const q = query.q?.trim() || undefined;
-    const limit = Math.min(Math.max(query.limit ?? 20, 1), 100);
+    const limit = Math.min(Math.max(query.limit ?? 20, 1), HOTSPOT_LIST_LIMIT);
     this.hotspots.catchUp(this.readOnly);
     const answer = runReadTransaction(this.db, () => this.hotspots.hotspots({ projectId, range, limit, groupBy, q }));
     return {

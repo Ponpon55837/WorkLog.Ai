@@ -3,9 +3,12 @@ import type {
   DecisionFollowUpPart,
   DecisionFollowUpState,
   DecisionUnknownReason,
+  KnowledgeSourceState,
 } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
+import { CLEANUP_SOURCE_STATE_SQL, CLEANUP_STANDS_SQL } from "./cleanup-evidence.js";
 import { currentEventSql } from "./closing-event.js";
+import { SESSION_STANDS_SQL, SOURCE_STATE_SQL } from "./validity.js";
 
 /**
  * How far a part of a decision is from done, in the order in which the largest part answers for the decision. `closed`
@@ -23,17 +26,28 @@ const NEVER_SAID = `'{"items":[null]}'`;
 
 /**
  * The parts decision `d` left: each item (`i`) with each event that gave it its status (`e`: `closing-event.ts`) and
- * who wrote that (`a`). Two computers that close an item in one instant leave two, and the least sure of them answers.
+ * who wrote that: a Session (`a`) or a cleanup verdict (`v`). Two computers that close an item in one instant leave two,
+ * and the least sure of them answers.
  */
 const partsOf = (d: string) => `json_each(COALESCE(${d}.left_json, ${NEVER_SAID}), '$.items') part
   LEFT JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")}
     ON i.id = part.value AND i.source_session_id = ${d}.session_id
   LEFT JOIN ${throughIndex("idx_outstanding_item_events_item", "e")}
     ON ${currentEventSql("e")}
-  LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "a")} ON a.id = e.actor_session_id`;
+  LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "a")} ON a.id = e.actor_session_id
+  LEFT JOIN ${throughIndex("sqlite_autoindex_outstanding_cleanup_proposals_1", "v")} ON v.id = e.cleanup_proposal_id`;
 
-/** The Session that closed an item no longer stands. */
-const CLOSER_GONE = "e.actor_session_id IS NOT NULL AND (a.id IS NULL OR a.voided_at IS NOT NULL)";
+/**
+ * What `e` rests on: a Session, the Sessions of a cleanup verdict, or neither where a person closed it. A verdict a
+ * person accepted (`web`, before schema 43) rests on that person.
+ */
+const ofCloser = (session: string, verdict: string, neither: string) =>
+  `CASE WHEN e.actor_session_id IS NOT NULL THEN ${session}
+    WHEN e.source <> 'web' AND v.id IS NOT NULL THEN ${verdict} ELSE ${neither} END`;
+
+const CLOSER_GONE = ofCloser(`NOT ${SESSION_STANDS_SQL("a")}`, `NOT ${CLEANUP_STANDS_SQL("v")}`, "0");
+/** Apart from `CLOSER_GONE`, so that the levels and the counts parse no verification. */
+const CLOSER_STATE = ofCloser(SOURCE_STATE_SQL("a"), CLEANUP_SOURCE_STATE_SQL("v"), "NULL");
 /** A person closed it, or a cleanup review. */
 const REVIEWED = "(e.source = 'web' OR e.cleanup_proposal_id IS NOT NULL)";
 /**
@@ -65,7 +79,8 @@ const answerOf = (d: string, largest: string) =>
 
 /**
  * The level of the user's decision `d` now: `max` over what it left, and of nothing left `LEVEL.said`. It is read from
- * the rows each time and never stored. Two seeks an item, and one for the Session that closed it.
+ * the rows each time and never stored. Two seeks an item, and one for the Session that closed it or, for a cleanup verdict, one
+ * and two for each of its at most ten Sessions.
  */
 export function followUpLevelSql(d: string): string {
   return `(SELECT ${answerOf(d, `MAX(${levelOf(d)})`)} FROM ${partsOf(d)})`;
@@ -80,37 +95,69 @@ export function followUpOfLevel(level: number): Pick<DecisionFollowUp, "state" |
   return { state: STATE_OF_LEVEL[level]!, ...(level === LEVEL.said ? { selfReported: true } : {}) };
 }
 
-/**
- * One row a part, whichever of its events comes first: the largest level, the reason that says most (`voided` before
- * `replaced` before `dropped`), and the Session that closed it where all of them name that one.
- */
-const partRowsOf = (d: string) => `SELECT part.key AS place, MAX(${levelOf(d)}) AS level,
-    MAX(CASE WHEN ${levelOf(d)} = ${LEVEL.unknown} THEN ${reasonOf(d)} END) AS reason, i.id AS item, i.text AS text,
-    MIN(iif(${REVIEWED}, NULL, a.id)) AS closer, MIN(a.title) AS title,
-    COUNT(iif(${REVIEWED}, NULL, a.id)) = COUNT(*) AND MIN(a.id) = MAX(a.id) AS agreed
-  FROM ${partsOf(d)} GROUP BY part.key`;
+/** The state of the Session that made decision `d`, which alone answers for one that left nothing. */
+const ownStateOf = (d: string) => `(SELECT ${SOURCE_STATE_SQL("own")}
+    FROM ${throughIndex("sqlite_autoindex_sessions_1", "own")} WHERE own.id = ${d}.session_id)`;
 
-/** `followUpLevelSql` with the parts it is made of, as `readFollowUp` reads it; NULL for a decision no user asked for. */
+/**
+ * `followUpLevelSql` with the parts it is made of, as `readFollowUp` reads it: an entry for each event of a part, which
+ * leaves the putting together to the reader, as SQLite would sort for it. NULL for a decision no user asked for.
+ */
 export function followUpSql(d: string): string {
   return `CASE WHEN ${d}.origin = 'user_requested' THEN (
-    SELECT json_array(${answerOf(d, "MAX(level)")}, json_group_array(json_array(
-      level, reason, item, text, iif(agreed, closer, NULL), iif(agreed, title, NULL)) ORDER BY place))
-    FROM (${partRowsOf(d)})) END`;
+    SELECT json_array(${answerOf(d, `MAX(${levelOf(d)})`)}, iif(COUNT(*) = 0, ${ownStateOf(d)}, NULL),
+      json_group_array(json_array(part.key, ${levelOf(d)}, ${reasonOf(d)}, i.id, i.text, iif(${REVIEWED}, NULL, a.id),
+        a.title, ${CLOSER_STATE}))) FROM ${partsOf(d)}) END`;
 }
 
-type StoredPart = [number, DecisionUnknownReason | null, string | null, string | null, string | null, string | null];
+type StoredState = KnowledgeSourceState | null;
+type StoredEvent = [
+  place: number,
+  level: number,
+  reason: DecisionUnknownReason,
+  itemId: string | null,
+  itemText: string | null,
+  closerId: string | null,
+  closerTitle: string | null,
+  closerState: StoredState,
+];
+
+/** What says most, in the order of the letters: `voided` before `verification_failed`, `replaced` before `dropped`. */
+const largestOf = <Value extends string>(values: readonly (Value | null)[]): Value | null =>
+  values.reduce((most, value) => (value !== null && (most === null || value > most) ? value : most), null);
+
+/** A closer that does not stand has made the part unknown already, and what is open rests on nobody. */
+function markOf(level: number, state: StoredState): Pick<DecisionFollowUpPart, "sourceState"> {
+  const answered = level !== LEVEL.unknown && level !== LEVEL.open;
+  return answered && state === "verification_failed" ? { sourceState: state } : {};
+}
+
+/** One part, whichever of its events comes first: the least sure of them answers, and a closer is one they all name. */
+function partOf(events: readonly StoredEvent[]): DecisionFollowUpPart {
+  const [[, , , itemId, itemText, closerId, closerTitle]] = events as readonly [StoredEvent];
+  const level = Math.max(...events.map(([, at]) => at));
+  const reason = largestOf(events.map(([, at, why]) => (at === LEVEL.unknown ? why : null)));
+  const agreed = events.every(([, , , , , id]) => id === closerId);
+  return {
+    state: STATE_OF_LEVEL[level]!,
+    ...(reason !== null ? { reason } : {}),
+    ...(itemId !== null && itemText !== null ? { itemId, text: itemText } : {}),
+    ...(agreed && closerId !== null && closerTitle !== null && level !== LEVEL.open
+      ? { closedBySession: { id: closerId, title: closerTitle } }
+      : {}),
+    ...markOf(level, largestOf(events.map(([, , , , , , , state]) => state))),
+  };
+}
 
 export function readFollowUp(text: string): DecisionFollowUp {
-  const [level, parts] = JSON.parse(text) as [number, StoredPart[]];
-  return {
-    ...followUpOfLevel(level),
-    parts: parts.map(([at, reason, itemId, itemText, closerId, closerTitle]): DecisionFollowUpPart => ({
-      state: STATE_OF_LEVEL[at]!,
-      ...(reason !== null ? { reason } : {}),
-      ...(itemId !== null && itemText !== null ? { itemId, text: itemText } : {}),
-      ...(closerId !== null && closerTitle !== null && at !== LEVEL.open
-        ? { closedBySession: { id: closerId, title: closerTitle } }
-        : {}),
-    })),
-  };
+  const [level, ownState, events] = JSON.parse(text) as [number, StoredState, StoredEvent[]];
+  const byPlace = new Map<number, StoredEvent[]>();
+  for (const event of events) {
+    const others = byPlace.get(event[0]);
+    if (others) others.push(event);
+    else byPlace.set(event[0], [event]);
+  }
+  const parts = [...byPlace.values()].map(partOf);
+  const marked = parts.find(({ sourceState }) => sourceState)?.sourceState ?? ownState;
+  return { ...followUpOfLevel(level), ...markOf(level, marked), parts };
 }

@@ -592,6 +592,7 @@ const BACKFILL_REQUEST_SHAPES = {
     outcome: oneOf("metadata_backfill_request"),
     duplicate: BOOL,
     request: BACKFILL_REQUEST,
+    notCollected: COUNT,
     server: SERVER,
   },
   metadata_backfill_not_needed: {
@@ -617,6 +618,7 @@ export function toBackfillRequestReceipt(result: BackfillResult, around: Receipt
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
   putBackfillRequest(receipt, result.request);
+  receipt.put("notCollected", count(result.notCollected));
   putServer(receipt, around.server);
   return receipt.value;
 }

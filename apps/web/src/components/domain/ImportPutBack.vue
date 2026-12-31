@@ -64,13 +64,13 @@ function outcomeOf(project: ProjectDataImportPreview["selectedProjects"][number]
         <label class="import-put-back__row">
           <UiCheckbox
             :model-value="chosen.has(item.id)"
-            :label="t('importPutBack.putBack', { name: item.name })"
+            :label="t('importPutBack.putBack', { name: transferStore.importName(item.id, item.name) })"
             :disabled="importApplying"
             :aria-describedby="`${rowId}-${index}`"
             @update:model-value="choosePutBack(item.id, $event)"
           />
           <span class="import-put-back__text">
-            <span class="import-put-back__name">{{ item.name }}</span>
+            <span class="import-put-back__name">{{ transferStore.importName(item.id, item.name) }}</span>
             <span class="import-put-back__note">{{ item.sourceRootPath }}</span>
             <span :id="`${rowId}-${index}`" class="import-put-back__outcome">{{ outcomeOf(item) }}</span>
           </span>

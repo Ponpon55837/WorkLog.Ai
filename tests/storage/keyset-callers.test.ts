@@ -120,6 +120,7 @@ describe("keyset callers", () => {
         "SESSIONS_BY_COMPLETED",
         "SESSIONS_BY_WALK",
         "SESSION_LINKS_BY_WALK",
+        "SUMMARIES_BY_CREATED",
         "SYNTHESIS_REQUESTS_BY_REQUESTED",
         "THREAD_OWED_BY_MEMBER",
         "THREAD_SEGMENT_BY_COMPLETED",

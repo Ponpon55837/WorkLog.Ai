@@ -71,6 +71,12 @@ export function counted(count: number, one: string, many: string): string {
   return `${count} ${count === 1 ? one : many}`;
 }
 
+/** Apart from the table below, because the Markdown report an Agent asks for says this and none of the rest. */
+export const WORK_RECORDS_TEXT: Record<ReportLocale, ReportWorksWording["workRecords"]> = {
+  "zh-TW": (count) => `根據 ${count} 筆工作記錄`,
+  "en-US": (count) => `Based on ${counted(count, "work record", "work records")}`,
+};
+
 /** Every fixed word of a report written by work, with the punctuation that puts a line together. */
 export const REPORT_WORKS_TEXT: Record<ReportLocale, ReportWorksWording> = {
   "zh-TW": {
@@ -131,7 +137,7 @@ export const REPORT_WORKS_TEXT: Record<ReportLocale, ReportWorksWording> = {
     lastTouched: "最後停在",
     files: (total) => `等 ${total} 個檔案`,
     moreItems: (count) => `另有 ${count} 項`,
-    workRecords: (count) => `根據 ${count} 筆工作記錄`,
+    workRecords: (count) => WORK_RECORDS_TEXT["zh-TW"](count),
     statusAsOf: (time) => `狀態以 ${time} 的記錄為準`,
     adjusted: (count) => `版面調整第 ${count} 次`,
     sourceChanges: "來源的變動",
@@ -205,7 +211,7 @@ export const REPORT_WORKS_TEXT: Record<ReportLocale, ReportWorksWording> = {
     lastTouched: "Last touched",
     files: (total) => `and more (${total} files in all)`,
     moreItems: (count) => `${count} more`,
-    workRecords: (count) => `Based on ${counted(count, "work record", "work records")}`,
+    workRecords: (count) => WORK_RECORDS_TEXT["en-US"](count),
     statusAsOf: (time) => `status as of ${time}`,
     adjusted: (count) => `layout adjusted ${count === 1 ? "once" : `${count} times`}`,
     sourceChanges: "Source changes",

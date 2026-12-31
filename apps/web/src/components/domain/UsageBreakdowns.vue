@@ -25,7 +25,7 @@ const modelItems = computed(() =>
   })),
 );
 const sessionRows = computed(() =>
-  withRatio(result.value?.sessions ?? [], (session) => session.primary).map((session) => ({
+  withRatio(result.value?.sessions.items ?? [], (session) => session.primary).map((session) => ({
     ...session,
     breakdown: t("usage.sessionTokenBreakdown", {
       input: formatTokens(session.tokens.input),
@@ -42,7 +42,7 @@ const sessionRows = computed(() =>
   })),
 );
 const operationRows = computed(() => withRatio(result.value?.operations ?? [], (operation) => operation.calls));
-const otherToolRows = computed(() => withRatio(result.value?.otherTools ?? [], (tool) => tool.calls));
+const otherToolRows = computed(() => withRatio(result.value?.otherTools.items ?? [], (tool) => tool.calls));
 
 function ratioBar(ratio: number, label: string): { value: number; tone: "accent"; label: string }[] {
   return [{ value: ratio, tone: "accent", label }];

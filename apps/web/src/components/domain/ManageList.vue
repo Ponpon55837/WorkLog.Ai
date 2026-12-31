@@ -8,6 +8,7 @@ import UiGroupLabel from "../ui/UiGroupLabel.vue";
 import { formatDate, formatDayTime } from "../../utils/format";
 import { manageEntries, type ManageSection } from "../../utils/manage";
 import { trackingStatus } from "../../utils/status";
+import { useProjectsStore } from "../../stores/projects";
 import { t } from "../../i18n";
 
 /** The list shared by the management pages: the projects, then the data and system sections. */
@@ -19,6 +20,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ pick: [projectId: string] }>();
 
+const projectsStore = useProjectsStore();
 /** The project row the keyboard was last on; the list is one tab stop, at that row. */
 const focusedProjectId = ref("");
 const tabStopId = computed(() => {
@@ -50,7 +52,7 @@ function moveRow(event: KeyboardEvent): void {
       <li v-for="project in projects" :key="project.id">
         <UiBoxRow
           clickable
-          :title="project.name"
+          :title="projectsStore.displayName(project.id, project.name)"
           :selected="section === 'registry' && project.id === selectedProjectId"
           :data-manage-item="`project:${project.id}`"
           data-testid="project-row"

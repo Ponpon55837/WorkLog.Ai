@@ -65,38 +65,43 @@ describe("Knowledge candidates whose source Session is voided", () => {
     expect(await accept(c, fromA)).toMatchObject({ outcome: "skipped_source_voided" });
     expect(await accept(c, fromB)).toMatchObject({ outcome: "knowledge_candidate_decided" });
     expect(await inForce(c)).toEqual(["From B"]);
-    expect(idsOf(await waiting(c))).toEqual([fromA]);
+    expect(idsOf(await waiting(c))).toEqual([]);
     await setVoid(c, a, { voided: false });
     expect(await inForce(c)).toEqual(["From B"]);
+    expect(idsOf(await waiting(c))).toEqual([fromA]);
     expect(await accept(c, fromA)).toMatchObject({ outcome: "knowledge_candidate_decided" });
     await accept(c, fromA);
     expect(await inForce(c)).toEqual(["From A", "From B"]);
   });
 
-  it("is not accepted by a review opened before the source was voided", async () => {
+  it("is skipped by a review opened before the source was voided, and is in the next one once it is restored", async () => {
     const { c, a, fromA, fromB } = await submitted();
     buildProjections(c.store);
-    const { request } = await c.agent("work_request_agent_review", { projectRoot: c.root, idempotencyKey: "r" });
-    const { items } = (await c.agent("work_get_agent_review_context", { requestId: request.id })) as Page;
-    const verdict = (itemId: string) => ({
-      itemKind: "candidate",
-      itemId,
-      seen: items.find((item) => item.id === itemId)!.seen,
-      verdict: "accept",
-      reason: "Reusable.",
-    });
-    const submit = (idempotencyKey: string, ids: string[]) =>
-      c.agent("work_submit_agent_review_verdicts", {
-        requestId: request.id,
-        idempotencyKey,
-        verdicts: ids.map(verdict),
-      });
+    const open = async (idempotencyKey: string) => {
+      const { request } = await c.agent("work_request_agent_review", { projectRoot: c.root, idempotencyKey });
+      const { items } = (await c.agent("work_get_agent_review_context", { requestId: request.id })) as Page;
+      return (ids: string[]) =>
+        c.agent("work_submit_agent_review_verdicts", {
+          requestId: request.id,
+          idempotencyKey: `${idempotencyKey} verdicts`,
+          verdicts: ids.map((itemId) => ({
+            itemKind: "candidate",
+            itemId,
+            seen: items.find((item) => item.id === itemId)!.seen,
+            verdict: "accept",
+            reason: "Reusable.",
+          })),
+        });
+    };
+    const first = await open("first");
     await setVoid(c, a);
-    await submit("while voided", [fromA, fromB]);
+    expect(await first([fromA, fromB])).toMatchObject({ results: { skipped_stale: [0], applied: [1] } });
     expect(await inForce(c)).toEqual(["From B"]);
-    expect(idsOf(await waiting(c))).toEqual([fromA]);
+    expect(idsOf(await waiting(c))).toEqual([]);
     await setVoid(c, a, { voided: false });
-    await submit("restored", [fromA]);
+    expect(idsOf(await waiting(c))).toEqual([fromA]);
+    const second = await open("second");
+    expect(await second([fromA])).toMatchObject({ results: { applied: [0] } });
     expect(await inForce(c)).toEqual(["From A", "From B"]);
     expect(idsOf(await waiting(c))).toEqual([]);
   });

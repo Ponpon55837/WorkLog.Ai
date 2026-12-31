@@ -987,8 +987,7 @@
     "hintRead": "閱讀",
     "hintBack": "返回",
     "hintSearch": "搜尋",
-    "hintFull": "整頁",
-    "knowledgeCounted": "知識：{count} 件等你決定（Agent 決策、知識候選與可能過時的知識）"
+    "hintFull": "整頁"
   },
   "nav": {
     "today": "今天",
@@ -2890,9 +2889,17 @@
     "leftUnsaid": "沒交代還剩什麼",
     "leftNothing": "沒有剩下的",
     "leftRule": "以後的工作也照做",
+    "link": {
+      "continues": "{from}接續自{to}",
+      "related": "{from}與{to}一般相關",
+      "removed": "{said}（已移除）",
+      "ofSide": "{side}：{said}",
+      "title": "「{title}」"
+    },
     "willUse": "會用這份",
     "field": {
       "title": "標題",
+      "direction": "誰接續誰",
       "question": "問題",
       "summary": "摘要",
       "outcomes": "成果",
@@ -2916,5 +2923,9 @@
       "review": "審查",
       "other": "其他內容"
     }
+  },
+  "recordMark": {
+    "at": "{name}（{time}）",
+    "atId": "{name}（{time}・{id}）"
   }
 }

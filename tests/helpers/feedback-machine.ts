@@ -105,7 +105,7 @@ export class Machine {
   }
 
   /** `sessionId`: the Session the rule came from. */
-  public rule({ sessionId }: { sessionId?: string } = {}): string {
+  public rule({ sessionId, supersedesId }: { sessionId?: string; supersedesId?: string } = {}): string {
     tick();
     const result = this.store.recordKnowledge(
       {
@@ -116,6 +116,7 @@ export class Machine {
         body: "Fictional rule body.",
         appliesTo: ["src/hive/frame.ts"],
         sessionId,
+        supersedesId,
       },
       "agent",
     );

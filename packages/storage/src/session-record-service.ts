@@ -26,7 +26,7 @@ import type {
   SessionDiagramRecord,
   SessionLinkRecord,
   SessionLinkPageResult,
-  Page,
+  CountedPage,
   SetEvidenceVoidInput,
   SetEvidenceVoidResult,
   SetSessionVoidInput,
@@ -97,7 +97,6 @@ import {
 } from "@work-intelligence/project-policy";
 import { segmentLengthWarnings, startedAfterCompletedWarning, timeWarningText } from "./work-timestamps.js";
 import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
-import { countTrackedLinks } from "./query/link-candidates.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { readStartSource } from "./start-source.js";
@@ -553,7 +552,7 @@ export class SessionRecordService {
         duplicate: requested === undefined,
         sessionId: input.sessionId,
         ...(relation ? { relation } : {}),
-        links: { ...this.getSessionLinks(input.sessionId), total: countTrackedLinks(this.db, input.sessionId) },
+        links: this.getSessionLinks(input.sessionId),
         ...(voided ? { voided } : {}),
       };
     });
@@ -591,10 +590,10 @@ export class SessionRecordService {
   }
 
   /** The first page of the Session's links; `listSessionLinks` continues it. */
-  public getSessionLinks(sessionId: string): Page<SessionLinkRecord> {
+  public getSessionLinks(sessionId: string): CountedPage<SessionLinkRecord> & { total: number } {
     const page = readSessionLinks(this.db, sessionId);
-    if ("outcome" in page) throw new Error("A first page has no cursor to refuse.");
-    return page;
+    if ("outcome" in page || page.total === undefined) throw new Error("A first page has no cursor to refuse.");
+    return { ...page, total: page.total };
   }
 
   public listSessionLinks(input: { sessionId: string; cursor?: string; limit?: number }): SessionLinkPageResult {

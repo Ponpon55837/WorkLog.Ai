@@ -378,24 +378,13 @@ async function graphLayer(url, projectNames) {
   };
 }
 
-/** What waits under 歷程 and 知識, counted for the navigation. */
-async function badgeValues(url) {
-  const [open, waiting] = await Promise.all([
-    read(`${url}/api/outstanding-items?status=pending`),
-    read(`${url}/api/knowledge/waiting`),
-  ]);
-  return { log: open.pageInfo.total, know: waiting.total };
-}
-
 /** Everything the agreed file has to be told, read back from the two running servers. */
 export async function productValues(urls, known) {
-  const [answers, graph, mainBadges, graphBadges] = await Promise.all([
+  const [answers, graph] = await Promise.all([
     mainValues(urls("home")),
     graphLayer(urls("graph"), new Map(known.projects.map((p) => [p.name, p.id]))),
-    badgeValues(urls("home")),
-    badgeValues(urls("graph")),
   ]);
-  const values = { ...mainLayer(answers, known, 8_000), graph, badges: { main: mainBadges, graph: graphBadges } };
+  const values = { ...mainLayer(answers, known, 8_000), graph };
   assertPlain(values);
   return values;
 }

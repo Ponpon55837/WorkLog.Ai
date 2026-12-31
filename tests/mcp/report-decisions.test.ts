@@ -17,7 +17,7 @@ afterEach(async () => {
 
 interface AgentReport {
   decisions: { total: number; items: Array<Record<string, unknown> & { id: string; reviewStatus: string }> };
-  notes: Array<{ summary: string }>;
+  notes: { total: number; items: Array<{ summary: string }> };
   projection: { budgetOmitted: Record<string, number> };
 }
 
@@ -90,6 +90,9 @@ describe("work_get_report's decisions and notes", () => {
       reviewStatus: expect.any(String),
     });
     expect(new Set(decisions.items.map(({ reviewStatus }) => reviewStatus))).toEqual(new Set(["pending", "confirmed"]));
-    expect(notes.map(({ summary }) => summary)).toEqual([29, 28, 27, 26, 25, 24, 23, 22].map((day) => `Note ${day}`));
+    expect(notes.total).toBe(30);
+    expect(notes.items.map(({ summary }) => summary)).toEqual(
+      [29, 28, 27, 26, 25, 24, 23, 22].map((day) => `Note ${day}`),
+    );
   });
 });

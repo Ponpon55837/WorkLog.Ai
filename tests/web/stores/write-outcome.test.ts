@@ -165,7 +165,13 @@ describe("a write that succeeded is reported as succeeded when the reload after 
     [
       "version removal",
       "completed",
-      (store) => store.deleteReportSynthesisVersion({ id: "old", title: "Older", isCurrent: false } as never),
+      (store) =>
+        store.deleteReportSynthesisVersion({
+          id: "old",
+          title: "Older",
+          isCurrent: false,
+          createdAt: "2030-01-01T00:00:00.000Z",
+        } as never),
     ],
   ])("report synthesis %s", async (_name, status, write) => {
     requestStatus = status;

@@ -95,10 +95,9 @@ const selectedItem = computed(() => items.value.find((item) => item.id === selec
 const rowIndex = computed(() => rows.value.findIndex((item) => item.id === selectedId.value));
 const places = computed(() => reminderPlaces(entries.value));
 const position = computed(() => (rowIndex.value < 0 ? 0 : (places.value.get(rows.value[rowIndex.value]!.id) ?? 0)));
-// As many as the foot of the list says there are, whether or not they are loaded.
-const reminders = computed(() => Math.max(listTotal.value, shownCount.value));
-// The list reads on into today's finished work, and so do the position and the two arrows.
-const total = computed(() => reminders.value + done.value.sessions.length);
+// As many as the foot of the list says there are, whether or not they are loaded. Today's finished work, which the two
+// arrows read on into, is not counted: only its newest are listed, so no total could be true of it.
+const total = computed(() => Math.max(listTotal.value, shownCount.value));
 const hasNext = computed(
   () =>
     rowIndex.value >= 0 && (rowIndex.value < rows.value.length - 1 || hasMore.value || done.value.sessions.length > 0),
@@ -129,7 +128,7 @@ function openSession(session: WorkSessionRecord): void {
     origin: {
       kind: "list",
       ids: done.value.sessions.map((item) => item.id),
-      lead: { count: () => (rows.value.length ? reminders.value : 0), back: backToPointers },
+      lead: { any: () => rows.value.length > 0, back: backToPointers },
     },
   });
 }

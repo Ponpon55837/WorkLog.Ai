@@ -1,7 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   boundedMessage,
+  countedVersion,
+  isVersionedTable,
   MAX_EXPORT_PROJECTS,
+  parseVersionVector,
   PROJECT_DATA_CARRIED_TABLES,
   PROJECT_DATA_EXPORT_COLUMNS,
   PROJECT_DATA_FORMAT_VERSION,
@@ -29,6 +32,7 @@ import {
 } from "./project-data-export-rows.js";
 import { exportedPageRow } from "./knowledge-page-export.js";
 import { ownStatusSql } from "./knowledge-own-status.js";
+import { newVersionAuthor } from "./row-versions.js";
 import { LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 import { rowsAsMarked } from "./stalled-requests.js";
 import {
@@ -419,18 +423,29 @@ export function rowsByIds(
 }
 
 /**
+ * unreadable(vv) => the file says {a code of its own: 1}, which no other copy knows, so an import that meets one asks.
+ * The author this database has now could be known elsewhere with a higher count. An export writes nothing, so the row
+ * here keeps what it has.
+ */
+const withReadableVersion = (table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow =>
+  !isVersionedTable(table) || parseVersionVector(row.vv) ? row : { ...row, vv: countedVersion("", newVersionAuthor()) };
+
+/**
  * The rows of one table as a file carries them: emptied references with the value they had, a Knowledge page with its
- * position stopped (`exportedPageRow`), a stalled request as failed, a Session's key as `FILE_COLUMN_SQL` has it.
+ * position stopped (`exportedPageRow`), a version that can be read, a stalled request as failed, a Session's key as
+ * `FILE_COLUMN_SQL` has it.
  */
 export function* fileRows(db: DatabaseSync, source: ExportRowSource): Generator<ProjectDataRow> {
   const asMarked = rowsAsMarked(db, source.table);
-  for (const row of withClearedReferences(
+  for (const stored of withClearedReferences(
     db,
     source.table,
     exportRows(db, source, columnsSql(source.table, FILE_COLUMN_SQL)),
-  ))
+  )) {
+    const row = withReadableVersion(source.table, stored);
     if (source.table === "knowledge_pages") yield exportedPageRow(db, row);
     else yield asMarked(row);
+  }
 }
 
 export function runReadTransaction<T>(db: DatabaseSync, operation: () => T): T {

@@ -111,12 +111,15 @@ function everyListed(f: Fixture, sessionId: string): string[] {
 
 function linkReadTotals(f: Fixture, run: () => void) {
   const { totals } = withReadProbe(f.db, run);
-  const reads = [...totals.bySql.entries()].filter(([sql]) => /FROM session_links l/.test(sql));
+  const ofLinks = [...totals.bySql.entries()].filter(([sql]) => /FROM session_links l/.test(sql));
+  // The first page's total counts every link of the Session, in a statement of its own.
+  const [counts, reads] = [true, false].map((counting) => ofLinks.filter(([sql]) => /COUNT\(/.test(sql) === counting));
   return {
     statements: totals.statements,
-    linkStatements: reads.length,
-    rows: reads.reduce((sum, [, entry]) => sum + entry.rows, 0),
-    vmSteps: vmStepsAvailable() ? reads.reduce((sum, [, entry]) => sum + entry.vmSteps!, 0) : undefined,
+    countStatements: counts!.reduce((sum, [, entry]) => sum + entry.executions, 0),
+    linkStatements: reads!.length,
+    rows: reads!.reduce((sum, [, entry]) => sum + entry.rows, 0),
+    vmSteps: vmStepsAvailable() ? reads!.reduce((sum, [, entry]) => sum + entry.vmSteps!, 0) : undefined,
   };
 }
 
@@ -134,7 +137,7 @@ describe("one page's candidate work", () => {
         return totals;
       });
       for (const totals of measured) {
-        expect(totals.linkStatements).toBe(1);
+        expect([totals.linkStatements, totals.countStatements]).toEqual([1, 1]);
         expect(totals.rows).toBeLessThanOrEqual(limit + 1);
       }
       expect(measured[1]!.statements).toBe(measured[0]!.statements);

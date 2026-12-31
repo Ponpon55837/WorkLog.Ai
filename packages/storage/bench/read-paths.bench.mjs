@@ -1790,7 +1790,7 @@ try {
   // A hotspot read of an index that is not current would be measured as a cheaper, different answer.
   const completeHotspots = (query) => {
     const result = benchStore.getHotspots(query);
-    if (result.completeness.state !== "complete") throw new Error("Hotspots were measured on an index not current.");
+    if (result.completeness.state === "pending") throw new Error("Hotspots were measured on an index not current.");
     return result;
   };
   const dailyRoot = join(root, "daily");

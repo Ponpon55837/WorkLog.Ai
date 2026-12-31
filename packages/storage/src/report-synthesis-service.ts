@@ -2,6 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import {
+  KEYSET_CURSOR_SHAPES,
   REPORT_SECTION_KEYS,
   WORK_REPORT_PROMPT_VERSION,
   calendarRangeIssue,
@@ -28,7 +29,6 @@ import type {
   ReportQueryResult,
   ReportSummary,
   ReportSummaryBlock,
-  ReportSummaryListResult,
   ReportSummaryQuery,
   ReportSummaryQueryResult,
   ReportSynthesisContextQuery,
@@ -92,7 +92,8 @@ import {
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { readAgentRequestPage, readRequestPage, type RequestListScope } from "./request-lists.js";
-import { keysetFilterOf } from "./query/keyset.js";
+import type { CursorValue } from "./query/cursor-codec.js";
+import { firstPageTotal, keysetFilterOf, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import {
   REPORT_GROUP_COLUMNS,
@@ -261,6 +262,47 @@ function summaryListWalk(options: { projectId?: string; requestId?: string }): s
     "s",
   );
 }
+
+/** The rows a list of versions is made of: its source, its conditions and what they bind. */
+interface SummaryListScope {
+  from: string;
+  where: string;
+  parameters: Array<string | number>;
+}
+
+function summaryListScope(options: ReportSummaryQuery): SummaryListScope {
+  const clauses = ["(s.project_id IS NULL OR p.status = 'tracked')"];
+  const parameters: Array<string | number> = [];
+  if (options.projectId) {
+    clauses.push("s.project_id = ?");
+    parameters.push(options.projectId);
+  }
+  if (options.scopeType) {
+    clauses.push("r.scope_type = ?");
+    parameters.push(options.scopeType);
+  }
+  addSynthesisRangeFilter(options, "s", clauses, parameters);
+  if (options.requestId) {
+    clauses.push("s.request_id = ?");
+    parameters.push(options.requestId);
+  }
+  return { from: summaryJoin(summaryListWalk(options)), where: clauses.join(" AND "), parameters };
+}
+
+/** A version on the walk of a list; `place`: how many versions of the same instant the list has before it. */
+type SummaryVersion = ReportGroup & { id: string; created_at: string; place: number };
+
+/** Versions newest first. No ID is part of a cursor, so versions of one instant are told apart by their place. */
+const SUMMARIES_BY_CREATED: KeysetSpec<SummaryVersion> = {
+  ...KEYSET_CURSOR_SHAPES.reportSummaries,
+  class: "display",
+  columns: [
+    { sql: "s.created_at", direction: "desc", kind: "timestamp", read: (row) => row.created_at },
+    { sql: "place", direction: "asc", kind: "integer", read: (row) => row.place },
+  ],
+  defaultLimit: 20,
+  maxLimit: 100,
+};
 
 type ResolvedSynthesisRange = { period: WorkReportPeriod; range: ClosedCalendarRange; instants: number[] };
 
@@ -678,6 +720,42 @@ export class ReportSynthesisService {
       )
       .get(...parameters, idListJson(marked.stalled), ...parameters) as ReportSynthesisRequestRow | undefined;
     return latest && marked.row(latest);
+  }
+
+  /** The versions of a list newest first, from the place after `from` (a key of `SUMMARIES_BY_CREATED`) on. */
+  private *summaryVersions(
+    { from: source, where, parameters }: SummaryListScope,
+    from: readonly CursorValue[] | undefined,
+  ): Generator<SummaryVersion> {
+    const [createdAt, passed] = from ?? [];
+    const rows = this.db
+      .prepare(
+        `SELECT s.id, s.created_at, ${REPORT_GROUP_COLUMNS.map((column) => `s.${column}`).join(", ")}
+         FROM ${source}
+         WHERE ${where}${createdAt === undefined ? "" : " AND s.created_at <= ?"}
+         ORDER BY s.created_at DESC, s.id DESC`,
+      )
+      .iterate(...parameters, ...(createdAt === undefined ? [] : [createdAt])) as IterableIterator<
+      Omit<SummaryVersion, "place">
+    >;
+    let place = 0;
+    let instant: string | undefined;
+    for (const row of rows) {
+      place = row.created_at === instant ? place + 1 : 0;
+      instant = row.created_at;
+      if (instant !== createdAt || place > Number(passed)) yield { ...row, place };
+    }
+  }
+
+  /** The versions that are the current one of their group; a group's head is read once. */
+  private *headsOf(versions: Iterable<SummaryVersion>): Generator<SummaryVersion> {
+    const heads = new Map<string, string | undefined>();
+    for (const version of versions) {
+      const group = groupOf(version);
+      const key = JSON.stringify(REPORT_GROUP_COLUMNS.map((column) => group[column]));
+      if (!heads.has(key)) heads.set(key, reportGroupUnreplaced(this.db, group)[0]);
+      if (heads.get(key) === version.id) yield version;
+    }
   }
 
   /** The current version of each group, keyed by the group's columns. */
@@ -1256,68 +1334,45 @@ export class ReportSynthesisService {
       }
     }
 
-    const clauses = ["(s.project_id IS NULL OR p.status = 'tracked')"];
-    const parameters: Array<string | number> = [];
-    if (options.projectId) {
-      clauses.push("s.project_id = ?");
-      parameters.push(options.projectId);
-    }
-    if (options.scopeType) {
-      clauses.push("r.scope_type = ?");
-      parameters.push(options.scopeType);
-    }
-    addSynthesisRangeFilter(options, "s", clauses, parameters);
-    if (options.requestId) {
-      clauses.push("s.request_id = ?");
-      parameters.push(options.requestId);
-    }
-    const limit = Math.min(Math.max(Math.trunc(options.limit ?? 20), 1), 100);
-    let current: Set<string>;
-    let rows: ReportSummaryRow[];
-    if (options.currentOnly !== false) {
-      // The heads in the list's order: walk the matching versions newest first and keep a version when it is the head
-      // of its group. A group's head is read once, when its newest matching version is reached; the walk stops when
-      // the page is full, so it reads the versions down to the last head listed, not every group the filter reaches.
-      const heads = new Map<string, string | undefined>();
-      current = new Set<string>();
-      const walk = this.db
-        .prepare(
-          `SELECT s.id, ${REPORT_GROUP_COLUMNS.map((column) => `s.${column}`).join(", ")}
-           FROM ${summaryJoin(summaryListWalk(options))}
-           WHERE ${clauses.join(" AND ")}
-           ORDER BY s.created_at DESC, s.id DESC`,
-        )
-        .iterate(...parameters) as IterableIterator<ReportGroup & { id: string }>;
-      for (const version of walk) {
-        const group = groupOf(version);
-        const key = JSON.stringify(REPORT_GROUP_COLUMNS.map((column) => group[column]));
-        if (!heads.has(key)) heads.set(key, reportGroupUnreplaced(this.db, group)[0]);
-        if (heads.get(key) !== version.id) continue;
-        current.add(version.id);
-        if (current.size === limit) break;
-      }
-      rows = this.db
+    return runReadTransaction(this.db, () => {
+      const currentOnly = options.currentOnly !== false;
+      const scope = summaryListScope(options);
+      const { projectId, requestId, scopeType, period, date, from, to } = options;
+      const page = runKeysetRows(
+        this.db,
+        SUMMARIES_BY_CREATED,
+        {
+          cursor: options.cursor,
+          limit: options.limit,
+          filter: keysetFilterOf({ projectId, requestId, scopeType, period, date, from, to, currentOnly }),
+        },
+        (plan) => {
+          const versions = this.summaryVersions(scope, plan.from);
+          return currentOnly ? this.headsOf(versions) : versions;
+        },
+      );
+      if ("outcome" in page) return page;
+      const rows = this.db
         .prepare(
           `${summarySelect(`${byIdList("sqlite_autoindex_report_summaries_1", "s")} ON s.id = ids.value`)}
            ORDER BY s.created_at DESC, s.id DESC`,
         )
-        .all(idListJson(current)) as ReportSummaryRow[];
-    } else {
-      rows = this.db
-        .prepare(
-          `${summarySelect(summaryListWalk(options))}
-           WHERE ${clauses.join(" AND ")}
-           ORDER BY s.created_at DESC, s.id DESC
-           LIMIT ?`,
-        )
-        .all(...parameters, limit) as ReportSummaryRow[];
-      current = this.currentOfGroups(rows);
-    }
-    const result: ReportSummaryListResult = {
-      outcome: "report_summaries",
-      summaries: rows.map((row) => toReportSummary(row, current.has(row.id))),
-    };
-    return result;
+        .all(idListJson(page.items.map(({ id }) => id))) as ReportSummaryRow[];
+      const current = currentOnly ? undefined : this.currentOfGroups(rows);
+      const count = () =>
+        (
+          this.db
+            .prepare(`SELECT COUNT(*) AS total FROM ${scope.from} WHERE ${scope.where}`)
+            .get(...scope.parameters) as { total: number }
+        ).total;
+      return {
+        outcome: "report_summaries",
+        summaries: rows.map((row) => toReportSummary(row, current?.has(row.id) ?? true)),
+        completeness: page.completeness,
+        // How many groups there are is known only by reading every version: a list of the current ones gives no total.
+        ...(currentOnly ? {} : firstPageTotal(options.cursor, page, count)),
+      };
+    });
   }
 
   public deleteReportSummary(summaryId: string): DeleteReportSummaryResult {

@@ -446,6 +446,7 @@ function seedCleanupReview(
         created_at: createdAt,
         decided_at: accepted ? createdAt : null,
         kind: "resolution",
+        evidence_count: 1,
       }),
     );
     insertRow(

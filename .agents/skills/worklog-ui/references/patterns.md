@@ -98,6 +98,7 @@ The section order of the dashboard is set in `views/DashboardView.vue`; change i
 ## Responsive
 
 - ≥ 1280: 72px navigation rail (icon over label). 768–1279: the navigation is a row on top. < 768: bottom bar with 今天、歷程、知識、更多; search moves to the page header.
+- A navigation entry is its icon and its name, never a count: what waits is counted on the tab or list of its own page. The mark on 管理 when something is wrong is not a count and stays.
 - ≥ 960: 4-column stats, right column visible. Below: 2-column stats, single content column.
 - < 640: 16px page gutter, SidePanel full screen.
 - What the navigation takes from the window is `--shell-top-height` / `--shell-bottom-height`; subtract it, never a literal.

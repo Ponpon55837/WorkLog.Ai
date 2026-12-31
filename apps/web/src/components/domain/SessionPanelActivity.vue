@@ -10,6 +10,7 @@ import { evidenceFocusState } from "../../utils/evidence-focus";
 import { formatDate, formatRelative } from "../../utils/format";
 import { attachedKindLabel, decisionOriginLabel } from "../../utils/labels";
 import { sessionGitSource } from "../../utils/session-git";
+import { markedName } from "../../utils/record-mark";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
@@ -51,11 +52,17 @@ function openDiagram(id: string): void {
 }
 
 function diagramTarget(item: SessionDiagramRecord): VoidTarget {
-  return { type: "diagram", id: item.id, sessionId: item.sessionId, title: item.title };
+  return {
+    type: "diagram",
+    id: item.id,
+    sessionId: item.sessionId,
+    title: markedName(item.title, { time: item.createdAt }),
+  };
 }
 
 function evidenceTarget(item: EvidenceRecord): VoidTarget {
-  return { type: "evidence", id: item.id, sessionId: item.sessionId, title: `${item.kind} · ${item.reference}` };
+  const title = markedName(`${item.kind} · ${item.reference}`, { time: item.capturedAt });
+  return { type: "evidence", id: item.id, sessionId: item.sessionId, title };
 }
 
 /** Brings the attachment a report selected into view and moves focus to it, once its section has opened. */

@@ -30,6 +30,7 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
   "page.contextSessions":
     "A Knowledge page read had no room for more Sessions. notListed counts them; its notes say how to read on.",
   "knowledgePages.search": "No MCP answer has it; only the web command menu.",
+  "insights.hotspots": "No MCP answer has it; only REST and the web's hotspots.",
 };
 
 export function completenessResource(): string {

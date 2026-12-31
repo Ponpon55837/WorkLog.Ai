@@ -19,6 +19,7 @@ import { placeAnswer } from "./cached-records";
 import { queryAnswer } from "./query-answer";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
+import { projectDisplayNames } from "../utils/project-names";
 
 type ProjectInput = { name: string; rootPath: string };
 type ProjectDeletionNotice = { projectName: string } & Pick<
@@ -56,6 +57,11 @@ export const useProjectsStore = defineStore("projects", () => {
     query: ({ signal }) => useApi().client.listProjects(signal),
   });
   const projects = computed(() => projectsQuery.data.value ?? []);
+  const displayNames = computed(() => projectDisplayNames(projects.value));
+  /** The name a project is chosen by; `fallback` for one the list does not hold. */
+  function displayName(id: string, fallback: string): string {
+    return displayNames.value.get(id) ?? fallback;
+  }
   /** The project whose own page is open: its recorded work is counted while it is. */
   const countedProjectId = ref("");
   // Under the Session list prefix, so whatever adds or removes a Session counts again.
@@ -303,7 +309,7 @@ export const useProjectsStore = defineStore("projects", () => {
     if (
       status === "tracked" &&
       !(await confirmAction({
-        title: t("projects.switchToTracked", { name: project.name }),
+        title: t("projects.switchToTracked", { name: displayName(project.id, project.name) }),
         message: t("projects.onceTrackedTheAgentCan"),
         confirmLabel: t("projects.startTracking"),
       }))
@@ -349,7 +355,7 @@ export const useProjectsStore = defineStore("projects", () => {
     const confirmedTrackedScope =
       project.status === "tracked" &&
       (await confirmAction({
-        title: t("projects.relocateConfirm", { name: project.name }),
+        title: t("projects.relocateConfirm", { name: displayName(project.id, project.name) }),
         message: t("projects.thisProjectIsBeingTracked"),
         confirmLabel: t("projects.confirmNewLocation"),
       }));
@@ -392,12 +398,14 @@ export const useProjectsStore = defineStore("projects", () => {
   ): Promise<ProjectDeletionNotice | null> {
     const { showToast } = useToast();
     deletionNotice.value = null;
+    // Read before the deletion, which takes the project out of the list its name is told apart in.
+    const projectName = displayName(project.id, project.name);
     try {
       const result = await deleteProjectMutation.mutateAsync({ projectId: project.id, confirmationName });
       const { backupFileName, fileRewritten, keptByRestore } = result;
       const message = t("projects.projectPermanentlyDeletedPreDeletion", { backupFileName });
       showToast(withRewriteNote(message, fileRewritten), "success", undefined, { persist: !fileRewritten });
-      deletionNotice.value = { projectName: project.name, backupFileName, fileRewritten, keptByRestore };
+      deletionNotice.value = { projectName, backupFileName, fileRewritten, keptByRestore };
       return deletionNotice.value;
     } catch (error) {
       showToast(errorMessage(error, t("projects.theDeletionDidNotFinish")), "danger");
@@ -411,6 +419,7 @@ export const useProjectsStore = defineStore("projects", () => {
     projectGapCount,
     dashboard,
     projects,
+    displayName,
     dashboardLoaded,
     projectsLoaded,
     projectsFailed,

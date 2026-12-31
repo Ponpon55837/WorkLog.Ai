@@ -39,10 +39,10 @@ export type SessionEditorSaveInput = SaveSessionEditsInput;
  * What previous and next move through: the Sessions list under the filters the panel was opened from, however much of it
  * is on screen, or a fixed list of ids (Sessions a page shows, a report's sources), which no filter can read again.
  */
-/** `lead`: the entries of the same list that stand before the Sessions and are not Sessions themselves. */
+/** `lead`: what stands before the Sessions in the same list and is not a Session, while there is any; such a list has no total. */
 export type SessionOrigin =
   | { kind: "filter"; filter: SessionListFilter }
-  | { kind: "list"; ids: readonly string[]; lead?: { count: () => number; back: () => void } };
+  | { kind: "list"; ids: readonly string[]; lead?: { any: () => boolean; back: () => void } };
 /** The test results, and beside them the work whose next step is still open: one menu, one choice. */
 export const OPEN_NEXT_STEP = "open_next_step";
 export type SessionResultFilter = SessionVerificationFilter | typeof OPEN_NEXT_STEP;
@@ -373,15 +373,21 @@ export const useSessionsStore = defineStore("sessions", () => {
   const position = computed(() => {
     if (origin.value.kind === "list") {
       const id = selectedDetail.value?.session.id;
-      const index = id ? origin.value.ids.indexOf(id) : -1;
-      const before = origin.value.lead?.count() ?? 0;
-      return { index: index < 0 ? -1 : index + before, total: origin.value.ids.length + before };
+      return { index: id ? origin.value.ids.indexOf(id) : -1, total: origin.value.ids.length };
     }
     const adjacent = adjacentQuery.data.value;
     return adjacent?.outcome === "adjacent"
       ? { index: adjacent.position - 1, total: adjacent.total }
       : { index: -1, total: 0 };
   });
+  /** The first of the Sessions leads back to what stands before them. */
+  const leadsBack = computed(
+    () => origin.value.kind === "list" && position.value.index === 0 && Boolean(origin.value.lead?.any()),
+  );
+  const hasPrevious = computed(() => position.value.index > 0 || leadsBack.value);
+  const hasNext = computed(() => position.value.index >= 0 && position.value.index < position.value.total - 1);
+  /** Whether the place says anything: Today lists only its newest finished Sessions after the reminders. */
+  const placeKnown = computed(() => !(origin.value.kind === "list" && origin.value.lead));
   /** The shown Session is no longer in the filtered list it was opened from (voided, deleted or edited since). */
   const leftFilter = computed(() => {
     const adjacent = originFilter.value ? adjacentQuery.data.value : undefined;
@@ -673,7 +679,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     const { ids } = origin.value;
     const index = ids.indexOf(fromId);
     const nextId = index >= 0 ? ids[index + step] : undefined;
-    if (index === 0 && step === -1 && origin.value.lead?.count()) return origin.value.lead.back();
+    if (index === 0 && step === -1 && origin.value.lead?.any()) return origin.value.lead.back();
     if (!nextId || (await showSessionDetail(nextId, { quietWhenMissing: true })) !== "missing") return;
     origin.value = { ...origin.value, ids: ids.filter((id) => id !== nextId) };
     await stepThroughList(fromId, step);
@@ -713,6 +719,9 @@ export const useSessionsStore = defineStore("sessions", () => {
     linksError,
     loadMoreLinks: linkPages.loadMore,
     position,
+    hasPrevious,
+    hasNext,
+    placeKnown,
     leftFilter,
     setSessionsListActive,
     loadSessions,

@@ -598,8 +598,12 @@ test.describe("Work Intelligence browser regression", () => {
     await page.getByRole("tab", { name: ttPattern("common.openItems") }).click();
     await expect(page).toHaveURL(/\/sessions\/outstanding$/);
     await expect(page.getByRole("heading", { name: tt("common.workHistory") }).first()).toBeVisible();
-    await expect(page.getByTestId("outstanding-item").filter({ hasText: primaryText })).toBeVisible();
+    // Other files write open items too, so neither fixture has to be on the first page of every project's.
+    await expect(page.getByTestId("outstanding-item").first()).toBeVisible();
+
+    await filterSelect(page, tt("common.project")).selectOption({ label: "Outstanding Filter Fixture" });
     await expect(page.getByTestId("outstanding-item").filter({ hasText: otherText })).toBeVisible();
+    await expect(primaryItem()).toHaveCount(0);
 
     await filterSelect(page, tt("common.project")).selectOption({ label: "Browser Regression Fixture" });
     await expect(page).toHaveURL(new RegExp(`itemProject=${projectId}`));
@@ -825,17 +829,13 @@ test.describe("Work Intelligence browser regression", () => {
     await expect(toolbar).toBeHidden();
   });
 
-  test("shows the pending open items count in the tab and the sidebar before the list is opened", async ({
-    page,
-    request,
-  }) => {
+  test("shows the pending open items count in the tab before the list is opened", async ({ page, request }) => {
     const total = await getPendingOutstandingTotal(request);
     await page.goto("/sessions");
 
     await expect(page.getByRole("tab", { name: ttPattern("common.openItems") })).toContainText(wholeNumber(total));
-    // Open items is a tab of History in the navigation: its count is History's badge, and History stays current.
+    // Open items is a tab of History in the navigation, so History stays current.
     const entry = page.getByTestId("nav-sessions");
-    await expect(entry).toContainText(wholeNumber(total));
     await expect(entry).toHaveClass(/is-active/);
     await page.getByRole("tab", { name: ttPattern("common.openItems") }).click();
     await expect(page).toHaveURL(/\/sessions\/outstanding$/);
@@ -847,7 +847,9 @@ test.describe("Work Intelligence browser regression", () => {
     const requestedRanges: Array<{ from: string | null; to: string | null }> = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
-      if (request.method() === "GET" && url.pathname === "/api/outstanding-items") {
+      const isList = url.pathname === "/api/outstanding-items" && url.searchParams.get("pageSize") !== "1";
+      // The total on the tab is asked with a page of one, and never for a range.
+      if (request.method() === "GET" && isList) {
         requestedRanges.push({ from: url.searchParams.get("from"), to: url.searchParams.get("to") });
       }
     });
@@ -1681,9 +1683,9 @@ test.describe("Work Intelligence browser regression", () => {
     await panel.getByRole("button", { name: tt("knowledge.more") }).click();
     await deletion.click();
     const confirmation = page.getByRole("dialog", { name: tt("knowledge.deleteThisKnowledgePage") });
-    await expect(confirmation).toContainText(
-      tt("knowledge.knowledgePageWillBeDeleted", { title: "E2E retired page", versionCount: 1 }),
-    );
+    await expect(confirmation).toContainText(ttPattern("knowledge.knowledgePageWillBeDeleted", { versionCount: 1 }));
+    // The page's creation time stands behind its title.
+    await expect(confirmation).toContainText(ttPattern("recordMark.at", { name: "E2E retired page" }));
     await confirmation.getByRole("button", { name: tt("knowledge.deleteKnowledgePage") }).click();
 
     await expect(confirmation).toBeHidden();

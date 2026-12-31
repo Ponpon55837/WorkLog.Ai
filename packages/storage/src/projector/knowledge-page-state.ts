@@ -14,6 +14,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "../database-schema.js";
 import {
+  arrivalWaits,
   candidateUnder,
   mayReturn,
   NOT_IN_PROGRESS,
@@ -109,28 +110,35 @@ interface Passed {
 function judge(
   judged: readonly ReadableSession[],
   files: ReadonlyMap<string, SessionFiles>,
-  { basis, before, reviewed }: { basis: ReviewBasis; before: ReviewBasis | undefined; reviewed: number },
+  {
+    basis,
+    before,
+    reviewed,
+    position,
+  }: { basis: ReviewBasis; before: ReviewBasis | undefined; reviewed: number; position: PagePoint },
 ): Omit<Passed, "rank"> {
   const cited = new Set(basis.cited);
+  const waits = arrivalWaits(basis, position);
   const isCandidate = candidateUnder(basis);
   const wasCandidate = before ? candidateUnder(before) : () => false;
   let late = 0;
   let apart = 0;
-  for (const { id, receipt_revision: e } of judged) {
-    const arrived = e > reviewed;
-    if (isCandidate(id, files.get(id))) late += arrived || !wasCandidate(id, files.get(id)) ? 1 : 0;
-    else if (arrived && !cited.has(id)) apart += 1;
+  for (const { id, completed_at: completedAt, receipt_revision: e } of judged) {
+    const own = files.get(id);
+    if (e <= reviewed) late += isCandidate(id, own) && !wasCandidate(id, own) ? 1 : 0;
+    else if (waits({ id, completedAt }, own)) late += 1;
+    else if (!cited.has(id)) apart += 1;
   }
   return { late, apart };
 }
 
 /**
  * Of the readable Sessions at or before the position, `rank` of them: `late` wait for the page again and `apart` are
- * arrivals no file and no link ties to a source. With e the revision of a Session's receipt, r the reviewed revision, N
- * the basis now and W the stored one with its horizon h:
+ * arrivals from before its instant that no file and no link ties to a source. With e the revision of a Session's receipt,
+ * r the reviewed revision, N the basis now and W the stored one with its horizon h:
  *
- *   late  = |{e > r ∧ candidate(N)}| + |{h < e ≤ r ∧ candidate(N) ∧ ¬candidate(W)}|
- *   apart = |{e > r ∧ uncited ∧ ¬candidate(N)}|
+ *   late  = |{e > r ∧ waits(N)}| + |{h < e ≤ r ∧ candidate(N) ∧ ¬candidate(W)}|     waits: `arrivalWaits`
+ *   apart = |{e > r ∧ uncited ∧ ¬waits(N)}|
  *
  * Cost: the Sessions with e > r, or e > h when some Session can come back, and their files. Undefined while a part of
  * those files is still to be read.
@@ -151,7 +159,7 @@ function passedSessions(
   const judged = sessions.receivedAfter(Math.min(reviewed, horizon), rank);
   const files = sessions.filesOf(basis.lack && horizon === Infinity ? [] : judged);
   if (!files) return undefined;
-  return { rank, ...judge(judged, files, { basis, before, reviewed }) };
+  return { rank, ...judge(judged, files, { basis, before, reviewed, position }) };
 }
 
 /** The write order of each cited Session's content; a Session that is not in the project has none. */
@@ -361,7 +369,7 @@ function forgetProject(db: DatabaseSync, project: number): void {
 
 export const KNOWLEDGE_PAGE_STATE: ProjectionDefinition = {
   name: "knowledge_page_state",
-  version: 1,
+  version: 2,
   entityTypes: ["knowledge_page", "page_project", "page_inputs", "page_source"],
   tables: ["knowledge_page_state", "knowledge_page_sources", "knowledge_page_projects"],
   aggregates: ["knowledge_page_counts"],

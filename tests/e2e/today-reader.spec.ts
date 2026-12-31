@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
-import { tt } from "./helpers/i18n.js";
+import { tt, ttPattern } from "./helpers/i18n.js";
 
 const roots: string[] = [];
 const projectIds: string[] = [];
@@ -499,28 +499,37 @@ test("says in a sentence that the work failed, and calls a rejected decision ove
   await expect(page.getByText(tt("common.rejected"), { exact: true })).toHaveCount(0);
 });
 
-test("counts everything the list shows and reads on into today's work and back", async ({ page, request }) => {
+test("counts the reminders, and reads on into today's work, which has no place, and back", async ({
+  page,
+  request,
+}) => {
   const { id, root } = await project(request, "Reader Sequence");
   await finalize(request, root, "Sequence source", { decisions: ["Sequence decision"] });
   await finalize(request, root, "Sequence other");
   await page.goto(`/dashboard?attentionProject=${id}&attentionKind=decision`);
-  const at = (index: number) => tt("attention.position", { index, total: 3 });
-  const openAt = (index: number) => tt("attention.position", { index, total: 3 });
-  await expect(reader(page)).toContainText(at(1));
+  const place = tt("attention.position", { index: 1, total: 1 });
+  await expect(reader(page)).toContainText(place);
   await expect(page.locator('[data-testid="attention-facts"]:visible')).toContainText(tt("common.today"));
 
   const panel = page.getByTestId("ui-side-panel").or(page.locator(".ui-side-panel"));
   await reader(page)
     .getByRole("button", { name: tt("attention.next") })
     .click();
-  await expect(panel).toContainText(openAt(2));
+  const previous = panel.getByRole("button", { name: tt("session.previousK") });
+  const next = panel.getByRole("button", { name: tt("session.nextJ") });
+  // The two works finished today, the newest first: arrows lead through them and nothing says which one it is.
+  await expect(panel).toContainText("Sequence other");
+  await expect(panel).not.toContainText(ttPattern("attention.position"));
+  await expect(previous).toBeEnabled();
   await page.keyboard.press("j");
-  await expect(panel).toContainText(openAt(3));
+  await expect(panel).toContainText("Sequence source");
+  await expect(panel).not.toContainText(ttPattern("attention.position"));
+  await expect(next).toBeDisabled();
   await page.keyboard.press("k");
-  await expect(panel).toContainText(openAt(2));
-  await panel.getByRole("button", { name: tt("session.previousK") }).click();
+  await expect(panel).toContainText("Sequence other");
+  await previous.click();
   await expect(panel).toBeHidden();
-  await expect(reader(page)).toContainText(at(1));
+  await expect(reader(page)).toContainText(place);
 });
 
 test("keeps the filters folded, says what they narrow to and clears it", async ({ page, request }) => {

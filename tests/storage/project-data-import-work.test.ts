@@ -32,10 +32,10 @@ function pair(operation: (typeof OPERATIONS)[number]): [Measured, Measured] {
   return [small!, large!];
 }
 
-/** Statements that walk a table the file fills, whatever rows they return. */
-function walksOfFilledTables(totals: ReadProbeTotals): string[] {
+/** Statements that walk a table the file fills, or the open items it asks for by Session, whatever rows they return. */
+function walksOfAskedTables(totals: ReadProbeTotals): string[] {
   return totals.unbounded
-    .filter(({ steps }) => steps.some((step) => /\bSCAN (?:sessions|work_events)\b/.test(step)))
+    .filter(({ steps }) => steps.some((step) => /\bSCAN (?:sessions|work_events|outstanding_items)\b/.test(step)))
     .map(({ sql }) => sql)
     .sort();
 }
@@ -91,16 +91,22 @@ describe.each(OPERATIONS)("%s of a file already stored", (operation) => {
     expect(large.totals.rows - small.totals.rows).toBeLessThanOrEqual(perFile(large) - perFile(small));
   });
 
-  it("walks a table the file fills only to list its ids", () => {
+  it("walks a table it asks for by id or Session only to list its ids", () => {
     for (const { totals } of pair(operation))
-      expect(walksOfFilledTables(totals)).toEqual(["SELECT id FROM sessions", "SELECT id FROM work_events"]);
+      expect(walksOfAskedTables(totals)).toEqual([
+        "SELECT id FROM outstanding_items",
+        "SELECT id FROM sessions",
+        "SELECT id FROM work_events",
+      ]);
   });
 
   it.runIf(vmStepsAvailable())("takes SQLite steps in proportion to the rows of the file", () => {
     const [small, large] = pair(operation);
     const steps = large.totals.vmSteps! - small.totals.vmSteps!;
-    // Measured 31.3 a row. One more walk of every table adds 3 a row, a trigger or lookup per row tens.
-    expect(steps).toBeLessThanOrEqual(33 * (large.fileRows - small.fileRows));
+    // Measured 33.1 a row: 0.6 of it is the search for open items here by each Session of the file, 8 steps a Session,
+    // because a Session can list steps the file holds no item for. One more walk of every table adds 3 a row, a trigger
+    // or lookup per row tens.
+    expect(steps).toBeLessThanOrEqual(34 * (large.fileRows - small.fileRows));
   });
 
   it("holds the write lock for a fixed number of statements", () => {

@@ -219,6 +219,7 @@ const FATES = {
     created_at: "fixed",
     decided_at: "fixed",
     kind: "fixed",
+    evidence_count: "fixed",
   },
   agent_review_requests: {
     idempotency_key: "fixed",

@@ -375,6 +375,7 @@ export const PROJECT_DATA_FIELDS = {
     reason: "content",
     review_status: "content",
     kind: "content",
+    evidence_count: "derived",
     created_at: "time",
     decided_at: "time",
   },

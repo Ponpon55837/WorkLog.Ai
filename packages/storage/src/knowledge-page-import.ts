@@ -221,7 +221,7 @@ export class PageImport {
       return undefined;
     }
     const vouched = this.vouched(page.project_id, through, sections, basis);
-    const next = advancedPosition(after, position, vouched);
+    const next = advancedPosition(after, basis, position, page.reviewed_through_revision, vouched);
     const moved = next !== position;
     const revision = advancedRevision(after, basis, next, page.reviewed_through_revision, vouched);
     return {

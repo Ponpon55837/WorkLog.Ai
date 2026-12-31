@@ -41,6 +41,7 @@ function rejectedItemIds(error: unknown): string[] {
 export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
   const queryCache = useQueryCache();
   const listEnabled = ref(false);
+  const pendingTotalEnabled = ref(false);
   const projectId = ref("");
   const status = ref<OutstandingItemStatus>("pending");
   const from = ref("");
@@ -71,6 +72,7 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
 
   const pendingTotalQuery = useQuery<OutstandingItemListQueryResult>({
     key: () => [...queryKeys.outstandingItems.pendingTotal],
+    enabled: pendingTotalEnabled,
     query: ({ signal }) => useApi().client.listOutstandingItems({ status: "pending", page: 1, pageSize: 1 }, signal),
   });
 
@@ -98,6 +100,11 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
     // Before the list is shown, so that a length the address gave with a search is kept.
     if (active) applySearch();
     listEnabled.value = active;
+  }
+
+  /** Only the History page shows the total, on its tab, so only it reads it. */
+  function setPendingTotalActive(active: boolean): void {
+    pendingTotalEnabled.value = active;
   }
 
   async function reload(): Promise<void> {
@@ -189,6 +196,7 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
     loaded,
     error,
     setListActive,
+    setPendingTotalActive,
     applySearch,
     reload,
     loadMore: list.loadMore,

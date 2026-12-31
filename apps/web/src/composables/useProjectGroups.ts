@@ -1,7 +1,9 @@
 import { computed } from "vue";
+import { useProjectsStore } from "../stores/projects";
 
 /** Groups a list by project, keeping the order in which the list first names each one. */
 export function useProjectGroups<T extends { projectId: string; projectName?: string }>(items: () => readonly T[]) {
+  const projectsStore = useProjectsStore();
   const groups = computed(() => {
     const byProject = new Map<string, T[]>();
     for (const item of items()) {
@@ -11,7 +13,7 @@ export function useProjectGroups<T extends { projectId: string; projectName?: st
     }
     return [...byProject].map(([projectId, members]) => ({
       projectId,
-      name: members[0]?.projectName ?? projectId,
+      name: projectsStore.displayName(projectId, members[0]?.projectName ?? projectId),
       items: members,
     }));
   });

@@ -11,23 +11,19 @@ function totalOf(answer: WaitingKnowledgeResult | undefined): number | undefined
 }
 
 /**
- * How much waits for an answer in 工作知識: the number beside the navigation, over all projects, and that of its 待確認
- * tab, over the project chosen there. The server counts both the same way, without what is put away.
+ * How much waits for an answer in 工作知識: the number of its 待確認 tab, over the project chosen there or over all of
+ * them, without what is put away.
  */
 export const useWorkKnowledgePendingStore = defineStore("work-knowledge-pending", () => {
-  const tabProjectId = ref("");
-  const everyProjectQuery = useQuery<WaitingKnowledgeResult>({
-    key: () => [...queryKeys.attention.waitingKnowledge, "all"],
-    query: ({ signal }) => useApi().client.getWaitingKnowledge(undefined, signal),
-  });
-  const projectQuery = useQuery<WaitingKnowledgeResult>({
-    key: () => [...queryKeys.attention.waitingKnowledge, tabProjectId.value],
-    enabled: () => tabProjectId.value !== "",
-    query: ({ signal }) => useApi().client.getWaitingKnowledge(tabProjectId.value, signal),
+  /** What the open page counts; null while it is closed, and an empty project is every project. */
+  const scope = ref<{ projectId: string } | null>(null);
+  const query = useQuery<WaitingKnowledgeResult>({
+    key: () => [...queryKeys.attention.waitingKnowledge, scope.value],
+    enabled: () => scope.value !== null,
+    query: ({ signal }) => useApi().client.getWaitingKnowledge(scope.value?.projectId || undefined, signal),
   });
 
-  const pendingTotal = computed(() => totalOf(everyProjectQuery.data.value));
-  const tabAnswer = computed(() => (tabProjectId.value ? projectQuery : everyProjectQuery).data.value);
+  const tabAnswer = query.data;
   const tabTotal = computed(() => totalOf(tabAnswer.value));
   /** Each list of the tab; none while it is not known. */
   const tabLists = computed(() => (tabAnswer.value?.outcome === "waiting_knowledge" ? tabAnswer.value : undefined));
@@ -37,5 +33,5 @@ export const useWorkKnowledgePendingStore = defineStore("work-knowledge-pending"
     return decisions && candidates && stale ? decisions.listed + candidates.listed + stale.listed : undefined;
   });
 
-  return { tabProjectId, pendingTotal, tabTotal, tabLists, tabListed };
+  return { scope, tabTotal, tabLists, tabListed };
 });

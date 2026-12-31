@@ -12,6 +12,7 @@ import StatusLabel from "./StatusLabel.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
 import UiButton from "../ui/UiButton.vue";
+import { useProjectsStore } from "../../stores/projects";
 import { t } from "../../i18n";
 
 /** Asking the Agent for candidates from work that has none yet, and the requests still waiting. */
@@ -24,6 +25,7 @@ const {
   requestCandidates,
   cancelCandidateRequest,
 } = useKnowledgeCandidates();
+const projectsStore = useProjectsStore();
 const { candidatesLoaded, candidateBacklog } = storeToRefs(useKnowledgeStore());
 
 const openRows = computed(() =>
@@ -38,7 +40,13 @@ const backlogRows = computed(() => {
     const project = props.projects.find((item) => item.id === entry.projectId);
     const isOpen = openCandidateRequests.value.some((request) => request.projectId === entry.projectId);
     return project && !isOpen
-      ? [{ projectId: project.id, name: project.name, highValue: entry.highValueSessions }]
+      ? [
+          {
+            projectId: project.id,
+            name: projectsStore.displayName(project.id, project.name),
+            highValue: entry.highValueSessions,
+          },
+        ]
       : [];
   });
 });
@@ -50,12 +58,16 @@ const organizeItems = computed<SelectOption<string>[]>(() =>
       const isOpen = openCandidateRequests.value.some((request) => request.projectId === project.id);
       return {
         value: project.id,
-        label: project.name,
+        label: projectsStore.displayName(project.id, project.name),
         ...(highValue !== undefined ? { count: t("knowledge.candidateBacklogCount", { n: highValue }) } : {}),
         ...(isOpen ? { disabled: true, description: t("knowledge.candidateMenuOpen") } : {}),
       };
     }),
 );
+
+function nameOf(request: { projectId: string; projectName?: string }): string {
+  return projectsStore.displayName(request.projectId, request.projectName ?? "");
+}
 
 function onRequest(projectId: string): void {
   if (candidateRequesting.value) return;
@@ -98,12 +110,12 @@ function onRequest(projectId: string): void {
               {{
                 remaining > 0
                   ? t("knowledge.candidateBacklogOpen", {
-                      project: request.projectName,
+                      project: nameOf(request),
                       length: request.sourceSessionIds.length,
                       n: remaining,
                     })
                   : t("knowledge.candidateRequestWaiting", {
-                      project: request.projectName,
+                      project: nameOf(request),
                       length: request.sourceSessionIds.length,
                     })
               }}
@@ -112,7 +124,7 @@ function onRequest(projectId: string): void {
             <UiButton
               size="sm"
               :disabled="candidateRequesting"
-              :aria-label="t('knowledge.candidateRequestStopLabel', { project: request.projectName ?? '' })"
+              :aria-label="t('knowledge.candidateRequestStopLabel', { project: nameOf(request) })"
               @click="cancelCandidateRequest(request)"
               >{{ t("knowledge.candidateRequestStop") }}</UiButton
             >
@@ -134,7 +146,7 @@ function onRequest(projectId: string): void {
             <StatusLabel :status="candidateRequestVisual[request.status]" />
             <span>{{
               t("knowledge.candidateRequestElsewhere", {
-                project: request.projectName,
+                project: nameOf(request),
                 length: request.sourceSessionIds.length,
               })
             }}</span>

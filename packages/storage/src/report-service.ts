@@ -10,7 +10,7 @@ import type {
   ReportPeriod,
   ReportQueryResult,
   ReportDecisions,
-  ReportNote,
+  ReportNotes,
   ReportProjectSummary,
   ReportSpanningList,
   ReportSpanningSession,
@@ -256,6 +256,8 @@ const REPORT_DECISION_LIMIT = 20;
 const REPORT_IN_PROGRESS_LIMIT = 20;
 const REPORT_SPANNING_LIMIT = 20;
 const REPORT_NEWEST_NOTES = 8;
+/** A note `e` an Agent wrote. */
+const AGENT_NOTE_SQL = `e.type IN ('note', 'closing') AND NOT ${SERVER_NOTE_SQL}`;
 /** Every review status but `pending`, as an SQL list. */
 const REVIEWED_STATUSES_SQL = SESSION_DECISION_REVIEW_STATUSES.filter((status) => status !== "pending")
   .map((status) => `'${status}'`)
@@ -538,7 +540,7 @@ export class ReportReadService {
     const risks = riskFacts.map((fact) => reportRisk(fact, "zh-TW"));
 
     const newest = sessionIds.slice(0, REPORT_SESSION_LIMIT);
-    const notes = this.newestNotes(range, project?.id, names, newest);
+    const notes = this.getReportNotes(range, project?.id, names, newest, first(REPORT_NEWEST_NOTES));
     // A page reads them as lists of their own, as it does the evidence.
     const decisions =
       rows === "page"
@@ -669,43 +671,49 @@ export class ReportReadService {
   }
 
   /**
-   * The newest k notes and closing events Agents wrote, of every Session of a period. `some` are Sessions of that period: the k-th
-   * newest note of any of them is a floor no later than the k-th newest of all, so each Session is one seek for the
-   * events from the floor on instead of a read of all it has. Without k notes in `some` there is no floor.
+   * The notes and closing events Agents wrote, of every Session of a period: the newest `limit`, or all without it.
+   * `some` are Sessions of that period: their `limit`-th newest note is a floor no later than that of all, so each
+   * Session is one seek for the events from the floor on. Without that many notes in `some` there is no floor.
+   * A list that may be cut is counted by a read of the period's events: O(events).
    */
-  private newestNotes(
+  private getReportNotes(
     range: ClosedCalendarRange,
     projectId: string | undefined,
     names: ReadonlyMap<string, string | null>,
     some: readonly string[],
-  ): ReportNote[] {
+    limit: number | undefined,
+  ): ReportNotes {
     const { from, sql, parameters } = reportSessionFilter(range, projectId);
-    const k = REPORT_NEWEST_NOTES;
+    const notes = `FROM ${from} CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = +s.id
+         WHERE ${sql} AND ${AGENT_NOTE_SQL}`;
+    const k = limit ?? -1;
     const rows = this.db
       .prepare(
         `SELECT e.session_id, s.title, s.project_id, e.summary, e.occurred_at
-         FROM ${from} CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = +s.id
-         WHERE ${sql} AND e.type IN ('note', 'closing') AND NOT ${SERVER_NOTE_SQL} AND e.occurred_at >= (
+         ${notes} AND e.occurred_at >= (
            SELECT CASE WHEN COUNT(*) = ? THEN MIN(occurred_at) ELSE '' END FROM (
              SELECT e.occurred_at
              FROM json_each(?) ids CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = ids.value
-             WHERE e.type IN ('note', 'closing') AND NOT ${SERVER_NOTE_SQL} ORDER BY e.occurred_at DESC LIMIT ?))
+             WHERE ${AGENT_NOTE_SQL} ORDER BY e.occurred_at DESC LIMIT ?))
          ORDER BY e.occurred_at DESC, e.id DESC LIMIT ?`,
       )
-      .all(...parameters, k, JSON.stringify(some), k, k) as Array<{
+      .all(...parameters, k, JSON.stringify(limit === undefined ? [] : some), k, k) as Array<{
       session_id: string;
       title: string;
       project_id: string;
       summary: string;
       occurred_at: string;
     }>;
-    return rows.map((row) => ({
+    const items = rows.map((row) => ({
       sessionId: row.session_id,
       sessionTitle: row.title,
       projectName: names.get(row.project_id) ?? undefined,
       summary: row.summary,
       occurredAt: row.occurred_at,
     }));
+    if (items.length !== limit) return { total: items.length, items };
+    const { total } = this.db.prepare(`SELECT COUNT(*) AS total ${notes}`).get(...parameters) as { total: number };
+    return { total, items };
   }
 
   /** `limit`: how many of the pending ones are listed; all of them without it. */

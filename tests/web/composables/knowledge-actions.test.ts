@@ -16,6 +16,7 @@ import { t } from "../../../apps/web/src/i18n/index.js";
 import enUS from "../../../apps/web/src/i18n/locales/en-US.json";
 import zhTW from "../../../apps/web/src/i18n/locales/zh-TW.json";
 import { createStoreHarness } from "../helpers/store-harness.js";
+import { formatDate } from "../../../apps/web/src/utils/format";
 
 const showToast = vi.hoisted(() => vi.fn());
 const confirmAction = vi.hoisted(() => vi.fn());
@@ -262,6 +263,7 @@ describe("useKnowledgeCandidates", () => {
     body: "Back off",
     tags: ["t"],
     appliesTo: ["p"],
+    createdAt: "2030-01-01T00:00:00.000Z",
   } as KnowledgeCandidate;
   const decide = (outcome: unknown) =>
     vi.spyOn(useKnowledgeStore(), "decideKnowledgeCandidate").mockResolvedValue(outcome as never);
@@ -315,6 +317,8 @@ describe("useKnowledgeCandidates", () => {
     confirmAction.mockResolvedValueOnce(false);
     const { rejectCandidate } = useKnowledgeCandidates();
     expect(await rejectCandidate(candidate)).toBe(false);
+    const named = t("recordMark.at", { name: candidate.title, time: formatDate(candidate.createdAt) });
+    expect(confirmAction.mock.lastCall![0].message).toBe(t("knowledge.willNotBecomeKnowledgeAnd", { title: named }));
     expect(write).not.toHaveBeenCalled();
     expect(await rejectCandidate(candidate, "/orchard")).toBe(true);
     expect(write).toHaveBeenCalledWith({ candidateId: "c-1", decision: "reject", edits: undefined }, "/orchard");

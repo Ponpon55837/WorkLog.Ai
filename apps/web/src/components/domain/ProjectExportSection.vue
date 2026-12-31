@@ -50,14 +50,15 @@ const search = ref("");
 const chosen = computed(() => new Set(chosenIds.value));
 const matches = computed(() => {
   const term = search.value.trim().toLowerCase();
-  return projects.value.filter((project) => project.name.toLowerCase().includes(term));
+  return projects.value.filter((project) =>
+    projectsStore.displayName(project.id, project.name).toLowerCase().includes(term),
+  );
 });
 const chips = computed(() =>
-  chosenProjects.value.map(({ id, name }) => ({
-    key: id,
-    label: name,
-    removeLabel: t("projectExport.removeProject", { name }),
-  })),
+  chosenProjects.value.map(({ id, name }) => {
+    const label = projectsStore.displayName(id, name);
+    return { key: id, label, removeLabel: t("projectExport.removeProject", { name: label }) };
+  }),
 );
 const contents = computed(() => {
   const counts = preview.value?.counts;
@@ -69,11 +70,10 @@ const contents = computed(() => {
   ].join(t("common.listSeparator"));
 });
 const linksLeftOut = computed(() => {
-  const names = new Map(projects.value.map((project) => [project.id, project.name]));
   return (preview.value?.linksLeftOut ?? []).map(({ projectId, links }) => ({
     projectId,
     links,
-    name: names.get(projectId) ?? projectId,
+    name: projectsStore.displayName(projectId, projectId),
   }));
 });
 
@@ -174,10 +174,12 @@ onBeforeUnmount(() => setActive(false));
             <label class="project-export__row" :data-project-id="item.id">
               <UiCheckbox
                 :model-value="chosen.has(item.id)"
-                :label="item.name"
+                :label="projectsStore.displayName(item.id, item.name)"
                 @update:model-value="chooseProject(item.id, $event)"
               />
-              <span class="project-export__name" :title="item.name">{{ item.name }}</span>
+              <span class="project-export__name" :title="projectsStore.displayName(item.id, item.name)">{{
+                projectsStore.displayName(item.id, item.name)
+              }}</span>
               <span class="project-export__count">{{ sessionsOf(item.id) }}</span>
             </label>
           </template>

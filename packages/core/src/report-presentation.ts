@@ -1,5 +1,5 @@
 import type { ReportSummary, ReportSummaryBlock } from "./index.js";
-import type { Page } from "./query-contract.js";
+import type { CountedPage } from "./query-contract.js";
 import type { ReportWorks } from "./report-works.js";
 
 export const REPORT_SOURCE_SESSION_LIMIT = 10_000;
@@ -48,7 +48,7 @@ export interface ReportPresentationHistoryEntry {
   createdAt: string;
   actor: "web";
 }
-export type ReportPresentationHistoryPage = Page<ReportPresentationHistoryEntry>;
+export type ReportPresentationHistoryPage = CountedPage<ReportPresentationHistoryEntry>;
 export type ReportPresentationHistoryResult =
   | ({ outcome: "report_presentation_history"; summaryId: string } & ReportPresentationHistoryPage)
   | { outcome: "invalid_cursor"; reason: string };

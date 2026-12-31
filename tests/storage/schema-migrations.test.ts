@@ -318,9 +318,10 @@ function applySchemaMigrations(db: DatabaseSync): void {
   db.prepare(
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (96, 'row-versions', 'fixture')",
   ).run();
-  // Migration 97 adds a column to `session_decisions`, whose triggers these stubs lack; decision-left.test.ts covers it.
+  // Migrations 97 and 98 make triggers again that these stubs lack; decision-left.test.ts and
+  // unreadable-versions.test.ts cover them.
   db.prepare(
-    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (97, 'decision-left', 'fixture')",
+    "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (97, 'decision-left', 'fixture'), (98, 'unreadable-versions', 'fixture')",
   ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
 }
@@ -1761,8 +1762,8 @@ describe("agent review knowledge items migration", () => {
 
       // Held back, so that what migration 42 backfills is read before migration 81 clears the unreliable part of it;
       // with it 84, which renames report triggers 81 replaces, 94, which drops a column 81 indexes, 96, which reads the
-      // table 94 leaves, and 97, whose triggers count by the author 96 gives.
-      const held = [81, 84, 94, 96, 97];
+      // table 94 leaves, and 97 and 98, whose triggers count by the author 96 gives.
+      const held = [81, 84, 94, 96, 97, 98];
       for (const version of held) {
         db.prepare("INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, 'held', '')").run(version);
       }

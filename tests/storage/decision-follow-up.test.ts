@@ -67,6 +67,60 @@ function world({ onDisk = false } = {}) {
   return { store, db, owner, save, patch, itemOf, followUpOf, stateOf };
 }
 
+describe("the verification of the Session a decision is done on", () => {
+  const FAILED = { status: "failed" } as const;
+  const MARK = { sourceState: "verification_failed" };
+
+  it("marks the decision and the part it closed where it failed, and changes no state", () => {
+    const { store, save, followUpOf, itemOf } = world();
+    save([user(TOTALS, { places: [open(0), open(1)] })], [AGENT, WEB]);
+    const [failing, passing] = [AGENT, WEB].map((text) =>
+      save([], [], { resolvedOutstandingItemIds: [itemOf(text)] }),
+    ) as [string, string];
+    expect(followUpOf()).not.toHaveProperty("sourceState");
+    store.updateSessionMetadata({ sessionId: failing, verification: FAILED });
+    const { parts, ...whole } = followUpOf()!;
+    expect(whole).toEqual({ state: "done", ...MARK });
+    expect(parts.map(({ state, sourceState, closedBySession }) => [state, sourceState, closedBySession!.id])).toEqual([
+      ["done", "verification_failed", failing],
+      ["done", undefined, passing],
+    ]);
+    const counts = store.listSessionDecisions({ origin: "user_requested", status: "all" });
+    expect(counts).toMatchObject({ followUpCounts: { done: 1, unknown: 0, doneSelfReported: 0 } });
+    store.updateSessionMetadata({ sessionId: failing, verification: { status: "passed" } });
+    expect(followUpOf()).not.toHaveProperty("sourceState");
+  });
+
+  it("says only that it is not known where that Session is voided too", () => {
+    const { store, save, followUpOf, itemOf } = world();
+    save([user(TOTALS, { places: [open(0)] })], [AGENT]);
+    const closer = save([], [], { resolvedOutstandingItemIds: [itemOf(AGENT)], verification: FAILED });
+    expect(followUpOf()).toMatchObject({ state: "done", ...MARK });
+    store.setSessionVoid({ sessionId: closer, voided: true, reason: "Fictional." });
+    expect(followUpOf()).toMatchObject({ state: "unknown", parts: [{ state: "unknown", reason: "voided" }] });
+    expect(followUpOf()).not.toHaveProperty("sourceState");
+  });
+
+  it("marks what is done, or is a rule, on the word of its own Session, and nothing that is open or unknown", () => {
+    const { save, followUpOf } = world();
+    const sent = { verification: FAILED };
+    save([user(TOTALS, FINISHED), user("Keep every total exact.", { places: [], rule: true })], [], sent);
+    expect(followUpOf()).toEqual({ state: "done", selfReported: true, ...MARK, parts: [] });
+    expect(followUpOf("Keep every total exact.")).toEqual({ state: "rule", ...MARK, parts: [] });
+    save([user("Sort every list.", { places: [open(0)] }), user("Name every list.")], [WEB], sent);
+    expect(followUpOf("Sort every list.")).not.toHaveProperty("sourceState");
+    expect(followUpOf("Name every list.")).not.toHaveProperty("sourceState");
+  });
+
+  it("marks nothing a person closed", () => {
+    const { store, save, followUpOf, itemOf } = world();
+    save([user(TOTALS, { places: [open(0)] })], [AGENT], { verification: FAILED });
+    store.updateOutstandingItemStatus(itemOf(AGENT), "completed", "web");
+    expect(followUpOf()).toMatchObject({ state: "done" });
+    expect(followUpOf()).not.toHaveProperty("sourceState");
+  });
+});
+
 describe("what a save says is left", () => {
   it("is open from the first day while one of its places is, and done only once that is", () => {
     const { save, followUpOf, itemOf } = world();
@@ -505,6 +559,8 @@ describe("an upgrade to the column", () => {
     const { db, save, stateOf } = world();
     save([user(TOTALS, FINISHED)], []);
     save([user("Say how many are hidden.", { places: [open(0)] })], [AGENT]);
+    undoSchemaMigration(db, 99);
+    undoSchemaMigration(db, 98);
     undoSchemaMigration(db, 97);
     applySchemaMigrations(db, { timeHashes: null });
     expect([stateOf(), stateOf("Say how many are hidden.")]).toEqual(["unknown", "unknown"]);

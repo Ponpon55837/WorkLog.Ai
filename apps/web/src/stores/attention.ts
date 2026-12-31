@@ -42,7 +42,7 @@ export const useAttentionStore = defineStore("attention", () => {
   /** The list is always read as its first so many rows, so one answer is one state of it. */
   const rows = ref(BATCH);
   const ownRead = computed(() => narrowed.value || rows.value > BATCH);
-  /** The sidebar and the overview page count from this; it is also this list's answer while it is the first batch of all. */
+  /** The overview page counts from this; it is also this list's answer while it is the first batch of all. */
   const overviewWanted = ref(false);
   const overviewQuery = useQuery<AttentionResult>({
     key: queryKeys.attention.overview,
@@ -188,15 +188,15 @@ export const useAttentionStore = defineStore("attention", () => {
   }
   function setActive(value: boolean): void {
     active.value = value;
-    // Read for the sidebar already, so showing the page asks again only for an answer that has grown old.
+    // Read when the App opened, so showing the page asks again only for an answer that has grown old.
     if (value && overviewWanted.value && !ownRead.value) void overviewQuery.refresh();
   }
-  /** Asks for the sidebar count, which every page shows. */
+  /** The App asks for this when it opens, on whatever page. */
   async function loadOverview(): Promise<void> {
     overviewWanted.value = true;
     await overviewQuery.refresh();
   }
-  /** Reads the sidebar count too: this is the only retry on the page. Each query keeps its error for the view. */
+  /** Reads the overview too: this is the only retry on the page. Each query keeps its error for the view. */
   async function reload(): Promise<void> {
     await Promise.allSettled([overviewQuery.refetch(true), ...(ownRead.value ? [listQuery.refetch(true)] : [])]);
   }

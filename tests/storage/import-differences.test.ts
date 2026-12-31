@@ -3,6 +3,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StatementSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VERSIONED_TABLES, type ImportSide, type VersionedTable } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -262,4 +263,198 @@ describe.each(IMPORT_PATHS)("differences nobody can order (%s)", (path) => {
       expect(contentOf(b)).toEqual({ ...ofB, knowledge: ofA.knowledge });
     },
   );
+});
+
+/** Two computers with the same Sessions, each pair `[from, to]` of `linked` related; `B` has decided each itself. */
+function linkedPair(
+  path: ImportPath,
+  titles: readonly string[],
+  linked: ReadonlyArray<readonly [number, number]>,
+  completedAt: (index: number) => number = () => START,
+) {
+  vi.useFakeTimers({ now: START, toFake: ["Date"] });
+  const a = computer();
+  a.store.updateProject(a.projectId, { status: "tracked" });
+  const ids = titles.map((title, index) => {
+    const result = a.store.finalizeSession({
+      projectRoot: a.root,
+      idempotencyKey: `linked-${index}`,
+      title,
+      summary: "A fictional summary.",
+      completedAt: new Date(completedAt(index)).toISOString(),
+      workSummary: { outcomes: ["The valve holds."], scope: ["src"], decisions: [], verification: [], nextSteps: [] },
+    });
+    if (result.outcome !== "finalized") throw new Error(result.outcome);
+    return result.session.id;
+  });
+  const link = (on: Computer, from: number, to: number, relation: "continues" | "related") =>
+    on.store.linkSessions({ sessionId: ids[from]!, relatedSessionId: ids[to]!, relation, linked: true }, "web");
+  for (const [from, to] of linked) link(a, from, to, "related");
+  const b = computer(a.projectId);
+  bring(b, a, path);
+  for (const [from, to] of linked) {
+    link(b, from, to, "continues");
+    link(b, from, to, "related");
+  }
+  return { a, b, ids, link };
+}
+
+const linkRows = (on: Computer, input: ReturnType<typeof requestTo>) =>
+  previewWithDifferences(on.store, input).rows.filter(({ table }) => table === "session_links");
+
+describe.each(IMPORT_PATHS)("a link nobody can order (%s)", (path) => {
+  it.each([
+    [0, 1],
+    [1, 0],
+  ] as const)("says who continues whom, and takes that direction: %i continues %i", (from, to) => {
+    const { a, b, ids, link } = linkedPair(path, ["Fix the valve", "Fix the valve"], [[0, 1]]);
+    link(a, from, to, "continues");
+    const input = requestTo(b, a, path);
+    link(a, to, from, "continues");
+    const turned = requestTo(b, a, path);
+
+    const [row] = linkRows(b, input);
+    const [other] = linkRows(b, turned);
+    expect(row!.link!.local).toMatchObject({ relation: "related", from: { id: ids[0] }, to: { id: ids[1] } });
+    expect(row!.link!.file).toMatchObject({ relation: "continues", from: { id: ids[from] }, to: { id: ids[to] } });
+    expect(other!.link!.file).toMatchObject({ relation: "continues", from: { id: ids[to] }, to: { id: ids[from] } });
+    expect(row!.fields).not.toEqual(other!.fields);
+
+    importChoosing(b.store, input, "file");
+    expect(b.store.listSessionLinks({ sessionId: ids[from]! })).toMatchObject({
+      items: [{ sessionId: ids[to], relation: "continues" }],
+    });
+    const again = importChoosing(b.store, input, "file");
+    expect([again.asked, again.changed]).toEqual([[], false]);
+  });
+
+  it("names an end that is only archived here, and lists none for a link with an end the file alone has", () => {
+    const { a, b, ids, link } = linkedPair(path, ["Fix the valve", "Seal → the pump"], [[0, 1]]);
+    link(a, 0, 1, "continues");
+    b.store.setSessionVoid({ sessionId: ids[1]!, voided: true, reason: "A duplicate." });
+    const [row] = linkRows(b, requestTo(b, a, path));
+    expect(row!.link!.file.to).toEqual({
+      id: ids[1],
+      title: "Seal → the pump",
+      time: new Date(START).toISOString(),
+    });
+
+    // Deleted for good, the link goes with it: the file then brings both back, and nothing is left to choose.
+    b.store.deleteSession(ids[1]!);
+    expect(linkRows(b, requestTo(b, a, path))).toEqual([]);
+  });
+
+  it("marks works of one title and one minute with the shortest start of their ids that parts them all", () => {
+    const linked = [
+      [0, 1],
+      [1, 2],
+      [2, 3],
+    ] as const;
+    // The fourth was done an hour later, so its title and time are its own.
+    const at = (index: number) => START + (index === 3 ? 3_600_000 : index * 1_000);
+    const { a, b, ids, link } = linkedPair(path, Array<string>(4).fill("Fix the valve"), linked, at);
+    for (const [from, to] of linked) link(a, from, to, "continues");
+    const ends = new Map(
+      linkRows(b, requestTo(b, a, path)).flatMap(({ link: copies }) =>
+        [copies!.file.from, copies!.file.to].map((end) => [end.id, end] as const),
+      ),
+    );
+
+    const alike = ids.slice(0, 3);
+    const length = ends.get(alike[0]!)!.shortId!.length;
+    expect(alike.map((id) => ends.get(id)!.shortId)).toEqual(alike.map((id) => id.slice(0, length)));
+    expect(new Set(alike.map((id) => id.slice(0, length))).size).toBe(3);
+    // No longer than it has to be, above the floor of four.
+    expect(length === 4 || new Set(alike.map((id) => id.slice(0, length - 1))).size < 3).toBe(true);
+    expect(ends.get(ids[3]!)).not.toHaveProperty("shortId");
+  });
+
+  it("judges one name over all the differences, not over the two ends of a row", () => {
+    const linked = [
+      [0, 2],
+      [3, 1],
+    ] as const;
+    const { a, b, ids, link } = linkedPair(path, ["Twin", "Twin", "Pump", "Seal"], linked);
+    for (const [from, to] of linked) link(a, from, to, "continues");
+    const ends = linkRows(b, requestTo(b, a, path)).flatMap(({ link: copies }) => [copies!.file.from, copies!.file.to]);
+    for (const twin of [ids[0]!, ids[1]!]) expect(ends.find(({ id }) => id === twin)).toHaveProperty("shortId");
+    for (const other of [ids[2]!, ids[3]!]) expect(ends.find(({ id }) => id === other)).not.toHaveProperty("shortId");
+  });
+
+  it("reads the Sessions of a page once, however many links it lists", () => {
+    const counted = (count: number) => {
+      const titles = Array.from({ length: count + 1 }, (_, index) => `Work ${index}`);
+      const linked = Array.from({ length: count }, (_, index) => [index, index + 1] as const);
+      const { a, b, link } = linkedPair(path, titles, linked);
+      for (const [from, to] of linked) link(a, from, to, "continues");
+      const directory = mkdtempSync(join(tmpdir(), "wi-differences-"));
+      undo.push(() => rmSync(directory, { recursive: true, force: true }));
+      const preview = b.store.previewProjectDataImport(
+        requestTo(b, a, path) as Parameters<typeof b.store.previewProjectDataImport>[0],
+        directory,
+      );
+      const spies = (["all", "get", "iterate", "run"] as const).map((name) => vi.spyOn(StatementSync.prototype, name));
+      const page = b.store.listImportDifferences(directory, {
+        options: { expectedPlanDigest: preview.planDigest },
+      })!;
+      const calls = spies.reduce((total, spy) => total + spy.mock.calls.length, 0);
+      for (const spy of spies) spy.mockRestore();
+      expect(page.items.filter((row) => row.link)).toHaveLength(count);
+      return calls;
+    };
+    expect(counted(40)).toBe(counted(2));
+  });
+});
+
+describe.each(IMPORT_PATHS)("two records of one name, in every list (%s)", (path) => {
+  it("marks every row, and apart from each other two of one kind and name", () => {
+    const { a, b } = pair();
+    // A second of each: the same drawing, evidence and knowledge on the other Session, which also gets the first title.
+    const [first, second] = a.db
+      .prepare("SELECT id FROM sessions ORDER BY title")
+      .all()
+      .map(({ id }) => String(id));
+    a.store.updateSessionTitle({ sessionId: second!, title: "Session one" });
+    a.store.attachEvidence({ sessionId: second!, kind: "test", reference: "run", summary: "Passed." });
+    a.store.attachDiagram({
+      sessionId: second!,
+      idempotencyKey: "apart-2",
+      kind: "architecture",
+      formatVersion: 1,
+      title: "Valve apart",
+      source: drawing("Valve"),
+    });
+    a.store.recordKnowledge(
+      { projectRoot: a.root, idempotencyKey: "k2", kind: "gotcha", title: "Rule", body: "Dry." },
+      "agent",
+    );
+    bring(b, a, path);
+    const each = (on: Computer, word: string) => {
+      for (const id of [first!, second!]) on.store.updateSessionTitle({ sessionId: id, title: `Title ${word}` });
+      for (const { id } of on.db.prepare("SELECT id FROM evidence").all()) {
+        on.store.setEvidenceVoid({ evidenceId: String(id), voided: true, reason: `Reason ${word}.` });
+      }
+      for (const { id } of on.db.prepare("SELECT id FROM session_diagrams WHERE title = 'Valve apart'").all()) {
+        on.store.setDiagramVoid({ diagramId: String(id), voided: true, reason: `Reason ${word}.` });
+      }
+      for (const { id } of on.db.prepare("SELECT id FROM knowledge").all()) {
+        on.store.updateKnowledge({ projectRoot: on.root, knowledgeId: String(id), body: `Body ${word}.` }, "agent");
+      }
+    };
+    each(a, "a");
+    each(b, "b");
+    // The local names and times are what is judged: give both Sessions one title here.
+    for (const id of [first!, second!]) b.store.updateSessionTitle({ sessionId: id, title: "Same title" });
+
+    const { rows } = previewWithDifferences(b.store, requestTo(b, a, path));
+    for (const table of ["sessions", "evidence", "session_diagrams", "knowledge"] as const) {
+      const listed = rows.filter(
+        (row) => row.table === table && (table !== "session_diagrams" || row.name === "Valve apart"),
+      );
+      expect(listed.length, table).toBeGreaterThanOrEqual(2);
+      const shown = listed.map(({ name, mark }) => JSON.stringify([name, mark!.time?.slice(0, 16), mark!.shortId]));
+      expect(new Set(shown).size, table).toBe(listed.length);
+    }
+    for (const row of rows) expect(Boolean(row.mark) !== Boolean(row.link), row.table).toBe(true);
+  });
 });

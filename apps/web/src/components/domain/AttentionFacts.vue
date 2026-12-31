@@ -12,7 +12,8 @@ import { t } from "../../i18n";
 /** Where a pointer comes from and when it last changed; known from the pointer alone. */
 const props = defineProps<{ item: AttentionItem; placement: "under" | "beside" }>();
 
-const { projects } = storeToRefs(useProjectsStore());
+const projectsStore = useProjectsStore();
+const { projects } = storeToRefs(projectsStore);
 const { answer } = storeToRefs(useAttentionDetailStore());
 
 // Where a piece of knowledge applies is read with its record; only that record's answer counts.
@@ -22,12 +23,10 @@ const paths = computed(() =>
     : undefined,
 );
 
-const projectName = computed(
-  () =>
-    props.item.projectName ||
-    projects.value.find((project) => project.id === props.item.projectId)?.name ||
-    t("common.allProjects"),
-);
+const projectName = computed(() => {
+  const name = props.item.projectName || projects.value.find((project) => project.id === props.item.projectId)?.name;
+  return projectsStore.displayName(props.item.projectId ?? "", name || t("common.allProjects"));
+});
 // What a person is asked about was raised at a time; a record that already existed was updated.
 const timeLabel = computed(() =>
   props.item.kind === "decision" || props.item.kind === "outstanding"
