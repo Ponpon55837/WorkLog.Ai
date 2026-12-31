@@ -202,11 +202,26 @@ describe("a cell of a Session that cannot be read", () => {
     expect(fieldsOf(await rename(two, id, "Title W"))).toEqual(["title"]);
   });
 
-  it("proves nothing where it is the whole cell", async () => {
+  it("proves nothing and stops no import where it is the whole cell", async () => {
+    const [one, two] = [await entryComputer(), await entryComputer({ tracked: false })];
+    const id = await one.finalize("work");
+    await carry(one, two);
+    for (const c of [one, two]) run(c, "UPDATE sessions SET request_fingerprint = ?", '{"wiUpdateLog":2,bad');
+    tick();
+    expect(fieldsOf(await rename(one, id, "Title Y"))).toEqual(["title"]);
+    await carry(one, two);
+    expect(fieldsOf(await rename(two, id, "Title Z"))).toEqual(["title"]);
+  });
+
+  it("is not an old event that never had details", async () => {
     const c = await entryComputer();
-    const id = await c.finalize("work");
-    run(c, "UPDATE sessions SET request_fingerprint = ?", '{"wiUpdateLog":2,bad');
-    expect(fieldsOf(await rename(c, id, "Title Y"))).toEqual(["title"]);
+    const id = await c.finalize("work", { events: [{ type: "note", summary: "Synthetic note." }] });
+    run(
+      c,
+      `UPDATE work_events SET origin = 'unverified', details_json = NULL,
+         occurred_at = (SELECT updated_at FROM sessions) WHERE summary = 'Synthetic note.'`,
+    );
+    expect(await rename(c, id, "Work work")).not.toHaveProperty("replaced");
   });
 
   it.each([NOT_JSON, "7", '{"previous":"HUMAN","source":"agent"}', '{"previous":"HUMAN","source":"agent","field":7}'])(
