@@ -8,6 +8,7 @@ import {
   type VersionedTable,
 } from "../../../packages/core/src/index.js";
 import { newVersionAuthor } from "../../../packages/storage/src/row-versions.js";
+import { reviewAsEarlier } from "../../helpers/earlier-review.js";
 import { importAsking } from "../../helpers/import-choices.js";
 import { importInputThrough } from "../../helpers/import-paths.js";
 import { base, DIAGRAM, openPc, type Pc } from "./world.js";
@@ -84,7 +85,7 @@ export const SUBJECTS: Record<string, Subject & { table: VersionedTable }> = {
       }>;
       const next = known.find(({ id }) => id !== JSON.parse(now)[1])!;
       void need(
-        pc.store.reviewSessionDecision({
+        reviewAsEarlier(pc, {
           decisionId: p.row,
           projectRoot: p.root,
           reviewStatus: "promoted",
