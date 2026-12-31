@@ -1060,7 +1060,9 @@ export class SessionRepository {
    * The record with the call it was last written from (`StoredCall`), which is not part of the record and so reaches no
    * reader of Sessions. One read.
    */
-  public getByIdWithCall(sessionId: string): (StoredCall & { record: WorkSessionRecord }) | undefined {
+  public getByIdWithCall(
+    sessionId: string,
+  ): (StoredCall & { record: WorkSessionRecord; row: { request_fingerprint: string | null } }) | undefined {
     const row = prepared(
       this.db,
       `SELECT ${sessionColumns("s", ["change_seq", "request_fingerprint"])}, ${PROJECT_NAME_SQL("s")} AS project_name
@@ -1068,7 +1070,7 @@ export class SessionRepository {
     ).get(sessionId) as (SessionRow & { request_fingerprint: string | null }) | undefined;
     if (!row) return undefined;
     const { request_fingerprint: cell, ...session } = row;
-    return { record: this.withRevision(session), ...readFinalizeCell(cell) };
+    return { record: this.withRevision(session), row: { request_fingerprint: cell }, ...readFinalizeCell(cell) };
   }
 
   /**

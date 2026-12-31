@@ -333,9 +333,9 @@ import {
 import {
   judgeText,
   noteReplacedText,
-  readTextMarks,
   replacesDecisions,
   sectionChanges,
+  textMarksIn,
   verificationChange,
   type TextSource,
 } from "./replaced-text.js";
@@ -2812,7 +2812,7 @@ export class AgentStore {
       const writtenRedactions = combineRedactionSummaries(redactions, storedProvenance.redactions);
       // The text with nothing selected: an item is the row it was, and a field the text it was, by the words sent.
       const unhidden = this.unhiddenText(input, text, selection.blocks.size > 0, asStored);
-      const { kept: replaced, marks } = this.judgeFinalized(rewritten, unhidden);
+      const { kept: replaced, marks } = this.judgeFinalized(stored, unhidden);
       const written: FinalizeLogEntry = {
         fingerprint,
         marks,
@@ -3567,14 +3567,15 @@ export class AgentStore {
    * What a finalize replaces of the record it completes, and the marks of its text (`replaced-text.ts`). `text` is as
    * the call would store it with nothing hidden.
    */
-  private judgeFinalized(rewritten: WorkSessionRecord | undefined, text: MaskedSessionText) {
+  private judgeFinalized(stored: StandingCall, text: MaskedSessionText) {
+    const rewritten = stored?.record;
     const changes = [
       { field: "title", previous: rewritten?.title, next: text.title.value },
       { field: "summary", previous: rewritten?.summary, next: text.summary.value },
       ...sectionChanges(rewritten?.workSummary, text.workSummary.value as Partial<WorkSummarySections>),
       ...verificationChange(rewritten?.verification, text.verification?.value),
     ];
-    return judgeText(rewritten ? readTextMarks(this.db, rewritten.id) : {}, changes, "agent");
+    return judgeText(stored ? textMarksIn(stored.row) : {}, changes, "agent");
   }
 
   /**
