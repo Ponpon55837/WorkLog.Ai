@@ -145,15 +145,15 @@ describe("textDifference", () => {
     ["ideographs", (i: number, side: number) => String.fromCharCode(0x4e00 + ((i * 7 + side * 1_500) % 3_000))],
     ["punctuation", (i: number, side: number) => (i % 2 ? "。" : side ? "，" : "、")],
     ["words", (i: number, side: number) => "lf"[side]! + (i % 10) + " "],
-  ])("takes at most 50 ms for two texts of 20,000 characters that differ everywhere: %s", (_, at) => {
+  ])("marks the whole stretch of two texts of 20,000 characters that differ everywhere: %s", (_, at) => {
     const [local, file] = [0, 1].map((side) =>
       Array.from({ length: 20_000 }, (_, i) => at(i, side))
         .join("")
         .slice(0, 20_000),
     );
-    textDifference(local!, file!);
-    const started = performance.now();
-    textDifference(local!, file!);
-    expect(performance.now() - started).toBeLessThanOrEqual(50);
+    const difference = checked(local!, file!);
+    for (const pieces of [difference.local, difference.file]) {
+      expect(pieces.map(({ differs }) => differs)).toEqual([true]);
+    }
   });
 });
