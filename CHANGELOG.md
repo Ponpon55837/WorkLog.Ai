@@ -17,6 +17,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Added
 
+- `GET /api/reports/summaries` is read by cursor (#659; REST): it stopped at 20 versions, 100 at most, without saying so. `completeness.nextCursor` goes on, and the first page of `currentOnly=false` gives `total`, the number of versions all pages hold.
+  `GET /api/reports/summaries` 可以用游標續讀（#659；REST）：以前列到 20 個版本就停（最多 100），沒有說還有。現在用 `completeness.nextCursor` 讀下去，`currentOnly=false` 的第一頁會回 `total`，也就是全部頁面合計的版本數。
 - A report's `notes` are `{ total, items }`, like its `decisions` (#659; `work_get_report`, `work_get_report_context`, `work_export_report`, REST): `items` are the newest 8 and `total` counts every closing and note of the period. Markdown and JSON exports list all of them. For a list with a total, `projection.budgetOmitted` now counts what is missing from that total, not from the part a report lists.
   報告的 `notes` 改成 `{ total, items }`，和 `decisions` 同形（#659；`work_get_report`、`work_get_report_context`、`work_export_report`、REST）：`items` 是最新 8 筆，`total` 是期間內全部的結語與備註。Markdown 與 JSON 匯出列出全部。有總數的清單，`projection.budgetOmitted` 改成從總數算還缺幾筆，不是從報告列出的那幾筆算。
 - A metadata backfill request says how many gaps it did not take (#659; REST, MCP: `notCollected`). One request holds at most 500 Sessions, and it used to end with “completed, 0 remaining” while others still lacked data. The number is counted anew when a request is created, sent again or completed.

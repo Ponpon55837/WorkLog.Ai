@@ -1176,6 +1176,9 @@ export const reportSynthesisRequestQueryObjectSchema = z.object({
 });
 export const reportSynthesisRequestQuerySchema =
   reportSynthesisRequestQueryObjectSchema.superRefine(checkCustomReportRange);
+export const reportSummaryQuerySchema = reportSynthesisRequestQueryObjectSchema
+  .extend({ cursor: cursorSchema.optional() })
+  .superRefine(checkCustomReportRange);
 /**
  * The Agent's read of the requests: by cursor only. `limit` is at most L = floor((B - F) / w_min), the most requests one
  * answer can hold (`SYNTHESIS_REQUESTS_PAGE_LIMIT`); without it a page is filled up to the answer's budget.

@@ -81,4 +81,61 @@ describe("the totals REST and an Agent are given", () => {
     expect(await rest(`/api/backfill/metadata-requests/${requestId}/context`)).toMatchObject({ notCollected: 3 });
     expect(store.previewMetadataBackfill()).toMatchObject({ totals: { needsBackfill: 3 } });
   });
+
+  it("say the same number of notes, and the versions of a report go on by cursor", async () => {
+    const { store, project, agent, rest } = await world();
+    const { id: projectId, root } = project("orchard");
+    const saved = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "work",
+      title: "Work",
+      summary: "Synthetic work.",
+      completedAt: at(1),
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+      changedFiles: [],
+      verification: { status: "passed" },
+      events: Array.from({ length: 20 }, (_, index) => ({ type: "note" as const, summary: `Note ${index}` })),
+    });
+    expect(saved.outcome).toBe("finalized");
+    const range = { period: "month", date: "2026-01-10", projectId };
+    const page = await rest(`/api/reports?${new URLSearchParams(range)}`);
+    const file = await rest(`/api/reports/export?${new URLSearchParams({ ...range, format: "json" })}`);
+    const read = await agent("work_read", "work_get_report", range);
+    const counts = ({ notes }: Value) => {
+      const { total, items } = notes as { total: number; items: unknown[] };
+      return [total, items.length];
+    };
+    expect([page, read, file.report as Value].map(counts)).toEqual([
+      [20, 8],
+      [20, 8],
+      [20, 20],
+    ]);
+
+    const day = { period: "day", date: "2026-01-02", projectId };
+    for (let index = 0; index < 3; index += 1) {
+      const created = store.createReportSynthesisRequest({ ...day, period: "day", timeZone: "UTC" });
+      if (created.outcome !== "report_synthesis_request") throw new Error(created.outcome);
+      store.saveReportSummary({
+        requestId: created.request.id,
+        title: `Version ${index}`,
+        executiveSummary: "A fictional day.",
+        highlights: [],
+        risks: [],
+        decisions: [],
+        nextSteps: [],
+        sourceSessionIds: [],
+        generatedByAgent: "claude",
+        promptVersion: "report-synthesis-v2",
+      });
+    }
+    const versions = (cursor = {}) =>
+      rest(`/api/reports/summaries?${new URLSearchParams({ ...day, currentOnly: "false", limit: "2", ...cursor })}`);
+    const first = await versions();
+    expect(first).toMatchObject({ total: 3, summaries: [{}, {}] });
+    const { nextCursor } = first.completeness as { nextCursor: string };
+    const next = await versions({ cursor: nextCursor });
+    expect(next.summaries).toHaveLength(1);
+    expect(next).toMatchObject({ completeness: { state: "complete" } });
+    expect(next).not.toHaveProperty("total");
+  });
 });

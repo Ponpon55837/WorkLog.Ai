@@ -2693,11 +2693,15 @@ export type SaveReportSummaryResult =
 
 export interface ReportSummaryQuery extends ReportSynthesisRequestQuery {
   currentOnly?: boolean;
+  cursor?: string;
 }
 
 export interface ReportSummaryListResult {
   outcome: "report_summaries";
   summaries: ReportSummary[];
+  completeness: Completeness;
+  /** First page of every version (`currentOnly` false) only: how many versions all pages hold. */
+  total?: number;
 }
 
 export interface ReportSummaryDeletedResult {
@@ -2711,7 +2715,8 @@ export interface ReportSummaryDeleteNotFoundResult {
   summaryId: string;
 }
 
-export type ReportSummaryQueryResult = ReportSummaryListResult | SkippedReportResult;
+export type ReportSummaryQueryResult =
+  ReportSummaryListResult | { outcome: "invalid_cursor"; reason: string } | SkippedReportResult;
 
 export type DeleteReportSummaryResult =
   ReportSummaryDeletedResult | ReportSummaryDeleteNotFoundResult | SkippedReportResult;
