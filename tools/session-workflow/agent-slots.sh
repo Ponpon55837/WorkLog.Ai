@@ -12,6 +12,8 @@ take)
   b=$(basename "$2"); cap=1
   [[ ! "$now" < 2026-12-22T10:00Z && "$now" < 2026-12-25T07:59Z ]] && cap=3
   [[ ! "$now" < 2026-12-30T11:42Z ]] && cap=8
+  # 12-31 user's holiday (2027-01-01 00:00 to 01-04 08:59 Taiwan): local agents share the 5 with the open cloud sessions.
+  if [[ ! "$now" < 2026-12-31T16:00Z && "$now" < 2027-01-04T01:00Z ]]; then cap=$((5 - $(find "${CLOUD:-$S/cloud-open}" -type f -name 'session_*' | wc -l))); fi
   exec 9>"$D/.lock"; flock -w 5 9 || { echo "agent-slots: 鎖住超過 5 秒"; exit 1; }
   n=$(find "$D" -name '*.md' | wc -l)
   [ -e "$D/$b" ] && { echo "這份任務書已有 agent 在跑：$b"; exit 1; }
