@@ -17,6 +17,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Added
 
+- `GET /api/insights/hotspots` gives `total`, every file or folder of the same filters (#659; REST). It listed the first 20, at most 100, and called that complete; a list that is cut is now `partial`, with the window `insights.hotspots`.
+  `GET /api/insights/hotspots` 會回 `total`，也就是同一組篩選下全部的檔案或目錄數（#659；REST）。以前只列前 20 個（最多 100），卻說是完整的；現在沒有列完時是 `partial`，視窗為 `insights.hotspots`。
 - `GET /api/reports/summaries` is read by cursor (#659; REST): it stopped at 20 versions, 100 at most, without saying so. `completeness.nextCursor` goes on, and the first page of `currentOnly=false` gives `total`, the number of versions all pages hold.
   `GET /api/reports/summaries` 可以用游標續讀（#659；REST）：以前列到 20 個版本就停（最多 100），沒有說還有。現在用 `completeness.nextCursor` 讀下去，`currentOnly=false` 的第一頁會回 `total`，也就是全部頁面合計的版本數。
 - A report's `notes` are `{ total, items }`, like its `decisions` (#659; `work_get_report`, `work_get_report_context`, `work_export_report`, REST): `items` are the newest 8 and `total` counts every closing and note of the period. Markdown and JSON exports list all of them. For a list with a total, `projection.budgetOmitted` now counts what is missing from that total, not from the part a report lists.

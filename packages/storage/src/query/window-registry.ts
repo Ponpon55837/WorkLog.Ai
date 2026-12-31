@@ -287,4 +287,15 @@ export const WINDOW_REGISTRY: readonly WindowEntry[] = [
     reason:
       "The command menu's text search of the current Knowledge pages reads them row by row on one meter (characters read, tokenized text 12 more each); past it the answer is `work_budget` partial and lists what it found. A menu read has nowhere to continue from: another word narrows it.",
   },
+  {
+    id: "insights.hotspots",
+    file: "packages/storage/src/hotspot-repository.ts",
+    constant: "HOTSPOT_LIST_LIMIT",
+    limit: 100,
+    signal: "completeness",
+    resumable: false,
+    removedIn: "kept",
+    reason:
+      "The first paths of a ranking, 20 unless the caller asks for up to 100. A ranking moves with every Session, so it has no next page: `total` counts all its paths in the same snapshot, and a period or a search narrows it. In `unresumable`, `examined` and `limit` are the paths asked for and listed (#659).",
+  },
 ];

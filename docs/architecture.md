@@ -139,6 +139,7 @@ glob 比對只有一種（`applies-to-match.ts`）：把樣式切成幾層文字
 | `knowledge.searchRowBytes` | `list-search-scan.ts` `KNOWLEDGE_SEARCH_ROW_BYTES` | 262,144 | completeness | 否 | 保留 |
 | `search.pathRowBytes` | `list-search-scan.ts` `PATH_SEARCH_ROW_BYTES` | 4,096 | completeness | 否 | 保留 |
 | `knowledgePages.search` | `knowledge-page-search.ts` `PAGE_SEARCH_WORK_BUDGET` | 12,000,000 | completeness | 否 | 保留 |
+| `insights.hotspots` | `hotspot-repository.ts` `HOTSPOT_LIST_LIMIT` | 100 | completeness | 否 | 保留 |
 
 <!-- window-registry:end -->
 

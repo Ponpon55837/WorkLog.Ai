@@ -5643,7 +5643,12 @@ export type HotspotResult =
       to?: string;
       timeZone: string;
       items: Hotspot[];
-      /** Pending while the path index is behind, being built, or has passed something over. */
+      /** Every file or folder of the same filters, listed or not; missing while the path index cannot be read. */
+      total?: number;
+      /**
+       * Pending while the path index is behind, being built, or has passed something over. Cut at `limit`, it names the
+       * window `insights.hotspots`: a ranking has no next page, and `total` says how many there are.
+       */
       completeness: Completeness;
     }
   | SkippedContextResult
