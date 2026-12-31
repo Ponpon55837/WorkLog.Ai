@@ -166,10 +166,13 @@ describe("candidate list cursors (knowledgeCandidates.byCreated, knowledgeCandid
       expectBoundedPlan(f.db, call, { index, columns: ["project_id"] });
     }
     for (const call of counts.filter((entry) => !entry.sql.includes("reviewed_by"))) {
-      // Either (project_id, status, ...) index answers the total from the index alone.
+      // Either (project_id, status, ...) index answers a decided total alone; a proposed one also asks for its source.
       const index = /^idx_knowledge_candidates_project_status(_decided)?$/;
       const facts = expectBoundedPlan(f.db, call, { index, columns: ["project_id", "status"] });
-      expect(facts.detail, call.sql).toMatch(/COVERING INDEX idx_knowledge_candidates_project_status/);
+      const decided = call.sql.includes("project_status_decided");
+      expect(facts.detail, call.sql).toMatch(
+        decided ? /COVERING INDEX idx_knowledge_candidates_project_status_decided/ : /SEARCH source USING/,
+      );
     }
   });
 

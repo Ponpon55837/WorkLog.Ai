@@ -74,6 +74,18 @@ export function LIVE_FEEDBACK_SQL(alias: string): string {
     WHERE reporting_session.id = ${alias}.session_id AND ${SESSION_STANDS_SQL("reporting_session")}))`;
 }
 
+/**
+ * Whether the source of the Knowledge candidate row `candidate` lets it become Knowledge: the Session it names stands, in
+ * its own project, or it names none any more, which is what a permanent deletion leaves. A proposed one it does not let is
+ * listed, counted and judged nowhere until the Session is restored.
+ */
+export function SOURCE_ADMITS_SQL(candidate: string): string {
+  return `(${candidate}.session_id IS NULL OR EXISTS (
+    SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "source")}
+    WHERE source.id = ${candidate}.session_id AND source.project_id = ${candidate}.project_id
+      AND ${SESSION_STANDS_SQL("source")}))`;
+}
+
 /** A Session link a person has not removed (`removed_at` is set by an unlink; a later link clears it). */
 export function LIVE_LINK_SQL(alias: string): string {
   return `${alias}.removed_at IS NULL`;

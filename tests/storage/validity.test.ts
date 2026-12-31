@@ -6,6 +6,7 @@ import {
   LIVE_FEEDBACK_SQL,
   LIVE_LINK_SQL,
   SESSION_STANDS_SQL,
+  SOURCE_ADMITS_SQL,
   SOURCE_STATE_SQL,
   STARTED_BEFORE_SQL,
   effectiveStart,
@@ -15,6 +16,7 @@ import {
   sessionStands,
   sourceStateOf,
 } from "../../packages/storage/src/query/validity.js";
+import { sourceBlocksKnowledge } from "../../packages/storage/src/knowledge-candidates.js";
 import { recordedVerification } from "../../packages/storage/src/session-verification.js";
 import { parseVerification } from "../../packages/storage/src/stored-json.js";
 
@@ -139,6 +141,28 @@ describe("a valid report", () => {
         { id: "live" },
         { id: "person" },
       ]);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("the source of a candidate", () => {
+  it("admits it where the write of Knowledge from that source is not blocked", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, project_id TEXT, voided_at TEXT)");
+      db.exec(`INSERT INTO sessions VALUES ('live', 'p', NULL), ('voided', 'p', '2031-01-01T00:00:00.000Z'),
+        ('elsewhere', 'q', NULL)`);
+      const admits = db.prepare(
+        `SELECT ${SOURCE_ADMITS_SQL("c")} AS admits FROM (SELECT 'p' AS project_id, ? AS session_id) c`,
+      );
+      const answers = [null, "live", "voided", "elsewhere", "deleted"].map((sessionId) => {
+        const inSql = (admits.get(sessionId) as { admits: number }).admits === 1;
+        expect(inSql, String(sessionId)).toBe(!sourceBlocksKnowledge(db, "p", sessionId ?? undefined));
+        return inSql;
+      });
+      expect(answers).toEqual([true, true, false, false, false]);
     } finally {
       db.close();
     }

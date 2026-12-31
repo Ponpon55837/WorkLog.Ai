@@ -85,7 +85,7 @@ import { REASON_ZH } from "./result-reason-text.js";
 import { asMarkedAt, failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
-import { SESSION_STANDS_SQL } from "./query/validity.js";
+import { SESSION_STANDS_SQL, SOURCE_ADMITS_SQL } from "./query/validity.js";
 import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
@@ -597,6 +597,7 @@ function loadTitles(
   return { rows, omitted: count - rows.length };
 }
 
+/** Those a voided source holds back too: they return with it, so proposing one again would make a second. */
 function loadProposedKnowledge(db: DatabaseSync, projectId: string): KnownTitles {
   const { rows, omitted } = loadTitles(
     db,
@@ -625,7 +626,11 @@ function trackedRequestsSql(given: boolean): string {
     CROSS JOIN ${perTrackedProject("idx_knowledge_candidate_requests_project", "r", given)}
       AND r.status = listed_status.value`;
 }
-export const CANDIDATE_SELECT = `SELECT ${candidateColumns("c")}, p.name AS project_name, s.title AS session_title
+/** A row of `CANDIDATE_SELECT`; `source_admits`: `SOURCE_ADMITS_SQL`. */
+export type SelectedCandidateRow = CandidateRow & { source_admits: 0 | 1 };
+
+export const CANDIDATE_SELECT = `SELECT ${candidateColumns("c")}, p.name AS project_name, s.title AS session_title,
+    ${SOURCE_ADMITS_SQL("c")} AS source_admits
   FROM knowledge_candidates c
   JOIN projects p ON p.id = c.project_id
   LEFT JOIN sessions s ON s.id = c.session_id`;
@@ -644,8 +649,8 @@ function liveSourceIds(db: DatabaseSync, projectId: string, ids: readonly (strin
 
 /**
  * Whether its source stops Knowledge being written: it names a Session that is not live. A candidate whose source was
- * permanently deleted names none and is still accepted. Both accept paths, by hand and by Agent review, and a direct
- * record ask this.
+ * permanently deleted names none and is still accepted (`SOURCE_ADMITS_SQL` of a stored candidate). Accepting one by hand
+ * and a direct record ask this.
  */
 export function sourceBlocksKnowledge(
   db: DatabaseSync,

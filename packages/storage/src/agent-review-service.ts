@@ -75,7 +75,7 @@ import {
   WIDEST_KNOWLEDGE_OMITTED,
   toCandidate,
   type CandidateRow,
-  sourceBlocksKnowledge,
+  type SelectedCandidateRow,
 } from "./knowledge-candidates.js";
 import {
   OVERLAP_WINDOW_ID,
@@ -119,7 +119,7 @@ import { uncheckedOf } from "./agent-review-unchecked.js";
 import { IN_DOUBT_COUNTS_SQL, type KnowledgeDoubtReader } from "./knowledge-doubt.js";
 import type { LaterSessions, RecordOrigin, TrustedKnowledge as KnowledgeWithTrust } from "./knowledge-service.js";
 import { flagsTold, stalenessOnce, WIDEST_LATER_CHANGE_PENDING, type StalenessOnce } from "./knowledge-staleness.js";
-import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { LIVE_DECISION_SQL, SOURCE_ADMITS_SQL } from "./query/validity.js";
 import { runKeyset, type KeysetSpec } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
@@ -242,7 +242,7 @@ type NormalizedVerdict = AgentReviewVerdict & { reason: string };
 type PendingRows = {
   items: Map<string, ItemRow>;
   decisions: Map<string, DecisionRow>;
-  candidates: Map<string, CandidateRow>;
+  candidates: Map<string, SelectedCandidateRow>;
   knowledge: Map<string, TrustedKnowledge>;
   /** What later work changed under each of `knowledge` that is stale. */
   later: Map<string, LaterSessions>;
@@ -382,14 +382,22 @@ function notOverturned(kind: AgentReviewItemKind, alias: string): string {
 /** The bound project's pending Agent decisions, none overturned by a review. */
 const GIVEN_PROJECT_DECISIONS_SQL = `${trackedPendingDecisionsSql(true)} ${notOverturned("decision", "d")}`;
 
-/** One project's proposed Knowledge candidates in creation order, none overturned by a review. */
-function candidatesOf(projectRef: string): string {
+/** A candidate (`c`) that waits for an answer: what the list of pending candidates holds. */
+const PENDING_CANDIDATE_SQL = `c.status = 'proposed' AND ${SOURCE_ADMITS_SQL("c")}`;
+
+/** One project's pending Knowledge candidates in creation order. */
+function pendingCandidatesOf(projectRef: string): string {
   return `FROM ${throughIndex("idx_knowledge_candidates_project_status", "c")}
-    WHERE c.project_id = ${projectRef} AND c.status = 'proposed' ${notOverturned("candidate", "c")}`;
+    WHERE c.project_id = ${projectRef} AND ${PENDING_CANDIDATE_SQL}`;
+}
+
+/** Of those, the ones no review overturned. */
+function candidatesOf(projectRef: string): string {
+  return `${pendingCandidatesOf(projectRef)} ${notOverturned("candidate", "c")}`;
 }
 
 /**
- * How many of one project's (`projectRef`, read twice) pending decisions and proposed candidates no review overturned,
+ * How many of one project's (`projectRef`, read twice) pending decisions and pending candidates no review overturned,
  * by inclusion–exclusion: |pending| − |pending ∩ overturned|. The pending rows are counted with no per-row probe, and
  * the project's overturned items (a person's reversals, few) each seek the row they name, counted once however many
  * requests overturned it. Cost: the pending rows plus the overturned items, where a probe per pending row read the
@@ -399,13 +407,12 @@ function liveCountsOf(projectRef: string): { decisions: string; candidates: stri
   return {
     decisions: `(SELECT COUNT(*) ${projectPendingDecisionsSql(projectRef)})
       - (SELECT COUNT(DISTINCT i.item_id) ${projectOverturnedPendingDecisionsSql(projectRef)})`,
-    candidates: `(SELECT COUNT(*) FROM ${throughIndex("idx_knowledge_candidates_project_status", "c")}
-        WHERE c.project_id = ${projectRef} AND c.status = 'proposed')
+    candidates: `(SELECT COUNT(*) ${pendingCandidatesOf(projectRef)})
       - (SELECT COUNT(DISTINCT i.item_id) FROM ${ofProject(projectRef, "idx_agent_review_items_overturned", "i")}
           AND i.item_kind = 'candidate' AND i.overturned_at IS NOT NULL
         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_candidates_1", "c")}
           ON c.id = i.item_id AND c.project_id = i.project_id
-        WHERE c.status = 'proposed')`,
+        WHERE ${PENDING_CANDIDATE_SQL})`,
   };
 }
 
@@ -527,10 +534,14 @@ function isIndexBehind(answer: SubmitAgentReviewVerdictsResult): boolean {
   return "completeness" in answer && answer.completeness?.reason === "behind";
 }
 
+/** Undefined for an item that is not there to judge: gone, or a candidate its source does not admit for now. */
 function currentOf(item: ItemRow, rows: CurrentRows): { pending: boolean; fingerprint: string } | undefined {
   const current = sourceOf(item, rows);
+  if (!current?.pending) return current;
   // What a person overturned leaves the open requests that hold it too, not only later ones.
-  return current && rows.overturned.has(item.item_id) ? { ...current, pending: false } : current;
+  if (rows.overturned.has(item.item_id)) return { ...current, pending: false };
+  const held = item.item_kind === "candidate" && !rows.candidates.get(item.item_id)!.source_admits;
+  return held ? undefined : current;
 }
 
 function sourceOf(item: ItemRow, rows: SourceRows): { pending: boolean; fingerprint: string } | undefined {
@@ -1683,9 +1694,6 @@ export class AgentReviewService {
     let knowledgeId: string | null = null;
     let redactions: RedactionSummary | undefined;
     if (verdict.verdict === "accept") {
-      if (sourceBlocksKnowledge(this.db, row.project_id, row.session_id)) {
-        return { outcome: "knowledge_rejected", knowledgeOutcome: "rejected", knowledgeReason: "source_voided" };
-      }
       const edits = verdict.edits ?? {};
       const accepted = {
         projectRoot: rootPath,
@@ -2016,7 +2024,7 @@ export class AgentReviewService {
     const candidates = candidateIds.length
       ? (this.db
           .prepare(`${CANDIDATE_SELECT} WHERE c.project_id = ? AND c.id IN (SELECT value FROM json_each(?))`)
-          .all(projectId, JSON.stringify(candidateIds)) as CandidateRow[])
+          .all(projectId, JSON.stringify(candidateIds)) as SelectedCandidateRow[])
       : [];
     const scans: PendingCompleteness[] = [];
     const knowledge = this.trusted(this.knowledgeRows(projectId, idsOf("knowledge")), scans, staleness);
