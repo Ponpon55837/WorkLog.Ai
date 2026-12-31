@@ -44,6 +44,7 @@ describe("the text of a Knowledge item", () => {
     const c = await entryComputer();
     const id = await record(c);
     expect(await update(c, id, { body: "Gates are open.", tags: ["gate"] })).not.toHaveProperty("replaced");
+    await personEdits(c, id, { body: "Gates stick." });
     await personEdits(c, id, { body: THEIRS });
     const same = await update(c, id, { body: THEIRS, title: "Gate" });
     expect(same).not.toHaveProperty("replaced");
@@ -68,6 +69,8 @@ describe("the text of a Knowledge item", () => {
     expect(fieldsOf(await update(c, id, { body: "Gates are open." }))).toEqual(["body"]);
     db.exec("UPDATE knowledge_audit SET after_json = json_remove(after_json, '$.writer')");
     expect(fieldsOf(await update(c, id, { body: "Gates are gone." }))).toEqual(["body"]);
+    db.exec("DELETE FROM knowledge_audit");
+    expect(fieldsOf(await update(c, id, { body: "Gates are shut again." }))).toEqual(["body"]);
   });
 
   it("comes with its history and its writers to another computer", async () => {

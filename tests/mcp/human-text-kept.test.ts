@@ -372,6 +372,47 @@ describe("a title that comes back to words the Agent once wrote", () => {
   });
 });
 
+describe("a call of an Agent that finds what it sends", () => {
+  const rename = (c: EntryComputer, id: string, title: string) => {
+    tick();
+    return c.agent("work_update_session_title", { sessionId: id, title });
+  };
+  const check = { status: "failed", summary: "HUMAN check" };
+
+  it("is told nothing where a person wrote that text last", async () => {
+    const c = await entryComputer();
+    const id = (await finalize(c, "work", { title: "Title X" })).session.id;
+    await editSession(c, id, { title: "HUMAN title" });
+    expect(await rename(c, id, "HUMAN title")).not.toHaveProperty("replaced");
+    await editSession(c, id, { verification: check });
+    const verified = await c.agent("work_update_session_metadata", { sessionId: id, verification: check });
+    expect(verified).not.toHaveProperty("replaced");
+  });
+
+  it("is told nothing once a person wrote another text after it", async () => {
+    const c = await entryComputer();
+    const id = (await finalize(c, "work", { title: "Title X" })).session.id;
+    await editSession(c, id, { title: "HUMAN title" });
+    expect(fieldsOf(await rename(c, id, "Title Z"))).toEqual([{ field: "title" }]);
+    tick();
+    await editSession(c, id, { summary: "HUMAN summary" });
+    expect(await rename(c, id, "Title Z")).not.toHaveProperty("replaced");
+  });
+
+  it("is told what the file it came with says of that write, whatever its own last write here replaced", async () => {
+    const [one, two] = [await entryComputer(), await entryComputer({ tracked: false })];
+    const id = (await finalize(one, "work", { title: "Title X" })).session.id;
+    await rename(one, id, "Title Y");
+    await carry(one, two);
+    tick();
+    await editSession(two, id, { title: "HUMAN title" });
+    expect(fieldsOf(await rename(two, id, "Title Z"))).toEqual([{ field: "title" }]);
+    await carry(two, one);
+    expect((await detail(one, id)).session.title).toBe("Title Z");
+    expect(fieldsOf(await rename(one, id, "Title Z"))).toEqual([{ field: "title" }]);
+  });
+});
+
 describe("the marks of what an Agent wrote", () => {
   const cellOf = (c: EntryComputer, id: string) =>
     JSON.parse(

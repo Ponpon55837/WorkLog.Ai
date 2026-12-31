@@ -66,6 +66,18 @@ describe("a next step a person wants, that an Agent leaves off its list", () => 
     const receipt = await write(c, id, "w", { nextSteps: ["Agent step"] });
     expect(receipt.outstandingItems).toMatchObject({ held: 1 });
     expect(codesOf(receipt)).toEqual(["held_for_review"]);
+    // Once a person closed it, it is left open no more, though the request still holds it.
+    const item = (await itemsOf(c, "pending")).find(({ text }) => text === "In review")!;
+    await setStatus(c, item.id, "completed");
+    expect(codesOf(await write(c, id, "w", { nextSteps: ["Agent step"] }))).toEqual([]);
+  });
+
+  it("is not said to be left open while the list has it, also when the call is sent again", async () => {
+    const c = await entryComputer();
+    const id = await c.finalize("work", workSummary({ nextSteps: ["Agent step"] }));
+    await editSession(c, id, { workSummary: { nextSteps: ["Agent step", "Kept step"] } });
+    for (const _sent of ["first", "again"])
+      expect(codesOf(await write(c, id, "w", { nextSteps: ["Kept step", "Later step"] }))).toEqual([]);
   });
 
   it.each([
