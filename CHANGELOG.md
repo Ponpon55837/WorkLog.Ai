@@ -104,6 +104,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Changed
 
+- The Web page says “source work” (來源工作) everywhere instead of “source Session”; the Source Session ID field keeps its name (#747; Web).
+  網頁一律寫「來源工作」，不再混用「來源 Session」；「來源 Session ID」欄位名稱不變（#747；Web）。
 - The long lists in the web app no longer turn numbered pages: work history, open items, Knowledge, Agent reads and the raw records of a report show the first 50 and bring 50 more with "Load more", up to 500; past that the list says to narrow it down. The title says how many there are in all, in place of a number per page. The rows already read stay in place, the keyboard moves to the first new row, and the address remembers how far the list was opened, so a reload or going back shows as much of it. Open items can be selected across everything loaded, and stepping past the last loaded record brings the next ones.
   網頁的長清單不再翻頁：工作歷程、未結項、知識條目、Agent 讀取紀錄與報告的原始紀錄都先列 50 筆，按「載入更多」再加 50 筆，最多 500 筆；再多就請你縮小範圍。每頁筆數的選單拿掉了，標題旁直接寫共幾筆。已經讀到的列留在原位，鍵盤會移到新載入的第一筆，網址也記得展開到哪裡，重新整理或返回時一樣長。未結項可以跨批次勾選已載入的全部項目；在右側看到最後一筆時按下一筆，會接著載入後面的。
 - An outstanding item settled by later work now says "Closed by later work" instead of "Closed by a later Session", as the rest of the screens say work.
