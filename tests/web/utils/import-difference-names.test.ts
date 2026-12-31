@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ImportDifferenceRow, ImportLinkCopy, ImportLinkEnd } from "@work-intelligence/core";
+import { VERSIONED_TABLES } from "../../../packages/core/src/index.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 import { formatDate } from "../../../apps/web/src/utils/format.js";
-import { differenceShown } from "../../../apps/web/src/utils/import-link-text.js";
+import { differenceShown } from "../../../apps/web/src/utils/import-difference-names.js";
 import { differenceRow } from "../../helpers/import-differences-server.js";
 
 const MORNING = "2026-03-02T09:00:00.000Z";
@@ -108,8 +109,20 @@ describe("a link difference in the words of the page", () => {
     expect(file).toContain("continues “Fix the valve”");
   });
 
-  it("leaves a row that is no link as the API sends it", () => {
-    const row = differenceRow(2, { newer: null });
-    expect(differenceShown(row)).toEqual({ names: [row.name], fields: row.fields });
-  });
+  it.each(VERSIONED_TABLES.filter((table) => table !== "session_links"))(
+    "names two records of one name apart: %s",
+    (table) => {
+      const named = (mark: ImportDifferenceRow["mark"]) =>
+        differenceShown(differenceRow(2, { table, newer: null, name: "Fix the valve", mark: mark! })).names;
+      const names = [
+        named({ time: MORNING }),
+        named({ time: EVENING }),
+        named({ time: MORNING, shortId: "a" }),
+        named({ time: MORNING, shortId: "b" }),
+      ].map(([name]) => name!);
+      expect(new Set(names).size).toBe(4);
+      expect(names[0]).toBe(t("importDifferences.mark.at", { name: "Fix the valve", time: formatDate(MORNING) }));
+      expect(names[2]).toContain("Fix the valve");
+    },
+  );
 });

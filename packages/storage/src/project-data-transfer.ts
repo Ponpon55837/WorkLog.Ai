@@ -84,7 +84,7 @@ import {
   type RowSide,
 } from "./project-data-differences.js";
 import { differenceName } from "./project-data-difference-fields.js";
-import { identifyDifferences } from "./project-data-difference-marks.js";
+import { identifyDifferences, markedTies } from "./project-data-difference-marks.js";
 import { differenceRowsPath, readDifferenceRows, writeDifferenceRows } from "./project-data-difference-rows.js";
 import { linksOfSelection } from "./project-data-import-links.js";
 import { ImportParents, parentIssue } from "./project-data-import-parents.js";
@@ -3467,7 +3467,7 @@ export class ProjectDataTransferService {
       writeDifferenceRows(differenceRowsPath(rowsDirectory, plan.digest, revision), plan.differences, identities);
     }
     const differences = describeDifferences(plan.differences, validated.contentDigest(), plan.strategy);
-    const ties = plan.ties.length > 0 ? { ties: [...plan.ties] } : {};
+    const ties = plan.ties.length > 0 ? { ties: markedTies(plan.ties, plan.differences, identities) } : {};
     return { ...previewFromPlan(plan), ...(differences ? { differences: { ...differences, ...ties } } : {}) };
   }
 

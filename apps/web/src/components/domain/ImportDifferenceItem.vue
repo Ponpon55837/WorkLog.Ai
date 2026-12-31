@@ -3,7 +3,7 @@ import { computed, useId } from "vue";
 import type { ImportDifferenceRow, ImportSide } from "@work-intelligence/core";
 import { formatDate } from "../../utils/format";
 import type { DifferenceWait } from "../../utils/import-differences";
-import { differenceShown } from "../../utils/import-link-text";
+import { differenceShown, markedName } from "../../utils/import-difference-names";
 import { importDifferenceFieldLabels, projectDataTableLabels } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
@@ -44,7 +44,9 @@ const times = computed(() => [
   changedAt("file", props.row.fileChangedAt),
 ]);
 const standing = computed(() => {
-  if (props.waitsFor?.table === "sessions") return t("importDifferences.why.session", { name: props.waitsFor.name });
+  if (props.waitsFor?.table === "sessions") {
+    return t("importDifferences.why.session", { name: markedName(props.waitsFor.name, props.waitsFor.mark) });
+  }
   if (props.waitsFor) return t("importDifferences.why.decisions");
   if (props.side === "undecided") return t("importDifferences.why.undecided");
   return props.picked ? t("importDifferences.why.picked") : "";

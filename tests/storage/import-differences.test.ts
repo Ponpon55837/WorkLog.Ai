@@ -404,3 +404,56 @@ describe.each(IMPORT_PATHS)("a link nobody can order (%s)", (path) => {
     expect(counted(40)).toBe(counted(2));
   });
 });
+
+describe.each(IMPORT_PATHS)("two records of one name, in every list (%s)", (path) => {
+  it("marks every row, and apart from each other two of one kind and name", () => {
+    const { a, b } = pair();
+    // A second of each: the same drawing, evidence and knowledge on the other Session, which also gets the first title.
+    const [first, second] = a.db
+      .prepare("SELECT id FROM sessions ORDER BY title")
+      .all()
+      .map(({ id }) => String(id));
+    a.store.updateSessionTitle({ sessionId: second!, title: "Session one" });
+    a.store.attachEvidence({ sessionId: second!, kind: "test", reference: "run", summary: "Passed." });
+    a.store.attachDiagram({
+      sessionId: second!,
+      idempotencyKey: "apart-2",
+      kind: "architecture",
+      formatVersion: 1,
+      title: "Valve apart",
+      source: drawing("Valve"),
+    });
+    a.store.recordKnowledge(
+      { projectRoot: a.root, idempotencyKey: "k2", kind: "gotcha", title: "Rule", body: "Dry." },
+      "agent",
+    );
+    bring(b, a, path);
+    const each = (on: Computer, word: string) => {
+      for (const id of [first!, second!]) on.store.updateSessionTitle({ sessionId: id, title: `Title ${word}` });
+      for (const { id } of on.db.prepare("SELECT id FROM evidence").all()) {
+        on.store.setEvidenceVoid({ evidenceId: String(id), voided: true, reason: `Reason ${word}.` });
+      }
+      for (const { id } of on.db.prepare("SELECT id FROM session_diagrams WHERE title = 'Valve apart'").all()) {
+        on.store.setDiagramVoid({ diagramId: String(id), voided: true, reason: `Reason ${word}.` });
+      }
+      for (const { id } of on.db.prepare("SELECT id FROM knowledge").all()) {
+        on.store.updateKnowledge({ projectRoot: on.root, knowledgeId: String(id), body: `Body ${word}.` }, "agent");
+      }
+    };
+    each(a, "a");
+    each(b, "b");
+    // The local names and times are what is judged: give both Sessions one title here.
+    for (const id of [first!, second!]) b.store.updateSessionTitle({ sessionId: id, title: "Same title" });
+
+    const { rows } = previewWithDifferences(b.store, requestTo(b, a, path));
+    for (const table of ["sessions", "evidence", "session_diagrams", "knowledge"] as const) {
+      const listed = rows.filter(
+        (row) => row.table === table && (table !== "session_diagrams" || row.name === "Valve apart"),
+      );
+      expect(listed.length, table).toBeGreaterThanOrEqual(2);
+      const shown = listed.map(({ name, mark }) => JSON.stringify([name, mark!.time?.slice(0, 16), mark!.shortId]));
+      expect(new Set(shown).size, table).toBe(listed.length);
+    }
+    for (const row of rows) expect(Boolean(row.mark) !== Boolean(row.link), row.table).toBe(true);
+  });
+});

@@ -6279,7 +6279,7 @@ export type ImportDifferenceRecord = Pick<ImportDifferenceRow, "projectId" | "ta
 /** The `waiting` rows stay undecided until each row of `on` takes a side; `name` is as the rows are named. */
 export interface ImportDifferenceTie {
   waiting: ImportDifferenceRecord[];
-  on: Array<ImportDifferenceRecord & Pick<ImportDifferenceRow, "name">>;
+  on: Array<ImportDifferenceRecord & Pick<ImportDifferenceRow, "name" | "mark">>;
 }
 
 /**
@@ -6312,6 +6312,8 @@ export interface ImportDifferenceRow extends Omit<ImportDifferenceGroup, "count"
   fileChangedAt: string | null;
   /** Whole values as text, a list as one item per line; `null` when that copy has none. */
   fields: Array<{ field: ImportDifferenceField; local: string | null; file: string | null }>;
+  /** What tells this record from another of its name; on every row but a `session_links` one. */
+  mark?: ImportRecordMark;
   /** Present on a `session_links` row. */
   link?: Record<ImportSide, ImportLinkCopy>;
 }
