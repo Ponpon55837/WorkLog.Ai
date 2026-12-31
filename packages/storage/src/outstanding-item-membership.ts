@@ -374,6 +374,27 @@ export function missingItemEventId(itemId: string): string {
   return uuidOfHash([itemId, "created"]);
 }
 
+/**
+ * The event of a person who chose, in an import, to keep an item closed that only its list had closed: nothing moved,
+ * so its status goes from itself to itself, `at` the time the choice gives the row. It hashes the item and that time,
+ * so every computer that makes the choice of one copy writes the same event.
+ */
+export function keptClosedEvent(item: ProjectDataRow, at: string): ProjectDataRow {
+  const id = String(item.id);
+  return {
+    id: uuidOfHash([id, "kept_closed", at]),
+    item_id: id,
+    cleanup_request_id: null,
+    cleanup_proposal_id: null,
+    project_id: item.project_id!,
+    actor_session_id: null,
+    from_status: "not_needed",
+    to_status: "not_needed",
+    source: "web",
+    created_at: at,
+  };
+}
+
 /** A row of either side, with whether it is of the side whose list stays. */
 export interface SideRow extends PlacedRow {
   winner: boolean;

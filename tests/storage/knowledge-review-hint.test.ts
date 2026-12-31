@@ -251,7 +251,8 @@ describe("how many Knowledge items a Session put in doubt", () => {
     const { record, finish } = world();
     const named = Array.from({ length: exact }, (_, index) => record(`exact ${index}`, ["src/valve.ts"]));
     const matched = Array.from({ length: others }, (_, index) => record(`glob ${index}`, ["src/**"]));
-    record("elsewhere", ["docs/**"]);
+    // One of another file, and two that name only a part of the path: none of them is listed, so none is counted.
+    for (const pattern of ["docs/**", "src", "valve.ts"]) record(pattern, [pattern]);
     const result = finish();
     const total = exact + others;
     expect(result.knowledgeToReviewTotal).toBe(total || undefined);

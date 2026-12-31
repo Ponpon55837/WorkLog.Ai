@@ -51,6 +51,8 @@ export interface ItemSetPlan {
   leftInFile: Map<string, string>;
   /** The local rows closed by leaving that somebody chose to keep so, with the time of that choice. */
   keptClosed: Map<string, string>;
+  /** The event of each choice to keep an item closed, whichever side's copy it is (`keptClosedEvent`). */
+  choices: ProjectDataRow[];
   /** Local Sessions whose list places rows of a file that does not carry them: the preview holds to their version. */
   unfiled: Set<string>;
 }
@@ -80,6 +82,7 @@ export function emptyItemSets(): ItemSetPlan {
     overruled: new Map(),
     leftInFile: new Map(),
     keptClosed: new Map(),
+    choices: [],
     unfiled: new Set(),
   };
 }

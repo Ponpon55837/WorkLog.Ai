@@ -100,7 +100,13 @@ import {
   writeOnceColumns,
   type BlockedRow,
 } from "./deletion-record.js";
-import { closedByLeaving, closedCopy, closedOnlyByList, type Placement } from "./outstanding-item-membership.js";
+import {
+  closedByLeaving,
+  closedCopy,
+  closedOnlyByList,
+  keptClosedEvent,
+  type Placement,
+} from "./outstanding-item-membership.js";
 import { newVersionAuthor, readVersionAuthor, writeVersionAuthor } from "./row-versions.js";
 import {
   sameChoices,
@@ -2342,6 +2348,7 @@ class ImportPlanner {
   private settleChosenItem(chosen: ProjectDataRow, disposition: PlannedRow["disposition"]): void {
     if (!closedByLeaving(closedCopy(chosen))) return;
     const at = rankSuccessor("outstanding_items", chosen);
+    this.itemSets.choices.push(keptClosedEvent(chosen, at));
     if (disposition === "update") chosen.updated_at = at;
     else this.itemSets.keptClosed.set(String(chosen.id), at);
   }
@@ -2495,8 +2502,17 @@ class ImportPlanner {
       this.planRow(this.entryOf(table, row));
     }
     if (table === "sessions") this.settleLists();
+    if (table === "outstanding_item_events") this.planChoices();
     for (const here of this.sameWords.chosenHere(table)) {
       this.joinedVersions[table].set(String(here.id), this.countedHere(this.countable(here).vv));
+    }
+  }
+
+  /** Adds the events of the items kept closed; one is here or in the file where the same choice was made before. */
+  private planChoices(): void {
+    const table = "outstanding_item_events";
+    for (const event of this.itemSets.choices) {
+      if (!this.existingIds[table].has(String(event.id))) this.addPlan(table, event, "add");
     }
   }
 
