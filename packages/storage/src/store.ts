@@ -260,6 +260,7 @@ import type {
   WaitingKnowledgeResult,
   WorkPosition,
   WorkSessionRecord,
+  SessionSideEffects,
   WorkSummarySections,
   PrivateSelectionField,
   SaveSessionEditsInput,
@@ -324,6 +325,7 @@ import {
   type LeftOutNow,
   type RequestedLink,
 } from "./finalize-first-write.js";
+import { keepReplacedText, sectionChanges, verificationChange, type TextSource } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { linkRefusal } from "./session-links.js";
 import { pairedLinks } from "./query/link-candidates.js";
@@ -2209,29 +2211,30 @@ export class AgentStore {
   public updateSessionMetadata(
     input: UpdateSessionMetadataInput,
     observed?: MetadataObservation,
+    source?: TextSource,
   ): UpdateSessionMetadataResult {
-    return this.sessionRecords.updateSessionMetadata(input, observed);
+    return this.sessionRecords.updateSessionMetadata(input, observed, source);
   }
 
-  public updateSessionSummary(input: UpdateSessionSummaryInput): UpdateSessionSummaryResult {
-    return this.sessionRecords.updateSessionSummary(input);
+  public updateSessionSummary(
+    input: UpdateSessionSummaryInput,
+    source: TextSource = "agent",
+  ): UpdateSessionSummaryResult {
+    return this.sessionRecords.updateSessionSummary(input, source);
   }
 
-  public updateSessionTitle(input: UpdateSessionTitleInput): UpdateSessionTitleResult {
-    return this.sessionRecords.updateSessionTitle(input);
+  public updateSessionTitle(input: UpdateSessionTitleInput, source: TextSource = "agent"): UpdateSessionTitleResult {
+    return this.sessionRecords.updateSessionTitle(input, source);
   }
 
   /** One save of a Session's text from an editor: every part given is stored, or none is. */
-  public saveSessionEdits(
-    input: SaveSessionEditsInput,
-    source: Exclude<OutstandingItemEventSource, "migration">,
-  ): SaveSessionEditsResult {
+  public saveSessionEdits(input: SaveSessionEditsInput, source: TextSource): SaveSessionEditsResult {
     return this.sessionRecords.saveSessionEdits(input, source);
   }
 
   public updateSessionWorkSummary(
     input: UpdateSessionWorkSummaryInput,
-    source: Exclude<OutstandingItemEventSource, "migration">,
+    source: TextSource,
   ): UpdateSessionWorkSummaryResult {
     return this.sessionRecords.updateSessionWorkSummary(input, source);
   }
@@ -3226,8 +3229,24 @@ export class AgentStore {
       };
       const dateContent = rewritten && holdSessionContent(this.db, rewritten.id);
       const checkGrown = beginFinalizeCheck(this.db, rewritten?.id, sessionColumns);
+      let effects: SessionSideEffects = {};
+      // The text with nothing selected: an item is the row it was, and a field the text it was, by the words sent.
+      let unhidden: MaskedSessionText | undefined;
       if (rewritten) {
         sessionId = rewritten.id;
+        unhidden = selection.blocks.size > 0 ? this.maskSessionText(input, text, { selected: new Map() }) : asUpdate!;
+        effects = keepReplacedText(
+          this.db,
+          sessionId,
+          [
+            { field: "title", previous: rewritten.title, next: unhidden.title.value },
+            { field: "summary", previous: rewritten.summary, next: unhidden.summary.value },
+            ...sectionChanges(rewritten.workSummary, unhidden.workSummary.value as Partial<WorkSummarySections>),
+            ...verificationChange(rewritten.verification, unhidden.verification?.value),
+          ],
+          "agent",
+          createdAt,
+        );
         this.db
           .prepare(
             `UPDATE sessions SET
@@ -3304,18 +3323,13 @@ export class AgentStore {
       const sanitizedDecisionTexts = normalizedWorkSummary
         ? (sanitizedWorkSummary.value as typeof normalizedWorkSummary).decisions
         : [];
-      // A start record completed in place with blocks hidden: each item is the row it was by its text with nothing
-      // selected, and the copies the Session's other cells hold of those blocks are hidden with them.
+      // The copies the Session's other cells hold of the blocks a start record is completed without are hidden with them.
       const hidden = rewritten
         ? [...selection.blocks].flatMap(([field, blocks]) =>
             hiddenBlocks(field, selectionItems.get(field) ?? [], blocks),
           )
         : [];
-      const asSent =
-        hidden.length > 0 && normalizedWorkSummary
-          ? (this.maskSessionText(input, text, { selected: new Map() }).workSummary
-              .value as typeof normalizedWorkSummary)
-          : undefined;
+      const asSent = normalizedWorkSummary && (unhidden?.workSummary.value as typeof normalizedWorkSummary);
       const persistedDecisions: SessionDecisionDraft[] = sanitizedDecisionTexts.map((text, position) => ({
         text,
         origin: normalizedDecisionInputs[position]?.origin ?? "unspecified",
@@ -3326,7 +3340,7 @@ export class AgentStore {
         ? (sanitizedWorkSummary.value as typeof normalizedWorkSummary).nextSteps
         : [];
       const items = this.outstandingItems.transitionForFinalize(input, project.id, sessionId, completedAt);
-      const { gained } = this.outstandingItems.syncForSessionInTransaction(
+      const { gained, summary: listed } = this.outstandingItems.syncForSessionInTransaction(
         sessionId,
         project.id,
         sanitizedNextSteps,
@@ -3435,6 +3449,7 @@ export class AgentStore {
       dateContent?.(createdAt);
       const entry = this.keepFirstWrite(sessionId, written, {
         ...written,
+        ...effects,
         redactions: diagramRedactions
           ? combineRedactionSummaries(writtenRedactions, diagramRedactions)
           : writtenRedactions,
@@ -3444,7 +3459,8 @@ export class AgentStore {
             links,
             items,
             notNeeded,
-            knowledge: knowledgeFeedback.warningItems,
+            held: listed.held,
+            knowledge: knowledgeFeedback,
             pages: knowledgePagesAcknowledged,
           }),
         },
@@ -3895,7 +3911,7 @@ export class AgentStore {
 
   /** Reads how what the first call left out stands now; nothing left out, nothing read. */
   private leftOutNow(input: FinalizeSessionInput, entry: FinalizeLogEntry, record: WorkSessionRecord): LeftOutNow {
-    const { resolved, superseded, links, knowledge } = leftOut(input, entry.first, record);
+    const { resolved, superseded, links, knowledge, conventions } = leftOut(input, entry.first, record);
     const items = this.outstandingItems.explainRejections(record.projectId, {
       unresolvedIds: resolved.ids,
       unsupersededIds: superseded.ids,
@@ -3911,7 +3927,7 @@ export class AgentStore {
       knowledge: this.knowledgeService.namedKnowledge(
         record.projectId,
         record.id,
-        knowledge.map(({ id }) => id),
+        [...knowledge, ...conventions].map(({ id }) => id),
       ),
     };
   }

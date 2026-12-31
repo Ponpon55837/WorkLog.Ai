@@ -1,0 +1,287 @@
+// What a person wrote in a Session is found again after an Agent or an import replaces it, and the Agent is told.
+import { describe, expect, it } from "vitest";
+import {
+  carry,
+  entryComputer,
+  tick,
+  workSummary,
+  type Answered,
+  type EntryComputer,
+} from "../helpers/entry-computer.js";
+import { buildProjections } from "../helpers/build-projections.js";
+import { countByTime } from "../helpers/row-versions.js";
+
+const STARTED = { verification: { status: "in_progress" } };
+const SECTIONS = ["outcomes", "scope", "decisions", "verification", "nextSteps"] as const;
+const HUMAN = {
+  title: "HUMAN title",
+  summary: "HUMAN summary",
+  workSummary: Object.fromEntries(SECTIONS.map((section) => [section, [`HUMAN ${section}`]])),
+};
+const TEXT_FIELDS = ["title", "summary", ...SECTIONS.map((section) => `workSummary.${section}`)];
+const agentText = (word: string) =>
+  workSummary(Object.fromEntries(SECTIONS.map((section) => [section, [`${word} ${section}`]])));
+
+const finalize = async (c: EntryComputer, key: string, more: object = {}): Promise<Answered> => {
+  tick();
+  return c.agent("work_finalize_session", {
+    projectRoot: c.root,
+    idempotencyKey: key,
+    title: `Work ${key}`,
+    summary: `Synthetic work ${key}.`,
+    changedFiles: [],
+    verification: { status: "passed" },
+    ...workSummary({}),
+    ...more,
+  });
+};
+
+let edits = 0;
+const edit = async (c: EntryComputer, sessionId: string, fields: object, privateBlocks?: object[]) => {
+  tick();
+  const { session } = await c.person("GET", `/sessions/${sessionId}`);
+  const saved = await c.person("PUT", `/sessions/${sessionId}/edits`, {
+    idempotencyKey: `edit-${(edits += 1)}`,
+    baseVersion: session.writeRevision,
+    ...fields,
+    ...(privateBlocks ? { privateBlocks } : {}),
+  });
+  expect(saved.outcome, JSON.stringify(saved)).toBe("session_edits_saved");
+};
+
+const detail = async (c: EntryComputer, id: string) => c.person("GET", `/sessions/${id}`);
+const kept = async (c: EntryComputer, id: string) =>
+  (await detail(c, id)).events
+    .filter(({ details }: Answered) => details?.previous !== undefined)
+    .map(({ details }: Answered) => [details.field, details.previous, details.source]);
+const fieldsOf = (receipt: Answered) => receipt.replaced?.items ?? [];
+const codesOf = (receipt: Answered) => (receipt.notes?.items ?? []).map(({ code }: Answered) => code);
+
+describe("text a person wrote in a start record", () => {
+  it("is kept and told, field by field, when the Agent completes the record, and told again by a repeat", async () => {
+    const c = await entryComputer();
+    const id = (await finalize(c, "work", { ...STARTED, ...agentText("Start") })).session.id;
+    await edit(c, id, { ...HUMAN, verification: { status: "in_progress", summary: "HUMAN check" } });
+    const receipt = await finalize(c, "work", agentText("Done"));
+
+    expect(fieldsOf(receipt)).toEqual([...TEXT_FIELDS, "verification"].map((field) => ({ field })));
+    expect(codesOf(receipt)).toContain("text_replaced");
+    const events = await kept(c, id);
+    for (const field of TEXT_FIELDS) {
+      const word = `HUMAN ${field.replace("workSummary.", "")}`;
+      expect(events).toContainEqual([field, field.includes(".") ? [word] : word, "agent"]);
+    }
+    expect((await detail(c, id)).verificationHistory).toContainEqual(
+      expect.objectContaining({ previous: expect.objectContaining({ summary: "HUMAN check" }) }),
+    );
+    const again = await finalize(c, "work", agentText("Done"));
+    expect(again.duplicate).toBe(true);
+    expect(again.replaced).toEqual(receipt.replaced);
+    expect(await kept(c, id)).toEqual(events);
+    // Where the receipt sends the Agent, the text is there to read.
+    const read = JSON.stringify(await c.agent("work_get_session", { sessionId: id }));
+    for (const word of ["HUMAN title", "HUMAN summary", "HUMAN scope", "HUMAN check"]) expect(read).toContain(word);
+    // What was replaced is not found by a search.
+    expect(JSON.stringify(await c.agent("work_search", { projectRoot: c.root, query: "HUMAN summary" }))).not.toContain(
+      id,
+    );
+  });
+
+  it("keeps the step the person added open, and counts it", async () => {
+    const c = await entryComputer();
+    const id = (await finalize(c, "work", { ...STARTED, ...workSummary({ nextSteps: ["Start step"] }) })).session.id;
+    await edit(c, id, { workSummary: { nextSteps: ["Start step", "HUMAN step"] } });
+    const receipt = await finalize(c, "work", workSummary({ nextSteps: ["Later step"] }));
+    expect(receipt.counts).toMatchObject({ held: 1, notNeeded: 1 });
+    expect(codesOf(receipt)).toContain("held");
+    const open = await c.person("GET", "/outstanding-items?status=pending");
+    expect(open.items.map(({ text }: Answered) => text).sort()).toEqual(["HUMAN step", "Later step"]);
+  });
+
+  it("is not told where nobody but the Agent wrote, and nothing more is stored", async () => {
+    const c = await entryComputer();
+    const id = (await finalize(c, "work", { ...STARTED, ...agentText("Start") })).session.id;
+    const receipt = await finalize(c, "work", agentText("Done"));
+    expect(receipt).not.toHaveProperty("replaced");
+    expect(receipt).not.toHaveProperty("notes");
+    expect(await kept(c, id)).toEqual([]);
+  });
+
+  it("is told only for the fields the person changed and the Agent changed again", async () => {
+    const c = await entryComputer();
+    const id = (await finalize(c, "work", { ...STARTED, ...agentText("Start") })).session.id;
+    await edit(c, id, { summary: "HUMAN summary", workSummary: { scope: ["HUMAN scope"] } });
+    const receipt = await finalize(c, "work", { ...agentText("Done"), summary: "HUMAN summary" });
+    expect(fieldsOf(receipt)).toEqual([{ field: "workSummary.scope" }]);
+    // The next write of the Agent replaces its own words.
+    const patched = await c.agent("work_update_session_work_summary", {
+      sessionId: id,
+      idempotencyKey: "patch",
+      mode: "patch",
+      workSummary: { scope: ["Agent scope"] },
+    });
+    expect(patched).not.toHaveProperty("replaced");
+  });
+});
+
+describe("text a person wrote in a finished record", () => {
+  const world = async () => {
+    const c = await entryComputer();
+    const id = (await finalize(c, "work", agentText("Done"))).session.id;
+    await edit(c, id, { ...HUMAN, verification: { status: "failed", summary: "HUMAN check" } });
+    return { c, id };
+  };
+  const summary = { summary: "Agent summary", idempotencyKey: "s" };
+  const WRITES: Array<[string, object, string[], unknown]> = [
+    ["work_update_session_title", { title: "Agent title" }, ["title"], "HUMAN title"],
+    ["work_update_session_summary", summary, ["summary"], "HUMAN summary"],
+    [
+      "work_update_session_work_summary",
+      { idempotencyKey: "w", mode: "patch", workSummary: { outcomes: ["Agent outcome"] } },
+      ["workSummary.outcomes"],
+      ["HUMAN outcomes"],
+    ],
+  ];
+
+  it.each(WRITES)("is kept and told by %s, once", async (operation, input, fields, previous) => {
+    const { c, id } = await world();
+    tick();
+    const receipt = await c.agent(operation, { sessionId: id, ...input });
+    expect(fieldsOf(receipt)).toEqual(fields.map((field) => ({ field })));
+    expect(codesOf(receipt)).toEqual(["text_replaced"]);
+    const events = await kept(c, id);
+    expect(events).toContainEqual([fields[0], previous, "agent"]);
+    const again = await c.agent(operation, { sessionId: id, ...input });
+    expect(await kept(c, id)).toEqual(events);
+    if ("idempotencyKey" in input) expect(again.replaced).toEqual(receipt.replaced);
+  });
+
+  it("is told by a metadata update that replaces the verification", async () => {
+    const { c, id } = await world();
+    const receipt = await c.agent("work_update_session_metadata", {
+      sessionId: id,
+      verification: { status: "passed", summary: "Agent check" },
+    });
+    expect(fieldsOf(receipt)).toEqual([{ field: "verification" }]);
+    expect((await detail(c, id)).verificationHistory).toContainEqual(
+      expect.objectContaining({ previous: expect.objectContaining({ summary: "HUMAN check" }) }),
+    );
+  });
+
+  it("stays the person's where the Agent only adds to it, and is kept whole when the Agent replaces it", async () => {
+    const { c, id } = await world();
+    const before = await kept(c, id);
+    const write = (idempotencyKey: string, more: object) =>
+      c.agent("work_update_session_summary", { sessionId: id, idempotencyKey, ...more });
+    expect(await write("add", { mode: "append", summary: "Agent words" })).not.toHaveProperty("replaced");
+    expect(await kept(c, id)).toEqual(before);
+    await write("all", { summary: "Agent summary" });
+    expect(await kept(c, id)).toContainEqual(["summary", "HUMAN summary\n\nAgent words", "agent"]);
+  });
+
+  it("hides in the kept copy a private block that is hidden later", async () => {
+    const { c, id } = await world();
+    const block = "<private>synthetic quokka words</private>";
+    await edit(c, id, { summary: `HUMAN ${block}` });
+    await c.agent("work_update_session_summary", { sessionId: id, idempotencyKey: "s", summary: "Agent summary" });
+    expect(JSON.stringify(await kept(c, id))).toContain("quokka");
+    const start = "Again ".length;
+    await edit(c, id, { summary: `Again ${block}` }, [{ field: "summary", start, end: start + block.length }]);
+    expect(JSON.stringify(await detail(c, id))).not.toContain("quokka");
+  });
+
+  it("is told as of an unknown author when an earlier version changed it", async () => {
+    const { c, id } = await world();
+    // As an earlier version left it: updates that do not say who made them, and no note of the text.
+    c.store.databaseHandle.exec(`
+      UPDATE session_summary_updates SET summary = json_remove(summary, '$.source');
+      DELETE FROM work_events WHERE details_json ->> '$.field' <> 'title'`);
+    const write = (key: string, text: string) =>
+      c.agent("work_update_session_summary", { sessionId: id, idempotencyKey: key, summary: text });
+    const receipt = await write("s", "Agent summary");
+    expect(fieldsOf(receipt)).toEqual([{ field: "summary", author: "unknown" }]);
+    expect(codesOf(receipt)).toEqual(["text_replaced_unknown"]);
+    expect(await kept(c, id)).toContainEqual(["summary", "HUMAN summary", "agent"]);
+    expect(await write("s2", "Agent summary again")).not.toHaveProperty("replaced");
+  });
+});
+
+describe("text a person wrote on a computer that imports a newer file", () => {
+  it("is kept, found again after more exchanges, and noted once", async () => {
+    const [one, two] = [await entryComputer(), await entryComputer({ tracked: false })];
+    const id = (await finalize(one, "work", { ...STARTED, ...agentText("Start") })).session.id;
+    await carry(one, two);
+    await edit(two, id, HUMAN);
+    tick();
+    await finalize(one, "work", agentText("Done"));
+    countByTime(one.store, two.store);
+    const bundle = await one.file();
+    await carry(one, two);
+    const events = await kept(two, id);
+    for (const field of TEXT_FIELDS.slice(1)) {
+      const word = `HUMAN ${field.replace("workSummary.", "")}`;
+      expect(events).toContainEqual([field, field.includes(".") ? [word] : word, "import"]);
+    }
+    // The note of the person's own correction holds their title already.
+    expect(JSON.stringify((await detail(two, id)).events)).toContain('"next":"HUMAN title"');
+    const dump = () => JSON.stringify(two.store.databaseHandle.prepare("SELECT * FROM work_events ORDER BY id").all());
+    const before = dump();
+    const remap = [{ from: one.root, to: two.root }];
+    await two.person("POST", "/import", { bundle, remap, strategy: "newer-wins" });
+    expect(dump()).toBe(before);
+    const renamed = await two.agent("work_update_session_title", { sessionId: id, title: "Agent title" });
+    expect(fieldsOf(renamed)).toEqual([{ field: "title", author: "unknown" }]);
+    // The other computer takes the notes in, and an Agent's write there is told of an author it cannot name.
+    await carry(two, one);
+    expect(JSON.stringify(await kept(one, id))).toContain("HUMAN summary");
+    const receipt = await one.agent("work_update_session_summary", {
+      sessionId: id,
+      idempotencyKey: "after",
+      summary: "Agent summary",
+    });
+    expect(fieldsOf(receipt)).toEqual([{ field: "summary", author: "unknown" }]);
+  });
+});
+
+describe("the kept text, for who reads the Session", () => {
+  /** What each read an Agent has gives of the Session, as text. */
+  async function readsOf(c: EntryComputer, sessionId: string): Promise<Record<string, string>> {
+    buildProjections(c.store);
+    const read = async (operation: string, input: object) => JSON.stringify(await c.agent(operation, input));
+    const { request } = await c.agent("work_request_report_synthesis", {
+      period: "month",
+      projectId: await c.projectId(),
+      idempotencyKey: "report",
+    });
+    return {
+      whole: await read("work_get_session", { sessionId }),
+      handoff: await read("work_get_session", { sessionId, view: "handoff" }),
+      completion: await read("work_get_session", { sessionId, view: "completion" }),
+      search: await read("work_search", { q: "quokka" }),
+      list: await read("work_list_sessions", { q: "quokka" }),
+      context: await read("work_get_context", { projectRoot: c.root }),
+      report: await read("work_get_report_context", { requestId: request.id }),
+    };
+  }
+
+  it("is in the whole Session alone: no search, view, context or report brings it back, here or once imported", async () => {
+    const [one, two] = [await entryComputer(), await entryComputer({ tracked: false })];
+    const id = (await finalize(one, "work", agentText("Done"))).session.id as string;
+    await edit(one, id, { summary: "Zebra quokka", workSummary: { outcomes: ["Zebra quokka"] } });
+    await one.agent("work_update_session_summary", { sessionId: id, idempotencyKey: "s", summary: "Zebra words" });
+    await one.agent("work_update_session_work_summary", {
+      sessionId: id,
+      idempotencyKey: "w",
+      mode: "patch",
+      workSummary: { outcomes: ["Zebra words"] },
+    });
+    await carry(one, two);
+    for (const c of [one, two]) {
+      const reads = await readsOf(c, id);
+      expect(Object.keys(reads).filter((name) => reads[name]!.includes("Zebra quokka"))).toEqual(["whole"]);
+      expect(reads.report).toContain("Zebra words");
+      expect(JSON.parse(reads.list!).items).toEqual([]);
+      expect(JSON.parse(reads.search!).hits).toEqual([]);
+    }
+  });
+});

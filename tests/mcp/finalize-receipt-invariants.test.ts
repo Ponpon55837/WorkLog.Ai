@@ -13,7 +13,9 @@ import { isFinalizedPayload } from "../../apps/mcp/src/finalize-reminder-core.js
 const CODES: Array<Exclude<OutstandingItemRejectionCode, "both_lists" | "no_next_steps">> = [
   "not_found",
   "other_project",
-  "not_pending",
+  "already_completed",
+  "already_not_needed",
+  "reopened",
   "source_voided",
   "held_by_cleanup",
   "not_earlier",

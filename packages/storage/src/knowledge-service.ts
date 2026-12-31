@@ -38,6 +38,7 @@ import type {
   SetKnowledgeConventionResult,
   UpdatedKnowledgeResult,
   KnowledgeFeedbackWarningCode,
+  SessionSideEffects,
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
 } from "@work-intelligence/core";
@@ -90,6 +91,7 @@ import {
   insertPersonsReport,
   KNOWLEDGE_DOUBT_SQL,
   knowledgeDoubtOf,
+  CONVENTION_LOST_SQL,
   markedInDoubtIds,
   parseReportTotals,
   personsReportTime,
@@ -109,11 +111,15 @@ export interface KnowledgeFeedbackResult {
   /** Each id not recorded as sent, with the code that says which list holds it. */
   warningItems: Array<{ id: string; code: KnowledgeFeedbackWarningCode }>;
   counts?: KnowledgeFeedbackCounts;
+  /** The Knowledge whose convention mark a contradiction took away, and that whose lost mark taking one back left lost. */
+  conventions: Pick<SessionSideEffects, "conventionsWithdrawn" | "conventionsStillWithdrawn">;
 }
 
 /** How Knowledge ids a Session named stand: reported by it since (withdrawn or not), or not in its project. */
 export interface NamedKnowledge {
   readonly done: ReadonlySet<string>;
+  /** Those that lost their convention mark to a doubt and do not have it again. */
+  readonly conventionLost: ReadonlySet<string>;
   readonly blocked: ReadonlyMap<string, { readonly code: "not_found" }>;
 }
 
@@ -423,6 +429,19 @@ function withdrawConvention(
   return true;
 }
 
+/** `CONVENTION_LOST_SQL` of a record. */
+const lostToDoubt = ({ conventionConfirmedAt, conventionWithdrawal }: KnowledgeRecord) =>
+  !conventionConfirmedAt && conventionWithdrawal?.reason === "needs_review";
+
+/** What a write did to conventions, as its result says it: a list with nothing in it is left out. */
+export const conventionEffects = (
+  withdrawn: readonly string[],
+  stillWithdrawn: readonly string[],
+): KnowledgeFeedbackResult["conventions"] => ({
+  ...(withdrawn.length > 0 ? { conventionsWithdrawn: withdrawn } : {}),
+  ...(stillWithdrawn.length > 0 ? { conventionsStillWithdrawn: stillWithdrawn } : {}),
+});
+
 /** The Agent verdict a write carries, whose ID its audit row takes; `direct` when the write itself is the verdict. */
 interface JudgedWrite {
   verdictId?: VerdictId;
@@ -559,14 +578,17 @@ function knowledgeRowById(db: DatabaseSync, knowledgeId: string): KnowledgeRow |
 /**
  * A record with a convention mark is not in doubt: every write that can add or bring back a contradiction, or take away
  * what settled one, calls this. A mark is no content of the record (`mark` in `PROJECT_DATA_FIELDS`), so no version moves.
+ * Returns those it took the mark from.
  */
-export function withdrawConventionsInDoubt(db: DatabaseSync, knowledgeIds: readonly string[], at: string): void {
-  for (const id of markedInDoubtIds(db, knowledgeIds)) {
+export function withdrawConventionsInDoubt(db: DatabaseSync, knowledgeIds: readonly string[], at: string): string[] {
+  const inDoubt = markedInDoubtIds(db, knowledgeIds);
+  for (const id of inDoubt) {
     const before = toKnowledge(knowledgeRowById(db, id)!);
     const after = { ...before };
     withdrawConvention(after, "needs_review", "system", at);
     storeConventionChange(db, before, after, at);
   }
+  return inDoubt;
 }
 
 /** Stores a change of the mark alone, with its audit row. */
@@ -662,6 +684,35 @@ function actionOf(current: KnowledgeRecord, next: KnowledgeRecord): KnowledgeAud
   return next.status === "archived" ? "archived" : "restored";
 }
 
+/** The reports a request asks for, each Knowledge once; one in both lists counts as contradicted. */
+function requestedReports(
+  input: Pick<FinalizeSessionInput, "appliedKnowledgeIds" | "contradictedKnowledgeIds">,
+  warn: (id: string, code: KnowledgeFeedbackWarningCode) => void,
+): Array<{ id: string; applied: boolean }> {
+  const contradicted = new Set(input.contradictedKnowledgeIds ?? []);
+  return [
+    ...[...new Set(input.appliedKnowledgeIds ?? [])]
+      .filter((id) => {
+        if (contradicted.has(id)) {
+          warn(id, "in_both_lists");
+          return false;
+        }
+        return true;
+      })
+      .map((id) => ({ id, applied: true })),
+    ...[...contradicted].map((id) => ({ id, applied: false })),
+  ];
+}
+
+/** What a report changed of the record, as its audit names it. */
+function changedByReport(before: KnowledgeRecord, after: KnowledgeRecord, conventionWithdrawn: boolean): string[] {
+  return [
+    ...(before.lastConfirmedAt !== after.lastConfirmedAt ? ["lastConfirmedAt"] : []),
+    ...(isDeepStrictEqual(storedSnapshot(before).review, storedSnapshot(after).review) ? [] : ["review"]),
+    ...(conventionWithdrawn ? ["convention"] : []),
+  ];
+}
+
 export class KnowledgeService {
   private readonly breadthWindows: BreadthWindows;
   /**
@@ -691,20 +742,10 @@ export class KnowledgeService {
     const warn = (id: string, code: KnowledgeFeedbackWarningCode) => {
       warningItems.push({ id, code });
     };
-    const contradicted = new Set(input.contradictedKnowledgeIds ?? []);
-    const feedback = [
-      ...[...new Set(input.appliedKnowledgeIds ?? [])]
-        .filter((id) => {
-          if (contradicted.has(id)) {
-            warn(id, "in_both_lists");
-            return false;
-          }
-          return true;
-        })
-        .map((id) => ({ id, applied: true })),
-      ...[...contradicted].map((id) => ({ id, applied: false })),
-    ];
-    if (feedback.length === 0) return { warningItems };
+    const feedback = requestedReports(input, warn);
+    const withdrawn: string[] = [];
+    const stillWithdrawn: string[] = [];
+    if (feedback.length === 0) return { warningItems, conventions: {} };
 
     const rows = prepared(
       this.db,
@@ -747,38 +788,42 @@ export class KnowledgeService {
       const conventionWithdrawn =
         after.review !== undefined && withdrawConvention(after, "needs_review", "system", completedAt);
       if (conventionWithdrawn) writeConventionMark(this.db, after);
+      if (conventionWithdrawn || (applied && said === "corrected" && lostToDoubt(after)))
+        (applied ? stillWithdrawn : withdrawn).push(id);
       this.insertKnowledgeAudit({
         id: auditId,
         knowledge: after,
         before,
         action: "updated",
-        changedFields: [
-          ...(before.lastConfirmedAt !== after.lastConfirmedAt ? ["lastConfirmedAt"] : []),
-          ...(isDeepStrictEqual(storedSnapshot(before).review, storedSnapshot(after).review) ? [] : ["review"]),
-          ...(conventionWithdrawn ? ["convention"] : []),
-        ],
+        changedFields: changedByReport(before, after, conventionWithdrawn),
         occurredAt: completedAt,
       });
     }
-    return { warningItems, counts };
+    return { warningItems, counts, conventions: conventionEffects(withdrawn, stillWithdrawn) };
   }
 
   /** One statement for the whole list, none for an empty one. */
   public namedKnowledge(projectId: string, sessionId: string, ids: readonly string[]): NamedKnowledge {
-    if (ids.length === 0) return { done: new Set(), blocked: new Map() };
+    if (ids.length === 0) return { done: new Set(), blocked: new Map(), conventionLost: new Set() };
     const rows = this.db
       .prepare(
         `SELECT k.id, EXISTS (SELECT 1 FROM knowledge_feedback f
-                              WHERE f.knowledge_id = k.id AND f.session_id = @sessionId) AS reported
+                              WHERE f.knowledge_id = k.id AND f.session_id = @sessionId) AS reported,
+                ${CONVENTION_LOST_SQL("k")} AS conventionLost
          FROM json_each(@ids) ids
          CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
          WHERE k.project_id = @projectId`,
       )
-      .all({ projectId, sessionId, ids: idListJson(ids) }) as Array<{ id: string; reported: number }>;
+      .all({ projectId, sessionId, ids: idListJson(ids) }) as Array<{
+      id: string;
+      reported: number;
+      conventionLost: number;
+    }>;
     const found = new Set(rows.map(({ id }) => id));
     return {
       done: new Set(rows.filter(({ reported }) => reported === 1).map(({ id }) => id)),
       blocked: new Map(ids.filter((id) => !found.has(id)).map((id) => [id, { code: "not_found" }])),
+      conventionLost: new Set(rows.filter(({ conventionLost }) => conventionLost === 1).map(({ id }) => id)),
     };
   }
 

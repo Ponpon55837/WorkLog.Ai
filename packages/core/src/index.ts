@@ -576,7 +576,10 @@ export type BatchUpdateOutstandingItemStatusResult =
 export type OutstandingItemRejectionCode =
   | "not_found"
   | "other_project"
-  | "not_pending"
+  | "already_completed"
+  | "already_not_needed"
+  /** The Session closed it before and a person opened it again: it stays open until another Session or a person closes it. */
+  | "reopened"
   | "source_voided"
   | "held_by_cleanup"
   | "not_earlier"
@@ -1096,6 +1099,8 @@ export type LinkSessionsResult =
       relation?: SessionLinkDirection;
       /** The first page of the Session's links, with how many all its pages hold. */
       links: Page<SessionLinkRecord> & { total: number };
+      /** `sessionId` is voided: the link is stored, and no list shows it. */
+      voided?: true;
     }
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_link"; sessionId: string; code: InvalidLinkCode; reason: string }
@@ -1148,14 +1153,14 @@ export interface UpdateSessionTitleInput {
 }
 
 export type UpdateSessionTitleResult =
-  | {
+  | (SessionSideEffects & {
       outcome: "title_updated";
       duplicate: boolean;
       session: WorkSessionRecord;
       previousTitle: string;
       redactions?: RedactionSummary;
       privateTagWarnings?: PrivateTagWarnings;
-    }
+    })
   | { outcome: "not_found"; sessionId: string }
   | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });
 
@@ -1165,8 +1170,23 @@ export interface SetEvidenceVoidInput {
   reason?: string;
 }
 
+/** What voiding a Session leaves of the pending items it touched: nothing of it is written with the void. */
+export interface SessionVoidItems {
+  /** Its own items still to do: they leave the pending list with it, and come back when it is restored. */
+  pending: number;
+  /** Items of other Sessions it was the last to close, closed still: voiding it does not open them again. */
+  closed: number;
+}
+
 export type SetSessionVoidResult =
-  | { outcome: "session_void_updated"; duplicate: boolean; session: WorkSessionRecord; redactions?: RedactionSummary }
+  | (SessionSideEffects & {
+      outcome: "session_void_updated";
+      duplicate: boolean;
+      session: WorkSessionRecord;
+      redactions?: RedactionSummary;
+      /** Where the call asked for a void, also one sent again. */
+      outstandingItems?: SessionVoidItems;
+    })
   | { outcome: "not_found"; sessionId: string }
   | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });
 
@@ -1206,6 +1226,7 @@ export type SessionVoidImpactResult =
       pages: { items: VoidImpactPage[]; total: number };
       reports: { items: VoidImpactReport[]; count: number };
       knowledge: SourcedKnowledge;
+      outstandingItems: SessionVoidItems;
     }
   | SetSessionVoidResult;
 
@@ -2792,7 +2813,7 @@ export interface GrantedProject {
 
 /**
  * The `cause` of a skipped answer: why a folder that could name a tracked project does not, or `session_voided`, a
- * voided Session whose text takes no change until it is restored (its project is recorded).
+ * voided Session that takes no attachment until it is restored (its project is recorded).
  */
 export const REFUSAL_CAUSES = [
   "ambiguous_checkout",
@@ -2882,7 +2903,24 @@ export interface DecisionQuestions {
   placesAllChanged?: number[];
 }
 
-export interface FinalizedSessionResult extends DecisionQuestions {
+/** A text field of a Session that an Agent's write replaced and someone else wrote. */
+export interface ReplacedText {
+  /** `title`, `summary`, `workSummary.<section>` or `verification`. */
+  field: string;
+  /** Absent for the user. */
+  author?: "unknown";
+}
+
+/** What a write of an Agent did to a Session beside what it was asked, as far as it depends on what the Session held. */
+export interface SessionSideEffects {
+  replaced?: readonly ReplacedText[];
+  /** Knowledge the user marked as a project convention, whose mark the write took away by putting it in doubt. */
+  conventionsWithdrawn?: readonly string[];
+  /** Knowledge whose mark a doubt took away: the write took back such a doubt, and the mark does not come back. */
+  conventionsStillWithdrawn?: readonly string[];
+}
+
+export interface FinalizedSessionResult extends DecisionQuestions, SessionSideEffects {
   outcome: "finalized";
   duplicate: boolean;
   session: WorkSessionRecord;
@@ -2929,6 +2967,8 @@ export interface FinalizedSessionResult extends DecisionQuestions {
     notNeededIds: string[];
     message: string;
   };
+  /** How many of this Session's items the write took off nextSteps and left pending. */
+  heldItems?: number;
   privateTagWarnings?: PrivateTagWarnings;
   nextStepsWarnings?: NextStepsWarnings;
   verificationGapsHint?: string;
@@ -3444,7 +3484,7 @@ export const KNOWLEDGE_FEEDBACK_WARNING_CODES = [
 ] as const;
 export type KnowledgeFeedbackWarningCode = (typeof KNOWLEDGE_FEEDBACK_WARNING_CODES)[number];
 
-export interface UpdatedSessionMetadataResult {
+export interface UpdatedSessionMetadataResult extends SessionSideEffects {
   outcome: "updated";
   session: WorkSessionRecord;
   redactions?: RedactionSummary;
@@ -3567,7 +3607,7 @@ export interface UpdateSessionSummaryInput {
   privateSelection?: PrivateSelection;
 }
 
-export interface UpdatedSessionSummaryResult {
+export interface UpdatedSessionSummaryResult extends SessionSideEffects {
   outcome: "summary_updated";
   duplicate: boolean;
   session: WorkSessionRecord;
@@ -3643,9 +3683,11 @@ export interface OutstandingItemSyncSummary {
   retained: number;
   reworded: number;
   closed: number;
+  /** Left out of the list by this write and still pending; absent when there is none. */
+  held?: number;
 }
 
-export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions {
+export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions, SessionSideEffects {
   outcome: "work_summary_updated";
   duplicate: boolean;
   session: WorkSessionRecord;

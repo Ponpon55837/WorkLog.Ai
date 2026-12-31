@@ -258,10 +258,13 @@ function correctedTwice() {
 
 const FROM_HERE = {
   title: "Title from here",
+  summary: "Summary here.",
   completedAt: time(-5),
   startedAt: time(-30),
   git: { commitSha: COMMIT.here, branch: "branch-here", checkout: null },
 };
+
+const AT_THE_START = { title: START_RECORD, summary: "Summary at the start." };
 
 describe("a value an import replaced", () => {
   it.each(IMPORT_PATHS)("is noted when the record was finished on both computers (%s)", (path) => {
@@ -300,7 +303,7 @@ describe("a value an import replaced", () => {
     );
   });
 
-  it("is in no history when it is the work summary or the changed files, as the import dialog says", () => {
+  it("is noted when it is the text of the work, and in no history when it is the changed files", () => {
     const { here, there, session } = pair();
     for (const [on, name, minute] of [
       [here, "Orchard", 10],
@@ -323,7 +326,8 @@ describe("a value an import replaced", () => {
         changedFilesMode: "replace",
       });
     }
-    const values = ["Orchard outcome", "Orchard decision", "Orchard summary", "src/Orchard.ts"];
+    const texts = ["Orchard outcome", "Orchard decision", "Orchard summary"];
+    const values = [...texts, "src/Orchard.ts"];
     for (const value of values) expect(holds(here, value)).toContain("sessions");
     at(30);
     take(here, there);
@@ -331,7 +335,13 @@ describe("a value an import replaced", () => {
       summary: "Meadow summary.",
       changedFiles: ["src/Meadow.ts"],
     });
-    for (const value of values) expect(holds(here, value)).toEqual([]);
+    expect(replaced(here, session)).toEqual({
+      summary: "Orchard summary.",
+      "workSummary.outcomes": ["Orchard outcome"],
+      "workSummary.decisions": ["Orchard decision"],
+    });
+    for (const text of texts) expect(holds(here, text)).toEqual(["work_events"]);
+    expect(holds(here, "src/Orchard.ts")).toEqual([]);
   });
 
   it("is in the history of a rule: the convention mark an archived copy takes away", () => {
@@ -411,7 +421,7 @@ describe("a value an import replaced", () => {
     expect(here.store.getSessionById(started)).toMatchObject({ completedAt: time(0) });
     take(here, there, { path });
     expect(here.store.getSessionById(started)).toMatchObject({ completedAt: time(-4) });
-    expect(replaced(here, started)).toEqual({ title: START_RECORD });
+    expect(replaced(here, started)).toEqual(AT_THE_START);
   });
 
   it("is no history when nothing replaced it: a value that stayed, or an empty one", () => {
@@ -422,7 +432,7 @@ describe("a value an import replaced", () => {
     take(here, there);
     expect(replaced(here, session)).toEqual({});
     // Neither the commit, empty before, nor the time the start record was written.
-    expect(replaced(here, started)).toEqual({ title: START_RECORD });
+    expect(replaced(here, started)).toEqual(AT_THE_START);
   });
 
   it.each(IMPORT_PATHS)("is looked up by the name SQL reads in a note that holds it twice (%s)", (path) => {
@@ -479,7 +489,7 @@ describe("a value an import replaced", () => {
     take(here, there);
     const notes = here.store.getSessionDetail(started)!.events.filter((event) => event.details?.source === "import");
     expect(notes.map(({ occurredAt }) => occurredAt)).toEqual(notes.map(() => time(77)));
-    expect(notes).toHaveLength(4);
+    expect(notes).toHaveLength(5);
   });
 
   /** Both computers finished the record; `note` is what a note here says of its Git, and the row what `row` sets. */

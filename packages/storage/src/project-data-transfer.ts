@@ -125,7 +125,7 @@ import { finalizeDiagramKeys } from "./finalize-drawings.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
 import { readDataRevision } from "./change-revisions.js";
 import { importedForm, importedRow, type SessionLists } from "./project-data-stored-lists.js";
-import { hideInTitleHistory, noteReplacedValues, sessionsBeforeImport } from "./project-data-overwritten.js";
+import { hideInTextHistory, noteReplacedValues, sessionsBeforeImport } from "./project-data-overwritten.js";
 import { missingProjectName } from "./missing-parents.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { rebound } from "./prepared-statements.js";
@@ -3577,7 +3577,7 @@ export class ProjectDataTransferService {
       for (const table of TABLE_ORDER) writeRows(this.db, table, plan.rows[table]);
       const written = (table: ProjectDataTable) =>
         plan.rows[table].filter((entry) => entry.disposition === "add" || entry.disposition === "update");
-      hideInTitleHistory(this.db, [
+      hideInTextHistory(this.db, [
         ...before.keys(),
         ...written("work_events").map(({ row }) => String(row.session_id)),
       ]);

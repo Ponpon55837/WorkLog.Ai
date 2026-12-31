@@ -7,6 +7,7 @@ import type {
 } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { CLEANUP_SOURCE_STATE_SQL, CLEANUP_STANDS_SQL } from "./cleanup-evidence.js";
+import { currentEventSql } from "./closing-event.js";
 import { SESSION_STANDS_SQL, SOURCE_STATE_SQL } from "./validity.js";
 
 /**
@@ -24,18 +25,15 @@ const STATE_OF_LEVEL: readonly DecisionFollowUpState[] = ["done", "done", "not_n
 const NEVER_SAID = `'{"items":[null]}'`;
 
 /**
- * The parts decision `d` left: each item (`i`) with the event that gave it its status (`e`) and who wrote that: a
- * Session (`a`) or a cleanup verdict (`v`).
- * An import keeps one side's status and both sides' events, so an event later than the row is of the side that lost.
+ * The parts decision `d` left: each item (`i`) with each event that gave it its status (`e`: `closing-event.ts`) and
+ * who wrote that: a Session (`a`) or a cleanup verdict (`v`). Two computers that close an item in one instant leave two,
+ * and the least sure of them answers.
  */
 const partsOf = (d: string) => `json_each(COALESCE(${d}.left_json, ${NEVER_SAID}), '$.items') part
   LEFT JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")}
     ON i.id = part.value AND i.source_session_id = ${d}.session_id
   LEFT JOIN ${throughIndex("idx_outstanding_item_events_item", "e")}
-    ON e.item_id = i.id AND e.id = (
-      SELECT latest.id FROM ${throughIndex("idx_outstanding_item_events_item", "latest")}
-      WHERE latest.item_id = i.id AND latest.to_status = i.status AND latest.created_at <= i.updated_at
-      ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)
+    ON ${currentEventSql("e")}
   LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "a")} ON a.id = e.actor_session_id
   LEFT JOIN ${throughIndex("sqlite_autoindex_outstanding_cleanup_proposals_1", "v")} ON v.id = e.cleanup_proposal_id`;
 
@@ -101,16 +99,20 @@ export function followUpOfLevel(level: number): Pick<DecisionFollowUp, "state" |
 const ownStateOf = (d: string) => `(SELECT ${SOURCE_STATE_SQL("own")}
     FROM ${throughIndex("sqlite_autoindex_sessions_1", "own")} WHERE own.id = ${d}.session_id)`;
 
-/** `followUpLevelSql` with the parts it is made of, as `readFollowUp` reads it; NULL for a decision no user asked for. */
+/**
+ * `followUpLevelSql` with the parts it is made of, as `readFollowUp` reads it: an entry for each event of a part, which
+ * leaves the putting together to the reader, as SQLite would sort for it. NULL for a decision no user asked for.
+ */
 export function followUpSql(d: string): string {
   return `CASE WHEN ${d}.origin = 'user_requested' THEN (
     SELECT json_array(${answerOf(d, `MAX(${levelOf(d)})`)}, iif(COUNT(*) = 0, ${ownStateOf(d)}, NULL),
-      json_group_array(json_array(${levelOf(d)}, ${reasonOf(d)}, i.id, i.text, iif(${REVIEWED}, NULL, a.id), a.title,
-        ${CLOSER_STATE}))) FROM ${partsOf(d)}) END`;
+      json_group_array(json_array(part.key, ${levelOf(d)}, ${reasonOf(d)}, i.id, i.text, iif(${REVIEWED}, NULL, a.id),
+        a.title, ${CLOSER_STATE}))) FROM ${partsOf(d)}) END`;
 }
 
 type StoredState = KnowledgeSourceState | null;
-type StoredPart = [
+type StoredEvent = [
+  place: number,
   level: number,
   reason: DecisionUnknownReason,
   itemId: string | null,
@@ -120,25 +122,42 @@ type StoredPart = [
   closerState: StoredState,
 ];
 
+/** What says most, in the order of the letters: `voided` before `verification_failed`, `replaced` before `dropped`. */
+const largestOf = <Value extends string>(values: readonly (Value | null)[]): Value | null =>
+  values.reduce((most, value) => (value !== null && (most === null || value > most) ? value : most), null);
+
 /** A closer that does not stand has made the part unknown already, and what is open rests on nobody. */
 function markOf(level: number, state: StoredState): Pick<DecisionFollowUpPart, "sourceState"> {
   const answered = level !== LEVEL.unknown && level !== LEVEL.open;
   return answered && state === "verification_failed" ? { sourceState: state } : {};
 }
 
+/** One part, whichever of its events comes first: the least sure of them answers, and a closer is one they all name. */
+function partOf(events: readonly StoredEvent[]): DecisionFollowUpPart {
+  const [[, , , itemId, itemText, closerId, closerTitle]] = events as readonly [StoredEvent];
+  const level = Math.max(...events.map(([, at]) => at));
+  const reason = largestOf(events.map(([, at, why]) => (at === LEVEL.unknown ? why : null)));
+  const agreed = events.every(([, , , , , id]) => id === closerId);
+  return {
+    state: STATE_OF_LEVEL[level]!,
+    ...(reason !== null ? { reason } : {}),
+    ...(itemId !== null && itemText !== null ? { itemId, text: itemText } : {}),
+    ...(agreed && closerId !== null && closerTitle !== null && level !== LEVEL.open
+      ? { closedBySession: { id: closerId, title: closerTitle } }
+      : {}),
+    ...markOf(level, largestOf(events.map(([, , , , , , , state]) => state))),
+  };
+}
+
 export function readFollowUp(text: string): DecisionFollowUp {
-  const [level, ownState, stored] = JSON.parse(text) as [number, StoredState, StoredPart[]];
-  const parts = stored.map(
-    ([at, reason, itemId, itemText, closerId, closerTitle, closerState]): DecisionFollowUpPart => ({
-      state: STATE_OF_LEVEL[at]!,
-      ...(at === LEVEL.unknown ? { reason } : {}),
-      ...(itemId !== null && itemText !== null ? { itemId, text: itemText } : {}),
-      ...(closerId !== null && closerTitle !== null && at !== LEVEL.open
-        ? { closedBySession: { id: closerId, title: closerTitle } }
-        : {}),
-      ...markOf(at, closerState),
-    }),
-  );
+  const [level, ownState, events] = JSON.parse(text) as [number, StoredState, StoredEvent[]];
+  const byPlace = new Map<number, StoredEvent[]>();
+  for (const event of events) {
+    const others = byPlace.get(event[0]);
+    if (others) others.push(event);
+    else byPlace.set(event[0], [event]);
+  }
+  const parts = [...byPlace.values()].map(partOf);
   const marked = parts.find(({ sourceState }) => sourceState)?.sourceState ?? ownState;
   return { ...followUpOfLevel(level), ...markOf(level, marked), parts };
 }

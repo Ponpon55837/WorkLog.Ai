@@ -1,7 +1,7 @@
 // What a cleanup review closed rests on every Session it was submitted with:
 //
 //   stands(verdict) ⟺ |evidence that is stored and not voided| = |evidence it was submitted with| > 0
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { VERSIONED_TABLES, type ProjectDataExport, type ProjectDataRow } from "../../packages/core/src/index.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { computers, exchange, type Computer } from "../helpers/cleanup-evidence-world.js";
@@ -9,6 +9,8 @@ import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 
 const VOIDED = { state: "unknown", parts: [{ state: "unknown", reason: "voided" }] };
 const countOf = ({ db }: Computer) => db.prepare("SELECT evidence_count FROM outstanding_cleanup_proposals").get();
+
+afterEach(() => void vi.useRealTimers());
 
 /** The export of a release from before the column. */
 function withoutCount(bundle: ProjectDataExport): ProjectDataExport {
@@ -76,6 +78,43 @@ describe("a verdict on a Session whose verification failed", () => {
       expect(here.followUp().parts[0]).not.toHaveProperty("sourceState");
     },
   );
+});
+
+describe("a part a cleanup review and a Session closed in one instant", () => {
+  function closedTwice(status: "passed" | "failed" = "passed") {
+    const [here, there] = computers(2) as [Computer, Computer];
+    here.leavePart();
+    const [evidence, closer] = [here.finalize(), here.finalize({ verification: { status } })];
+    there.take(here.file());
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2030, 0, 1) });
+    here.review([evidence]);
+    const closed = there.store.resolveOutstandingItems({
+      sessionId: closer,
+      resolvedOutstandingItemIds: [there.part],
+    });
+    expect(closed).toMatchObject({ resolvedOutstandingItemIds: [there.part] });
+    here.take(there.file());
+    const events = here.db.prepare(
+      "SELECT COUNT(*) AS events, COUNT(DISTINCT created_at) AS instants FROM outstanding_item_events WHERE to_status = 'completed'",
+    );
+    expect(events.get()).toEqual({ events: 2, instants: 1 });
+    return { here, closer };
+  }
+
+  it("is not known once that Session is voided, and names no closer", () => {
+    const { here, closer } = closedTwice();
+    expect(here.followUp()).toMatchObject({ state: "done", parts: [{ state: "done" }] });
+    expect(here.followUp().parts[0]).not.toHaveProperty("closedBySession");
+    here.void(closer);
+    expect(here.followUp()).toMatchObject(VOIDED);
+    expect(here.followUp().parts[0]).not.toHaveProperty("closedBySession");
+  });
+
+  it("is marked with the state of the one less to be relied on", () => {
+    const { here } = closedTwice("failed");
+    const mark = { state: "done", sourceState: "verification_failed" };
+    expect(here.followUp()).toMatchObject({ ...mark, parts: [mark] });
+  });
 });
 
 describe("the evidence of a verdict on two computers", () => {

@@ -2075,10 +2075,14 @@ describe("two-machine portable sync", () => {
     expect(readRows(machineA.store, "SELECT root_path FROM projects")).toEqual([{ root_path: setup.machineARoot }]);
     expect(readRows(machineB, "SELECT root_path FROM projects")).toEqual([{ root_path: setup.machineBRoot }]);
 
-    const settled = machineB.previewProjectDataImport({
+    // A kept the summary that B's replaced in its history, which B takes once.
+    const backToB = {
       bundle: machineA.store.exportProjectData({ projectIds: [machineA.projectId] }),
-      strategy: "newer-wins",
-    });
+      strategy: "newer-wins" as const,
+    };
+    expect(machineB.previewProjectDataImport(backToB).additions).toMatchObject({ work_events: 1 });
+    machineB.importProjectData(backToB);
+    const settled = machineB.previewProjectDataImport(backToB);
     expect(total(settled.conflicts)).toBe(0);
     expect(total(settled.additions)).toBe(0);
     expect(total(settled.updates)).toBe(0);

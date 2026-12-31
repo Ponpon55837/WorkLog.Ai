@@ -146,8 +146,11 @@ describe("Web: one save over REST", () => {
     const metadata = await call("PATCH", `${path}/metadata`, { appliedKnowledgeIds: ["missing"] });
     expect(metadata.body.knowledgeWarningItems).toEqual([{ id: "missing", code: "applied_not_found" }]);
     s.store.setSessionVoid({ sessionId: s.sessionId, voided: true, reason: "Test" });
+    const evidence = await call("POST", `${path}/evidence`, { kind: "test", reference: "synthetic.log" });
+    expect(evidence.body).toMatchObject({ outcome: "skipped", cause: "session_voided", reason: expect.any(String) });
+    // Its text is written as any other's: only what is attached waits for the Session to be restored.
     const title = await call("PATCH", `${path}/title`, { title: "Three" });
-    expect(title.body).toMatchObject({ outcome: "skipped", cause: "session_voided", reason: expect.any(String) });
+    expect(title.body).toMatchObject({ outcome: "title_updated", session: { title: "Three", voided: {} } });
   });
 
   it("property: a block of the editor's text maps to a whole block of the list text", () => {

@@ -4,6 +4,7 @@ import {
   REPORT_SOURCE_SESSION_LIMIT,
   type SessionDeletionImpactResult,
   type SessionVoidImpactResult,
+  type SessionVoidItems,
   type SourcedKnowledge,
   type VoidImpactPage,
   type VoidImpactReport,
@@ -13,6 +14,7 @@ import { importedReportBlocksSchema } from "@work-intelligence/schema";
 import { citesSessionsSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
 import { forkMarks } from "./knowledge-forks.js";
+import { APPLIED_ITEMS_SQL } from "./query/closing-event.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { REPORT_GROUP_COLUMNS, reportGroupUnreplaced, type ReportGroup } from "./report-versions.js";
 import { redactText } from "./secret-redaction.js";
@@ -69,8 +71,25 @@ export function readSessionVoidImpact(
       pages: { items: pages.slice(0, VOID_IMPACT_LIST_LIMIT), total: pages.length },
       reports,
       knowledge: knowledgeFrom(db, sessionId),
+      outstandingItems: sessionVoidItems(db, sessionId),
     };
   });
+}
+
+/**
+ * pending(S) = |{i of S : status(i) = pending}|; closed(S) = |{i not of S : status(i) ≠ pending ∧ applied(S, i)}|
+ * (`closing-event.ts`): an item opened again, or closed by someone else since, is not S's doing any more.
+ */
+export function sessionVoidItems(db: DatabaseSync, sessionId: string): SessionVoidItems {
+  return db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_session", "own")}
+          WHERE own.source_session_id = ? AND own.status = 'pending') AS pending,
+         (SELECT COUNT(DISTINCT i.id) FROM ${APPLIED_ITEMS_SQL}
+            AND i.source_session_id <> e.actor_session_id AND i.status <> 'pending') AS closed`,
+    )
+    .get(sessionId, sessionId) as { pending: number; closed: number };
 }
 
 /** The Knowledge that a permanent deletion leaves without its source, and so without a mark that the source is voided. */
