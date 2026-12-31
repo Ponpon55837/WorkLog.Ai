@@ -42,6 +42,10 @@ interface Machine {
   db: DatabaseSync;
   /** What someone listed for the page here or on a machine whose file came in, and the history no one read. */
   known: Set<string>;
+  /** Proven to have finished before what the page's content covers, so that it may have been passed without a word. */
+  older: Set<string>;
+  /** Told as new work after the step before, and still to be seen. */
+  due: Set<string>;
   requests: Requests;
 }
 
@@ -54,6 +58,7 @@ interface Requests {
 interface Carried {
   bundle: ProjectDataExport;
   known: string[];
+  older: string[];
   requests: Requests;
 }
 
@@ -85,7 +90,7 @@ function run(seed: number, machineCount: number, steps: number) {
     const { id } = db.prepare("SELECT id FROM projects").get() as { id: string };
     store.updateProject(id, { status: "tracked" });
     const requests = { asked: new Set(from?.requests.asked), answered: new Set(from?.requests.answered) };
-    return { store, db, known: new Set(from?.known), requests };
+    return { store, db, known: new Set(from?.known), older: new Set(from?.older), due: new Set(), requests };
   };
   const projectId = (machine: Machine) => (machine.db.prepare("SELECT id FROM projects").get() as { id: string }).id;
   const sessions = (machine: Machine) =>
@@ -102,7 +107,8 @@ function run(seed: number, machineCount: number, steps: number) {
       changed_files_confirmed: number;
     }>;
   const someFiles = () => FILES.filter(() => rng.next() < 0.3);
-  const finalize = (machine: Machine) => {
+  const anyInstant = () => new Date(Date.UTC(2030, 0, 1, rng.below(12), rng.below(3))).toISOString();
+  const finalize = (machine: Machine, completedAt = anyInstant()) => {
     tick();
     machine.store.finalizeSession({
       projectRoot,
@@ -110,7 +116,7 @@ function run(seed: number, machineCount: number, steps: number) {
       title: `Session ${counter}`,
       summary: "Synthetic.",
       ...(rng.next() < 0.85 ? { changedFiles: someFiles() } : {}),
-      completedAt: new Date(Date.UTC(2030, 0, 1, rng.below(12), rng.below(3))).toISOString(),
+      completedAt,
       verification: { status: "passed" },
     });
     tick();
@@ -201,6 +207,40 @@ function run(seed: number, machineCount: number, steps: number) {
     );
     return [...before.map(({ id }) => id), ...passedBy(machine).flatMap(({ id, matters }) => (matters ? [] : [id]))];
   };
+  /**
+   * The work no one has seen that finished at or after the instant of the position, from the script's own record of who
+   * saw what: nothing shows that it came before the position, whatever its id and whatever it shares with a source. What
+   * was due once stays due until someone sees it or content that covers a later time is taken.
+   */
+  const unseen = (machine: Machine) => {
+    const page = rows(machine)[0];
+    if (!page || page.version === 0 || page.c === null) return [];
+    const { known, older, due } = machine;
+    return sessions(machine).filter(
+      ({ id, completed_at }) => (completed_at >= page.c! || due.has(id)) && !known.has(id) && !older.has(id),
+    );
+  };
+  const olderSessions = (machine: Machine) => {
+    const instant = rows(machine)[0]?.c ?? "";
+    return sessions(machine).filter(({ id, completed_at }) => completed_at < instant && !machine.due.has(id));
+  };
+  const olderThanPosition = (machine: Machine) => olderSessions(machine).map(({ id }) => id);
+  /** The page's count holds at least the unseen work, and a read names it. A request makes a read list other work. */
+  const checkUnseen = (machine: Machine, label: string) => {
+    const page = rows(machine)[0];
+    const due = unseen(machine).map(({ id }) => id);
+    machine.due = new Set(due);
+    for (const { id, e } of olderSessions(machine)) if (e <= page!.r) machine.older.add(id);
+    if (due.length === 0) return;
+    const pages = machine.store.listKnowledgePages({ projectRoot });
+    if (pages.outcome !== "knowledge_pages") throw new Error(pages.outcome);
+    expect(pages.items[0]!.newSessionCount, `${label}: the count of new work`).toBeGreaterThanOrEqual(due.length);
+    if (waiting(machine).length > 0) return;
+    const context = machine.store.getKnowledgePageContext({ projectRoot, slug: SLUG });
+    if (context.outcome !== "knowledge_page_context") throw new Error(context.outcome);
+    const named = (context as KnowledgePageContext).sessions.map(({ id }) => id);
+    expect(named, `${label}: new work no one saw`).toEqual(expect.arrayContaining(due));
+  };
   /** I_W: whatever the progress passed was listed, is history before W, or cannot matter under W. */
   const check = (machine: Machine, label: string) => {
     const unlisted = passedBy(machine).filter(
@@ -210,6 +250,7 @@ function run(seed: number, machineCount: number, steps: number) {
       unlisted.map(({ id }) => id),
       `${label}: passed without being listed`,
     ).toEqual([]);
+    checkUnseen(machine, label);
     const { asked, answered } = machine.requests;
     expect(waiting(machine).sort(), `${label}: the requests that wait`).toEqual(
       [...asked].filter((id) => !answered.has(id)).sort(),
@@ -244,8 +285,11 @@ function run(seed: number, machineCount: number, steps: number) {
     tick();
     const bundle = machine.store.exportProjectData({ projectIds: [projectId(machine)] });
     const known = [...machine.known];
+    // What the page counts as older unrelated work crosses as passed, whether or not its revision got past it.
+    const older = [...machine.older, ...olderThanPosition(machine)];
     const requests = { asked: new Set(machine.requests.asked), answered: new Set(machine.requests.answered) };
-    if (rng.next() < 0.8) return { bundle: JSON.parse(JSON.stringify(bundle)) as ProjectDataExport, known, requests };
+    if (rng.next() < 0.8)
+      return { bundle: JSON.parse(JSON.stringify(bundle)) as ProjectDataExport, known, older, requests };
     // The documented limit: no one can tell from an earlier schema's file what its machine still had pending.
     const old = { ...JSON.parse(JSON.stringify(bundle)), schemaVersion: 71 } as ProjectDataExport;
     // An earlier schema has no request rows, and no page of this file waits.
@@ -253,6 +297,7 @@ function run(seed: number, machineCount: number, steps: number) {
     return {
       bundle: old,
       known: [...known, ...sessions(machine).map(({ id }) => id)],
+      older,
       requests: { asked: new Set(), answered: new Set() },
     };
   };
@@ -260,8 +305,15 @@ function run(seed: number, machineCount: number, steps: number) {
     (machine.db.prepare("SELECT data_revision AS r FROM change_revisions").get() as { r: number }).r;
   const take = (machine: Machine, file: Carried, strategy: "merge" | "newer-wins") => {
     tick();
+    const before = rows(machine)[0]?.version;
     importChoosing(machine.store, { bundle: file.bundle, strategy });
+    // Content taken from the file covers everything before the file's position.
+    const covered = file.bundle.tables.knowledge_pages[0]?.covered_through_completed_at;
+    if (rows(machine)[0]?.version !== before && covered) {
+      for (const { id, completed_at } of sessions(machine)) if (completed_at < String(covered)) machine.older.add(id);
+    }
     for (const id of file.known) machine.known.add(id);
+    for (const id of file.older) machine.older.add(id);
     for (const id of file.requests.asked) machine.requests.asked.add(id);
     for (const id of file.requests.answered) machine.requests.answered.add(id);
   };
@@ -279,12 +331,29 @@ function run(seed: number, machineCount: number, steps: number) {
   mark(first);
   const machines = [first, ...Array.from({ length: machineCount - 1 }, () => open(carry(first)))];
   const files: Carried[] = [];
-  const counts = { adopted: 0, moved: 0, asked: 0 };
+  const counts = { adopted: 0, moved: 0, asked: 0, met: 0 };
+
+  const bring = (machine: Machine, file: Carried, strategy: "merge" | "newer-wins", label: string) => {
+    check(machine, `${label}, before the file`);
+    const before = rows(machine)[0];
+    const [theirs] = file.bundle.tables.knowledge_pages;
+    // The same content reviewed further there, while unseen work stands here at the instant of the position.
+    if (
+      before?.version === theirs?.version &&
+      String(theirs?.covered_through_completed_at) > String(before?.c) &&
+      unseen(machine).some(({ id, completed_at }) => completed_at === before?.c && id < String(before.i))
+    )
+      counts.met += 1;
+    load(machine, file, strategy, label);
+    const after = rows(machine)[0];
+    if (before && after && (before.c !== after.c || before.i !== after.i)) counts.moved += 1;
+    if (before && after && before.r !== after.r) counts.adopted += 1;
+  };
 
   for (let step = 0; step < steps; step += 1) {
     const at = rng.below(machines.length);
     const machine = machines[at]!;
-    const action = rng.below(13);
+    const action = rng.below(14);
     const label = `seed ${seed} step ${step} action ${action} machine ${at}`;
     const all = sessions(machine);
     if (action <= 1) finalize(machine);
@@ -319,16 +388,23 @@ function run(seed: number, machineCount: number, steps: number) {
     } else if (action === 12) {
       tick();
       request(machine);
+    } else if (action === 13) {
+      const instant = rows(machine)[0]?.c;
+      for (let count = rng.below(3); instant && count >= 0; count -= 1) finalize(machine, instant);
+      const same = machines.find((other) => other !== machine && rows(other)[0]?.version === rows(machine)[0]?.version);
+      if (instant && same && rng.next() < 0.5) {
+        // Someone reviews the same content further there before its file comes here.
+        const theirs = rows(same)[0]?.c || instant;
+        finalize(same, new Date(Math.max(Date.parse(theirs), Date.parse(instant)) + 60_000).toISOString());
+        mark(same);
+        bring(machine, carry(same), "newer-wins", label);
+      }
     } else if (action >= 7) {
       // Mostly a fresh file, sometimes one taken earlier.
       const source = rng.pick(machines.filter((other) => other !== machine));
       const file = action === 11 && files.length > 0 ? rng.pick(files) : carry(source);
       files.push(file);
-      const before = rows(machine)[0];
-      load(machine, file, action === 10 ? "merge" : "newer-wins", label);
-      const after = rows(machine)[0];
-      if (before && after && (before.c !== after.c || before.i !== after.i)) counts.moved += 1;
-      if (before && after && before.r !== after.r) counts.adopted += 1;
+      bring(machine, file, action === 10 ? "merge" : "newer-wins", label);
     }
     check(machine, label);
   }
@@ -340,8 +416,8 @@ function run(seed: number, machineCount: number, steps: number) {
       for (const source of machines) {
         if (source === machine) continue;
         const bundle = source.store.exportProjectData({ projectIds: [projectId(source)] });
-        const { known, requests } = source;
-        const file = { bundle, known: [...known], requests };
+        const { known, older, requests } = source;
+        const file = { bundle, known: [...known], older: [...older, ...olderThanPosition(source)], requests };
         take(machine, file, "newer-wins");
         check(machine, `seed ${seed} at the end`);
         const held = requestRows(machine);
@@ -354,16 +430,18 @@ function run(seed: number, machineCount: number, steps: number) {
 
 describe("Knowledge page progress across machines, in random order", () => {
   it.each([2, 3])(
-    "%i machines pass nothing unlisted that can matter, keep exactly the requests no answer saw, and an import repeated writes nothing",
+    "%i machines pass nothing unlisted that can matter or finished at the position's instant, keep exactly the requests no answer saw, and an import repeated writes nothing",
     { timeout: 90_000 },
     (machines) => {
-      const totals = { moved: 0, asked: 0 };
+      const totals = { moved: 0, asked: 0, met: 0 };
       for (let seed = 1; seed <= 12; seed += 1) {
-        const { moved, asked } = run(seed * 977 + machines, machines, 40);
+        const { moved, asked, met } = run(seed * 977 + machines, machines, 40);
         totals.moved += moved;
         totals.asked += asked;
+        totals.met += met;
       }
       expect(totals.moved).toBeGreaterThan(0);
+      expect(totals.met).toBeGreaterThan(0);
       expect(totals.asked).toBeGreaterThan(12 * 3);
     },
   );
