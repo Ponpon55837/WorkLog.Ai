@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { foldForSearch } from "../../packages/core/src/fold-for-search.js";
 import { openDatabaseConnection } from "../../packages/storage/src/database-connection.js";
 import { holdsWordSql } from "../../packages/storage/src/search-fold.js";
-import { listHoldsWordSql, listWordParameters } from "../../packages/storage/src/stored-list-word.js";
+import { listHoldsWordSql } from "../../packages/storage/src/stored-list-word.js";
 import { randomFrom } from "../helpers/random-text.js";
 
 describe("a word in a stored list", () => {
@@ -44,7 +44,7 @@ describe("a word in a stored list", () => {
     for (let asked = 0; asked < 600; asked += 1) {
       const word = foldForSearch(text(3).join(""));
       const wanted = every.all(word);
-      expect(sifted.all(...listWordParameters(word)), JSON.stringify(word)).toEqual(wanted);
+      expect(sifted.all(word, word), JSON.stringify(word)).toEqual(wanted);
       found += wanted.length;
     }
     expect(found).toBeGreaterThan(1000);

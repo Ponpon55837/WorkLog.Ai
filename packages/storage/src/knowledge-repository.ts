@@ -25,7 +25,7 @@ import { searchedPageFields, type SearchCount } from "./list-search-page.js";
 import type { SearchedText } from "./session-text-predicate.js";
 import { createPageInfo } from "./pagination.js";
 import { holdsWordSql } from "./search-fold.js";
-import { listHoldsWordSql, listWordParameters } from "./stored-list-word.js";
+import { listHoldsWordSql } from "./stored-list-word.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { prepared } from "./prepared-statements.js";
 import { knowledgeColumns } from "./session-record-codecs.js";
@@ -125,7 +125,7 @@ const HOLDS_WORD_SQL = [
 /** The parameters of `HOLDS_WORD_SQL`, in its order. */
 const wordParameters = (term: string): string[] => [
   ...SEARCHED_TEXTS.map(() => term),
-  ...SEARCHED_LISTS.flatMap(() => listWordParameters(term)),
+  ...SEARCHED_LISTS.flatMap(() => [term, term]),
 ];
 /** octet_length reads the record header, so the text is measured without being loaded. */
 const SEARCHED_BYTES = SEARCHED_COLUMNS.map((column) => `COALESCE(octet_length(k.${column}), 0)`).join(" + ");
