@@ -102,7 +102,20 @@ export async function entryComputer({ tracked = true } = {}) {
     return history.items;
   };
   const file = async (): Promise<Answered> => person("POST", "/export", { projectIds: [await projectId()] });
-  return { root, project, store, agent, person, finalize, projectId, knowledge, setConvention, knowledgeHistory, file };
+  return {
+    root,
+    project,
+    store,
+    client,
+    agent,
+    person,
+    finalize,
+    projectId,
+    knowledge,
+    setConvention,
+    knowledgeHistory,
+    file,
+  };
 }
 
 let edits = 0;

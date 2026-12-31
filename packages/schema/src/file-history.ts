@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { cursorSchema } from "./cursor.js";
-import { repositoryPathSchema } from "./repository-path.js";
+import { repositoryPathSchema } from "./repository-path-schema.js";
 
 export const FILE_HISTORY_PATH_LIMIT = 3;
 export const FILE_HISTORY_SESSION_LIMIT = 10;

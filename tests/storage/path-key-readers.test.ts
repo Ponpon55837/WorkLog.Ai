@@ -67,11 +67,16 @@ function world(name: string, folder: string) {
         kind: "gotcha",
         title: `Rule ${serial}`,
         body: "Synthetic.",
-        appliesTo: [appliesTo],
+        appliesTo: [FILE],
       },
       "agent",
     );
     if (saved.outcome !== "knowledge_recorded") throw new Error(saved.outcome);
+    // As an import may hold it: a write takes no absolute path.
+    db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(
+      JSON.stringify([appliesTo]),
+      saved.knowledge.id,
+    );
     return saved.knowledge.id;
   };
   return { ...o, root, session, rule };

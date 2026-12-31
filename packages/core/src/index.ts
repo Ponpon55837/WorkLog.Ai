@@ -3056,13 +3056,15 @@ export interface GrantedProject {
 
 /**
  * The `cause` of a skipped answer: why a folder that could name a tracked project does not, or `session_voided`, a
- * voided Session that takes no attachment until it is restored (its project is recorded).
+ * voided Session that takes no attachment until it is restored, or `path_outside_project`, a stored appliesTo entry that
+ * no new Knowledge takes (their project is recorded).
  */
 export const REFUSAL_CAUSES = [
   "ambiguous_checkout",
   "worktree_not_followed",
   "project_changed",
   "session_voided",
+  "path_outside_project",
 ] as const;
 export type RefusalCause = (typeof REFUSAL_CAUSES)[number];
 

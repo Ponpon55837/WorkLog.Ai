@@ -502,7 +502,8 @@ describe("what a Knowledge waits for", () => {
     const w = world();
     // A pattern anchored at the root itself: only a lookup that knows the root finds it.
     const root = `${w.root}-moved`;
-    const [moved, waiting] = [w.rule(["lib"]), w.rule([`${w.root}/*.ts`])];
+    const [moved, waiting] = [w.rule(["lib"]), w.rule(["lib"])];
+    w.patterns(waiting, [`${w.root}/*.ts`]);
     const session = w.session(5, ["docs/a.md"]);
     expect([w.latest(moved), w.latest(waiting)]).toEqual([undefined, undefined]);
     // One record is read first, with the new root, then the Session, and the project's other records last.

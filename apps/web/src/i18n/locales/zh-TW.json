@@ -605,6 +605,7 @@
     "thisKnowledgeWasReplaced": "已有新版取代這則 Knowledge，無法還原；請改為編輯新版。",
     "title": "標題",
     "titleAndBodyCannotBe": "標題與內容不能留白。",
+    "pathOutsideProject": "「{path}」不是專案內的路徑。請從專案根目錄寫起：開頭不能是斜線，也不能有「..」這一層或 U+0000 字元。",
     "trackedProjectFallback": "記錄中專案",
     "turnAgentDecisionIntoKnowledge": "整理 Agent 決策為 Knowledge",
     "turnIntoKnowledge": "存成知識",

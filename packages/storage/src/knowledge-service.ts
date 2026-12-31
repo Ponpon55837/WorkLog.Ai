@@ -8,6 +8,7 @@ import {
   KNOWLEDGE_WRITE_BASIS,
   KNOWLEDGE_CONVENTION_LIMIT,
 } from "@work-intelligence/core";
+import { isRepositoryRelativePath, outsideProjectMessage } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
 import { prepared } from "./prepared-statements.js";
 import { advancedAtSql } from "./version-rank.js";
@@ -935,6 +936,16 @@ export class KnowledgeService {
           projectStatus: project.status,
           reason: REASON_ZH.knowledgeSourceVoided,
           cause: "session_voided",
+        } as const;
+        return refusal(refused, { projectRoot: decision.canonicalRoot });
+      }
+      // An input is checked before it comes here; a candidate or a rule stored by an earlier version was not.
+      const outside = sanitizedContent.value.appliesTo.find((path) => !isRepositoryRelativePath(path));
+      if (outside !== undefined) {
+        const refused = {
+          projectStatus: project.status,
+          reason: `appliesTo: ${outsideProjectMessage(outside)}`,
+          cause: "path_outside_project",
         } as const;
         return refusal(refused, { projectRoot: decision.canonicalRoot });
       }

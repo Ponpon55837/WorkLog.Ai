@@ -314,10 +314,11 @@ const verdictGroups = (codes: readonly string[]): Leaf =>
 
 /** The codes a refused Knowledge write gives; its other refusals answer with a sentence, which reads as unknown. */
 const KNOWLEDGE_REASONS = everyCode<
-  Extract<UpdateKnowledgeResult, { outcome: "rejected" }>["reason"] | "source_voided"
+  Extract<UpdateKnowledgeResult, { outcome: "rejected" }>["reason"] | "source_voided" | "path_outside_project"
 >({
   superseded_by_active: true,
   source_voided: true,
+  path_outside_project: true,
   review_needed: true,
   read_again: true,
   person_only: true,

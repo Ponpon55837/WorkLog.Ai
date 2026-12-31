@@ -291,7 +291,7 @@ describe("the preview before the source is voided", () => {
       candidate(b, "Four"),
     ]);
     if (result.outcome !== "knowledge_candidates_submitted") throw new Error(result.outcome);
-    store.decideKnowledgeCandidate({ candidateId: result.candidates[0]!.id, action: "reject" });
+    store.decideKnowledgeCandidate({ candidateId: result.candidates[0]!.id, decision: "reject" });
     expect([foretold(fixture, a), foretold(fixture, b)]).toEqual([2, 1]);
 
     const before = counted(fixture);

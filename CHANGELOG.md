@@ -276,6 +276,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A path that leaves the project is refused where a rule is stored or a context is asked for (#747; Web, REST, MCP): an `appliesTo` entry, or a path of `work_get_context`, that starts with a slash, has a `..` segment or holds U+0000. Such an entry was stored and then never matched a file. The message names the entry and says how to write it. Entries stored earlier or imported stay as they are, and `work_recall` still takes an absolute path.
+  指到專案外的路徑，在存規則或查上下文時就會被拒絕（#747；Web、REST、MCP）：`appliesTo` 的項目或 `work_get_context` 的 `paths`，開頭是斜線、含 `..` 這一層或 U+0000 的都不收。以前會存下來，卻永遠對不到檔案。訊息會說是哪一項、該怎麼寫。以前存下或匯入的照原樣保留，`work_recall` 仍然可以用絕對路徑。
 - Import and hand-over file import say why something was not imported in the language of the page, not in the one the API wrote (#747; Web, REST). Restoring a version that replaces a project convention now says that the replaced one is no longer a convention.
   匯入與交接檔匯入沒有寫入時，用畫面的語言說原因，不再照列 API 寫的那一種（#747；Web、REST）。恢復的版本會取代一筆專案慣例時，畫面會說舊版不再是專案慣例。
 - The import history says how the records that differed were settled and how many were left out because they were permanently deleted here (#747; Web, `GET /api/import/history`: `taken`, `deletedHere`, `deletedAlone`). An import made before this has `null`, and the page says nothing of it.

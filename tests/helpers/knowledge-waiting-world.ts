@@ -10,6 +10,7 @@ import {
   resetProjection,
   type ProjectionDefinition,
 } from "../../packages/storage/src/projector/projector.js";
+import { isRepositoryRelativePath } from "../../packages/schema/src/repository-path.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { fileKeyTruth } from "./file-key-truth.js";
@@ -231,6 +232,11 @@ const PATTERNS = [
 ];
 const CLOCK = Date.UTC(2026, 0, 1);
 
+/** As an import may hold them: a write takes no absolute one. */
+function writePatterns(db: DatabaseSync, id: string, patterns: readonly string[]): unknown {
+  return db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(JSON.stringify(patterns), id);
+}
+
 /** Two stores apart from `Date.now`: completion times fall before, among and after the records' own times. */
 export class WaitingHistory {
   readonly counts: Record<string, number> = {};
@@ -362,6 +368,7 @@ export class WaitingHistory {
     const replaced = supersedes && this.some("knowledge", "project_id = ? AND status = 'active'", project.id);
     if (supersedes && !replaced) return false;
     const own = this.next(2) ? this.some("sessions", "project_id = ? AND voided_at IS NULL", project.id) : undefined;
+    const patterns = this.patterns(project);
     const saved = this.store.recordKnowledge(
       {
         projectRoot: project.root,
@@ -369,7 +376,7 @@ export class WaitingHistory {
         kind: "gotcha",
         title: `Rule ${this.serial}`,
         body: "Synthetic.",
-        appliesTo: this.patterns(project),
+        appliesTo: patterns.filter(isRepositoryRelativePath),
         ...(own ? { sessionId: own } : {}),
         ...(replaced ? { supersedesId: replaced } : {}),
       },
@@ -377,7 +384,9 @@ export class WaitingHistory {
     );
     // A replacement of what a person confirmed asks for their verdict first.
     assert.ok(saved.outcome === "knowledge_recorded" || replaced);
-    return saved.outcome === "knowledge_recorded";
+    if (saved.outcome !== "knowledge_recorded") return false;
+    writePatterns(this.db, saved.knowledge.id, patterns);
+    return true;
   }
 
   private some(table: "sessions" | "knowledge", where = "1", ...values: string[]): string | undefined {
@@ -421,10 +430,6 @@ export class WaitingHistory {
     return set.outcome === "knowledge_updated";
   }
 
-  private writePatterns(id: string, appliesTo: string[]): unknown {
-    return this.db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?").run(JSON.stringify(appliesTo), id);
-  }
-
   private import(): void {
     const target = this.pick(this.projects);
     const other = openStore();
@@ -444,6 +449,7 @@ export class WaitingHistory {
           completedAt: this.instant(),
         }) as { session: { id: string } };
       const { session } = save();
+      const patterns = this.patterns(elsewhere);
       const made = other.store.recordKnowledge(
         {
           projectRoot: root,
@@ -451,11 +457,12 @@ export class WaitingHistory {
           kind: "gotcha",
           title: "R",
           body: "R.",
-          appliesTo: this.patterns(elsewhere),
+          appliesTo: patterns.filter(isRepositoryRelativePath),
           sessionId: session.id,
         },
         "agent",
       ) as { knowledge: { id: string } };
+      writePatterns(other.db, made.knowledge.id, patterns);
       save();
       const send = () =>
         importChoosing(this.store, {
@@ -508,7 +515,7 @@ export class WaitingHistory {
         "patterns queued",
         () => {
           const id = this.some("knowledge", "status = 'active'");
-          return id === undefined ? false : this.writePatterns(id, this.patterns(this.pick(this.projects)));
+          return id === undefined ? false : writePatterns(this.db, id, this.patterns(this.pick(this.projects)));
         },
       ],
       [3, "supersede", () => this.record(true)],
@@ -642,7 +649,7 @@ export class WaitingHistory {
           const p = this.projects.find((q) => q.id === k!.project_id)!;
           // Straight into the facts, as an import writes them: an answered write takes its own change in, and the queue
           // would hold neither.
-          const put = (appliesTo: string[]) => this.writePatterns(id, appliesTo);
+          const put = (appliesTo: string[]) => writePatterns(this.db, id, appliesTo);
           const changed = this.some("sessions", "project_id = ? AND voided_at IS NULL", p.id);
           if (changed) {
             this.db

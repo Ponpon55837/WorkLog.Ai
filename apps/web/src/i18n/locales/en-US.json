@@ -605,6 +605,7 @@
     "thisKnowledgeWasReplaced": "A newer Knowledge replaced this one, so it cannot be restored. Edit the newer one instead.",
     "title": "Title",
     "titleAndBodyCannotBe": "Title and body cannot be empty.",
+    "pathOutsideProject": "“{path}” is not a path inside the project. Write it relative to the project root: no leading slash, no \"..\" segment, no U+0000.",
     "trackedProjectFallback": "Project being recorded",
     "turnAgentDecisionIntoKnowledge": "Turn Agent decision into Knowledge",
     "turnIntoKnowledge": "Save as Knowledge",
