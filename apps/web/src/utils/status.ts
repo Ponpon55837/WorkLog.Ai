@@ -467,10 +467,8 @@ export const outstandingItemStatusVisual: Record<OutstandingItemStatus, StatusVi
   not_needed: visual("neutral", PhMinusCircle, "common.noLongerNeeded"),
 };
 
-/** A replaced item reads as the Open items page shows it: no longer needed, closed by later work. */
-export const nextStepStatusVisual: Record<NextStepStatus, StatusVisual> = {
+export const nextStepStatusVisual: Record<NextStepStatus["status"], StatusVisual> = {
   ...outstandingItemStatusVisual,
-  superseded: outstandingItemStatusVisual.not_needed,
   unknown: visual("neutral", PhQuestion, "session.nextStepStatusUnknown"),
 };
 
@@ -485,10 +483,6 @@ const reportWorkStateVisual: Record<Exclude<ReportWorkState, "done">, StatusVisu
 /** Finished work is marked by what its records verified, so one nobody checked does not read as passed. */
 export function reportWorkVisual({ state, verification }: Pick<ReportWork, "state" | "verification">): StatusVisual {
   return state === "done" ? verificationVisual(verification ?? "not_supplied") : reportWorkStateVisual[state];
-}
-
-export function nextStepNote(status: NextStepStatus): string | undefined {
-  return status === "superseded" ? t("outstanding.closedByLaterSession") : undefined;
 }
 
 export const outstandingCleanupVerdictVisual: Record<"completed" | "not_needed" | "acknowledged", StatusVisual> = {

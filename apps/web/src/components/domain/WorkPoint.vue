@@ -8,7 +8,7 @@ import NextStepStatusLabel from "./NextStepStatusLabel.vue";
 /** One point of a record's sections; a next step still to do is told by its empty square, any other end in words. */
 const props = defineProps<{ icon: IconComponent; tone?: "attention" | "danger"; status?: NextStepStatus }>();
 
-const waiting = computed(() => props.status === "pending");
+const waiting = computed(() => props.status?.status === "pending");
 </script>
 
 <template>

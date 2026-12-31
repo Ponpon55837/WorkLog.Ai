@@ -181,14 +181,14 @@ describe("the next step statuses of a saved Session", () => {
   });
 
   for (const [name, rewritten, expected] of [
-    ["keeps them while the list is the same", ["Step A"], ["completed"]],
+    ["keeps them while the list is the same", ["Step A"], [{ status: "completed" }]],
     ["drops them when the list was rewritten", ["Step B"], undefined],
   ] as const) {
     it(`${name}, until the re-read answers`, async () => {
       harness = createStoreHarness(() => ({
         session: listed(1, ["Step A"]),
         links: { items: [] },
-        nextStepStatuses: ["completed"],
+        nextStepStatuses: [{ status: "completed" }],
       }));
       await useSessionsStore().openSessionDetail("s1");
       harness.setResponder(({ method }) =>

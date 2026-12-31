@@ -2,8 +2,10 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
   SESSION_READ_FIELDS,
+  type AgentNextStepStatus,
   type ChangedFileChange,
   type ChangedFileProvenance,
+  type NextStepStatus,
   type PolicyDecision,
   type ProjectRecord,
   type SessionAgentReadQuery,
@@ -19,6 +21,7 @@ import {
   type WorkSummarySections,
 } from "@work-intelligence/core";
 import { SESSION_REVISION_LENGTH, sessionDetailQuerySchema } from "@work-intelligence/schema";
+import { truncateText } from "@work-intelligence/shared";
 import { parseJson, parseVerification } from "./session-record-codecs.js";
 import {
   toDecision as toSessionDecision,
@@ -31,10 +34,17 @@ import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import { refusal, type Refusal } from "./policy-helper.js";
 
+/** How much of a next step its status repeats: enough to know it by. */
+const STEP_LENGTH = 40;
+
+/** The detail as it is stored; what became of its next steps is read beside it. */
+type StoredDetail = Omit<SessionDetail, "nextStepStatuses">;
+
 interface SessionAgentReadDependencies {
   checkProjectById(projectId: string): PolicyDecision;
   /** Of a Session of a project the caller's snapshot has admitted. */
-  getSessionDetail(sessionId: string, admitted: ProjectRecord): SessionDetail | undefined;
+  getSessionDetail(sessionId: string, admitted: ProjectRecord): StoredDetail | undefined;
+  nextStepStatuses(sessionId: string, nextSteps: readonly string[]): NextStepStatus[];
 }
 
 type SelectedRow = {
@@ -166,10 +176,21 @@ export function sameSessionRevision(known: string | undefined, current: string):
   return left.length === right.length && timingSafeEqual(left, right);
 }
 
-function toAgentSessionDetail(detail: SessionDetail, sources: SessionSources): SessionDetailResult {
+function toAgentSessionDetail(
+  detail: StoredDetail,
+  statuses: readonly NextStepStatus[],
+  sources: SessionSources,
+): SessionDetailResult {
+  const nextSteps = detail.session.workSummary?.nextSteps ?? [];
+  const nextStepStatuses = statuses.map(({ closedByReview: _review, ...told }, index): AgentNextStepStatus => ({
+    step: truncateText(nextSteps[index]!, STEP_LENGTH),
+    ...told,
+  }));
   const body = {
     outcome: "session_detail" as const,
     ...detail,
+    // Left out, not empty, so the revision of a Session that left nothing is what it was.
+    ...(nextStepStatuses.length > 0 ? { nextStepStatuses } : {}),
     rawSnapshots: detail.rawSnapshots.map(({ content, ...snapshot }) => ({
       ...snapshot,
       contentLength: content.length,
@@ -178,6 +199,14 @@ function toAgentSessionDetail(detail: SessionDetail, sources: SessionSources): S
     links: { ...detail.links, items: sources.mark(detail.links.items, ({ sessionId }) => sessionId) },
   };
   return { ...body, session: { ...body.session, revision: sessionDetailRevision(body) } };
+}
+
+/** The statuses go where the list they are of goes, whichever view or field brought it. */
+function withNextStepStatuses(
+  result: SessionProjectionResult,
+  { nextStepStatuses }: SessionDetailResult,
+): SessionProjectionResult {
+  return result.session.workSummary?.nextSteps && nextStepStatuses ? { ...result, nextStepStatuses } : result;
 }
 
 function sessionUnchanged(
@@ -213,17 +242,19 @@ export class SessionAgentReadService {
       if ("outcome" in found) return found;
       const { detail } = found;
       // The revision is always that of the whole detail, whatever this read projects.
-      const full = toAgentSessionDetail(detail, new SessionSources(this.db));
+      const nextSteps = detail.session.workSummary?.nextSteps ?? [];
+      const statuses = nextSteps.length > 0 ? this.dependencies.nextStepStatuses(query.sessionId, nextSteps) : [];
+      const full = toAgentSessionDetail(detail, statuses, new SessionSources(this.db));
       const { revision } = full.session;
       if (sameSessionRevision(query.knownRevision, revision)) return sessionUnchanged(full.session, revision);
-      if (projected) return this.projected(query, detail, full);
+      if (projected) return withNextStepStatuses(this.projected(query, detail, full), full);
       return query.includeRawSnapshots ? { ...full, rawSnapshots: detail.rawSnapshots } : full;
     });
   }
 
   private detailInSnapshot(
     sessionId: string,
-  ): { detail: SessionDetail } | SessionNotFoundResult | Refusal<{ sessionId: string }> {
+  ): { detail: StoredDetail } | SessionNotFoundResult | Refusal<{ sessionId: string }> {
     const notFound: SessionNotFoundResult = { outcome: "not_found", sessionId, reason: "Session does not exist." };
     const identity = this.db.prepare("SELECT project_id FROM sessions WHERE id = ?").get(sessionId) as
       { project_id: string } | undefined;
@@ -237,7 +268,7 @@ export class SessionAgentReadService {
   /** What of `detail` the query asks for; only what the detail does not hold as it is stored is read from the row. */
   private projected(
     query: SessionAgentReadQuery,
-    detail: SessionDetail,
+    detail: StoredDetail,
     full: SessionDetailResult,
   ): SessionProjectionResult {
     const fields = fieldsFor(query);

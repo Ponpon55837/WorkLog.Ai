@@ -42,7 +42,7 @@ describe("REST Session detail", () => {
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       session: { workSummary: { nextSteps } },
-      nextStepStatuses: ["pending", "pending"],
+      nextStepStatuses: [{ status: "pending" }, { status: "pending" }],
     });
   });
 });

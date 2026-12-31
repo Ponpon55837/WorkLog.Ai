@@ -8,6 +8,7 @@ import Workbench from "../layout/Workbench.vue";
 import PageHeader from "../layout/PageHeader.vue";
 import ChangedItemsNotice from "./ChangedItemsNotice.vue";
 import GrowingListFoot from "./GrowingListFoot.vue";
+import ItemClosingLabel from "./ItemClosingLabel.vue";
 import OutstandingCleanupPanel from "./OutstandingCleanupPanel.vue";
 import OutstandingReader from "./OutstandingReader.vue";
 import ProjectFilterSelect from "./ProjectFilterSelect.vue";
@@ -19,7 +20,6 @@ import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFilterChips from "../ui/UiFilterChips.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import UiLabel from "../ui/UiLabel.vue";
 import UiSelectionBar from "../ui/UiSelectionBar.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
@@ -323,13 +323,6 @@ function statusIcon(item: ShownOutstandingItem) {
   return item.status === "pending" ? PhSquare : outstandingItemStatusVisual[item.status].icon;
 }
 
-function closedByLabel(item: ShownOutstandingItem): string | undefined {
-  if (item.status === "pending") return undefined;
-  if (item.closedBy === "later_session") return t("outstanding.closedByLaterSession");
-  if (item.closedBy === "source_session" && item.status === "not_needed") return t("outstanding.closedBySourceSession");
-  return undefined;
-}
-
 function isChanging(item: ShownOutstandingItem): boolean {
   return batchBusy.value || changingItemIds.value.includes(item.id);
 }
@@ -567,9 +560,7 @@ onBeforeUnmount(() => {
               ><span :title="item.text">{{ item.text }}</span></template
             >
             <template #labels>
-              <UiLabel v-if="closedByLabel(item)" data-testid="outstanding-item-closed-by">{{
-                closedByLabel(item)
-              }}</UiLabel>
+              <ItemClosingLabel :item="item" />
             </template>
             <template #meta>
               <span
@@ -600,7 +591,6 @@ onBeforeUnmount(() => {
       <OutstandingReader
         v-else-if="reading"
         :item="reading"
-        :closed-by="closedByLabel(reading)"
         :position="{ index: readingIndex, total: foot.total, hasNext: readingIndex < items.length - 1 || foot.hasMore }"
         :changing="isChanging(reading) || selectionBusy"
         @update="updateItemStatus(reading, $event)"
