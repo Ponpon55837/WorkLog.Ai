@@ -69,15 +69,15 @@ const revisionOf = (store: WorkIntelligenceStore, sessionId: string) => {
   return read.session.revision;
 };
 
-// Recorded at 00f1f4275, which reads what 0c1dee7ef did, the last version that read whole rows. A new field of the detail moves them; a change of how
-// the same detail is read must not.
+// Those of 0c1dee7ef, the last version that read whole rows, with the `total` that `links` has since 490ffafb8. A new
+// field of the detail moves them; a change of how the same detail is read must not.
 it("is the one the whole rows gave", () => {
   const { store, project, finalize } = opened();
   const owner = project("orchard");
   const plain = finalize(owner, "plain", { completedAt: "2026-11-01T00:00:00.000Z", files: [] });
   const full = filled(store, owner.root);
 
-  expect([plain, full].map((id) => revisionOf(store, id))).toEqual(["pyr_w8TeT3eWKu2c", "YYye-b7mGDpdefRp"]);
+  expect([plain, full].map((id) => revisionOf(store, id))).toEqual(["tW2wRUObk2WaIjTq", "4y4Fy6g3MAixDsWy"]);
 });
 
 it("does not depend on the columns a list of the detail names", () => {
