@@ -176,7 +176,7 @@ import {
 import { findTransientNextSteps } from "./transient-next-steps.js";
 import type { KnowledgeFeedbackResult } from "./knowledge-service.js";
 import { lostConventionsOf, reportedKnowledgeIds } from "./knowledge-feedback.js";
-import { conventionEffects, withdrawConventionsInDoubt } from "./knowledge-service.js";
+import { conventionEffects, withdrawConventionsInDoubt } from "./knowledge-conventions.js";
 import { throughIndex } from "./database-schema.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";

@@ -1152,8 +1152,6 @@ export class AgentStore {
         this.knowledgeService.laterSessionsOf(items, scans, staleness, shown),
       withdrawConfirmation: (projectId, knowledgeId, confirmedSince, verdictId) =>
         this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince, verdictId),
-      putBackConvention: (projectId, knowledgeId, mark) =>
-        this.knowledgeService.putBackConvention(projectId, knowledgeId, mark),
     });
     this.policyGate = new ProjectPolicyGate(this);
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {

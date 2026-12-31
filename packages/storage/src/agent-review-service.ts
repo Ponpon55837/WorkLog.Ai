@@ -92,7 +92,8 @@ import { createPageInfo } from "./pagination.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored, redactStoredCopy } from "./stored-json-shapes.js";
-import { markWithdrawnBy, standingArchive, takenOver, type VerdictId, type WithdrawnMark } from "./agent-verdicts.js";
+import { markWithdrawnBy, standingArchive, takenOver, type VerdictId } from "./agent-verdicts.js";
+import { putBackConvention } from "./knowledge-conventions.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { CONVENTION_WITHDRAWN_WARNING, supersession, type WithdrawnConfirmation } from "./knowledge-service.js";
 import type { GaveUp } from "./read-upkeep.js";
@@ -174,7 +175,6 @@ interface Dependencies {
     confirmedSince: string,
     verdictId: VerdictId,
   ): WithdrawnConfirmation | undefined;
-  putBackConvention(projectId: string, knowledgeId: string, mark: WithdrawnMark): ConventionPutBack | undefined;
 }
 
 type RequestRow = {
@@ -271,7 +271,6 @@ type OverturnDetail = Pick<
 >;
 type CreatedKnowledge = NonNullable<OverturnDetail["knowledge"]>;
 type UndoneVerdict = Omit<NonNullable<OverturnDetail["reviewedKnowledge"]>, "knowledge" | "completeness">;
-type ConventionPutBack = NonNullable<UndoneVerdict["convention"]>;
 
 type CurrentRows = Omit<PendingRows, "items">;
 type SourceRows = Omit<CurrentRows, "overturned">;
@@ -1968,7 +1967,7 @@ export class AgentReviewService {
     const restored = this.dependencies.updateKnowledge({ projectRoot, knowledgeId, status: "active" }, "user");
     if (restored.outcome !== "knowledge_updated") return { action: "unchanged" };
     const mark = markWithdrawnBy(this.db, archive);
-    const convention = mark && this.dependencies.putBackConvention(projectId, knowledgeId, mark);
+    const convention = mark && putBackConvention(this.db, projectId, knowledgeId, mark);
     return { action: "restored", ...(convention ? { convention } : {}) };
   }
 

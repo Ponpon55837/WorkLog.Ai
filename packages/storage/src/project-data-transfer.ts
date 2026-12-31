@@ -164,7 +164,8 @@ import {
   clearFileForeignSessionCitations,
   KNOWLEDGE_CITATION_RULE_COLUMNS,
 } from "./knowledge-own-session.js";
-import { showSupersession, supersession, withdrawConventionsInDoubt, type Supersession } from "./knowledge-service.js";
+import { withdrawConventionsInDoubt } from "./knowledge-conventions.js";
+import { showSupersession, supersession, type Supersession } from "./knowledge-service.js";
 import { SESSION_COLUMN_CLASSES } from "./schema-migrations.js";
 import { rankSuccessor, SESSION_UNCOMPARED_COLUMNS, VERSION_TIME_FIELDS, versionColumns } from "./version-rank.js";
 import { convertFilePageRequests } from "./page-request-import.js";
