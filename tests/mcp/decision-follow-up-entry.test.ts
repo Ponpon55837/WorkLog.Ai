@@ -106,3 +106,59 @@ describe("what is left of a user's decision", () => {
     expect(refused.outcome).not.toBe("session_decisions");
   });
 });
+
+describe("a next step taken off the list", () => {
+  const STEPS = [WEB, AGENT];
+  async function saved() {
+    const c = await entryComputer();
+    const id = await c.finalize("save", workSummary({ decisions: [], nextSteps: STEPS }));
+    let writes = 0;
+    const update = (more: object) =>
+      c.agent("work_update_session_work_summary", { sessionId: id, idempotencyKey: `u${(writes += 1)}`, ...more });
+    const list = (nextSteps: string[]) => update({ mode: "patch", workSummary: { nextSteps } });
+    /** The item of these words, in the one list that has it. */
+    const itemOf = async (text: string) => {
+      const lists = ["pending", "completed", "not_needed"].map((status) =>
+        c.person("GET", `/outstanding-items?status=${status}`),
+      );
+      return (await Promise.all(lists)).flatMap(itemsOf).find((item) => item.text === text)!;
+    };
+    const resolve = async (text: string) =>
+      c.agent("work_resolve_outstanding_items", {
+        sessionId: id,
+        resolvedOutstandingItemIds: [(await itemOf(text)).id],
+      });
+    return { update, list, itemOf, resolve };
+  }
+
+  it.each<[string, object, string[]]>([
+    ["one of them", { mode: "patch", workSummary: { nextSteps: [AGENT] } }, [WEB]],
+    ["all of them", { mode: "patch", workSummary: { nextSteps: [] } }, STEPS],
+    ["all, in a summary sent whole", { mode: "replace", ...workSummary({ decisions: [], nextSteps: [] }) }, STEPS],
+  ])("is told as not needed, not as done: %s", async (_what, more, gone) => {
+    const { update, itemOf } = await saved();
+    const receipt = await update(more);
+    expect(receipt.outstandingItems).toEqual({
+      created: 0,
+      retained: STEPS.length - gone.length,
+      reworded: 0,
+      notNeeded: gone.length,
+    });
+    for (const text of gone) expect((await itemOf(text)).status).toBe("not_needed");
+  });
+
+  it("stays completed where it was closed first, and cannot be closed after until it is put back", async () => {
+    const { list, itemOf, resolve } = await saved();
+    await resolve(WEB);
+    expect((await list([AGENT])).outstandingItems).toBeUndefined();
+    expect((await itemOf(WEB)).status).toBe("completed");
+
+    await list([]);
+    expect(JSON.stringify(await resolve(AGENT))).toContain("not_pending");
+    expect((await itemOf(AGENT)).status).toBe("not_needed");
+    await list([AGENT]);
+    await resolve(AGENT);
+    expect((await list([])).outstandingItems).toBeUndefined();
+    expect((await itemOf(AGENT)).status).toBe("completed");
+  });
+});

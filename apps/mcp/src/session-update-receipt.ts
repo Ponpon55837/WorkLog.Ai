@@ -320,7 +320,7 @@ const WORK_SUMMARY_SHAPES = {
     outcome: oneOf("work_summary_updated"),
     duplicate: BOOL,
     masked: MASKED_ITEMS,
-    outstandingItems: { created: COUNT, retained: COUNT, reworded: COUNT, closed: COUNT },
+    outstandingItems: { created: COUNT, retained: COUNT, reworded: COUNT, notNeeded: COUNT },
     nextStepsWarnings: NEXT_STEPS_WARNINGS,
     decisionsUnsaid: listOf(POSITION, MAX_SECTION_ITEMS),
     originUnsaid: askedOf(DECISION_QUESTIONS.originUnsaid),
@@ -356,8 +356,14 @@ export function toSessionWorkSummaryReceipt(
     ),
   );
   receipt.put("masked", groupBy(MASKED_ITEMS, masked));
-  for (const key of ["created", "retained", "reworded", "closed"] as const) {
-    if (result.outstandingItems) receipt.put(`outstandingItems.${key}`, count(result.outstandingItems[key]));
+  // What a write closes by taking it off the list is not needed, as finalize says it; it is not work done.
+  for (const [key, counted] of [
+    ["created", "created"],
+    ["retained", "retained"],
+    ["reworded", "reworded"],
+    ["notNeeded", "closed"],
+  ] as const) {
+    if (result.outstandingItems) receipt.put(`outstandingItems.${key}`, count(result.outstandingItems[counted]));
   }
   const flagged = (result.nextStepsWarnings?.items ?? []).map((item) => [item.category, count(item.index)] as const);
   receipt.put("nextStepsWarnings", groupBy(NEXT_STEPS_WARNINGS, flagged));

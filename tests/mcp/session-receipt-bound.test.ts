@@ -542,7 +542,7 @@ describe("work_update_session_work_summary", () => {
       outcome: "work_summary_updated",
       duplicate: false,
       masked: { outcomes: RANK, scope: RANK, decisions: RANK, verification: RANK, nextSteps: RANK },
-      outstandingItems: result.outstandingItems,
+      outstandingItems: { created: 9_999_999, retained: 9_999_999, reworded: 9_999_999, notNeeded: 9_999_999 },
       nextStepsWarnings: { unverified_platform: RANK.filter((index) => index !== 3), other: [3] },
       decisionsUnsaid: RANK,
       originUnsaid: { question: expect.stringContaining("Did the user ask for it?"), items: ASKED },
@@ -567,7 +567,7 @@ describe("work_update_session_work_summary", () => {
       duplicate: false,
       masked: { outcomes: places, scope: places, decisions: places, verification: places, nextSteps: places },
       redactions: { total: 20, byKind: { openai_token: 20 } },
-      outstandingItems: { created: 20, retained: 0, reworded: 0, closed: 0 },
+      outstandingItems: { created: 20, retained: 0, reworded: 0, notNeeded: 0 },
     });
     const again = await call(world, "work_update_session_work_summary", args);
     // What the first write did to the outstanding items is not kept: a repeat does nothing to them.

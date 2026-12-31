@@ -2641,7 +2641,7 @@ describe("Work Intelligence MCP server", () => {
         mode: "patch",
         workSummary: { nextSteps: ["Rotate the signing certificate before release"] },
       }),
-    ).toMatchObject({ outstandingItems: { created: 0, retained: 0, reworded: 1, closed: 0 } });
+    ).toMatchObject({ outstandingItems: { created: 0, retained: 0, reworded: 1, notNeeded: 0 } });
   });
 
   it("lets an Agent propose Knowledge candidates but not accept them", async () => {
