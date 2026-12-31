@@ -1335,6 +1335,8 @@ export interface KnowledgeReview {
   reason: "contradicted" | "source_voided";
   sessionId?: string;
   at: string;
+  /** With `source_voided`: the rule this one replaced, still archived. Nothing makes it active again by itself. */
+  replaced?: { id: string; title: string };
   /** With more than one contradiction that stands: their Sessions by id, the first `KNOWLEDGE_REVIEW_SESSIONS_MAX`. */
   sessionIds?: string[];
 }
@@ -5160,7 +5162,7 @@ export interface AgentReviewKnowledgeDoubt {
   possiblyStale?: Pick<KnowledgeStaleness, "reason" | "sessionCount" | "directSessions" | "areaSessions">;
   contradicted?: { sessionId?: string; sessionTitle?: string; at: string };
   /** The item's own source Session, voided with nothing else to support the item; `at` is when it was voided. */
-  sourceVoided?: { sessionId?: string; sessionTitle?: string; at: string };
+  sourceVoided?: { sessionId?: string; sessionTitle?: string; at: string } & Pick<KnowledgeReview, "replaced">;
 }
 
 export interface AgentReviewContextItem {

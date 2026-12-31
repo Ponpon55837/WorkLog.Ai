@@ -512,7 +512,7 @@ function knowledgeFingerprint(row: KnowledgeRow, later: LaterSessions | undefine
 
 /** The review of a record with the title of the Session it names, under what that Session did to the record. */
 function reviewDoubt(
-  { reason, sessionId, at }: KnowledgeReview,
+  { reason, sessionId, at, replaced }: KnowledgeReview,
   sessions: ReadonlyMap<string, SessionRow>,
 ): AgentReviewKnowledgeDoubt {
   const session = sessionId ? sessions.get(sessionId) : undefined;
@@ -521,7 +521,9 @@ function reviewDoubt(
     ...(session ? { sessionTitle: clipToJsonWidth(session.title, SESSION_TITLE_WIDTH).text } : {}),
     at,
   };
-  return reason === "source_voided" ? { sourceVoided: said } : { contradicted: said };
+  if (reason === "contradicted") return { contradicted: said };
+  const title = replaced && clipToJsonWidth(replaced.title, SESSION_TITLE_WIDTH).text;
+  return { sourceVoided: { ...said, ...(replaced && title ? { replaced: { id: replaced.id, title } } : {}) } };
 }
 
 /** Why the rows cannot tell what later work says of them; undefined when they can. */

@@ -43,8 +43,8 @@ export type KnowledgeDoubtRow = {
 
 /** `source_state`: NULL while the source is in order. `unsupported` is 1 ⟺ unsupported(k), which only a voided source causes. */
 type StoredSourceState =
-  | { state: "voided"; unsupported: 0 | 1; sessionId: string; at: string }
-  | { state: "verification_failed"; unsupported: 0; sessionId: string; at: null };
+  | { state: "voided"; unsupported: 0 | 1; sessionId: string; at: string; replaced: KnowledgeReview["replaced"] | null }
+  | { state: "verification_failed"; unsupported: 0; sessionId: string; at: null; replaced: null };
 
 /** The answers as a read returns them: `last_confirmation` and the doubt, or before migration 81 the columns. */
 export type KnowledgeAnswerRow = KnowledgeDoubtRow & {
@@ -261,6 +261,14 @@ export function KNOWLEDGE_ANSWERS_SQL(knowledge: string): string {
   return `${LAST_CONFIRMATION_SQL(knowledge)}, ${KNOWLEDGE_DOUBT_SQL(knowledge)}`;
 }
 
+/** The rule `knowledge` replaced, as JSON, while that rule stays archived: NULL once it is active again or gone. */
+function replacedSql(knowledge: string): string {
+  return `(SELECT json_object('id', replaced.id, 'title', replaced.title)
+    FROM ${throughIndex("sqlite_autoindex_knowledge_1", "replaced")}
+    WHERE replaced.id = ${knowledge}.supersedes_id AND replaced.project_id = ${knowledge}.project_id
+      AND replaced.status = 'archived')`;
+}
+
 /**
  * What a contradiction and the source say of `knowledge`, for `KnowledgeDoubtRow`: every list and read of Knowledge
  * selects these. One seek of the source answers both its state and the review it causes.
@@ -269,7 +277,8 @@ export function KNOWLEDGE_DOUBT_SQL(knowledge: string): string {
   return `${contradictionReviewSql(knowledge)} AS review_json,
     (SELECT json_object('state', ${SOURCE_STATE_SQL("source")},
         'unsupported', IIF(NOT ${SESSION_STANDS_SQL("source")} AND ${leansOnSourceSql(knowledge)}, 1, 0),
-        'sessionId', source.id, 'at', source.voided_at)
+        'sessionId', source.id, 'at', source.voided_at,
+        'replaced', IIF(${SESSION_STANDS_SQL("source")}, NULL, json(${replacedSql(knowledge)})))
       FROM ${sourceOf(knowledge)} AND ${SOURCE_STATE_SQL("source")} IS NOT NULL
     ) AS source_state`;
 }
@@ -279,7 +288,10 @@ function sourceReviewOf(source: StoredSourceState | undefined): KnowledgeReview 
   return { reason: "source_voided", sessionId: source.sessionId, at: source.at };
 }
 
-/** The review with every Session it names, for a fingerprint. A contradiction goes before the source. */
+/**
+ * The review with every Session it names, for a fingerprint: the rule an item replaced is told with its review and is no
+ * part of what a verdict stands on. A contradiction goes before the source.
+ */
 export function reviewJsonOf(row: KnowledgeDoubtRow): string | null {
   if (row.review_json) return row.review_json;
   const review = sourceReviewOf(parseStoredObject<StoredSourceState>(row.source_state));
@@ -293,6 +305,7 @@ export function knowledgeDoubtOf(row: KnowledgeDoubtRow): {
 } {
   const source = parseStoredObject<StoredSourceState>(row.source_state);
   const review = parseStoredObject<KnowledgeReview>(row.review_json) ?? sourceReviewOf(source);
+  if (review?.reason === "source_voided" && source?.replaced) review.replaced = source.replaced;
   if (review?.sessionIds) review.sessionIds = review.sessionIds.slice(0, KNOWLEDGE_REVIEW_SESSIONS_MAX);
   return { ...(review ? { review } : {}), ...(source ? { sourceState: source.state } : {}) };
 }
