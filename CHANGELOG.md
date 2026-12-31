@@ -276,6 +276,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- "Snooze for seven days" on the To confirm tab no longer fails when something is written at the same moment (#659; Web, REST). It read the reminders page by page until it met the one, and a write between two pages ended the walk. `GET /api/attention` now takes `sourceId` with `projectId` and `kind`, and answers that one reminder.
+  在「待確認」分頁按「延後七天」時，別處剛好寫入也不會再失敗（#659；Web、REST）。以前要逐頁讀提醒直到找到那一則，兩頁之間有寫入就中斷。`GET /api/attention` 現在可以用 `sourceId`（加上 `projectId`、`kind`）直接取那一則。
 - A link or a search result that opens a Knowledge page no longer freezes the page for up to 5 seconds when the list is refreshed at that moment, and no longer waits without end while an Agent keeps writing (#747; Web). It judges the page on the first list read since; when none has ended after 20 seconds it says so.
   從連結或搜尋開啟知識頁時，如果清單剛好在重新整理，畫面不再停住最多 5 秒；Agent 一直寫入時也不再一直等下去（#747；Web）。現在用開啟後讀完的第一份清單判斷；20 秒還沒有一份讀完，就會說明。
 - A path that leaves the project is refused where a rule is stored or a context is asked for (#747; Web, REST, MCP): an `appliesTo` entry, or a path of `work_get_context`, that starts with a slash, has a `..` segment or holds U+0000. Such an entry was stored and then never matched a file. The message names the entry and says how to write it. Entries stored earlier or imported stay as they are, and `work_recall` still takes an absolute path.

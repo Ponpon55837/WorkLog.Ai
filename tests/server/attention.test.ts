@@ -85,6 +85,53 @@ describe("attention REST boundary", () => {
     expect(await (await fetch(`${baseUrl}/api/attention`)).json()).toEqual(all);
   });
 
+  it("takes the reminder about one record, and nothing in its place once it is put away or gone", async () => {
+    const { baseUrl, store, project } = await setup();
+    const read = vi.spyOn(store, "getAttention");
+    const get = async (query: string) => await fetch(`${baseUrl}/api/attention?${query}`);
+    const scope = `projectId=${project.id}&kind=decision`;
+    const [item] = shownReminders(attentionPage(store, { projectId: project.id, kind: "decision" }).items);
+    const one = `${scope}&sourceId=${item!.sourceId}`;
+    read.mockClear();
+    for (const query of [
+      "sourceId=d",
+      `projectId=${project.id}&sourceId=d`,
+      "kind=decision&sourceId=d",
+      `${scope}&sourceId=`,
+      ...["rows=5", "limit=5", "cursor=fictional", "view=suppressed"].map((beside) => `${one}&${beside}`),
+    ])
+      expect([query, (await get(query)).status]).toEqual([query, 400]);
+    expect(read).not.toHaveBeenCalled();
+
+    const none = { outcome: "attention", items: [], completeness: { state: "complete" } };
+    const taken = await (await get(one)).json();
+    expect(taken).toEqual({ ...none, items: [item], groups: [{ kind: "decision", state: "complete" }] });
+    expect(await (await get(`${scope}&sourceId=other`)).json()).toMatchObject(none);
+    // Another tab writes before the choice is stored.
+    store.finalizeSession({ projectRoot: project.rootPath, idempotencyKey: "later", title: "Later", summary: "S." });
+    const choose = (action: string, expectedRevision: number) =>
+      fetch(`${baseUrl}/api/attention/preferences`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          projectId: project.id,
+          kind: "decision",
+          sourceId: item!.sourceId,
+          sourceRevision: taken.items[0].sourceRevision,
+          expectedRevision,
+          action,
+        }),
+      });
+    expect((await choose("snooze", 0)).status).toBe(200);
+    expect(await (await get(one)).json()).toMatchObject(none);
+    expect((await choose("hide", 1)).status).toBe(200);
+    expect(await (await get(one)).json()).toMatchObject(none);
+    expect((await choose("restore", 2)).status).toBe(200);
+    expect(await (await get(one)).json()).toMatchObject({ items: [{ id: item!.id, preference: { revision: 3 } }] });
+    store.updateProject(project.id, { status: "paused" });
+    expect(await (await get(one)).json()).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
+  });
+
   it("keeps the shared origin boundary and masks unexpected aggregate errors", async () => {
     const { baseUrl, store } = await setup();
     const rejected = await fetch(`${baseUrl}/api/attention`, { headers: { origin: "https://untrusted.example" } });

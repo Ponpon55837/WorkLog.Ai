@@ -478,7 +478,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 
 ## 提醒聚合
 
-`GET /api/attention` 接受 `projectId`、`kind`、`view`（`visible` 或 `suppressed`，預設 `visible`）、`rows`（1–10,000）、`limit`（1–50）與 `cursor`（上一頁的 `completeness.nextCursor`）。`rows` 一次讀回清單的前幾列，全部出自同一份快照，收起的再多也不會提早結束；三個都不給時等於 `rows=50`。`rows` 不能和 `limit` 或 `cursor` 一起用，回 400。只給 `cursor` 時一頁 20 列。未知參數及無效值回 400 `invalid_input`，不能用的游標回 200 `{ outcome: "invalid_cursor", reason }`：`malformed`、`other_query`、`other_version`、`other_database`，或 `data_changed`（第一頁之後有資料寫入，請從第一頁重讀；`view=suppressed` 不會回這個原因）。1.8.0 起 `page` 與 `pageSize` 不再接受。kind 為 synthesis、backfill、decision、knowledge、knowledge_page、outstanding 或 metadata。省略專案時只列 tracked 專案；指定不可見專案回 200 `skipped`。全域請求中有任一來源 Session 不存在、作廢或所屬專案不可見，該請求不列出。
+`GET /api/attention` 接受 `projectId`、`kind`、`view`（`visible` 或 `suppressed`，預設 `visible`）、`rows`（1–10,000）、`limit`（1–50）與 `cursor`（上一頁的 `completeness.nextCursor`）。`rows` 一次讀回清單的前幾列，全部出自同一份快照，收起的再多也不會提早結束；三個都不給時等於 `rows=50`。`rows` 不能和 `limit` 或 `cursor` 一起用，回 400。只給 `cursor` 時一頁 20 列。`sourceId` 只取一筆記錄的那則提醒：必須同時給 `projectId` 與 `kind`，不能和其他參數一起用（否則回 400）；`items` 是 0 或 1 則，形狀和清單裡的相同，沒有 `total` 與 `suppressedCount`。已延後、已隱藏、已不需要處理或查無此筆時都是空的。這樣取不受清單長度影響，也不會因為別處寫入而失敗。未知參數及無效值回 400 `invalid_input`，不能用的游標回 200 `{ outcome: "invalid_cursor", reason }`：`malformed`、`other_query`、`other_version`、`other_database`，或 `data_changed`（第一頁之後有資料寫入，請從第一頁重讀；`view=suppressed` 不會回這個原因）。1.8.0 起 `page` 與 `pageSize` 不再接受。kind 為 synthesis、backfill、decision、knowledge、knowledge_page、outstanding 或 metadata。省略專案時只列 tracked 專案；指定不可見專案回 200 `skipped`。全域請求中有任一來源 Session 不存在、作廢或所屬專案不可見，該請求不列出。
 
 Knowledge 的提醒 `reason` 是 `review`、原因是來源 Session 已作廢（不是被回報不成立）時，帶 `sourceVoided: true`。
 

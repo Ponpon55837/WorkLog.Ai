@@ -37,6 +37,11 @@ export interface AttentionQuery {
   cursor?: string;
   /** The rows of one page, which can end before it is full. */
   limit?: number;
+  /**
+   * The one reminder about this record of `projectId` and `kind`, which both have to be named; none when it is put away
+   * or nothing waits. It goes with nothing else, and the answer has no totals.
+   */
+  sourceId?: string;
 }
 
 /** How many, never 0. `pending`: some or none, which cannot be counted while what tells is being built. */
