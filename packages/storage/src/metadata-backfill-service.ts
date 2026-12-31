@@ -184,7 +184,7 @@ function backfillRowsSql(from: string): string {
     ${from} AND ${metadataBackfillCandidateSql("s")}`;
 }
 
-/** The most Sessions one request takes. */
+/** The most Sessions one request takes. @internal test-only */
 export const METADATA_BACKFILL_SOURCE_LIMIT = 500;
 
 /** The sources of a request (its ids bound as one JSON list) that are not voided and still have a gap, by key. */
