@@ -101,7 +101,13 @@ import {
   writeOnceColumns,
   type BlockedRow,
 } from "./deletion-record.js";
-import { closedByLeaving, closedCopy, closedOnlyByList, type Placement } from "./outstanding-item-membership.js";
+import {
+  closedByLeaving,
+  closedCopy,
+  closedOnlyByList,
+  keptClosedEvent,
+  type Placement,
+} from "./outstanding-item-membership.js";
 import { newVersionAuthor, readVersionAuthor, writeVersionAuthor } from "./row-versions.js";
 import {
   sameChoices,
@@ -2312,8 +2318,7 @@ class ImportPlanner {
     const here = this.stored(table, row);
     if (disposition === "add" && taken && hasVersion(row)) row.vv = this.countedHere(row.vv);
     if (!this.isSettled(table, planned) || !here || !isVersionedTable(table) || !hasVersion(row)) return;
-    if (taken && table === "outstanding_items")
-      this.settleChosenItem(disposition === "update" ? row : here, disposition);
+    if (taken && table === "outstanding_items") this.settleChosenItem(here, row, disposition);
     const version = this.mergedVersion(table, { here: this.countable(here), row, taken, disposition });
     if (disposition === "update") row.vv = version;
     else if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
@@ -2323,7 +2328,10 @@ class ImportPlanner {
   private settleLists(): void {
     this.sameWords.settle(this.rows.sessions);
     for (const { row, disposition } of this.rows.sessions) {
-      if (!this.sameWords.isOpen("sessions", String(row.id))) continue;
+      if (!this.sameWords.isOpen("sessions", String(row.id))) {
+        if (this.sameWords.isRemade(String(row.id))) row.vv = this.countedHere(String(row.vv));
+        continue;
+      }
       this.joinedVersions.sessions.delete(String(row.id));
       if (disposition === "update") row.vv = this.countable(this.stored("sessions", row)!).vv;
     }
@@ -2354,10 +2362,13 @@ class ImportPlanner {
   /**
    * An item somebody chose to keep closed is closed by them from now on, not by the list it left. Its time moves by the
    * least there is and from the row alone, not to now: where both computers choose this copy, both write the same row.
+   * Only a choice against an open copy says that they keep it closed; between two closed ones it says nothing of that.
    */
-  private settleChosenItem(chosen: ProjectDataRow, disposition: PlannedRow["disposition"]): void {
+  private settleChosenItem(here: ProjectDataRow, row: ProjectDataRow, disposition: PlannedRow["disposition"]): void {
+    const [chosen, other] = disposition === "update" ? [row, here] : [here, row];
     if (!closedByLeaving(closedCopy(chosen))) return;
     const at = rankSuccessor("outstanding_items", chosen);
+    if (other.status === "pending") this.itemSets.choices.push(keptClosedEvent(chosen, at));
     if (disposition === "update") chosen.updated_at = at;
     else this.itemSets.keptClosed.set(String(chosen.id), at);
   }
@@ -2511,8 +2522,17 @@ class ImportPlanner {
       this.planRow(this.entryOf(table, row));
     }
     if (table === "sessions") this.settleLists();
+    if (table === "outstanding_item_events") this.planChoices();
     for (const here of this.sameWords.chosenHere(table)) {
       this.joinedVersions[table].set(String(here.id), this.countedHere(this.countable(here).vv));
+    }
+  }
+
+  /** Adds the events of the items kept closed; one is here or in the file where the same choice was made before. */
+  private planChoices(): void {
+    const table = "outstanding_item_events";
+    for (const event of this.itemSets.choices) {
+      if (!this.existingIds[table].has(String(event.id))) this.addPlan(table, event, "add");
     }
   }
 

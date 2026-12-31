@@ -1390,9 +1390,10 @@ const coverageCases = [
     4,
     "set",
     (db) => largestSessionProject(db),
-    (store, input) => ({
-      ids: store.matchingProjects(`${input.root}/unregistered`).map((project) => project.rootPath),
-    }),
+    (store, input) => {
+      const found = store.matchingProjects(`${input.root}/unregistered`);
+      return { ids: (found.items ?? found).map((project) => project.rootPath) };
+    },
   ),
   both("searchKnowledgeCompactForAgent", 4, "sequence", largestKnowledgeProject, (store, input) => {
     const result = rows(store.searchKnowledgeCompactForAgent({ projectRoot: input.root, limit: COMPACT_LIMIT }));

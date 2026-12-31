@@ -72,22 +72,22 @@ export function isPathWithinProject(projectRoot: string, candidatePath: string):
 
 /**
  * Registered roots an unmatched project root may have meant (a moved folder, another computer, a typo in the parent
- * path, or a call from a subfolder), most likely first and at most `limit`. One pass over the candidates; a root is
- * matched only by an equal folder or project name, or by containing or being inside the path, never by similarity.
+ * path, or a call from a subfolder), most likely first and at most `limit`, of `total`. One pass over the candidates; a
+ * root is matched only by an equal folder or project name, or by containing or being inside the path, never by similarity.
  * Within a rank the nearest root comes first, then name and root order.
  */
 export function matchRegisteredRoots<T extends RegisteredRootCandidate>(
   projectRoot: string,
   candidates: readonly T[],
   limit: number,
-): T[] {
+): { items: T[]; total: number } {
   const path = comparablePath(projectRoot);
   const matches: Array<{ candidate: T; rank: number; distance: number }> = [];
   for (const candidate of candidates) {
     const match = rootMatch(path, candidate);
     if (match) matches.push({ candidate, ...match });
   }
-  return matches
+  const items = matches
     .sort(
       (left, right) =>
         left.rank - right.rank ||
@@ -97,6 +97,7 @@ export function matchRegisteredRoots<T extends RegisteredRootCandidate>(
     )
     .slice(0, limit)
     .map((match) => match.candidate);
+  return { items, total: matches.length };
 }
 
 /**

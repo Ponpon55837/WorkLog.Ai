@@ -229,22 +229,40 @@ function pairDecisions(texts: readonly string[], existing: readonly DecisionRow[
   return matched;
 }
 
+const MAKER_ORDER = ["unspecified", "agent_autonomous", "user_requested"] as const satisfies ReadonlyArray<
+  SessionDecisionRecord["origin"]
+>;
+
+/** What a decision's row says beside its words and its review. */
+export interface DecisionSaid {
+  origin: SessionDecisionRecord["origin"];
+  left: ProjectDataRow[string] | undefined;
+}
+
+/** The maker that says the most of two rows of the same words: max over `MAKER_ORDER`. */
+const joinedMaker = (one: DecisionSaid["origin"], other: DecisionSaid["origin"]) =>
+  MAKER_ORDER[Math.max(MAKER_ORDER.indexOf(one), MAKER_ORDER.indexOf(other))]!;
+
 /**
- * What is left of a decision once the rows of `going` left its list. A list that holds its words fewer times than before
- * tells of all those rows in the one that stays, so what any of them left is still left.
+ * What a decision says once the rows of `going` left its list. A list that holds its words fewer times than before
+ * tells of all those rows in the one that stays: what any of them left is still left, and a maker any of them names
+ * still made it, unless this write says who did (`origin`).
  */
-export function leftOnceGone(
+export function saidOnceGone(
   going: readonly ProjectDataRow[],
-): (staying: ProjectDataRow) => ProjectDataRow[string] | undefined {
+): (staying: ProjectDataRow, origin?: SessionDecisionDraft["origin"]) => DecisionSaid {
   const byWords = rowsBy(
     going.map((row) => ({ ...row, text: normalizeDecisionText(String(row.text)) })),
     "text",
   );
-  return ({ text, left_json }) =>
-    (byWords.get(normalizeDecisionText(String(text))) ?? []).reduce<ProjectDataRow[string] | undefined>(
-      (left, gone) => joinedLeft(left, gone.left_json),
-      left_json,
-    );
+  const makerOf = (row: ProjectDataRow) => row.origin as DecisionSaid["origin"];
+  return (staying, origin = "unspecified") => {
+    const gone = byWords.get(normalizeDecisionText(String(staying.text))) ?? [];
+    return {
+      origin: origin === "unspecified" ? gone.map(makerOf).reduce(joinedMaker, makerOf(staying)) : origin,
+      left: gone.reduce<DecisionSaid["left"]>((left, row) => joinedLeft(left, row.left_json), staying.left_json),
+    };
+  };
 }
 
 export function replaceSessionDecisions(
@@ -265,7 +283,7 @@ export function replaceSessionDecisions(
     stored,
   );
   const used = new Set(matched.flatMap((row) => (row ? [row.id] : [])));
-  const leftOf = leftOnceGone(stored.filter((row) => row.retired_at === null && !used.has(row.id)));
+  const saidOf = saidOnceGone(stored.filter((row) => row.retired_at === null && !used.has(row.id)));
   const unmatched = existing.filter((row) => !used.has(row.id));
   // A row retired before stays: what kept it then holds still, and this write does not know it.
   const stays = (row: (typeof existing)[number]) => Boolean(row.verdict) || row.retired_at !== null || keepsLeftOut;
@@ -302,10 +320,9 @@ export function replaceSessionDecisions(
   decisions.forEach((decision, position) => {
     const previous = matched[position];
     if (previous) {
-      // A re-finalize without an explicit origin must not wash a recorded origin back to unspecified.
-      const origin = decision.origin === "unspecified" ? previous.origin : decision.origin;
+      const { origin, left } = saidOf(previous, decision.origin);
       const status = keptReviewStatus(previous, origin);
-      keep.run(position, decision.text, origin, status, leftOf(previous) ?? null, previous.id);
+      keep.run(position, decision.text, origin, status, left ?? null, previous.id);
       return;
     }
     insert.run(

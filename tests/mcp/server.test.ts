@@ -1493,11 +1493,23 @@ describe("Work Intelligence MCP server", () => {
     expect(store.getProjectByRootPath(join(root, "copy", "atlas"))).toBeUndefined();
     expect(store.listSessions({ limit: 10 }).map((session) => session.title)).not.toContain("Unregistered write");
 
-    for (let index = 0; index < 6; index += 1) register(`Many ${index}`, join(root, "many", `p${index}`), "tracked");
-    const parent = await callJson<{ matchingProjects: unknown[] }>(client, "work_get_context", {
-      projectRoot: join(root, "many"),
-    });
-    expect(parent.matchingProjects).toHaveLength(5);
+    // At the limit nothing is left out; over it, a read says how many are not listed and a receipt counts them all.
+    const many = { projectRoot: join(root, "many") };
+    const manyMatching = async (tool: string) =>
+      callJson<{ matchingProjects: unknown[]; matchingProjectsOmitted?: number }>(client, tool, many);
+    for (const made of [5, 8]) {
+      for (let index = made === 5 ? 0 : 5; index < made; index += 1) {
+        register(`Many ${index}`, join(root, "many", `p${index}`), "tracked");
+      }
+      const parent = await manyMatching("work_get_context");
+      expect(parent.matchingProjects).toHaveLength(5);
+      expect(parent.matchingProjectsOmitted).toBe(made === 5 ? undefined : 3);
+      const counted = await callJson(client, "work_finalize_session", {
+        ...finalizePayload(many.projectRoot, `mcp-matching-projects-${made}`, "Unregistered write"),
+        changedFiles: [],
+      });
+      expect(counted.matchingProjects).toBe(made);
+    }
   });
 
   it("uses pending outstanding item state for paged Session digest open items", async () => {

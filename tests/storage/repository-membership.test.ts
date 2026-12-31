@@ -195,7 +195,7 @@ describe("a project registered by another name of its folder is the project of i
     const { worktree, project, inner, store, decide } = world({ renamed: true });
     inner.db.prepare("UPDATE projects SET follow_worktrees = 0 WHERE id = ?").run(project);
     expect(decide(worktree)).toMatchObject({ allowed: false, cause: "worktree_not_followed" });
-    expect(store.matchingProjects(worktree).map(({ name }) => name)).toEqual(["Main"]);
+    expect(store.matchingProjects(worktree).items.map(({ name }) => name)).toEqual(["Main"]);
   });
 
   it("is not taken for one whose folder is gone, or is another repository", () => {
@@ -278,7 +278,19 @@ describe("a folder is one project by every name it has", () => {
     addTwice("Second", join(base, "alias2", "main"));
     expect(other).toBe(main);
     expect(decide(other)).toMatchObject({ allowed: false, cause: "ambiguous_checkout" });
-    expect(store.matchingProjects(other).map(({ name }) => name)).toEqual(expect.arrayContaining(["Named", "Second"]));
+    const matching = () => store.matchingProjects(other);
+    expect(matching().items.map(({ name }) => name)).toEqual(expect.arrayContaining(["Named", "Second"]));
+    expect(matching().total).toBe(2);
+    // Six more below the folder: those of its own repository stand first, and each project counts once.
+    for (let index = 0; index < 6; index += 1) {
+      store.updateProject(store.addProject(`Below ${index}`, join(other, `p${index}`)).id, { status: "tracked" });
+    }
+    expect(
+      matching()
+        .items.slice(0, 2)
+        .map(({ name }) => name),
+    ).toEqual(expect.arrayContaining(["Named", "Second"]));
+    expect([matching().items.length, matching().total]).toEqual([5, 8]);
   });
 
   it.each(["alias", "disk"] as const)(

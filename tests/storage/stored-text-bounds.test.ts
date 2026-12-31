@@ -365,7 +365,7 @@ describe("finalize knowledgeToReview", () => {
       changedFiles: ["src/lease.ts"],
       project: { name: "Synthetic Bounds", rootPath: root },
     });
-    expect(result).toEqual({ hints: [], truncated: false });
+    expect(result).toEqual({ hints: [], total: 0, truncated: false });
   });
 
   it("lists what is known and says it may lack some when a later Session lists too many paths to read", () => {
@@ -384,7 +384,11 @@ describe("finalize knowledgeToReview", () => {
       changedFiles: ["src/lease.ts"],
       project: { name: "Synthetic Bounds", rootPath: root },
     });
-    expect(result).toEqual({ hints: [{ id, title: "Synthetic rule c", path: "src/lease.ts" }], truncated: true });
+    expect(result).toEqual({
+      hints: [{ id, title: "Synthetic rule c", path: "src/lease.ts" }],
+      total: 1,
+      truncated: true,
+    });
   });
 
   it("compares only the files of the Session, however long the history is", () => {
@@ -468,7 +472,7 @@ describe("stored appliesTo above the load bound", () => {
         changedFiles: ["src/lease.ts"],
         project: { name: "Synthetic Bounds", rootPath: root },
       }),
-    ).toEqual({ hints: [], truncated: true });
+    ).toEqual({ hints: [], total: 0, truncated: true });
     expect(store.searchKnowledgeForAgent({ projectRoot: root, q: "unrelated src/lease.ts" })).toMatchObject({
       completeness: skipped,
     });

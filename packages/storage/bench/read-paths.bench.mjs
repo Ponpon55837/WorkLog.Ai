@@ -2126,7 +2126,7 @@ try {
       }),
     "matchingProjects (unregistered subfolder)": () => {
       const result = benchStore.matchingProjects(join(alphaRoot, "packages", "unregistered"));
-      if (result.length !== 1) throw new Error("The subfolder must match its tracked project.");
+      if (result.total !== 1) throw new Error("The subfolder must match its tracked project.");
       return result;
     },
     previewMetadataBackfill: () => benchStore.previewMetadataBackfill({}),

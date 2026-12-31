@@ -20,7 +20,7 @@ import type {
   AdjacentSessionsResult,
   CompactKnowledgeItem,
   ScanCompleteness,
-  MatchingProject,
+  MatchingProjects,
   ReportPresentation,
   ReportPresentationExport,
   ReportPresentationHistoryResult,
@@ -1321,14 +1321,14 @@ export class AgentStore {
     return this.projects.getById(projectId);
   }
 
-  public matchingProjects(projectRoot: string): MatchingProject[] {
+  public matchingProjects(projectRoot: string): MatchingProjects {
     const { same, projects } = this.readRepositoryProjects(canonicalizeProjectRoot(projectRoot));
     const repository = [...same, ...projects].flatMap(({ project }) =>
       project.status === "tracked" || project.status === "paused"
         ? [{ name: project.name, rootPath: project.rootPath, status: project.status }]
         : [],
     );
-    return this.projects.matchingAfter(projectRoot, repository);
+    return this.projects.matching(projectRoot, repository);
   }
 
   public recordAgentRead(input: RecordAgentReadInput): void {
@@ -3154,11 +3154,15 @@ export class AgentStore {
                 changedFiles: session.changedFiles,
                 project: { name: project.name, rootPath: project.rootPath },
               })
-            : { hints: [], truncated: false };
-          if (knowledgeToReview.hints.length > 0) result.knowledgeToReview = knowledgeToReview.hints;
+            : { hints: [], total: 0, truncated: false };
+          if (knowledgeToReview.total > 0) {
+            result.knowledgeToReview = knowledgeToReview.hints;
+            result.knowledgeToReviewTotal = knowledgeToReview.total;
+          }
           if (knowledgeToReview.truncated) result.knowledgeToReviewTruncated = true;
         } catch {
           delete result.knowledgeToReview;
+          delete result.knowledgeToReviewTotal;
           delete result.knowledgeToReviewTruncated;
         }
         try {

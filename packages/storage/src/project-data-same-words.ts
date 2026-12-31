@@ -6,7 +6,6 @@ import {
   type ProjectDataCarriedTable,
   type ProjectDataImportConflictCategory,
   type ProjectDataRow,
-  type SessionDecisionRecord,
   type VersionedTable,
 } from "@work-intelligence/core";
 import {
@@ -25,7 +24,7 @@ import type { RowVerdict } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { importedForm, type SessionLists } from "./project-data-stored-lists.js";
 import { listedDecisions, listedOrigins } from "./session-content.js";
-import { defaultReviewStatus, leftOnceGone, rowCarriesVerdict } from "./session-decision-service.js";
+import { defaultReviewStatus, rowCarriesVerdict, saidOnceGone, type DecisionSaid } from "./session-decision-service.js";
 import { parseWorkSummarySections } from "./stored-json.js";
 
 type ListedTable = "session_decisions" | "outstanding_items";
@@ -61,12 +60,6 @@ interface OpenMakers {
   sessionStays: boolean;
   /** Its decisions whose copies name another maker, but for those that settle theirs. */
   decisions: readonly string[];
-}
-
-/** What the Session that stays says of a decision beside its words. */
-interface Said {
-  origin: SessionDecisionRecord["origin"];
-  left: ProjectDataRow[string] | undefined;
 }
 
 const refusedAs = ({ category, reason }: Partial<Refusal>): Refusal | undefined =>
@@ -137,7 +130,9 @@ export class SameWords {
   private readonly answers = new Map<string, RowSide>();
   /** The rows that stay for an answer: each counts it as a change made here. */
   private readonly chosen = new Map<string, ImportSide>();
-  private readonly makers = new Map<string, Said>();
+  private readonly makers = new Map<string, DecisionSaid>();
+  /** The Sessions of the file whose list stays with a maker that only a row leaving it here names. */
+  private readonly remadeSessions = new Set<string>();
   /** The item that stands for another of the same words: the file's for the one here, until the one that stays is told. */
   private readonly itemFor = new Map<string, string>();
   private readonly openMakers = new Map<string, OpenMakers>();
@@ -273,6 +268,11 @@ export class SameWords {
     return table === "session_decisions" && this.openDecisions.has(id);
   }
 
+  /** Whether the Session taken from the file says more here than in the file, which is a change made here. */
+  public isRemade(sessionId: string): boolean {
+    return this.remadeSessions.has(sessionId);
+  }
+
   /** Whether only its decisions can settle who made them, so that none can where one of them is refused. */
   public asksByDecisions(sessionId: string): boolean {
     return this.openMakers.get(sessionId)?.sessionStays === false;
@@ -311,7 +311,10 @@ export class SameWords {
     const id = idOf(row);
     const decisions = (side: ImportSide) => (side === "file" ? this.file : this.here).session_decisions.get(id) ?? [];
     const settle = (decision: string, listed: ProjectDataRow) => {
-      if (!this.makers.has(decision)) this.makers.set(decision, this.saidBy(listed, winner));
+      if (this.makers.has(decision)) return;
+      const said = this.saidBy(listed, winner);
+      this.makers.set(decision, said);
+      if (said.origin !== listed.origin) this.remadeSessions.add(id);
     };
     for (const listed of decisions(winner).filter(isListed))
       settle(this.swaps.get(idOf(listed)) ?? idOf(listed), listed);
@@ -340,15 +343,16 @@ export class SameWords {
 
   /**
    * What a side says of its decision. A file from before a decision could say what is left is a write that says nothing
-   * of it: open work it brings may belong to the decision, as with any such write (`storeDecisionsLeft`).
+   * of it: open work it brings may belong to the decision, as with any such write (`storeDecisionsLeft`), and where it
+   * names no maker, a row that leaves the list with it can. Between two copies of one row no maker is joined.
    */
-  private saidBy(row: ProjectDataRow, side: ImportSide): Said {
-    const origin = row.origin as Said["origin"];
+  private saidBy(row: ProjectDataRow, side: ImportSide): DecisionSaid {
+    const origin = row.origin as DecisionSaid["origin"];
     if (side === "local" || row.left_json !== undefined) return { origin, left: this.leftOf(row) };
     const sessionId = String(row.session_id);
     const [read] = this.withLeft([row]);
-    const left = isListed(row) ? leftOnceGone(this.unlistedBy(sessionId))(read!) : read!.left_json;
-    return { origin, left: left && this.bringsOpenWork(sessionId) ? withUnsaidPart(left) : left };
+    const said = saidOnceGone(isListed(row) ? this.unlistedBy(sessionId) : [])(read!, origin);
+    return said.left && this.bringsOpenWork(sessionId) ? { ...said, left: withUnsaidPart(said.left) } : said;
   }
 
   /** The decisions listed here that the list of the file holds no more, under any ID. */
