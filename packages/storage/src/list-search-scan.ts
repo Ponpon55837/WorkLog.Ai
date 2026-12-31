@@ -47,9 +47,9 @@ function chargeRow(bytes: unknown, key?: unknown): number {
   const scan = activeScan;
   if (!scan) return 1;
   const length = typeof bytes === "number" && Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+  lastLength = length;
   if (key !== undefined && key !== null) {
     lastKey = key;
-    lastLength = length;
     lastMore = undefined;
     lastRefused = length > scan.maxRowBytes;
   }
@@ -103,11 +103,19 @@ function chargeMoreAgain(key: unknown): number | null {
   return checkMore(scan, lastMore);
 }
 
-const holdEvery = (folded: readonly string[], terms: readonly string[]): boolean =>
-  terms.every((term) => folded.some((text) => text.includes(term)));
-
 let askedWords: unknown;
 let askedTerms: string[] = [];
+
+/** Where the first word that none of the texts holds is in `terms`, or -1 when they hold every word. */
+const firstMissing = (folded: readonly string[], terms: readonly string[]): number =>
+  terms.findIndex((term) => !folded.some((text) => text.includes(term)));
+
+/** The row's charge covers the first word compared with it; each word after that is charged the same again. */
+function answerRecord(missing: number): number {
+  const more = missing < 0 ? askedTerms.length - 1 : missing;
+  if (activeScan && more > 0) grant(activeScan, lastLength * more, more);
+  return missing < 0 ? 1 : 0;
+}
 
 /**
  * 1 when each word of the JSON list `words` is in one of the columns, of which those past the first `texts` are JSON
@@ -122,9 +130,10 @@ function recordHolds(words: unknown, texts: unknown, ...columns: unknown[]): num
   const stored = columns.map((column) => (typeof column === "string" ? column : ""));
   const escaped = stored.some((column) => column.includes("\\"));
   const written = escaped ? stored : stored.map(foldForSearch);
-  if (!escaped && !holdEvery(written, askedTerms)) return 0;
+  const absent = escaped ? -1 : firstMissing(written, askedTerms);
+  if (absent >= 0) return answerRecord(absent);
   const values = written.flatMap((column, index) => (index < Number(texts) ? column : parseTextList(column)));
-  return holdEvery(escaped ? values.map(foldForSearch) : values, askedTerms) ? 1 : 0;
+  return answerRecord(firstMissing(escaped ? values.map(foldForSearch) : values, askedTerms));
 }
 
 /**
