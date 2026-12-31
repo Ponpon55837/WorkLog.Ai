@@ -5,9 +5,16 @@ import { loadCatalog, locale } from "../../../apps/web/src/i18n/index.js";
 import { descendants, hostRenderer, type HostNode } from "../helpers/host-renderer.js";
 
 const NAMES = ["ΟΔΟΣΑ", "Οδός", "Сад", "Orchard"];
+/** A project that shares its name is listed with the end of its folder. */
+const SHOWN: Readonly<Record<string, string>> = { Orchard: "Orchard · Север" };
+const LISTED = ["ΟΔΟΣΑ", "Οδός", "Сад", "Orchard · Север"];
 
 vi.mock("../../../apps/web/src/stores/projects", () => ({
-  useProjectsStore: () => ({ projectsFailed: ref(false), reloadProjects: vi.fn() }),
+  useProjectsStore: () => ({
+    projectsFailed: ref(false),
+    reloadProjects: vi.fn(),
+    displayName: (id: string, fallback: string) => SHOWN[id] ?? fallback,
+  }),
 }));
 vi.mock("../../../apps/web/src/stores/project-data-transfer", () => ({
   useProjectDataTransferStore: () => ({ transferError: ref(""), portableExporting: ref(false) }),
@@ -51,12 +58,13 @@ beforeAll(async () => {
 });
 
 it.each([
-  ["", NAMES],
+  ["", LISTED],
   [" οδος ", ["ΟΔΟΣΑ"]],
   ["ΟΔΌΣ", ["Οδός"]],
   ["сад", ["Сад"]],
+  ["север", ["Orchard · Север"]],
   ["none", []],
-])("lists for %j the projects whose name holds it, whatever the case", async (typed, listed) => {
+])("lists for %j the projects whose shown name holds it, whatever the case", async (typed, listed) => {
   const root: HostNode = { type: "root", props: {}, children: [] };
   hostRenderer.createApp({ render: () => h(ProjectExportSection) }).mount(root);
   const input = descendants(root).find(({ type }) => type === "input")!;
