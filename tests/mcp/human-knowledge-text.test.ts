@@ -90,6 +90,14 @@ describe("the text of a Knowledge item", () => {
     expect(fieldsOf(await update(c, id, { tags: ["noon"] }))).toEqual(["tags"]);
   });
 
+  it("is told each time the call is sent again: one that changes nothing is not the last write", async () => {
+    const c = await entryComputer();
+    const id = await record(c);
+    await personEdits(c, id, { body: THEIRS });
+    for (const _sent of ["first", "again", "and again"])
+      expect(fieldsOf(await update(c, id, { body: "Gates are open." }))).toEqual(["body"]);
+  });
+
   it("comes with its history and its writers to another computer", async () => {
     const [one, two] = [await entryComputer(), await entryComputer({ tracked: false })];
     const id = await record(one);
