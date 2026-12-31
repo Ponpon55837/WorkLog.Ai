@@ -1621,7 +1621,7 @@ export class KnowledgeService {
       }
       const kept = { outcome: "knowledge_fork_kept", knowledgeId: row.id, ruleIds } as const;
       if (!fork.open) return { ...kept, duplicate: true };
-      if (input.seenRules && !this.readAsShown(ruleIds, input.seenRules)) {
+      if (!this.readAsShown(ruleIds, input.seenRules)) {
         return { outcome: "rejected", reason: "fork_changed", knowledgeId: row.id, ruleIds };
       }
       const before = toKnowledge(row);
@@ -1640,8 +1640,12 @@ export class KnowledgeService {
     return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
   }
 
-  /** In the caller's write transaction: whether every one of these records still reads as the person was shown it. */
-  private readAsShown(ids: readonly string[], shown: NonNullable<KeepKnowledgeForkInput["seenRules"]>): boolean {
+  /**
+   * In the caller's write transaction: whether every one of these records still reads as the person was shown it. A
+   * caller that says nothing of what was shown is not held to it.
+   */
+  private readAsShown(ids: readonly string[], shown: KeepKnowledgeForkInput["seenRules"]): boolean {
+    if (!shown) return true;
     const seen = new Map(shown.map((rule) => [rule.id, rule]));
     return ids.every((id) => {
       const rule = seen.get(id);
