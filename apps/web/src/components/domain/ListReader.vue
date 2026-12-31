@@ -14,7 +14,7 @@ const props = defineProps<{
   previousLabel: string;
   nextLabel: string;
 }>();
-const emit = defineEmits<{ step: [offset: number]; back: [] }>();
+const emit = defineEmits<{ step: [offset: 1 | -1]; back: [] }>();
 
 const wide = useMediaQuery("(min-width: 768px)");
 
@@ -24,11 +24,9 @@ const place = computed(() => listPosition(props.position.index + 1, props.positi
 <template>
   <div>
     <div class="list-reader__bar">
-      <template v-if="wide">
-        <slot name="actions" />
-        <span class="list-reader__place">{{ place }}</span>
-      </template>
+      <slot v-if="wide" name="actions" />
       <ReaderBackButton v-else class="list-reader__back" :label="t('session.backToList')" @click="emit('back')" />
+      <span v-if="wide || !$slots.actions" class="list-reader__place">{{ place }}</span>
       <UiStepButtons
         :previous-label="previousLabel"
         :next-label="nextLabel"

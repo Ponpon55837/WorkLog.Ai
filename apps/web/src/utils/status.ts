@@ -2,6 +2,8 @@ import {
   PhArchive,
   PhBellZ,
   PhBookOpen,
+  PhChatCircleText,
+  PhCompass,
   PhPushPinSimple,
   PhCheck,
   PhWarningCircle,
@@ -33,6 +35,7 @@ import type {
   AgentReviewRequestStatus,
   DatabaseInspectionState,
   DatabaseMaintenanceStatus,
+  DecisionFollowUpState,
   AgentHookInstallState,
   AgentMcpRegistrationState,
   AgentRegistrationSource,
@@ -471,6 +474,20 @@ export const nextStepStatusVisual: Record<NextStepStatus["status"], StatusVisual
   ...outstandingItemStatusVisual,
   unknown: visual("neutral", PhQuestion, "session.nextStepStatusUnknown"),
 };
+
+export const decisionFollowUpVisual: Record<DecisionFollowUpState, StatusVisual> = {
+  open: visual("attention", PhCircleDashed, "followUp.open"),
+  unknown: visual("neutral", PhQuestion, "followUp.unknown"),
+  done: visual("success", PhCheckCircle, "followUp.done"),
+  not_needed: visual("neutral", PhMinusCircle, "followUp.notNeeded"),
+  rule: visual("neutral", PhCompass, "followUp.rule"),
+};
+
+/** Done by the word of its own work alone: told apart by its icon and its words, not only by a colour. */
+export const decisionSaidDoneVisual: StatusVisual = visual("neutral", PhChatCircleText, "followUp.saidDone");
+
+/** A decision whose maker nobody recorded has no state. */
+export const decisionUnmarkedVisual: StatusVisual = visual("neutral", PhQuestion, "session.sourceNotMarked");
 
 const reportWorkStateVisual: Record<Exclude<ReportWorkState, "done">, StatusVisual> = {
   in_progress: verificationStatus.in_progress,

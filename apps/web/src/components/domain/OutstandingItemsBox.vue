@@ -407,6 +407,7 @@ onBeforeUnmount(() => {
       </PageHeader>
       <slot name="tabs" />
       <div class="outstanding-items__filters">
+        <slot name="subject" />
         <UiSelect
           v-model="status"
           :label="t('common.status')"

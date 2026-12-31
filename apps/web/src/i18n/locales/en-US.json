@@ -2949,5 +2949,54 @@
   "recordMark": {
     "at": "{name} ({time})",
     "atId": "{name} ({time}, {id})"
+  },
+  "followUp": {
+    "all": "All",
+    "open": "Not done yet",
+    "unknown": "Can't tell",
+    "done": "Done",
+    "saidDone": "Agent said done",
+    "notNeeded": "No action needed",
+    "rule": "Rule",
+    "left": "{count} place left: {text}|{count} places left: {text}",
+    "closedBy": "Later work did the last place: {title}",
+    "closedEach": "Every place is closed",
+    "saidNote": "Only said when it was saved; no later work backs it up",
+    "ruleNote": "Applies to all later work and is never finished",
+    "basisFailed": "the work it rests on failed verification",
+    "why": {
+      "unsaid": "Nothing was said when the work was saved",
+      "missing": "The open item it left cannot be found",
+      "dropped": "Its own work took it off the list without saying whether it was done",
+      "replaced": "Replaced by later work: {title}",
+      "replacedUnnamed": "Replaced by later work",
+      "voided": "The work that closed it was voided: {title}",
+      "voidedUnnamed": "The work that closed it was voided or deleted",
+      "unread": "Its state could not be read this time"
+    },
+    "decidedOn": "Decided {date}",
+    "parts": "Open items that are part of it",
+    "recordedIn": "Recorded in",
+    "stateCount": "{state} {count}",
+    "doneCount": "{state} {count} (Agent said {said})",
+    "list": "User decisions",
+    "show": "Show",
+    "subject": "User decisions",
+    "unknownNote": "Mostly older records, from before this was asked. No need to fill them in.",
+    "empty": {
+      "open": "No user decisions left to do",
+      "unknown": "No user decisions that can't be told",
+      "done": "No user decisions are done yet",
+      "not_needed": "No user decisions without action needed",
+      "rule": "No user decisions kept as rules",
+      "unspecified": "No decisions without a source",
+      "all": "No user decisions yet",
+      "allNote": "What a saved Session marks as decided by you is listed here.",
+      "filtered": "No decisions match the filters"
+    },
+    "loading": "Loading user decisions…",
+    "couldNotLoad": "Could not load user decisions.",
+    "previous": "Previous user decision (K)",
+    "next": "Next user decision (J)"
   }
 }

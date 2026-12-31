@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import type { IconComponent } from "../ui/types";
+import type { IconComponent, Tone } from "../ui/types";
 import { formatDayTime, formatShortDate } from "../../utils/format";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 
@@ -7,6 +7,8 @@ import UiBoxRow from "../ui/UiBoxRow.vue";
 defineProps<{
   icon?: IconComponent;
   iconLabel: string;
+  /** Colours the icon; most states are plain. */
+  tone?: Tone;
   title: string;
   meta: string;
   at: string;
@@ -20,7 +22,7 @@ const emit = defineEmits<{ select: [] }>();
   <UiBoxRow class="dated-row" clickable :selected="selected" @select="emit('select')">
     <template #leading>
       <slot name="leading">
-        <span class="dated-row__state" role="img" :aria-label="iconLabel">
+        <span :class="['dated-row__state', tone && `is-${tone}`]" role="img" :aria-label="iconLabel">
           <component :is="icon" v-if="icon" :size="18" aria-hidden="true" />
         </span>
       </slot>
@@ -66,6 +68,14 @@ const emit = defineEmits<{ select: [] }>();
 .dated-row__state {
   display: inline-flex;
   color: var(--fg-muted);
+}
+
+.dated-row__state.is-attention {
+  color: var(--attention);
+}
+
+.dated-row__state.is-success {
+  color: var(--success);
 }
 
 .dated-row__meta {
