@@ -1876,8 +1876,11 @@ export interface GraphNode {
   label: string;
   projectId?: string;
   sessionId?: string;
-  /** `verification` is a Session node's, as the screens show it. */
-  metadata: Record<string, string | number | boolean> & { verification?: SessionVerificationFilter };
+  /** `verification` is a Session node's, as the screens show it; `sourceState` a Knowledge node's. */
+  metadata: Record<string, string | number | boolean> & {
+    verification?: SessionVerificationFilter;
+    sourceState?: KnowledgeSourceState;
+  };
 }
 
 export type GraphEdgeProvenance = "recorded" | "derived";
