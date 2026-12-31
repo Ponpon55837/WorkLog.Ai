@@ -267,6 +267,7 @@ describe("Agent review REST routes", () => {
     expect(completed.body.requests[0]).toMatchObject({
       status: "completed",
       knowledgePages: [{ slug: "operations", title: "Operations", reasons: ["queued_for_update"], state: "pending" }],
+      knowledgePagesTotal: 1,
     });
   });
 

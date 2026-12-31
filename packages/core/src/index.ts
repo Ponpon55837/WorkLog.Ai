@@ -5073,7 +5073,12 @@ export interface AgentReviewRequest {
   openCount: number;
   /** Only the Web list of completed requests carries this; MCP results never do. */
   knowledgePages?: AgentReviewRequestPage[];
-  /** Present while the state of the pages is behind the records: the list may miss a page, and one may be unconfirmed. */
+  /** As `total` of a completion. */
+  knowledgePagesTotal?: number | null;
+  /**
+   * `pending` while the state of the pages is behind the records: the list may miss a page, and one may be unconfirmed.
+   * `partial` when there are more pages than are listed.
+   */
   knowledgePagesCompleteness?: Completeness;
 }
 
@@ -5357,8 +5362,14 @@ export type SubmitAgentReviewVerdictsResult =
       duplicate: boolean;
       redactions?: RedactionSummary;
       warnings?: string[];
-      /** `completeness` is present only while the state of the pages is behind the records: the list may miss a page. */
-      completion?: { knowledgePages: AgentReviewKnowledgePage[]; completeness?: Completeness };
+      completion?: {
+        /** The first 12 of the pages the review touched. */
+        knowledgePages: AgentReviewKnowledgePage[];
+        /** Of all of them; null when it is not known: an earlier version kept the list alone, or `pending`. */
+        total: number | null;
+        /** `pending` while the state of the pages is behind the records, `partial` when more than 12 are touched. */
+        completeness?: Completeness;
+      };
     }
   | {
       outcome: "rejected";

@@ -1509,14 +1509,19 @@ export const storedKnowledgeReviewSchema = z.object({
   sessionId: sessionReferenceSchema.optional(),
   at: storedTimeSchema,
 });
-/** `agent_review_requests.completion_pages_json` as stored: each page's title is a copy of the page's own. */
-export const storedAgentReviewPagesSchema = z.array(
-  z.object({
-    slug: z.string(),
-    title: z.string(),
-    reasons: z.array(z.enum(AGENT_REVIEW_PAGE_REASONS)),
-  }),
-);
+const storedAgentReviewPageSchema = z.object({
+  slug: z.string(),
+  title: z.string(),
+  reasons: z.array(z.enum(AGENT_REVIEW_PAGE_REASONS)),
+});
+/**
+ * `agent_review_requests.completion_pages_json` as stored: each page's title is a copy of the page's own. The bare list
+ * is that of a version before 1.8.0, which kept no total.
+ */
+export const storedAgentReviewPagesSchema = z.union([
+  z.object({ total: z.int().min(0), items: z.array(storedAgentReviewPageSchema) }),
+  z.array(storedAgentReviewPageSchema),
+]);
 /** `agent_review_submissions.results_json` as stored: an item id is whatever the caller sent. */
 export const storedAgentReviewResultsSchema = z.array(
   z.object({
