@@ -1,6 +1,7 @@
 /** Readers of stored JSON columns. Nothing here may import zod: the backup worker loads it on its own. */
 
-import type { VerificationSummary, WorkSummarySections } from "@work-intelligence/core";
+import { decode, type Cell, type VerificationSummary, type WorkSummarySections } from "@work-intelligence/core";
+import { CELLS } from "./stored-cells.js";
 
 /** `fallback` for a value that is absent: SQL NULL, JSON `null`, or text that is not JSON. */
 export function parseJson<T>(value: string | null, fallback: T): T {
@@ -13,6 +14,16 @@ export function parseJson<T>(value: string | null, fallback: T): T {
   } catch {
     return fallback;
   }
+}
+
+/** `fallback` for a value that is absent or that nobody can read. */
+export function storedValue<T>(
+  cell: Cell<T>,
+  text: string | null | undefined,
+  fallback: NonNullable<T>,
+): NonNullable<T> {
+  const read = decode(cell, text);
+  return read.kind === "value" ? read.value : fallback;
 }
 
 export const isTexts = (value: unknown): value is string[] =>
@@ -39,30 +50,21 @@ export function parseVerification(json: string | null): VerificationSummary | un
   return stored && (Object.fromEntries(Object.entries(stored).filter(([, part]) => part !== null)) as typeof stored);
 }
 
+/**
+ * The five sections, where at least one is stored. A summary nobody can read has none, and `unreadableIn` tells it from
+ * one that is not there.
+ */
 export function parseWorkSummarySections(value: string | null): WorkSummarySections | undefined {
-  const parsed = parseJson<Partial<WorkSummarySections>>(value, {});
-  if (!parsed || typeof parsed !== "object") {
-    return undefined;
-  }
-
-  const sections: WorkSummarySections = {
-    outcomes: Array.isArray(parsed.outcomes)
-      ? parsed.outcomes.filter((item): item is string => typeof item === "string")
-      : [],
-    scope: Array.isArray(parsed.scope) ? parsed.scope.filter((item): item is string => typeof item === "string") : [],
-    decisions: Array.isArray(parsed.decisions)
-      ? parsed.decisions.filter((item): item is string => typeof item === "string")
-      : [],
-    verification: Array.isArray(parsed.verification)
-      ? parsed.verification.filter((item): item is string => typeof item === "string")
-      : [],
-    nextSteps: Array.isArray(parsed.nextSteps)
-      ? parsed.nextSteps.filter((item): item is string => typeof item === "string")
-      : [],
+  const read = decode(CELLS.sessions.work_summary_json, value);
+  if (read.kind !== "value") return undefined;
+  const { outcomes, scope, decisions, verification, nextSteps } = read.value;
+  const stored = [outcomes, scope, decisions, verification, nextSteps];
+  if (stored.every((section) => !section)) return undefined;
+  return {
+    outcomes: outcomes ?? [],
+    scope: scope ?? [],
+    decisions: decisions ?? [],
+    verification: verification ?? [],
+    nextSteps: nextSteps ?? [],
   };
-
-  const hasStructuredSections = ["outcomes", "scope", "decisions", "verification", "nextSteps"].some((key) =>
-    Array.isArray(parsed[key as keyof WorkSummarySections]),
-  );
-  return hasStructuredSections ? sections : undefined;
 }

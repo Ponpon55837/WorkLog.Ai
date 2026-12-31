@@ -5,10 +5,12 @@ import {
   SENSITIVE_DATA_KINDS,
   VERIFICATION_STATUSES,
   type ExecutionStatus,
+  type PartlyWrittenField,
   type PolicyStatus,
   type RedactionSummary,
   type RefusalCause,
   type SensitiveDataKind,
+  type StoredValueUnreadableResult,
   type UnresumableWindow,
   type WorkSessionRecord,
 } from "@work-intelligence/core";
@@ -242,6 +244,37 @@ export function notFoundReceipt(around: ReceiptSurroundings): Record<string, unk
   const receipt = new Receipt(NOT_FOUND);
   receipt.put("outcome", "not_found");
   receipt.put("idRule", ID_RULE);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+const NOT_READABLE =
+  "What is stored there cannot be read, so changing a part of it would lose the rest. Nothing was written.";
+const SEND_WHOLE_FILES =
+  "Send changedFiles, changedFilesProvenance and changedFileChanges whole, with changedFilesMode=replace; the history keeps the old text.";
+/** What to send in place of a part of a stored value nobody can read. */
+const SEND_WHOLE: Readonly<Record<PartlyWrittenField, string>> = {
+  workSummary: `${NOT_READABLE} Send all five sections with mode=replace; the history keeps the old text.`,
+  changedFiles: `${NOT_READABLE} ${SEND_WHOLE_FILES}`,
+  changedFilesProvenance: `${NOT_READABLE} ${SEND_WHOLE_FILES}`,
+  changedFileChanges: `${NOT_READABLE} ${SEND_WHOLE_FILES}`,
+  sections: `${NOT_READABLE} Send the whole page in sections.`,
+};
+export const VALUE_UNREADABLE = {
+  outcome: oneOf("stored_value_unreadable"),
+  field: oneOf(...(Object.keys(SEND_WHOLE) as PartlyWrittenField[])),
+  say: oneOf(...Object.values(SEND_WHOLE)),
+  server: SERVER,
+} as const satisfies Shape;
+
+export function valueUnreadableReceipt(
+  { outcome, field }: StoredValueUnreadableResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  const receipt = new Receipt(VALUE_UNREADABLE);
+  receipt.put("outcome", outcome);
+  receipt.put("field", field);
+  receipt.put("say", SEND_WHOLE[field]);
   putServer(receipt, around.server);
   return receipt.value;
 }

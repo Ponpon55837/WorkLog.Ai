@@ -26,6 +26,7 @@ import {
   SERVER,
   SESSION,
   SKIPPED,
+  VALUE_UNREADABLE,
   answerBounds,
   notFoundReceipt,
   putPrivateTags,
@@ -33,6 +34,7 @@ import {
   putServer,
   putSession,
   skippedReceipt,
+  valueUnreadableReceipt,
   type ReceiptSurroundings,
 } from "./receipt-blocks.js";
 import {
@@ -141,6 +143,7 @@ const METADATA_SHAPES = {
     action: oneOf(COMMIT_ACTION),
     server: SERVER,
   },
+  stored_value_unreadable: VALUE_UNREADABLE,
   not_found: NOT_FOUND,
   skipped: SKIPPED,
 } as const satisfies Record<MetadataResult["outcome"], Shape>;
@@ -172,6 +175,7 @@ export function toSessionMetadataReceipt(
 ): Record<string, unknown> {
   if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "stored_value_unreadable") return valueUnreadableReceipt(result, around);
   if (result.outcome === "rejected") {
     const receipt = new Receipt(METADATA_SHAPES.rejected);
     receipt.put("outcome", result.outcome);
@@ -337,6 +341,7 @@ const WORK_SUMMARY_SHAPES = {
   },
   work_summary_update_idempotency_conflict: conflictShape("work_summary_update_idempotency_conflict"),
   private_selection_rejected: PRIVATE_SELECTION_REJECTED,
+  stored_value_unreadable: VALUE_UNREADABLE,
   not_found: NOT_FOUND,
   skipped: SKIPPED,
 } as const satisfies Record<WorkSummaryResult["outcome"], Shape>;
@@ -350,6 +355,7 @@ export function toSessionWorkSummaryReceipt(
   if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
   if (result.outcome === "private_selection_rejected") return privateSelectionReceipt(result, around);
+  if (result.outcome === "stored_value_unreadable") return valueUnreadableReceipt(result, around);
   if (result.outcome === "work_summary_update_idempotency_conflict") {
     return conflictReceipt(WORK_SUMMARY_SHAPES[result.outcome], result, around);
   }

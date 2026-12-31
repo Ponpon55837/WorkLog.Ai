@@ -72,6 +72,7 @@ import {
 import {
   citedSessionIds,
   compareCursor,
+  hasUnreadableSections,
   parseStoredSections,
   publicSection,
   PAGE_BODY_COLUMNS,
@@ -87,6 +88,7 @@ import {
   type StoredKnowledgePageSection,
 } from "./knowledge-page-row.js";
 import { isKept, pageCounts, readableSessions, type PageCounts } from "./knowledge-page-counts.js";
+import { storedValueUnreadable } from "./unreadable-cells.js";
 import {
   CITED_FILE_COLUMNS,
   readCitedSources,
@@ -1089,6 +1091,23 @@ function readStale(
 function markedSections(row: PageRow): MarkedSection[] {
   const marks = parseMarks(row.source_marks_json);
   return parseStoredSections(row.sections_json).map((section, index) => ({ ...section, mark: marks[index] }));
+}
+
+/** The stored sections with the update in them, or why it cannot be merged. */
+function mergedPage(current: PageRow, update: SectionUpdate) {
+  if (hasUnreadableSections(current.sections_json)) return storedValueUnreadable("sections");
+  // A kept section carries its baseline; an upserted one has none yet.
+  const merged = mergeSections(markedSections(current), update, (section: MarkedSection) => ({
+    ...publicSection(section),
+    sourcedThrough: baselineOf(section, current.sourced_through),
+    mark: section.mark,
+  }));
+  if ("sections" in merged) return merged;
+  return {
+    outcome: "section_not_found" as const,
+    reason: "The page has no section with these headings, so nothing was written. Read the page and use its headings.",
+    headings: merged.missingHeadings,
+  };
 }
 
 /** How many sections carry each heading key. */
@@ -2155,20 +2174,8 @@ export class KnowledgePageService {
     }
     const read = this.checkReviewToken(current, token);
     if ("refusal" in read) return read.refusal;
-    // A kept section carries its baseline; an upserted one has none yet.
-    const merged = mergeSections(markedSections(current), update, (section: MarkedSection) => ({
-      ...publicSection(section),
-      sourcedThrough: baselineOf(section, current.sourced_through),
-      mark: section.mark,
-    }));
-    if ("missingHeadings" in merged) {
-      return {
-        outcome: "section_not_found" as const,
-        reason:
-          "The page has no section with these headings, so nothing was written. Read the page and use its headings.",
-        headings: merged.missingHeadings,
-      };
-    }
+    const merged = mergedPage(current, update);
+    if ("outcome" in merged) return merged;
     const exceeded = pageLimitExceeded(merged.sections);
     if (exceeded) return exceeded;
     const checked = this.cursorWithinRead(current, update.checkedThroughSessionId, read);

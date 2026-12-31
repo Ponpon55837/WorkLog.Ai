@@ -69,6 +69,8 @@ import {
 } from "./knowledge-conventions.js";
 import {
   insertKnowledgeAuditRow,
+  unreadableKnowledge,
+  type UnreadableKnowledge,
   knowledgeRowById,
   storedSnapshot,
   type KnowledgeAuditInput,
@@ -371,23 +373,19 @@ export function archiveKnowledge(
 ): { conventionsWithdrawn: number } {
   let conventionsWithdrawn = 0;
   for (const id of ids) {
-    const before: KnowledgeRecord = { ...toKnowledge(knowledgeRowById(db, id)!), status: "active" };
+    const row = knowledgeRowById(db, id)!;
+    const before: KnowledgeRecord = { ...toKnowledge(row), status: "active" };
     const after: KnowledgeRecord = { ...before, status: "archived" };
     const conventionWithdrawn = withdrawConvention(after, "superseded", "system", now);
     if (conventionWithdrawn) conventionsWithdrawn += 1;
     const written = db
       .prepare(
-        `UPDATE knowledge SET status = 'archived', updated_at = ${advancedAtSql("knowledge", "@now")},
-           convention_confirmed_at = ?, convention_withdrawal_json = ?
-         WHERE id = ? RETURNING updated_at`,
+        `UPDATE knowledge SET status = 'archived', updated_at = ${advancedAtSql("knowledge", "@now")}
+         WHERE id = @id RETURNING updated_at`,
       )
-      .get(
-        { now },
-        after.conventionConfirmedAt ?? null,
-        after.conventionWithdrawal ? JSON.stringify(after.conventionWithdrawal) : null,
-        before.id,
-      ) as { updated_at: string };
+      .get({ now, id }) as { updated_at: string };
     after.updatedAt = written.updated_at;
+    if (conventionWithdrawn) writeConventionMark(db, after);
     insertKnowledgeAuditRow(db, {
       ...(verdict?.knowledgeId === id ? { id: verdict.id } : {}),
       knowledge: after,
@@ -395,6 +393,7 @@ export function archiveKnowledge(
       action: "archived",
       changedFields: ["status", ...(conventionWithdrawn ? ["convention"] : [])],
       occurredAt: now,
+      unreadableBefore: unreadableKnowledge(row),
     });
   }
   return { conventionsWithdrawn };
@@ -582,6 +581,20 @@ function askedAs({ after, changedFields }: StoredOperation, input: UpdateKnowled
   );
 }
 
+/** `before` with the text of each list the edit replaces that nobody can read. */
+function withUnreadable(
+  before: KnowledgeRecord,
+  unreadable: UnreadableKnowledge,
+  input: UpdateKnowledgeInput,
+): KnowledgeRecord {
+  const replaced = Object.entries(unreadable).filter(([field]) => input[field as keyof UpdateKnowledgeInput]);
+  return { ...before, ...Object.fromEntries(replaced) };
+}
+
+/** The fields the edit changed; a list nobody could read stands in `stored` as its text, so one sent over it is a change. */
+const editedFields = (stored: KnowledgeRecord, next: KnowledgeRecord) =>
+  KNOWLEDGE_CONTENT_FIELDS.filter((field) => !isDeepStrictEqual(stored[field], next[field]));
+
 /** What an audit calls the edit. */
 function actionOf(current: KnowledgeRecord, next: KnowledgeRecord): KnowledgeAuditAction {
   if (current.status === next.status) return "updated";
@@ -699,6 +712,7 @@ export class KnowledgeService {
         action: "updated",
         changedFields: changedByReport(before, after, convention !== undefined),
         occurredAt: completedAt,
+        unreadableBefore: unreadableKnowledge(row),
       });
     }
     return { warningItems, counts, conventions: conventionEffects(withdrawn, stillWithdrawn) };
@@ -1135,21 +1149,19 @@ export class KnowledgeService {
       .get({ knowledgeId, projectId }) as { id: string } | undefined;
   }
 
-  /** Stores what a person or an Agent edited, and gives `next` the time the row took. */
-  private storeEdited(next: KnowledgeRecord): void {
+  /** Stores what a person or an Agent edited, a list only where they sent it, and gives `next` the time the row took. */
+  private storeEdited(next: KnowledgeRecord, input: UpdateKnowledgeInput, conventionWithdrawn: boolean): void {
     const written = this.db
       .prepare(
         `UPDATE knowledge
          SET kind = @kind,
              title = @title,
              body = @body,
-             tags_json = @tags,
-             references_json = @references,
+             tags_json = coalesce(@tags, tags_json),
+             references_json = coalesce(@references, references_json),
              status = @status,
              updated_at = ${advancedAtSql("knowledge", "@updatedAt")},
-             applies_to_json = @appliesTo,
-             convention_confirmed_at = @conventionConfirmedAt,
-             convention_withdrawal_json = @conventionWithdrawal
+             applies_to_json = coalesce(@appliesTo, applies_to_json)
          WHERE id = @id AND project_id = @projectId RETURNING updated_at`,
       )
       .get({
@@ -1158,15 +1170,14 @@ export class KnowledgeService {
         kind: next.kind,
         title: next.title,
         body: next.body,
-        tags: JSON.stringify(next.tags),
-        references: JSON.stringify(next.references),
+        tags: input.tags ? JSON.stringify(next.tags) : null,
+        references: input.references ? JSON.stringify(next.references) : null,
         status: next.status,
         updatedAt: next.updatedAt,
-        appliesTo: JSON.stringify(next.appliesTo),
-        conventionConfirmedAt: next.conventionConfirmedAt ?? null,
-        conventionWithdrawal: next.conventionWithdrawal ? JSON.stringify(next.conventionWithdrawal) : null,
+        appliesTo: input.appliesTo ? JSON.stringify(next.appliesTo) : null,
       }) as { updated_at: string };
     next.updatedAt = written.updated_at;
+    if (conventionWithdrawn) writeConventionMark(this.db, next);
   }
 
   /** The person's own confirmation of the text they saved, with what the record says of itself after it. */
@@ -1225,6 +1236,8 @@ export class KnowledgeService {
       current: KnowledgeRecord;
       /** `current` as the audit stores it: masked. */
       before: KnowledgeRecord;
+      /** What nobody could read of the stored record. */
+      unreadable: UnreadableKnowledge;
       next: KnowledgeRecord;
       changedFields: string[];
       updatedAt: string;
@@ -1236,7 +1249,10 @@ export class KnowledgeService {
     },
   ): Pick<UpdatedKnowledgeResult, "replaced" | "convention"> {
     const { current, before, next, changedFields, updatedAt, actor } = edit;
-    const replaced = actor === "agent" ? replacedKnowledgeText(this.db, before, next, input) : [];
+    const replaced =
+      actor === "agent"
+        ? replacedKnowledgeText(this.db, withUnreadable(before, edit.unreadable, input), next, input)
+        : [];
     const id = judged.verdictId ?? randomUUID();
     const confirmed: string[] = [];
     if (input.confirm) {
@@ -1252,6 +1268,7 @@ export class KnowledgeService {
       action: actionOf(current, next),
       changedFields: [...changedFields, ...confirmed, ...(convention === "restored" ? ["convention"] : [])],
       occurredAt: updatedAt,
+      unreadableBefore: edit.unreadable,
       writer: actor,
       ...(convention ? { conventionPutBack: convention } : {}),
     });
@@ -1322,6 +1339,7 @@ export class KnowledgeService {
       }
 
       const current = toKnowledge(row);
+      const unreadable = unreadableKnowledge(row);
       const refused = unwritten(current);
       if (refused) return refused;
 
@@ -1333,17 +1351,27 @@ export class KnowledgeService {
       const conventionWithdrawn =
         actionOf(current, next) === "archived" && withdrawConvention(next, "archived", actor, updatedAt);
       const changedFields = [
-        ...KNOWLEDGE_CONTENT_FIELDS.filter((field) => !isDeepStrictEqual(current[field], next[field])),
+        ...editedFields(withUnreadable(current, unreadable, input), next),
         ...(conventionWithdrawn ? ["convention"] : []),
       ];
 
       const lostMark = lostMarkOf(current);
 
-      this.storeEdited(next);
+      this.storeEdited(next, input, conventionWithdrawn);
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
       const compared = actor === "agent" && (input.review !== undefined || verdictId !== undefined);
       const shown = shownToReader(current, input, compared);
-      const edit = { current, before: cleanCurrent, next, changedFields, updatedAt, shown, actor, lostMark };
+      const edit = {
+        current,
+        before: cleanCurrent,
+        unreadable,
+        next,
+        changedFields,
+        updatedAt,
+        shown,
+        actor,
+        lostMark,
+      };
       // First what a restored item replaces: its mark leaves its place to the one put back.
       const predecessorConventions = this.settleReplaced(current, next, updatedAt);
       const said = this.auditEdited(input, judged, edit);
@@ -1647,6 +1675,7 @@ export class KnowledgeService {
         ...(convention ? ["convention"] : []),
       ],
       occurredAt: updatedAt,
+      unreadableBefore: unreadableKnowledge(row),
     });
     return { withdrawn: true };
   }

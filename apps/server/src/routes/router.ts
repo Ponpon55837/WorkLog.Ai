@@ -167,6 +167,7 @@ export function sessionWriteRoute<S extends z.ZodType>(
     if (
       result.outcome === "private_selection_rejected" ||
       result.outcome === "session_edits_stale" ||
+      result.outcome === "stored_value_unreadable" ||
       result.outcome === "session_edits_idempotency_conflict"
     ) {
       sendError(context.response, 409, result.message ?? result.reason ?? invalidMessage, result, "conflict");

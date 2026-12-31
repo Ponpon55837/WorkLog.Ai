@@ -6,6 +6,11 @@ export type Read<T> =
   | { readonly kind: "value"; readonly value: T }
   | { readonly kind: "unreadable"; readonly text: string };
 
+/** What a history holds in place of a value nobody could read: its text, masked. Never read as the value itself. */
+export interface UnreadableMark {
+  readonly unreadable: string;
+}
+
 /** The types `json_type` of SQLite tells apart, with its two booleans as one. */
 export type StoredJsonType = "null" | "boolean" | "integer" | "real" | "text" | "array" | "object";
 

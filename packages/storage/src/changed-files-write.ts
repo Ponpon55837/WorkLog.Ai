@@ -4,6 +4,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   ChangedFileChange,
   ChangedFileProvenance,
+  PartlyWrittenField,
   RedactionSummary,
   UpdateSessionMetadataInput,
   WorkSessionRecord,
@@ -23,7 +24,9 @@ import {
   withStoredProvenance,
 } from "./session-record-codecs.js";
 import type { SessionRow } from "./session-repository.js";
+import type { TextSource } from "./replaced-text.js";
 import { redactStoredChangedFilesProvenance } from "./stored-json-shapes.js";
+import { keepUnreadable, unreadableIn } from "./unreadable-cells.js";
 
 type ChangedFilesInput = Pick<
   UpdateSessionMetadataInput,
@@ -40,10 +43,11 @@ export interface SentChangedFiles {
   readonly redactions: RedactionSummary;
 }
 
+/** What each column of the files holds after an update; one it leaves as it is has none. */
 interface ChangedFilesLists {
-  readonly files: string[];
-  readonly provenance: ChangedFileProvenance[];
-  readonly changes: ChangedFileChange[];
+  readonly changedFiles: string[];
+  readonly changedFilesProvenance?: ChangedFileProvenance[];
+  readonly changedFileChanges?: ChangedFileChange[];
 }
 
 export const sendsChangedFiles = (input: ChangedFilesInput): boolean =>
@@ -55,54 +59,88 @@ export const sendsChangedFiles = (input: ChangedFilesInput): boolean =>
 const mergesFiles = (input: ChangedFilesInput): boolean =>
   input.changedFiles === undefined || input.changedFilesMode === "merge";
 
+/**
+ * The column a merge needs whole and nobody can read: the list and its sources are merged entry by entry, and the
+ * statuses where some are sent. A replacing list needs none.
+ */
+export function unreadableChangedFiles(
+  held: SessionRow,
+  input: ChangedFilesInput,
+): Exclude<PartlyWrittenField, "workSummary" | "sections"> | undefined {
+  if (!mergesFiles(input)) return undefined;
+  const merged = ["changedFiles", "changedFilesProvenance", "changedFileChanges"] as const;
+  const [first] = unreadableIn(held, input.changedFileChanges === undefined ? merged.slice(0, 2) : merged).keys();
+  return first;
+}
+
 const pathsOf = ({ input, changes }: SentChangedFiles): string[] => [
   ...(input.changedFiles ?? []),
   ...changedFilePathsFromChanges(changes),
 ];
 
 function mergedLists(current: WorkSessionRecord, sent: SentChangedFiles): ChangedFilesLists {
-  const { root, pathResolver } = sent;
+  const { input, root, pathResolver } = sent;
+  const { files, provenance } = mergeChangedFiles(root, current, pathsOf(sent), sent.provenance, pathResolver);
   return {
-    ...mergeChangedFiles(root, current, pathsOf(sent), sent.provenance, pathResolver),
-    changes: mergeChangedFileChanges(root, current, sent.changes, pathResolver),
+    changedFiles: files,
+    changedFilesProvenance: provenance,
+    ...(input.changedFileChanges === undefined
+      ? {}
+      : { changedFileChanges: mergeChangedFileChanges(root, current, sent.changes, pathResolver) }),
   };
 }
 
-function replacingLists(current: WorkSessionRecord, sent: SentChangedFiles): ChangedFilesLists {
+/**
+ * A replacing list without statuses or sources keeps the stored ones of the files it lists, as a completion does; a
+ * column of them nobody can read stays as it is.
+ */
+function replacingLists(current: WorkSessionRecord, sent: SentChangedFiles, held: SessionRow): ChangedFilesLists {
   const { input, root, pathResolver } = sent;
   const listed = normalizeChangedFiles(root, pathsOf(sent), sent.provenance, pathResolver);
-  // A replacing list without statuses keeps the stored ones, as a completion does.
   const carried =
     input.changedFileChanges === undefined
       ? carryStoredChanges(root, listed, current.changedFileChanges, {}, pathResolver)
       : undefined;
+  const { files, provenance } = withStoredProvenance(
+    carried?.changedFiles ?? listed,
+    input.changedFilesProvenance === undefined ? current.changedFilesProvenance : [],
+  );
+  const unreadable = unreadableIn(held, ["changedFilesProvenance", "changedFileChanges"]);
+  const leaves = (field: "changedFilesProvenance" | "changedFileChanges") =>
+    input[field] === undefined && unreadable.has(field);
   return {
-    ...withStoredProvenance(
-      carried?.changedFiles ?? listed,
-      input.changedFilesProvenance === undefined ? current.changedFilesProvenance : [],
-    ),
-    changes: carried?.changes ?? sent.changes,
+    changedFiles: files,
+    ...(leaves("changedFilesProvenance") ? {} : { changedFilesProvenance: provenance }),
+    ...(leaves("changedFileChanges") ? {} : { changedFileChanges: carried?.changes ?? sent.changes }),
   };
 }
 
 /** Inside the write transaction, over `held` as it is now: stores what was sent, and answers what was masked of it. */
-export function writeChangedFiles(db: DatabaseSync, held: SessionRow, sent: SentChangedFiles): RedactionSummary {
+export function writeChangedFiles(
+  db: DatabaseSync,
+  held: SessionRow,
+  sent: SentChangedFiles,
+  source: TextSource,
+  at: string,
+): RedactionSummary {
   const merges = mergesFiles(sent.input);
-  const next = (merges ? mergedLists : replacingLists)(toSession(held), sent);
+  const next = (merges ? mergedLists : replacingLists)(toSession(held), sent, held);
   const confirmed =
-    next.files.length > 0 ||
+    next.changedFiles.length > 0 ||
     !merges ||
     sent.changes.length > 0 ||
     isChangedFilesMetadataConfirmed(held.changed_files_json, held.changed_files_confirmed);
   // Normalizing and merging change the document, so what is stored is masked as well; an untouched list is not.
-  const provenance = redactStoredChangedFilesProvenance(next.provenance);
-  const redactions = combineRedactionSummaries(sent.redactions, provenance.redactions);
+  const provenance = next.changedFilesProvenance && redactStoredChangedFilesProvenance(next.changedFilesProvenance);
+  const redactions = provenance ? combineRedactionSummaries(sent.redactions, provenance.redactions) : sent.redactions;
+  keepUnreadable(db, held.id, Object.keys(next) as Array<keyof ChangedFilesLists>, source, at);
+  const textOf = (list: unknown[] | undefined) => (list ? JSON.stringify(list) : null);
   db.prepare(
     `UPDATE sessions
      SET changed_files_json = @changedFiles,
          changed_files_confirmed = @changedFilesConfirmed,
-         changed_files_provenance_json = @changedFilesProvenance,
-         changed_file_changes_json = @changedFileChanges,
+         changed_files_provenance_json = coalesce(@changedFilesProvenance, changed_files_provenance_json),
+         changed_file_changes_json = coalesce(@changedFileChanges, changed_file_changes_json),
          redaction_count = redaction_count + @redactionCount,
          ${receiptRevisionAssignment(`voided_at IS NULL AND ${sessionNotInProgressSql("")}`, "completed_at", {
            json: "@changedFiles",
@@ -111,10 +149,10 @@ export function writeChangedFiles(db: DatabaseSync, held: SessionRow, sent: Sent
      WHERE id = @id`,
   ).run({
     id: held.id,
-    changedFiles: JSON.stringify(next.files),
+    changedFiles: JSON.stringify(next.changedFiles),
     changedFilesConfirmed: confirmed ? 1 : 0,
-    changedFilesProvenance: JSON.stringify(provenance.value),
-    changedFileChanges: JSON.stringify(next.changes),
+    changedFilesProvenance: textOf(provenance?.value),
+    changedFileChanges: textOf(next.changedFileChanges),
     redactionCount: redactions.total,
   });
   return redactions;

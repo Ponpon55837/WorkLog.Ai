@@ -54,7 +54,7 @@ import { inEachLanguage } from "@work-intelligence/shared/language-error";
 import type { BackupRetentionOptions } from "./backup.js";
 import { IMPORT_REASON_ZH } from "./import-reason-text.js";
 import { TRANSFER_REFUSAL, TRANSFER_REFUSAL_OF } from "./import-refusal-text.js";
-import { parseStoredSections, sectionsText } from "./knowledge-page-row.js";
+import { hasUnreadableSections, parseStoredSections, sectionsText } from "./knowledge-page-row.js";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
 import { invalidFile, issueText } from "./project-data-file-issue.js";
 import {
@@ -1194,7 +1194,9 @@ function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly 
 
 /** What a page says, without the check time of each section, which only the page row carries. */
 const pageText = (sectionsJson: string): string =>
-  JSON.stringify(parseStoredSections(sectionsJson).map(({ sourcedThrough: _time, ...section }) => section));
+  hasUnreadableSections(sectionsJson)
+    ? sectionsJson
+    : JSON.stringify(parseStoredSections(sectionsJson).map(({ sourcedThrough: _time, ...section }) => section));
 
 const latestFirst = (versions: readonly PageVersionEntry[]): PageVersionEntry[] =>
   [...versions].sort((left, right) => byCreation(right, left));

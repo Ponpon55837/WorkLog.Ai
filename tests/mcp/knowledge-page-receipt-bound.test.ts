@@ -84,6 +84,7 @@ describe("static bounds", () => {
         invalid_cursor: 202,
         idempotency_conflict: 176,
         section_not_found: 311,
+        stored_value_unreadable: 459,
         page_limit_exceeded: 365,
         version_conflict: 425,
         skipped: 253,
@@ -451,6 +452,15 @@ describe("through the store", () => {
       code: "no_sections",
       sectionCount: 0,
     });
+
+    const cell = database(world).prepare("SELECT sections_json FROM knowledge_pages WHERE slug = ?");
+    const { sections_json: intact } = cell.get(page.slug) as { sections_json: string };
+    const store = database(world).prepare("UPDATE knowledge_pages SET sections_json = ? WHERE slug = ?");
+    store.run('{"not":"a list"}', page.slug);
+    expect(
+      await save(world, "unreadable", { reviewToken: fresh, upsertSections: [section("Build", [source])] }),
+    ).toMatchObject({ outcome: "stored_value_unreadable" });
+    store.run(intact, page.slug);
 
     const code = (answer: Any) => `${answer.outcome}: ${answer.code}`;
     expect(code(await mark(world, { throughSessionId: source }))).toBe("invalid_review_token: token_missing");

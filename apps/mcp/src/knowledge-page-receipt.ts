@@ -17,10 +17,12 @@ import {
   REDACTIONS,
   SERVER,
   SKIPPED,
+  VALUE_UNREADABLE,
   answerBounds,
   putRedactions,
   putServer,
   skippedReceipt,
+  valueUnreadableReceipt,
   storedInstant,
   type ReceiptSurroundings,
 } from "./receipt-blocks.js";
@@ -189,6 +191,7 @@ const SAVE_SHAPES = {
     changedElsewhere: COUNT,
     server: SERVER,
   },
+  stored_value_unreadable: VALUE_UNREADABLE,
   skipped: SKIPPED,
 } as const satisfies Record<SaveResult["outcome"], Shape>;
 
@@ -379,6 +382,8 @@ export function toKnowledgePageSaveReceipt(
       return pageNotFoundReceipt(around);
     case "skipped":
       return skippedReceipt(result, around);
+    case "stored_value_unreadable":
+      return valueUnreadableReceipt(result, around);
     case "invalid_review_token":
     case "invalid_cursor":
       return refusedReceipt(result, around);

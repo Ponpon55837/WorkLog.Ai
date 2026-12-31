@@ -1,7 +1,12 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import type { SessionSideEffects, VerificationSummary, WorkSummarySections } from "@work-intelligence/core";
+import type {
+  SessionSideEffects,
+  UnreadableMark,
+  VerificationSummary,
+  WorkSummarySections,
+} from "@work-intelligence/core";
 import { inEachLanguage, type LanguageText } from "@work-intelligence/shared/language-error";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
@@ -92,6 +97,10 @@ export function sectionChanges(
   );
 }
 
+/** The changes over a value nobody could read, whose own event keeps its text: any of them may take a person's words. */
+export const overUnreadable = (changes: TextChange[], previous: UnreadableMark | undefined): TextChange[] =>
+  previous ? changes.map((change) => ({ ...change, previous, noted: true })) : changes;
+
 /** The names of the sections a request sent that hold what it sent. */
 export const sectionsAsSent = (sent: Partial<WorkSummarySections>, held: WorkSummarySections): string[] =>
   sectionChanges(held, sent)
@@ -163,10 +172,14 @@ export const readTextMarks = (db: DatabaseSync, sessionId: string): TextMarks =>
     Object.entries(readCell(db, sessionId).marks ?? {}).filter(([, mark]) => typeof mark === "string"),
   );
 
-/** Keeps the print and the outcomes the cell has: a repeat of the call that wrote the Session is known by them. */
+/**
+ * Keeps the print and the outcomes the cell has: a repeat of the call that wrote the Session is known by them. A cell
+ * nobody can read is left as it is, and without marks every text may be a person's.
+ */
 function moveTextMarks(db: DatabaseSync, sessionId: string, before: TextMarks, marks: TextMarks): void {
   if (JSON.stringify(marks) === JSON.stringify(before)) return;
-  const { legacy: _noEntry, ...entry } = readCell(db, sessionId);
+  const { legacy, ...entry } = readCell(db, sessionId);
+  if (legacy !== undefined) return;
   db.prepare("UPDATE sessions SET request_fingerprint = ? WHERE id = ?").run(
     updateLogEntryOf({ ...entry, marks }),
     sessionId,
@@ -295,14 +308,16 @@ function replacedLast(db: DatabaseSync, sessionId: string): string[] | undefined
  *
  *   told(f) ⟺ ∃ history event of f, an Agent's, at the time of the Session's last write ∧ ¬quiet(f)
  *
- * A verification has its own history, whose last row of that time is that event. O(events of that instant).
+ * A verification has its own history, whose last row of that time is that event. An event of a whole document nobody
+ * could read is one of each of its sections. O(events of that instant).
  */
 export function toldAgain(db: DatabaseSync, sessionId: string, fields: readonly string[]): SessionSideEffects {
   const marks = readTextMarks(db, sessionId);
   const written = new Set(replacedLast(db, sessionId) ?? fields);
   if (fields.includes(VERIFICATION) && reverifiedLastByAgent(db, sessionId)) written.add(VERIFICATION);
   const replaced = fields
-    .filter((field) => written.has(field) && marks[quietOf(field)] === undefined)
+    .filter((field) => written.has(field) || written.has(field.split(".", 1)[0]!))
+    .filter((field) => marks[quietOf(field)] === undefined)
     .map((field) => ({ field }));
   return replaced.length > 0 ? { replaced } : {};
 }

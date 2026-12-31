@@ -21,6 +21,8 @@ import type {
   RedactionSummary,
   SaveSessionEditsInput,
   SaveSessionEditsResult,
+  SessionEditsStaleResult,
+  StoredValueUnreadableResult,
   WorkSummarySections,
   ProjectRecord,
   SessionDetail,
@@ -52,6 +54,7 @@ import { prepared } from "./prepared-statements.js";
 import type { RequestedLink } from "./finalize-first-write.js";
 import {
   keepReplacedText,
+  overUnreadable,
   replacesDecisions,
   sectionChanges,
   sectionsAsSent,
@@ -64,7 +67,12 @@ import { automaticLink, putLink, readPairLink, type LinkRow } from "./session-li
 import { LINK_REFUSALS, pairRelation, readSessionLinks, requestedLink } from "./session-links.js";
 import { deleteLocalFacts, EVIDENCE_SUMMARY_FIELD, insertEvent, serverFact } from "./server-facts.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
-import { sendsChangedFiles, writeChangedFiles, type SentChangedFiles } from "./changed-files-write.js";
+import {
+  sendsChangedFiles,
+  unreadableChangedFiles,
+  writeChangedFiles,
+  type SentChangedFiles,
+} from "./changed-files-write.js";
 import {
   normalizeChangedFileChanges,
   changedFilePathsFromChanges,
@@ -138,6 +146,7 @@ import {
   redactValue,
   type UnpairedTags,
 } from "./secret-redaction.js";
+import { keepUnreadable, storedValueUnreadable, unreadableIn } from "./unreadable-cells.js";
 import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
@@ -444,7 +453,8 @@ export class SessionRecordService {
           checkout: string | null;
         }
       | undefined;
-    const previous = parseVerification(row?.verification_json ?? null);
+    const unreadable = keepUnreadable(this.db, sessionId, ["verification"], source, updatedAt).get("verification");
+    const previous = unreadable ? undefined : parseVerification(row?.verification_json ?? null);
     const result = redactUpdatedValue(
       normalizeVerification(verification),
       storedShape("sessions", "verification_json"),
@@ -455,7 +465,13 @@ export class SessionRecordService {
     const effects =
       unchanged && source === "agent"
         ? toldAgain(this.db, sessionId, ["verification"])
-        : keepReplacedText(this.db, sessionId, verificationChange(previous, next), source, updatedAt);
+        : keepReplacedText(
+            this.db,
+            sessionId,
+            overUnreadable(verificationChange(previous, next), unreadable),
+            source,
+            updatedAt,
+          );
     if (!unchanged) {
       this.db
         .prepare(
@@ -763,6 +779,8 @@ export class SessionRecordService {
             .prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`)
             .get(input.sessionId) as SessionRow | undefined;
           if (!held) return { outcome: "not_found", sessionId: input.sessionId };
+          const partial = sentFiles && unreadableChangedFiles(held, sentFiles.input);
+          if (partial) return storedValueUnreadable(partial);
           const current = toSession(held);
           const updatedAt = nowIso();
           const dateContent = holdSessionContent(this.db, input.sessionId);
@@ -845,7 +863,7 @@ export class SessionRecordService {
               : undefined;
           const nextGit = heldGit && nextGitFacts(heldGit, sentGit);
           const gitChanged = heldGit !== undefined && nextGit !== undefined && !sameStoredGit(heldGit, nextGit);
-          if (sentFiles) provenanceRedactions = writeChangedFiles(this.db, held, sentFiles);
+          if (sentFiles) provenanceRedactions = writeChangedFiles(this.db, held, sentFiles, source, updatedAt);
           if (gitChanged && nextGit) {
             writeStoredGit(this.db, input.sessionId, nextGit);
           }
@@ -1284,6 +1302,7 @@ export class SessionRecordService {
   ) {
     const held = this.readSessionRow(sessionId);
     if (!held) return undefined;
+    const unreadable = keepUnreadable(this.db, sessionId, ["workSummary"], source, createdAt).get("workSummary");
     const storedWorkSummary = parseWorkSummarySections(held.work_summary_json);
     const merged = mergeWorkSummary(storedWorkSummary, sentPatch);
     const appliedResult = redactUpdatedValue(merged, undefined, selectedUnder(selected, "workSummary."));
@@ -1299,7 +1318,7 @@ export class SessionRecordService {
     );
     // The document with nothing selected: what each item was before this write hid anything in it.
     const asSent = hidden.length > 0 ? redactUpdatedValue(merged).value : appliedWorkSummary;
-    const changes = sectionChanges(storedWorkSummary, asSent);
+    const changes = overUnreadable(sectionChanges(storedWorkSummary, asSent), unreadable);
     const effects = keepReplacedText(this.db, sessionId, changes, source, createdAt);
     this.db
       .prepare("UPDATE sessions SET work_summary_json = ?, redaction_count = redaction_count + ? WHERE id = ?")
@@ -1340,6 +1359,15 @@ export class SessionRecordService {
       toldBefore,
       effects,
     };
+  }
+
+  /** Refuses sections sent without the others over a summary nobody can read: it is one document. */
+  private partOfUnreadableSummary(
+    sessionId: string,
+    sent: Partial<WorkSummarySections>,
+  ): StoredValueUnreadableResult | undefined {
+    const held = completeWorkSummary(sent) ? undefined : this.readSessionRow(sessionId);
+    return held && unreadableIn(held, ["workSummary"]).size > 0 ? storedValueUnreadable("workSummary") : undefined;
   }
 
   /** The open items off the list, told to an Agent that sent one. */
@@ -1468,6 +1496,8 @@ export class SessionRecordService {
           if (asked.leavesTags) {
             return privateSelectionRejected(input.sessionId, input.idempotencyKey, "version_required", revision);
           }
+          const partial = this.partOfUnreadableSummary(input.sessionId, sentPatch);
+          if (partial) return partial;
           const createdAt = nowIso();
           const dateContent = holdSessionContent(this.db, input.sessionId);
           const applied = this.applyWorkSummary(
@@ -1571,6 +1601,26 @@ export class SessionRecordService {
   }
 
   /**
+   * Every save is made against the Session its editor showed, with or without a selection: what the editor holds of a
+   * Session written since then is older text, and saving it would put that text back.
+   */
+  private refusedEdits(
+    { sessionId, idempotencyKey, baseVersion }: SaveSessionEditsInput,
+    revision: string,
+    sentPatch: Partial<WorkSummarySections> | undefined,
+  ): SessionEditsStaleResult | StoredValueUnreadableResult | undefined {
+    if (baseVersion === revision) return sentPatch && this.partOfUnreadableSummary(sessionId, sentPatch);
+    return {
+      outcome: "session_edits_stale",
+      sessionId,
+      idempotencyKey,
+      currentVersion: revision,
+      message:
+        "The Session was written since this editor read it. Nothing was stored. Read the Session again and make the edit on what it holds now.",
+    };
+  }
+
+  /**
    * One save of a Session's text from an editor, as one transaction: every part given is stored, or none is. A part
    * sends its field whole, so nothing in it is authorised but the blocks selected; a save that only selects sends the
    * field as it stands. The selection is read against the Session's revision inside the transaction, before any
@@ -1643,18 +1693,8 @@ export class SessionRecordService {
         replay,
         checked(({ read: revision }): SaveSessionEditsResult => {
           if (revision === undefined) return { outcome: "not_found", sessionId: input.sessionId };
-          // Every save is made against the Session its editor showed, with or without a selection: what the editor
-          // holds of a Session written since then is older text, and saving it would put that text back.
-          if (input.baseVersion !== revision) {
-            return {
-              outcome: "session_edits_stale",
-              sessionId: input.sessionId,
-              idempotencyKey: input.idempotencyKey,
-              currentVersion: revision,
-              message:
-                "The Session was written since this editor read it. Nothing was stored. Read the Session again and make the edit on what it holds now.",
-            };
-          }
+          const refused = this.refusedEdits(input, revision, sentPatch);
+          if (refused) return refused;
           const at = nowIso();
           const dateContent = holdSessionContent(this.db, input.sessionId);
           const tags: UnpairedTags[] = [];

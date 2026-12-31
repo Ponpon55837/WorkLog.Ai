@@ -880,6 +880,8 @@ export class MetadataBackfillService {
             code: "commit_unconfirmed",
             reason: `${result.reason} ${result.fix}`,
           });
+        } else if (result.outcome === "stored_value_unreadable") {
+          failures.push({ sessionId: update.sessionId, code: result.outcome, reason: result.reason });
         } else {
           failures.push({
             sessionId: result.sessionId,

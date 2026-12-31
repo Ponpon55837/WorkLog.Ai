@@ -3590,6 +3590,7 @@ export const METADATA_BACKFILL_FAILURE_CODES = [
   "not_found",
   "invalid_path",
   "commit_unconfirmed",
+  "stored_value_unreadable",
   "failed",
 ] as const;
 export type MetadataBackfillFailureCode = (typeof METADATA_BACKFILL_FAILURE_CODES)[number];
@@ -3844,9 +3845,22 @@ export type SaveSessionEditsResult =
       reason: string;
     }
   | SessionEditsStaleResult
+  | StoredValueUnreadableResult
   | PrivateSelectionRejectedResult
   | SessionVerificationNotFoundResult
   | SessionVerificationSkippedResult;
+
+/** The stored values a write can change a part of: the sections of a summary or a page, the files of a list. */
+export type PartlyWrittenField =
+  "workSummary" | "changedFiles" | "changedFilesProvenance" | "changedFileChanges" | "sections";
+
+/** A write of a part of a stored value nobody can read. Nothing was written: the rest would have been lost. */
+export interface StoredValueUnreadableResult {
+  outcome: "stored_value_unreadable";
+  /** The value to send whole. */
+  field: PartlyWrittenField;
+  reason: string;
+}
 
 export interface UpdateSessionSummaryInput {
   sessionId: string;
@@ -3907,6 +3921,7 @@ export type UpdateSessionMetadataResult =
   | UpdatedSessionMetadataResult
   | SessionVerificationNotFoundResult
   | SessionVerificationSkippedResult
+  | StoredValueUnreadableResult
   | GitRejectedResult;
 
 export type UpdateSessionSummaryResult =
@@ -3974,6 +3989,7 @@ export interface SessionWorkSummaryUpdateIdempotencyConflictResult {
 export type UpdateSessionWorkSummaryResult =
   | UpdatedSessionWorkSummaryResult
   | SessionWorkSummaryUpdateIdempotencyConflictResult
+  | StoredValueUnreadableResult
   | PrivateSelectionRejectedResult
   | SessionVerificationNotFoundResult
   | SessionVerificationSkippedResult;
@@ -4697,6 +4713,7 @@ export interface KnowledgePageSectionChanges {
 }
 
 export type SaveKnowledgePageResult =
+  | StoredValueUnreadableResult
   | {
       outcome: "knowledge_page_saved";
       duplicate: boolean;

@@ -164,7 +164,7 @@ describe("static bounds", () => {
     expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_255);
     expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_822);
     expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
-      backfill_applied: 5_206,
+      backfill_applied: 5_235,
       metadata_backfill_request_not_ready: 361,
       skipped: 253,
     });

@@ -41,7 +41,9 @@ import {
   parseStoredObject,
   parseVerification,
   parseWorkSummarySections,
+  storedValue,
 } from "./stored-json.js";
+import { CELLS } from "./stored-cells.js";
 import type { SessionRow } from "./session-repository.js";
 import { LONG_SEGMENT_WARNING_DAYS } from "./work-timestamps.js";
 import {
@@ -678,8 +680,16 @@ export function toSession(row: SessionRow): WorkSessionRecord {
     gitBranch: row.git_branch ?? undefined,
     ...(row.checkout ? { checkout: sessionCheckout(row.checkout) } : {}),
     changedFiles: parseChangedFiles(row.changed_files_json),
-    changedFilesProvenance: parseJson<ChangedFileProvenance[]>(row.changed_files_provenance_json, []),
-    changedFileChanges: parseJson<ChangedFileChange[]>(row.changed_file_changes_json, []),
+    changedFilesProvenance: storedValue(
+      CELLS.sessions.changed_files_provenance_json,
+      row.changed_files_provenance_json,
+      [],
+    ) as ChangedFileProvenance[],
+    changedFileChanges: storedValue(
+      CELLS.sessions.changed_file_changes_json,
+      row.changed_file_changes_json,
+      [],
+    ) as ChangedFileChange[],
     verification: parseVerification(row.verification_json),
     ...(row.agent_client ? { agentClient: row.agent_client } : {}),
     ...(row.agent_model ? { agentModel: row.agent_model } : {}),

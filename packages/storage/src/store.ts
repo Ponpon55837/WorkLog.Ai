@@ -333,6 +333,7 @@ import {
 import {
   judgeText,
   noteReplacedText,
+  overUnreadable,
   readTextMarks,
   replacesDecisions,
   sectionChanges,
@@ -340,6 +341,7 @@ import {
   type TextSource,
 } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
+import { keepUnreadable, SESSION_CELL_FIELDS } from "./unreadable-cells.js";
 import { linkRefusal } from "./session-links.js";
 import { pairedLinks } from "./query/link-candidates.js";
 import {
@@ -2812,7 +2814,7 @@ export class AgentStore {
       const writtenRedactions = combineRedactionSummaries(redactions, storedProvenance.redactions);
       // The text with nothing selected: an item is the row it was, and a field the text it was, by the words sent.
       const unhidden = this.unhiddenText(input, text, selection.blocks.size > 0, asStored);
-      const { kept: replaced, marks } = this.judgeFinalized(rewritten, unhidden);
+      const { kept: replaced, marks } = this.judgeFinalized(rewritten, unhidden, createdAt);
       const written: FinalizeLogEntry = {
         fingerprint,
         marks,
@@ -3568,15 +3570,23 @@ export class AgentStore {
   }
 
   /**
-   * What a finalize replaces of the record it completes, and the marks of its text (`replaced-text.ts`). `text` is as
+   * Inside the write, which stores the record whole: what a finalize replaces of the record it completes, its values
+   * nobody can read kept as events, and the marks of its text (`replaced-text.ts`). `text` is as
    * the call would store it with nothing hidden.
    */
-  private judgeFinalized(rewritten: WorkSessionRecord | undefined, text: MaskedSessionText) {
+  private judgeFinalized(rewritten: WorkSessionRecord | undefined, text: MaskedSessionText, at: string) {
+    const unreadable = rewritten && keepUnreadable(this.db, rewritten.id, SESSION_CELL_FIELDS, "agent", at);
     const changes = [
       { field: "title", previous: rewritten?.title, next: text.title.value },
       { field: "summary", previous: rewritten?.summary, next: text.summary.value },
-      ...sectionChanges(rewritten?.workSummary, text.workSummary.value as Partial<WorkSummarySections>),
-      ...verificationChange(rewritten?.verification, text.verification?.value),
+      ...overUnreadable(
+        sectionChanges(rewritten?.workSummary, text.workSummary.value as Partial<WorkSummarySections>),
+        unreadable?.get("workSummary"),
+      ),
+      ...overUnreadable(
+        verificationChange(rewritten?.verification, text.verification?.value),
+        unreadable?.get("verification"),
+      ),
     ];
     return judgeText(rewritten ? readTextMarks(this.db, rewritten.id) : {}, changes, "agent");
   }

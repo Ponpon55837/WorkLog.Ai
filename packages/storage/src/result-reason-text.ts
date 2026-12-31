@@ -63,6 +63,12 @@ export const REASON_ZH = {
     "這筆決策已升級為 Knowledge，且那筆 Knowledge 仍有效，這次沒有寫入任何內容；要改判請先封存那筆 Knowledge。",
   voidedTakesNoEvidence: "已作廢的 Session 不可附加證據；請先還原。",
   voidedTakesNoDiagram: "已作廢的 Session 不可附加圖表；請先還原。",
+  workSummaryUnreadable:
+    "這筆工作原有的工作摘要讀不懂，只改其中幾段會弄丟其餘的內容，這次沒有寫入任何內容。請一次送完整五段（mode=replace）；讀不懂的原文會留在歷史。",
+  changedFilesUnreadable:
+    "這筆工作原有的檔案清單、來源或狀態讀不懂，併入會弄丟其餘的內容，這次沒有寫入任何內容。請用 changedFilesMode=replace 送完整的 changedFiles、changedFilesProvenance 與 changedFileChanges；讀不懂的原文會留在歷史。",
+  pageSectionsUnreadable:
+    "這份知識頁目前的章節讀不懂，只改其中幾節會弄丟其餘的內容，這次沒有寫入任何內容。請用 sections 送完整的頁面。",
   updateKeyUnconfirmed:
     "這個 idempotencyKey 是舊版留下的紀錄，無法確認這次請求與當時是同一筆，這次沒有寫入任何內容；請改用新的 idempotencyKey。",
   summaryKeyTaken: "這個摘要更新 idempotencyKey 已經用於不同的 Session、模式或內容；請使用新的 idempotencyKey。",
@@ -136,6 +142,12 @@ export const REASON_EN: Readonly<Record<ReasonName, string>> = {
     "This decision became Knowledge that is still active. Nothing was written. To judge it again, archive that Knowledge first.",
   voidedTakesNoEvidence: "Evidence cannot be attached to a voided Session. Restore it first.",
   voidedTakesNoDiagram: "A diagram cannot be attached to a voided Session. Restore it first.",
+  workSummaryUnreadable:
+    "The stored work summary of this Session cannot be read, so changing some of its sections would lose the others. Nothing was written. Send all five sections at once (mode=replace); the history keeps the text that could not be read.",
+  changedFilesUnreadable:
+    "The stored file list of this Session, its sources or its statuses cannot be read, so merging into it would lose the rest. Nothing was written. Send the whole changedFiles, changedFilesProvenance and changedFileChanges with changedFilesMode=replace; the history keeps the text that could not be read.",
+  pageSectionsUnreadable:
+    "The stored sections of this Knowledge page cannot be read, so changing some of them would lose the others. Nothing was written. Send the whole page in sections.",
   updateKeyUnconfirmed:
     "An earlier version left the record of this idempotencyKey, so it cannot be confirmed that this is the same request. Nothing was written. Use a new idempotencyKey.",
   summaryKeyTaken:
@@ -181,6 +193,7 @@ export const REASONS_OF_OUTCOME: Readonly<Record<string, readonly ReasonName[]>>
   // The other reasons of `skipped` are the policy's, in English.
   skipped: ["knowledgeSourceVoided", "voidedTakesNoEvidence", "voidedTakesNoDiagram"],
   skipped_source_voided: ["candidateSourceVoided"],
+  stored_value_unreadable: ["workSummaryUnreadable", "changedFilesUnreadable", "pageSectionsUnreadable"],
   summary_update_idempotency_conflict: ["summaryKeyTaken", "updateKeyUnconfirmed"],
   decision_promoted: ["decisionPromotedByAgent", "decisionPromotedByUser"],
   version_conflict: ["knowledgeChangedSinceRead"],

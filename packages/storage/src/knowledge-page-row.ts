@@ -1,8 +1,9 @@
 /** A stored Knowledge page and its position, in the forms its readers and its writes share. */
-import type { KnowledgePageAuthor, KnowledgePageSection } from "@work-intelligence/core";
+import { decode, type KnowledgePageAuthor, type KnowledgePageSection } from "@work-intelligence/core";
 import { NEWEST_REQUEST_SQL, PENDING_REQUESTS_SQL, REQUEST_COUNT_SQL } from "./knowledge-page-requests.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { parseJson } from "./stored-json.js";
+import { CELLS } from "./stored-cells.js";
+import { storedValue } from "./stored-json.js";
 
 export type PageRow = {
   id: string;
@@ -101,9 +102,13 @@ export function compareCursor(left: CompletedSessionCursor, right: CompletedSess
   return compareSqlText(left.completedAt, right.completedAt) || compareSqlText(left.id, right.id);
 }
 
-/** The one reader of a `sections_json`. An imported section may lack its Sessions (or hold null): it cites none. */
+/**
+ * The one reader of a `sections_json`. An imported section may lack its Sessions (or hold null): it cites none. A text
+ * nobody can read has no sections here; a writer or a comparison asks `hasUnreadableSections` first.
+ */
 export function parseStoredSections(json: string | null): StoredKnowledgePageSection[] {
-  return parseJson<StoredKnowledgePageSection[]>(json, []).map(({ heading, content, sourceSessionIds, ...rest }) => ({
+  const stored = storedValue(CELLS.knowledge_pages.sections_json, json, []) as StoredKnowledgePageSection[];
+  return stored.map(({ heading, content, sourceSessionIds, ...rest }) => ({
     heading,
     content,
     sourceSessionIds: sourceSessionIds ?? [],
@@ -111,9 +116,12 @@ export function parseStoredSections(json: string | null): StoredKnowledgePageSec
   }));
 }
 
-/** Equal for two stored texts exactly when their readers see the same sections. */
+export const hasUnreadableSections = (json: string): boolean =>
+  decode(CELLS.knowledge_pages.sections_json, json).kind === "unreadable";
+
+/** Equal for two stored texts exactly when their readers see the same sections, or neither can be read and both say the same. */
 export function sectionsText(json: string): string {
-  return JSON.stringify(parseStoredSections(json));
+  return hasUnreadableSections(json) ? json : JSON.stringify(parseStoredSections(json));
 }
 
 export function publicSections(row: Pick<PageRow, "sections_json">): KnowledgePageSection[] {

@@ -13,7 +13,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { markLostToArchive, type WithdrawnMark } from "./agent-verdicts.js";
 import { throughIndex } from "./database-schema.js";
 import { conventionsInDoubt, IN_DOUBT_SQL } from "./knowledge-feedback.js";
-import { insertKnowledgeAuditRow, knowledgeRowById } from "./knowledge-rows.js";
+import { insertKnowledgeAuditRow, knowledgeRowById, unreadableKnowledge } from "./knowledge-rows.js";
 import { CONFIRMED_CONVENTION_SQL } from "./query/knowledge-index-sql.js";
 import { toKnowledge } from "./session-record-codecs.js";
 
@@ -95,6 +95,7 @@ export function storeConventionChange(
   /** The person's operation it is. */
   id?: string,
 ): void {
+  const unreadableBefore = unreadableKnowledge(knowledgeRowById(db, before.id)!);
   writeConventionMark(db, after);
   insertKnowledgeAuditRow(db, {
     ...(id ? { id } : {}),
@@ -103,6 +104,7 @@ export function storeConventionChange(
     action: "updated",
     changedFields: ["convention"],
     occurredAt: at,
+    unreadableBefore,
   });
 }
 
