@@ -363,15 +363,14 @@ export class Play {
       outcomeOf(result, "knowledge_updated");
       return result;
     };
-    if (who === "web") write();
+    // A call that finds what it sends cannot be told from the last one sent again, and answers as that one did.
+    const changesNothing = JSON.stringify(list ? value : [value]) === JSON.stringify(old);
+    if (who === "web" || changesNothing) write();
     else
       this.asAgent(
         side,
         (at) => this.knowledgeTexts(at),
-        () =>
-          JSON.stringify(list ? value : [value]) === JSON.stringify(old)
-            ? write()
-            : this.sameAgain("knowledge", write(), write),
+        () => this.sameAgain("knowledge", write(), write),
       );
   }
 

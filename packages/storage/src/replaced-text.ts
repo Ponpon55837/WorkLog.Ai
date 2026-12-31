@@ -26,7 +26,9 @@ import { keptCopy } from "./stored-value-limits.js";
  * mark(f) is what an Agent put there and nobody after it, so every writer moves it: an Agent, a person, an import. It is
  * only of this computer: no file has it. A text added to a text is that text going on, and the Agent's where all of it is.
  *
- * The same call sent again finds the text it wrote, and is told the same by the records of the last write (`toldAgain`).
+ * The same call sent again finds the text it wrote, and is told the same by the records of the last write
+ * (`toldAgain`). An Agent's write of f that has nothing to tell leaves quiet(f), since two writes can share an instant
+ * and some fields keep a history of every change; quiet(f) proves nothing of a text, and the next write of f moves it.
  */
 
 /** Whether the write leaves a decision out that may be a person's. */
@@ -34,7 +36,7 @@ export const replacesDecisions = ({ replaced = [] }: SessionSideEffects): boolea
   replaced.some(({ field }) => field === "workSummary.decisions");
 
 export type TextSource = "agent" | "web";
-/** mark(f) by field, its digests one after another. */
+/** mark(f) by field, its digests one after another; and an empty entry for each quiet(f). */
 export type TextMarks = Readonly<Record<string, string>>;
 
 const VERIFICATION = "verification";
@@ -74,11 +76,11 @@ interface TextChange {
   next: unknown;
   /** The write adds to the text, so the text it makes holds `previous`. */
   adds?: boolean;
-  /** The write keeps `previous` itself, whoever wrote it, so its history alone does not say that it was told. */
+  /** The write keeps `previous` itself, whoever wrote it. */
   noted?: boolean;
 }
 
-/** The sections of a work summary, before and after; a section never stored holds nothing. */
+/** The sections of a work summary, before and after. */
 export function sectionChanges(
   previous: Partial<WorkSummarySections> | undefined,
   next: Partial<WorkSummarySections>,
@@ -86,7 +88,7 @@ export function sectionChanges(
   return (Object.keys(WORK_SUMMARY_FIELDS) as Array<keyof WorkSummarySections>).flatMap((section) =>
     next[section] === undefined
       ? []
-      : [{ field: `workSummary.${section}`, previous: previous?.[section] ?? [], next: next[section] }],
+      : [{ field: `workSummary.${section}`, previous: previous?.[section], next: next[section] }],
   );
 }
 
@@ -113,21 +115,18 @@ const itemsOf = (value: unknown): string[] =>
 const DIGEST = 8;
 const digestOf = (item: string) => createHash("sha256").update(item).digest("hex").slice(0, DIGEST);
 const digestsIn = (mark = "") => new Set(mark.match(new RegExp(`.{${DIGEST}}`, "g")));
-/** Where the marks keep d(old(f)) of an Agent's own text the last write replaced, for a field that is `noted`. */
-const ownBefore = (field: string) => `${field}.before`;
+const quietOf = (field: string) => `${field}.quiet`;
 
-/** What `writer` leaves of the mark of one field, and the items it took away that are not proven an Agent's. */
+/** What a write leaves of the mark of one field, and whether it takes away an item that is not proven an Agent's. */
 function judgeField(mark: string | undefined, { previous, next, adds }: TextChange, byAgent: boolean) {
   const marked = digestsIn(mark);
   const isOwn = (item: string) => marked.has(digestOf(item));
   const [old, now] = [itemsOf(previous), itemsOf(next)];
-  if (adds) return { mark: byAgent && old.every(isOwn) ? now.map(digestOf) : [], lost: [], ownLost: [] };
+  if (adds) return { mark: byAgent && old.every(isOwn) ? now.map(digestOf) : [], loses: false };
   const [before, after] = [new Set(old), new Set(now)];
-  const left = [...before].filter((item) => !after.has(item));
   return {
     mark: [...after].filter((item) => (before.has(item) ? isOwn(item) : byAgent)).map(digestOf),
-    lost: left.filter((item) => !isOwn(item)),
-    ownLost: left.filter(isOwn),
+    loses: old.some((item) => !after.has(item) && !isOwn(item)),
   };
 }
 
@@ -138,14 +137,14 @@ export function judgeText(
   writer: TextSource | "import",
 ): { kept: TextChange[]; marks: TextMarks } {
   const after = new Map(Object.entries(marks));
-  const put = (field: string, digests: readonly string[]) =>
-    digests.length > 0 ? after.set(field, digests.join("")) : after.delete(field);
+  const put = (key: string, value: string, holds: boolean) => (holds ? after.set(key, value) : after.delete(key));
   const byAgent = writer === "agent";
   const kept = changes.filter((change) => {
-    const { mark, lost, ownLost } = judgeField(marks[change.field], change, byAgent);
-    put(change.field, mark);
-    put(ownBefore(change.field), byAgent && change.noted ? ownLost.map(digestOf) : []);
-    return byAgent && lost.length > 0;
+    const { mark, loses } = judgeField(marks[change.field], change, byAgent);
+    put(change.field, mark.join(""), mark.length > 0);
+    // Where the field had never been written, there is no earlier answer to tell this one from.
+    put(quietOf(change.field), "", byAgent && !loses && change.previous !== undefined);
+    return byAgent && loses;
   });
   return { kept, marks: Object.fromEntries(after) };
 }
@@ -257,46 +256,41 @@ export function moveImportedMarks(db: DatabaseSync, sessionIds: Iterable<string>
   }
 }
 
-/** Whether the last write of the Session's verification is an Agent's, and `previous` not proven to have been one's. */
-function verificationToldLast(db: DatabaseSync, sessionId: string, wasOwn: (previous: unknown) => boolean): boolean {
+/** Whether the last write of the Session's verification is an Agent's, over an earlier one. */
+function reverifiedLastByAgent(db: DatabaseSync, sessionId: string): boolean {
   const last = prepared(
     db,
-    `SELECT u.source, u.previous_json FROM ${throughIndex("idx_session_verification_updates_session", "u")}
+    `SELECT u.source, u.previous_json IS NOT NULL AS replaces FROM ${throughIndex("idx_session_verification_updates_session", "u")}
      WHERE u.session_id = ? ORDER BY u.created_at DESC, u.rowid DESC LIMIT 1`,
-  ).get(sessionId) as { source: string; previous_json: string | null } | undefined;
-  return last?.source === "agent" && !wasOwn(parseVerification(last.previous_json));
+  ).get(sessionId) as { source: string; replaces: number } | undefined;
+  return last?.source === "agent" && last.replaces === 1;
 }
 
-/** The text fields of which an Agent's write at the time of the Session's last one left an event, with what each held. */
+/** The text fields of which an Agent's write at the time of the Session's last one left an event. */
 const replacedLast = (db: DatabaseSync, sessionId: string) =>
   (
     prepared(
       db,
-      `SELECT e.details_json AS details FROM ${throughIndex("idx_events_session_occurred", "e")}
+      `SELECT json_extract(e.details_json, '$.field') AS field FROM ${throughIndex("idx_events_session_occurred", "e")}
        WHERE e.session_id = ? AND e.occurred_at = (SELECT updated_at FROM sessions WHERE id = ?)
          AND ${HISTORY_EVENT_SQL} AND json_extract(e.details_json, '$.source') = 'agent'`,
-    ).all(sessionId, sessionId) as Array<{ details: string }>
-  ).map(({ details }) => JSON.parse(details) as { field: string; previous: unknown });
+    ).all(sessionId, sessionId) as Array<{ field: string }>
+  ).map(({ field }) => field);
 
 /**
  * told(f) of the last write, for a call of an Agent that finds each of `fields` as it sends it: a call sent again, whose
  * answer was lost. With no write between the two the answer is the one the first had.
  *
- *   told(f) ⟺ ∃ history event e of f, an Agent's : e.t = the last write of the Session ∧ d(e.previous) ∉ ownBefore(f)
+ *   told(f) ⟺ ∃ history event of f, an Agent's, at the time of the Session's last write ∧ ¬quiet(f)
  *
  * A verification has its own history, whose last row is that event. O(events of that instant).
  */
 export function toldAgain(db: DatabaseSync, sessionId: string, fields: readonly string[]): SessionSideEffects {
   const marks = readTextMarks(db, sessionId);
-  const wasOwn = (field: string) => (previous: unknown) =>
-    itemsOf(previous).every((item) => digestsIn(marks[ownBefore(field)]).has(digestOf(item)));
-  const told = new Set(
-    replacedLast(db, sessionId)
-      .filter(({ field, previous }) => !wasOwn(field)(previous))
-      .map(({ field }) => field),
-  );
-  if (fields.includes(VERIFICATION) && verificationToldLast(db, sessionId, wasOwn(VERIFICATION)))
-    told.add(VERIFICATION);
-  const replaced = fields.filter((field) => told.has(field)).map((field) => ({ field }));
+  const written = new Set(replacedLast(db, sessionId));
+  if (fields.includes(VERIFICATION) && reverifiedLastByAgent(db, sessionId)) written.add(VERIFICATION);
+  const replaced = fields
+    .filter((field) => written.has(field) && marks[quietOf(field)] === undefined)
+    .map((field) => ({ field }));
   return replaced.length > 0 ? { replaced } : {};
 }

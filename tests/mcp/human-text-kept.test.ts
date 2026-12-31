@@ -172,6 +172,16 @@ describe("text a person wrote in a finished record", () => {
     expect((await detail(c, id)).verificationHistory.map(({ source }: Answered) => source)).toContain("web");
   });
 
+  it("is not told by a repeat of the first verification a Session has", async () => {
+    const { c, id } = await world();
+    c.store.databaseHandle.exec("UPDATE sessions SET verification_json = NULL");
+    const verification = { status: "passed", summary: "Agent check" };
+    for (const _sent of ["first", "again"])
+      expect(await c.agent("work_update_session_metadata", { sessionId: id, verification })).not.toHaveProperty(
+        "replaced",
+      );
+  });
+
   it("stays the person's where the Agent only adds to it, and is kept whole when the Agent replaces it", async () => {
     const { c, id } = await world();
     const before = await kept(c, id);
@@ -332,11 +342,33 @@ describe("a title that comes back to words the Agent once wrote", () => {
     expect(JSON.stringify((await detail(two, id)).events)).toContain('"previous":"Title W","next":"Title Z"');
   });
 
+  it("is nobody's proven when one file took the Agent's words away and the next brought them back", async () => {
+    const [one, two] = [await entryComputer(), await entryComputer({ tracked: false })];
+    const id = (await finalize(one, "work", { title: "Title X" })).session.id;
+    await carry(one, two);
+    for (const title of ["Title P", "Title X"]) {
+      tick();
+      await editSession(two, id, { title });
+      await carry(two, one);
+      expect((await detail(one, id)).session.title).toBe(title);
+    }
+    expect(fieldsOf(await rename(one, id, "Title Z"))).toEqual([{ field: "title" }]);
+  });
+
   it("is told by neither answer when the Agent replaces its own and sends the call again", async () => {
     const c = await entryComputer();
     const id = (await finalize(c, "work", { title: "Title X" })).session.id;
     expect(await rename(c, id, "Title Y")).not.toHaveProperty("replaced");
     expect(await rename(c, id, "Title Y")).not.toHaveProperty("replaced");
+  });
+
+  it("is not told by a repeat of the second of two writes in one instant, which replaced the Agent's own", async () => {
+    const c = await entryComputer();
+    const id = (await finalize(c, "work", { title: "Title X" })).session.id;
+    await editSession(c, id, { title: "HUMAN title" });
+    expect(fieldsOf(await rename(c, id, "Title Y"))).toEqual([{ field: "title" }]);
+    const second = () => c.agent("work_update_session_title", { sessionId: id, title: "Title Z" });
+    for (const _sent of ["first", "again"]) expect(await second()).not.toHaveProperty("replaced");
   });
 });
 
@@ -360,7 +392,10 @@ describe("the marks of what an Agent wrote", () => {
     expect(Object.keys(marks).sort()).toEqual([...TEXT_FIELDS, "verification"].sort());
     await write(c, id, "s", "Agent summary");
     const after = cellOf(c, id);
-    expect(after).toEqual({ ...rest, marks: { ...marks, summary: expect.stringMatching(/^[0-9a-f]{8}$/) } });
+    expect(after).toEqual({
+      ...rest,
+      marks: { ...marks, summary: expect.stringMatching(/^[0-9a-f]{8}$/), "summary.quiet": "" },
+    });
     expect(after.marks.summary).not.toBe(marks.summary);
     expect(await finalize(c, "work", agentText("Done"))).toMatchObject({ outcome: "finalized", duplicate: true });
   });
