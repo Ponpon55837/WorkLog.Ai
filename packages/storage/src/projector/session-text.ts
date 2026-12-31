@@ -13,7 +13,7 @@
  * trigram stores the distance to the one before it: walk_seq apart within a unit, 2^28 between two. A finer unit costs a
  * step of 2^28 per Session; without one the newest matches could not be told from the oldest.
  *
- * text(s) = every value the substring predicate reads (`SESSION_TEXT_VALUES_SQL`), folded by SQLite's LOWER, each followed by
+ * text(s) = every value the substring predicate reads (`SESSION_TEXT_VALUES_SQL`), folded by `foldForSearch`, each followed by
  * U+001F, and one more at the end: no word can match across two values, and every character starts a trigram.
  */
 import { createHash } from "node:crypto";
@@ -132,7 +132,7 @@ function forgetProject(db: DatabaseSync): void {
 
 export const SESSION_TEXT: ProjectionDefinition = {
   name: "session_text",
-  version: 1,
+  version: 2,
   entityTypes: ["session"],
   tables: ["session_texts"],
   aggregates: ["session_text_fts"],

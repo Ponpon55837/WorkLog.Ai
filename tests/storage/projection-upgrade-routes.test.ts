@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { PROJECTIONS, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { rebuildProjectionOn } from "../../packages/storage/src/projector/maintenance.js";
+import { registerSearchFold } from "../../packages/storage/src/search-fold.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
 import { settle } from "../helpers/session-paths-world.js";
@@ -37,6 +38,7 @@ const EARLIER_PATHS = `INSERT INTO projection_state (name, version, last_revisio
 function projected(name: string, schema: number, change: (db: DatabaseSync) => void = () => {}): string {
   const path = released(name);
   const db = new DatabaseSync(path);
+  registerSearchFold(db);
   applyMigrationsThrough(db, schema);
   change(db);
   const exists = db.prepare("SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = ?");

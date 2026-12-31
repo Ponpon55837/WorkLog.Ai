@@ -24,6 +24,7 @@ import {
 import { searchedPageFields, type SearchCount } from "./list-search-page.js";
 import type { SearchedText } from "./session-text-predicate.js";
 import { createPageInfo } from "./pagination.js";
+import { holdsWordSql } from "./search-fold.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { prepared } from "./prepared-statements.js";
 import { knowledgeColumns } from "./session-record-codecs.js";
@@ -487,8 +488,6 @@ export class KnowledgeRepository {
         FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
         WHERE f.knowledge_id = k.id AND ${LIVE_FEEDBACK_SQL("f")})`);
     }
-    // instr(LOWER(x), term) > 0 is LIKE '%term%' with wildcards escaped (LIKE folds ASCII only), without LIKE's
-    // re-match from every stored position.
     const { terms, warnings } = parseListSearchTerms(options.query?.trim() || options.q?.trim() || "");
     if (terms.length > 0) {
       // The charge sits in a CASE WHEN condition, which SQLite evaluates left to right and short-circuits; in a THEN
@@ -496,7 +495,7 @@ export class KnowledgeRepository {
       const charge = searched === "every" ? "" : `${LIST_SEARCH_CHARGE_FUNCTION}(${SEARCHED_BYTES}) AND`;
       const termClauses = terms.map(
         () =>
-          `CASE WHEN ${charge} (${SEARCHED_COLUMNS.map((column) => `instr(LOWER(k.${column}), ?) > 0`).join(" OR ")}) THEN 1 ELSE 0 END`,
+          `CASE WHEN ${charge} (${SEARCHED_COLUMNS.map((column) => holdsWordSql(`k.${column}`)).join(" OR ")}) THEN 1 ELSE 0 END`,
       );
       clauses.push(`(${termClauses.join(" AND ")})`);
       for (const term of terms) parameters.push(...SEARCHED_COLUMNS.map(() => term));

@@ -1,3 +1,5 @@
+import { foldForSearch } from "./fold-for-search.js";
+
 /** @internal test-only */
 export const MAX_LIST_SEARCH_TERMS = 8;
 /** @internal test-only */
@@ -16,7 +18,7 @@ export function parseListSearchTerms(query: string): ListSearchTerms {
   const terms: string[] = [];
   const warnings: string[] = [];
   let ignored = 0;
-  for (const match of query.toLowerCase().matchAll(/"([^"]+)"|\S+/g)) {
+  for (const match of foldForSearch(query).matchAll(/"([^"]+)"|\S+/g)) {
     const whole = (match[1] ?? match[0]).replace(/"/g, "").trim();
     if (!whole) continue;
     const term = Array.from(whole).length > MAX_LIST_SEARCH_TERM_LENGTH ? cutTerm(whole) : whole;
