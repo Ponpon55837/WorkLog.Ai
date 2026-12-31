@@ -161,10 +161,15 @@ describe("a file with the same page, reviewed further on another machine (#659)"
   });
 
   it("is not held by a cited Session of that instant, which the page's sources account for", () => {
-    const { here, there, next } = reviewedFurther(GREATEST);
-    // The position's own Session is cited; its new files make it received again here.
-    here.mark();
-    here.setFiles(GREATEST, ["src/b.ts", "src/c.ts"]);
+    const { open } = reviewedThrough(LEAST);
+    const [here, there] = [open(), open()];
+    there.finalize(["src/z.ts"], POSITION);
+    there.mark();
+    here.load(there.dump());
+    const next = there.finalize(["src/y.ts"], at(12));
+    there.mark();
+    // Its new files make the source received again here.
+    here.setFiles(LEAST, ["src/b.ts", "src/c.ts"]);
 
     here.load(there.dump());
 
