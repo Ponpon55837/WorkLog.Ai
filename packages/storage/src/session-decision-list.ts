@@ -38,6 +38,7 @@ import {
 import { followUpLevelSql, followUpOfLevel, levelsOfState } from "./query/decision-follow-up.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { holdsWordSql } from "./search-fold.js";
 import { listedDecisionColumns, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
@@ -160,7 +161,7 @@ function decisionFilter(
     clauses: [
       ...(retired === "include" ? [] : [retired === "only" ? `NOT ${live}` : live]),
       ...(STATUS_SQL[status] ? [STATUS_SQL[status]] : []),
-      ...terms.map(() => "instr(LOWER(d.text), ?) > 0"),
+      ...terms.map(() => holdsWordSql("d.text")),
     ],
     parameters: terms,
     origin: input.origin,
@@ -190,6 +191,18 @@ function askedClauses({ origin, followUp }: DecisionFilter): { clauses: string[]
   };
 }
 
+/** Whether a list is of every waiting decision of its scope: no condition of it leaves one out. */
+function listsEveryPending(input: ListSessionDecisionsInput): boolean {
+  const { status, followUp, q, from, to, retired, origin } = input;
+  return (
+    (status ?? "pending") === "pending" &&
+    parseListSearchTerms(q ?? "").terms.length === 0 &&
+    !(from || to || followUp) &&
+    (retired ?? "exclude") === "exclude" &&
+    (origin ?? "agent_autonomous") === "agent_autonomous"
+  );
+}
+
 export class SessionDecisionList {
   public constructor(
     private readonly db: DatabaseSync,
@@ -201,7 +214,9 @@ export class SessionDecisionList {
     return runReadTransaction(this.db, () => {
       const page = this.page(input);
       if (page.outcome !== "session_decisions") return page;
-      return { ...page, pendingCount: this.dependencies.countPending(page.project?.id) };
+      // The first page of every waiting decision has already counted them, as its total.
+      const counted = listsEveryPending(input) ? page.total : undefined;
+      return { ...page, pendingCount: counted ?? this.dependencies.countPending(page.project?.id) };
     });
   }
 

@@ -20,8 +20,11 @@ export * from "./instant.js";
 export * from "./request-statuses.js";
 export * from "./keyset-cursor.js";
 export * from "./knowledge-page-limits.js";
+export * from "./fold-for-search.js";
 export * from "./list-search-terms.js";
 export * from "./missing-project.js";
+export * from "./outstanding-item-matching.js";
+export * from "./outstanding-item-relevance.js";
 export * from "./path-key.js";
 export * from "./private-selection.js";
 export * from "./project-data-columns.js";
@@ -439,19 +442,47 @@ export const MAX_OUTSTANDING_ITEM_BATCH_SIZE = 100;
 export type OutstandingItemStatus = (typeof OUTSTANDING_ITEM_STATUSES)[number];
 export type OutstandingItemEventSource = "agent" | "web" | "migration";
 /**
- * From the latest event that set the current status: source_session = the source Session dropped it from its nextSteps;
- * later_session = another Session's finalize, or the source Session completing its own item through resolvedOutstandingItemIds; user = the web UI; cleanup_review = an Agent cleanup verdict; migration = a backfill.
+ * Who gave a closed item its status: source_session = its own Session dropped it from its nextSteps; self_reported = its
+ * own Session said that it completed it; later_session = another Session; user = the web UI; cleanup_review = an Agent
+ * cleanup verdict; migration = a backfill; unknown = no record, or records of one instant that disagree.
  */
 export const OUTSTANDING_ITEM_CLOSED_BY = [
   "source_session",
+  "self_reported",
   "later_session",
   "user",
   "cleanup_review",
   "migration",
+  "unknown",
 ] as const;
 export type OutstandingItemClosedBy = (typeof OUTSTANDING_ITEM_CLOSED_BY)[number];
 
-export interface OutstandingItem {
+/**
+ * Why the record of a closed item names no closer to rely on: `no_event` = it names none; `several` = two computers
+ * closed it in one instant; `closer_not_here` = the Session is not stored on this computer; `voided` = the Session was
+ * voided, or what the cleanup verdict rests on no longer stands. Without one, nothing is said of whether it was tested.
+ */
+export type ClosingDoubt = "no_event" | "several" | "closer_not_here" | "voided";
+
+/** The Session that closed an item, as it is now. */
+export interface ClosingSession {
+  id: string;
+  title: string;
+  completedAt: string;
+  verification: SessionVerificationFilter;
+}
+
+/** Who gave an item the status it has, read from the records each time; nothing of a pending one. */
+export interface ItemClosing {
+  closedBy?: OutstandingItemClosedBy;
+  /** Of `later_session` and `self_reported`, where the one Session that all records name is stored here. */
+  closedBySession?: ClosingSession;
+  /** Of `cleanup_review`: whether it noted a known limitation, and the Sessions it was given. */
+  closedByReview?: { acknowledged: boolean; evidenceCount: number };
+  closingDoubt?: ClosingDoubt;
+}
+
+export interface OutstandingItem extends ItemClosing {
   id: string;
   sourceSessionId: string;
   projectId: string;
@@ -461,7 +492,6 @@ export interface OutstandingItem {
   position: number;
   text: string;
   status: OutstandingItemStatus;
-  closedBy?: OutstandingItemClosedBy;
   createdAt: string;
   updatedAt: string;
 }
@@ -954,8 +984,10 @@ export interface AgentReadReferences {
   items: AgentReadReference[];
 }
 
-/** `superseded`: not needed any more because a later Session replaced it. `unknown`: no open item holds these words. */
-export type NextStepStatus = OutstandingItemStatus | "superseded" | "unknown";
+/** What became of one next step. `unknown`: no item holds these words. */
+export interface NextStepStatus extends ItemClosing {
+  status: OutstandingItemStatus | "unknown";
+}
 
 export interface SessionDetail {
   session: WorkSessionRecord;
@@ -972,7 +1004,7 @@ export interface SessionDetail {
   diagrams: SessionDiagramRecord[];
   /** Present only when what later work says of `knowledge` could not be told in full. */
   completeness?: PendingCompleteness;
-  /** Web and REST only: the status now of each `session.workSummary.nextSteps` item, by position. */
+  /** The status now of each `session.workSummary.nextSteps` item and who gave it, by position. */
   nextStepStatuses?: NextStepStatus[];
 }
 
@@ -6046,11 +6078,19 @@ export type RawSnapshotSummary = Omit<RawSnapshotRecord, "content"> & { contentL
 /** A linked Session as an Agent is given it: REST keeps `SessionLinkRecord`. */
 export type AgentSessionLink = SessionLinkRecord & { checkout: SessionSource };
 
+/**
+ * What an Agent is told of each next step: it reads a cleanup review by its request. `step` is how the step begins, so
+ * no reader has to count places.
+ */
+export type AgentNextStepStatus = { step: string } & Omit<NextStepStatus, "closedByReview">;
+
 export interface SessionDetailResult extends Omit<
   SessionDetail,
   "session" | "rawSnapshots" | "nextStepStatuses" | "links"
 > {
   outcome: "session_detail";
+  /** Absent when the Session left no next step. */
+  nextStepStatuses?: AgentNextStepStatus[];
   session: Omit<WorkSessionRecord, "checkout"> & AgentSessionRevision & { checkout: SessionSource };
   links: CountedPage<AgentSessionLink>;
   rawSnapshots: Array<RawSnapshotRecord | RawSnapshotSummary>;
@@ -6118,6 +6158,8 @@ export interface SessionProjectionResult {
         | "gitBranch"
       >
     > & { checkout: SessionSource; workSummary?: Partial<WorkSummarySections>; files?: SessionFileEntry[] };
+  /** With `session.workSummary.nextSteps`, by position; absent when it holds none. */
+  nextStepStatuses?: AgentNextStepStatus[];
   decisions?: SessionDecisionRecord[];
   links?: CountedPage<AgentSessionLink>;
   verificationHistory?: VerificationUpdateRecord[];

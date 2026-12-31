@@ -344,13 +344,22 @@ export function countedSources<Request extends { sourceSessionIds: string[] }>(
 }
 
 /**
- * An item of the Agent's list: its Session's title and time and its project are said once a page or an answer, and its
- * status once an answer.
+ * An item of the Agent's list: the title and time of the Sessions it names and its project are said once a page or an
+ * answer, and its status once an answer.
  */
 export type AgentOutstandingItem = Omit<
   OutstandingItem,
-  "status" | "sourceSessionTitle" | "sourceSessionCompletedAt" | "projectId" | "projectName" | "updatedAt"
+  | "status"
+  | "sourceSessionTitle"
+  | "sourceSessionCompletedAt"
+  | "projectId"
+  | "projectName"
+  | "updatedAt"
+  | "closedBySession"
+  | "closedByReview"
 > & {
+  /** The entry of `closedBySession` in the page's dictionary. */
+  closedBySessionId?: string;
   /** Absent when it is `createdAt`: the item is as it was made. */
   updatedAt?: string;
   textTruncated?: true;

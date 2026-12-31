@@ -19,17 +19,33 @@ interface Measured {
   totals: ReadProbeTotals;
 }
 
-const SIZES = [150, 300] as const;
+/** A file, one with twice the Sessions, and the first with the 12 events added to each Session (not the finalize's own) twice. */
+const FILES = {
+  small: { sessions: 150, eventCopies: 0 },
+  large: { sessions: 300, eventCopies: 0 },
+  "more events": { sessions: 150, eventCopies: 1 },
+} as const;
 /** The same at both sizes: the citation rule copies the file's Sessions only where the file has Knowledge. */
 const KNOWLEDGE_ROWS = 3;
 const OPERATIONS = ["preview", "import"] as const;
 const measured = new Map<string, Measured>();
 const directories: string[] = [];
 
-/** `[at the smaller size, at the larger size]`. */
+const of = (operation: (typeof OPERATIONS)[number], file: keyof typeof FILES) => measured.get(`${operation}:${file}`)!;
+
+/** `[of the small file, of the large one]`. */
 function pair(operation: (typeof OPERATIONS)[number]): [Measured, Measured] {
-  const [small, large] = SIZES.map((size) => measured.get(`${operation}:${size}`)!);
-  return [small!, large!];
+  return [of(operation, "small"), of(operation, "large")];
+}
+
+/** The file at `path`, each event added to its Sessions repeated `copies` times under other ids. */
+function readBundle(path: string, copies: number): ProjectDataExport {
+  const bundle = JSON.parse(readFileSync(path, "utf8")) as ProjectDataExport;
+  const events = bundle.tables.work_events;
+  const added = events.filter(({ id }) => String(id).includes("-extra-"));
+  for (let copy = 1; copy <= copies; copy += 1)
+    events.push(...added.map((event) => ({ ...event, id: `${String(event.id)}-copy-${copy}` })));
+  return bundle;
 }
 
 /** Statements that walk a table the file fills, or the open items it asks for by Session, whatever rows they return. */
@@ -41,12 +57,12 @@ function walksOfAskedTables(totals: ReadProbeTotals): string[] {
 }
 
 beforeAll(async () => {
-  for (const size of SIZES) {
+  for (const [name, { sessions, eventCopies }] of Object.entries(FILES)) {
     const directory = mkdtempSync(join(tmpdir(), "work-intelligence-import-work-"));
     directories.push(directory);
     const file = join(directory, "export.json");
-    writeSyntheticProjectExport(file, size, KNOWLEDGE_ROWS);
-    const bundle = (): ProjectDataExport => JSON.parse(readFileSync(file, "utf8")) as ProjectDataExport;
+    writeSyntheticProjectExport(file, sessions, KNOWLEDGE_ROWS);
+    const bundle = () => readBundle(file, eventCopies);
     const tables = bundle().tables;
     if (tables.knowledge.length !== KNOWLEDGE_ROWS) throw new Error("The file must hold the Knowledge rows.");
     const databasePath = join(directory, "destination.sqlite");
@@ -64,7 +80,7 @@ beforeAll(async () => {
       try {
         const { value, totals } = await withProcessReadProbe(() => run[operation](store));
         if (value) throw new Error(`The ${operation} must find every row already stored.`);
-        measured.set(`${operation}:${size}`, { fileRows, fileSessions: tables.sessions.length, totals });
+        measured.set(`${operation}:${name}`, { fileRows, fileSessions: tables.sessions.length, totals });
       } finally {
         store.close();
       }
@@ -100,14 +116,22 @@ describe.each(OPERATIONS)("%s of a file already stored", (operation) => {
       ]);
   });
 
-  it.runIf(vmStepsAvailable())("takes SQLite steps in proportion to the rows of the file", () => {
-    const [small, large] = pair(operation);
-    const steps = large.totals.vmSteps! - small.totals.vmSteps!;
-    // Measured 33.1 a row: 0.6 of it is the search for open items here by each Session of the file, 8 steps a Session,
-    // because a Session can list steps the file holds no item for. One more walk of every table adds 3 a row, a trigger
-    // or lookup per row tens.
-    expect(steps).toBeLessThanOrEqual(34 * (large.fileRows - small.fileRows));
-  });
+  it.runIf(vmStepsAvailable())(
+    "takes a fixed number of SQLite steps for each event and for each Session of the file",
+    () => {
+      const [small, large] = pair(operation);
+      const more = of(operation, "more events");
+      expect(more.fileSessions).toBe(small.fileSessions);
+      const [events, sessions] = [more.fileRows - small.fileRows, large.fileSessions - small.fileSessions];
+      // Measured 29: one more step for each event of the file is too many.
+      const perEvent = (more.totals.vmSteps! - small.totals.vmSteps!) / events;
+      expect(perEvent).toBeLessThan(30);
+      // Measured 78: the walk of the ids, three reads by id, and one search each for the Session's decisions and diagrams
+      // here. One more step for each Session is too many.
+      const eventsOfSessions = large.fileRows - small.fileRows - sessions;
+      expect((large.totals.vmSteps! - small.totals.vmSteps! - perEvent * eventsOfSessions) / sessions).toBeLessThan(79);
+    },
+  );
 
   it("holds the write lock for a fixed number of statements", () => {
     const [small, large] = pair(operation);

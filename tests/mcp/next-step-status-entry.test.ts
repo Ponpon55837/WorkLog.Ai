@@ -7,9 +7,10 @@ const web = (module: string): Promise<unknown> =>
   import(new URL(`../../apps/web/src/utils/${module}.ts`, import.meta.url).href);
 const { sessionMarkdown } = (await web("session-markdown")) as { sessionMarkdown(detail: SessionDetail): string };
 const { nextStepStatusVisual } = (await web("status")) as {
-  nextStepStatusVisual: Record<NextStepStatus, { label: string }>;
+  nextStepStatusVisual: Record<Status, { label: string }>;
 };
 
+type Status = NextStepStatus["status"];
 const STEPS = ["Run the fictional check.", "Update the fictional template.", "Link the fictional report."];
 let c: EntryComputer;
 let session: string;
@@ -21,13 +22,16 @@ async function shown(at: EntryComputer, id: string) {
   const detail = (await at.person("GET", `/sessions/${id}`)) as unknown as SessionDetail;
   const lines = sessionMarkdown(detail).split("\n");
   expect(detail.session.workSummary?.nextSteps).toEqual(STEPS);
-  return { statuses: detail.nextStepStatuses, lines: STEPS.map((step) => lines.find((line) => line.includes(step))) };
+  return {
+    statuses: detail.nextStepStatuses?.map(({ status }) => status),
+    lines: STEPS.map((step) => lines.find((line) => line.includes(step))),
+  };
 }
 const set = async (position: number, status: string): Promise<void> => {
   tick();
   await c.person("PATCH", `/outstanding-items/${ids[position]}`, { status });
 };
-const reads = (...statuses: NextStepStatus[]) => ({
+const reads = (...statuses: Status[]) => ({
   statuses,
   lines: statuses.map((status) => expect.stringContaining(nextStepStatusVisual[status].label)),
 });
@@ -61,10 +65,10 @@ describe("the next steps of a Session where a person reads it (#627)", () => {
       supersededOutstandingItemIds: [ids[0]],
       ...workSummary({ nextSteps: ["Run both fictional checks."] }),
     });
-    expect(await shown(c, session)).toEqual(reads("superseded", "pending", "completed"));
+    expect(await shown(c, session)).toEqual(reads("not_needed", "pending", "completed"));
     const other = await entryComputer({ tracked: false });
     await carry(c, other);
-    expect(await shown(other, session)).toEqual(reads("superseded", "pending", "completed"));
+    expect(await shown(other, session)).toEqual(reads("not_needed", "pending", "completed"));
   });
 
   it("say unknown where the database holds the item in other words, as an older one can", async () => {

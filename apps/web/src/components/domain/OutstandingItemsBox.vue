@@ -7,11 +7,12 @@ import type { OutstandingItemStatus, ShownOutstandingItem } from "@work-intellig
 import Workbench from "../layout/Workbench.vue";
 import PageHeader from "../layout/PageHeader.vue";
 import ChangedItemsNotice from "./ChangedItemsNotice.vue";
+import DatedRow from "./DatedRow.vue";
 import GrowingListFoot from "./GrowingListFoot.vue";
+import ItemClosingLabel from "./ItemClosingLabel.vue";
 import OutstandingCleanupPanel from "./OutstandingCleanupPanel.vue";
 import OutstandingReader from "./OutstandingReader.vue";
 import ProjectFilterSelect from "./ProjectFilterSelect.vue";
-import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiCheckbox from "../ui/UiCheckbox.vue";
 import UiDateRangeMenu from "../ui/UiDateRangeMenu.vue";
@@ -19,7 +20,6 @@ import UiEmptyState from "../ui/UiEmptyState.vue";
 import UiFilterChips from "../ui/UiFilterChips.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
-import UiLabel from "../ui/UiLabel.vue";
 import UiSelectionBar from "../ui/UiSelectionBar.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
@@ -39,7 +39,7 @@ import {
   type OutstandingItemTarget,
 } from "../../stores/outstanding-items";
 import { useSessionsStore } from "../../stores/sessions";
-import { errorMessage, formatCount, formatDateRangeText, formatDayTime, formatShortDate } from "../../utils/format";
+import { errorMessage, formatCount, formatDateRangeText } from "../../utils/format";
 import { outstandingItemStatusLabels } from "../../utils/labels";
 import { outstandingItemStatusVisual } from "../../utils/status";
 import { listTotalText } from "../../utils/list-position";
@@ -323,13 +323,6 @@ function statusIcon(item: ShownOutstandingItem) {
   return item.status === "pending" ? PhSquare : outstandingItemStatusVisual[item.status].icon;
 }
 
-function closedByLabel(item: ShownOutstandingItem): string | undefined {
-  if (item.status === "pending") return undefined;
-  if (item.closedBy === "later_session") return t("outstanding.closedByLaterSession");
-  if (item.closedBy === "source_session" && item.status === "not_needed") return t("outstanding.closedBySourceSession");
-  return undefined;
-}
-
 function isChanging(item: ShownOutstandingItem): boolean {
   return batchBusy.value || changingItemIds.value.includes(item.id);
 }
@@ -428,6 +421,7 @@ onBeforeUnmount(() => {
       </PageHeader>
       <slot name="tabs" />
       <div class="outstanding-items__filters">
+        <slot name="subject" />
         <UiSelect
           v-model="status"
           :label="t('common.status')"
@@ -538,55 +532,29 @@ onBeforeUnmount(() => {
         :label="t('outstanding.openItemsList')"
       >
         <template #default="{ item }">
-          <UiBoxRow
-            class="outstanding-items__row"
+          <DatedRow
             data-testid="outstanding-item"
             :data-item-id="item.id"
-            clickable
+            :icon="statusIcon(item)"
+            :icon-label="outstandingItemStatusLabels[item.status]"
+            :title="item.text"
+            :meta="`${projectsStore.displayName(item.projectId, item.projectName)} · ${item.sourceSessionTitle}`"
+            :at="item.sourceSessionCompletedAt"
             :selected="wide && !refusal && item.id === reading?.id"
             @select="read(item)"
           >
-            <template #leading>
+            <template v-if="picking && item.status === 'pending'" #leading>
               <UiCheckbox
-                v-if="picking && item.status === 'pending'"
                 :model-value="selectedIds.includes(item.id)"
                 :label="t('outstanding.selectOpenItem', { text: item.text })"
                 :disabled="isChanging(item) || selectionBusy"
                 @update:model-value="selectItem(item.id, $event)"
               />
-              <span
-                v-else
-                class="outstanding-items__state"
-                role="img"
-                :aria-label="outstandingItemStatusLabels[item.status]"
-              >
-                <component :is="statusIcon(item)" :size="18" aria-hidden="true" />
-              </span>
             </template>
-            <template #title
-              ><span :title="item.text">{{ item.text }}</span></template
-            >
             <template #labels>
-              <UiLabel v-if="closedByLabel(item)" data-testid="outstanding-item-closed-by">{{
-                closedByLabel(item)
-              }}</UiLabel>
+              <ItemClosingLabel :item="item" />
             </template>
-            <template #meta>
-              <span
-                class="outstanding-items__meta"
-                :title="`${projectsStore.displayName(item.projectId, item.projectName)} · ${item.sourceSessionTitle}`"
-                >{{ projectsStore.displayName(item.projectId, item.projectName) }} · {{ item.sourceSessionTitle }}</span
-              >
-            </template>
-            <template #trailing>
-              <time
-                class="outstanding-items__date"
-                :datetime="item.sourceSessionCompletedAt"
-                :title="formatDayTime(item.sourceSessionCompletedAt)"
-                >{{ formatShortDate(item.sourceSessionCompletedAt) }}</time
-              >
-            </template>
-          </UiBoxRow>
+          </DatedRow>
         </template>
       </VirtualList>
     </section>
@@ -600,7 +568,6 @@ onBeforeUnmount(() => {
       <OutstandingReader
         v-else-if="reading"
         :item="reading"
-        :closed-by="closedByLabel(reading)"
         :position="{ index: readingIndex, total: foot.total, hasNext: readingIndex < items.length - 1 || foot.hasMore }"
         :changing="isChanging(reading) || selectionBusy"
         @update="updateItemStatus(reading, $event)"
@@ -642,54 +609,8 @@ section :deep(.ui-box-row) {
   border-radius: var(--radius);
 }
 
-/* The checkbox sits above the row's stretched link. */
-.outstanding-items__row :deep(.ui-box-row__leading) {
-  position: relative;
-  z-index: 1;
-}
-
 .workbench__head :deep(.ui-filter-chips) {
   padding: var(--space-2) 0 0;
   border-bottom: 0;
-}
-
-.outstanding-items__row {
-  align-items: center;
-  padding-block: var(--space-2);
-}
-
-.outstanding-items__row :deep(.ui-box-row__leading) {
-  padding-top: 0;
-}
-
-/* One line each, as in the design; the whole text is in the reader and on hover. */
-.outstanding-items__row :deep(.ui-box-row__link) {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.outstanding-items__row :deep(.ui-box-row__link span) {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.outstanding-items__state {
-  display: inline-flex;
-  color: var(--fg-muted);
-}
-
-.outstanding-items__meta {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.outstanding-items__date {
-  color: var(--fg-muted);
-  font-size: var(--text-sm);
-  font-variant-numeric: tabular-nums;
 }
 </style>

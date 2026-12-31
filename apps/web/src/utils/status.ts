@@ -2,6 +2,8 @@ import {
   PhArchive,
   PhBellZ,
   PhBookOpen,
+  PhChatCircleText,
+  PhCompass,
   PhPushPinSimple,
   PhCheck,
   PhWarningCircle,
@@ -33,6 +35,7 @@ import type {
   AgentReviewRequestStatus,
   DatabaseInspectionState,
   DatabaseMaintenanceStatus,
+  DecisionFollowUpState,
   AgentHookInstallState,
   AgentMcpRegistrationState,
   AgentRegistrationSource,
@@ -467,12 +470,24 @@ export const outstandingItemStatusVisual: Record<OutstandingItemStatus, StatusVi
   not_needed: visual("neutral", PhMinusCircle, "common.noLongerNeeded"),
 };
 
-/** A replaced item reads as the Open items page shows it: no longer needed, closed by later work. */
-export const nextStepStatusVisual: Record<NextStepStatus, StatusVisual> = {
+export const nextStepStatusVisual: Record<NextStepStatus["status"], StatusVisual> = {
   ...outstandingItemStatusVisual,
-  superseded: outstandingItemStatusVisual.not_needed,
   unknown: visual("neutral", PhQuestion, "session.nextStepStatusUnknown"),
 };
+
+export const decisionFollowUpVisual: Record<DecisionFollowUpState, StatusVisual> = {
+  open: visual("attention", PhCircleDashed, "followUp.open"),
+  unknown: visual("neutral", PhQuestion, "followUp.unknown"),
+  done: visual("success", PhCheckCircle, "followUp.done"),
+  not_needed: visual("neutral", PhMinusCircle, "followUp.notNeeded"),
+  rule: visual("neutral", PhCompass, "followUp.rule"),
+};
+
+/** Done by the word of its own work alone: told apart by its icon and its words, not only by a colour. */
+export const decisionSaidDoneVisual: StatusVisual = visual("neutral", PhChatCircleText, "followUp.saidDone");
+
+/** A decision whose maker nobody recorded has no state. */
+export const decisionUnmarkedVisual: StatusVisual = visual("neutral", PhQuestion, "session.sourceNotMarked");
 
 const reportWorkStateVisual: Record<Exclude<ReportWorkState, "done">, StatusVisual> = {
   in_progress: verificationStatus.in_progress,
@@ -485,10 +500,6 @@ const reportWorkStateVisual: Record<Exclude<ReportWorkState, "done">, StatusVisu
 /** Finished work is marked by what its records verified, so one nobody checked does not read as passed. */
 export function reportWorkVisual({ state, verification }: Pick<ReportWork, "state" | "verification">): StatusVisual {
   return state === "done" ? verificationVisual(verification ?? "not_supplied") : reportWorkStateVisual[state];
-}
-
-export function nextStepNote(status: NextStepStatus): string | undefined {
-  return status === "superseded" ? t("outstanding.closedByLaterSession") : undefined;
 }
 
 export const outstandingCleanupVerdictVisual: Record<"completed" | "not_needed" | "acknowledged", StatusVisual> = {

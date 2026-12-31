@@ -20,20 +20,17 @@ import {
   WIDEST_INTEGER,
   withShownProjectName,
   type AgentKnowledgeQueryResult,
-  type AgentOutstandingItem,
   type CompactKnowledgeItem,
   type Completeness,
   type CountedSources,
+  foldForSearch,
   lowercaseSpans,
   type KnowledgeListFrame,
   type KnowledgeRecord,
   type ListFrame,
   type AgentMetadataBackfillItem,
-  type SessionSource,
   type MetadataBackfillRequest,
   type OutstandingCleanupRequest,
-  type OutstandingItem,
-  type OutstandingItemFrame,
   type ReportSynthesisRequest,
   type SessionDigest,
   type SessionListFrame,
@@ -133,7 +130,7 @@ import {
   flattenInputError,
   type UnrecognizedKeys,
 } from "@work-intelligence/schema";
-import { truncateAtCodeUnitLimit, truncateText, sliceWholeCharacters } from "@work-intelligence/shared";
+import { truncateText, sliceWholeCharacters } from "@work-intelligence/shared";
 import type { McpBuildCheck, McpRestartStatus } from "@work-intelligence/shared/mcp-runtime";
 import {
   DIGEST_ITEM_LENGTH,
@@ -173,6 +170,7 @@ import {
 import {
   agentReviewContract,
   elsewhereRequestContract,
+  closingRecordContract,
   outstandingClosingContract,
   privateSelectionContract,
   QUOTED_TEXT,
@@ -230,6 +228,7 @@ import {
   type ReportRequestResult,
 } from "./request-receipt.js";
 import { listDecisions } from "./decision-list.js";
+import { listOutstandingItems } from "./outstanding-list.js";
 import { PROCESS_TEXT } from "./process-text.js";
 import { PROMPT_TEXT } from "./prompt-text.js";
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
@@ -324,7 +323,6 @@ const COMPACT_KNOWLEDGE_VIEW = {
 } as const;
 // work_recall keeps each hit's matched fields in strength order up to this many (there are 11 possible names).
 const RECALL_MATCHED_IN_LIMIT = 4;
-const OUTSTANDING_ITEM_TEXT_LENGTH = 4_000;
 /** The widest `openItems` a Session digest can hold: a control character takes six characters of JSON. */
 const WIDEST_OPEN_ITEMS = Array.from({ length: DIGEST_OPEN_ITEMS }, () => "\u0001".repeat(DIGEST_ITEM_LENGTH));
 const SOURCE_SUPPORT_TOOLS = new Set(["work_recall", "work_search", "work_get_context"]);
@@ -379,46 +377,8 @@ const TOOL_DISPATCHERS: readonly ToolDispatcherDefinition[] = [
   },
 ];
 
-/**
- * An outstanding item as the Agent's list shows it: its text up to 4,000 characters (`textTruncated` when cut; storage
- * keeps the whole text), without the status the answer says once, the Session fields its page's dictionary says once
- * (`agentOutstandingSession`) and the project fields, which are the answer's or the Session's.
- * @internal test-only: exported for the test that holds it to the lightest item `limit` is derived from.
- */
-export function agentOutstandingItem(item: OutstandingItem): AgentOutstandingItem {
-  const {
-    status: _status,
-    sourceSessionTitle: _title,
-    sourceSessionCompletedAt: _completedAt,
-    projectId: _projectId,
-    projectName: _projectName,
-    updatedAt,
-    ...rest
-  } = item;
-  const boundedText = truncateAtCodeUnitLimit(rest.text, OUTSTANDING_ITEM_TEXT_LENGTH);
-  return {
-    ...rest,
-    ...(updatedAt === rest.createdAt ? {} : { updatedAt }),
-    text: boundedText.text,
-    ...(boundedText.truncated ? { textTruncated: true as const } : {}),
-  };
-}
-
 function isSessionHit(hit: { type: string }): boolean {
   return hit.type === "session";
-}
-
-/** No source is wider: Git names a worktree by one directory's name, at most 255 characters that JSON writes as they are. */
-const WIDEST_SOURCE: SessionSource = `linked:${"x".repeat(255)}`;
-
-/** What every item of one source Session shares, said once a page under the Session's id. */
-function agentOutstandingSession(item: OutstandingItem, projectAtTop: boolean, checkout: SessionSource) {
-  return {
-    title: item.sourceSessionTitle,
-    completedAt: item.sourceSessionCompletedAt,
-    checkout,
-    ...(projectAtTop ? {} : { projectId: item.projectId, projectName: item.projectName }),
-  };
 }
 
 /** A digest's `updatedAt` is left out when it is its `completedAt`: the one time is said once (the Session was not edited after it). */
@@ -728,9 +688,9 @@ function compactSearchExcerpt(
   maxLength: number,
 ): { text: string; truncated: boolean } {
   if (value.length <= maxLength) return { text: value, truncated: false };
-  const lower = value.toLowerCase();
+  const folded = foldForSearch(value);
   const found = terms.reduce((best, term) => {
-    const found = lower.indexOf(term);
+    const found = folded.indexOf(term);
     return found >= 0 && (best < 0 || found < best) ? found : best;
   }, -1);
   const position = found < 0 ? found : lowercaseSpans(value)(found, found).start;
@@ -1139,7 +1099,8 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_get_session", {
     title: "Get one work session",
     description:
-      "Return one tracked Session with its five-section workSummary, decision provenance and review state, changed files, verification, events, evidence, and linked Knowledge. Raw handoff snapshot content is omitted (only its length is returned) unless includeRawSnapshots is true. Prefer view=handoff (summary, workSummary, verification, decisions, links, and session.files: one entry per changed path with its status, sources, and references) or view=completion; fixed select fields return only the requested families. Omit view only when you need raw changedFilesProvenance/changedFileChanges, events, evidence, or Knowledge. Projection v1 identifies included and unavailable fields; lifecycle and void state always remain. Without view/select the full legacy result is unchanged. Partial reads never replace complete relevant source evidence. No view bounds the whole answer; select only the families you need. Every body carries session.revision; to re-read a Session whose body is still in your context, pass it as knownRevision: outcome session_unchanged (id, projectId, title, revision, voided) means reuse what you hold. Sessions of non-tracked projects are skipped quietly.",
+      "Return one tracked Session with its five-section workSummary, decision provenance and review state, changed files, verification, events, evidence, and linked Knowledge. Raw handoff snapshot content is omitted (only its length is returned) unless includeRawSnapshots is true. Prefer view=handoff (summary, workSummary, verification, decisions, links, and session.files: one entry per changed path with its status, sources, and references) or view=completion; fixed select fields return only the requested families. Omit view only when you need raw changedFilesProvenance/changedFileChanges, events, evidence, or Knowledge. Projection v1 identifies included and unavailable fields; lifecycle and void state always remain. Without view/select the full legacy result is unchanged. Partial reads never replace complete relevant source evidence. No view bounds the whole answer; select only the families you need. Every body carries session.revision; to re-read a Session whose body is still in your context, pass it as knownRevision: outcome session_unchanged (id, projectId, title, revision, voided) means reuse what you hold. Sessions of non-tracked projects are skipped quietly. workSummary.nextSteps is what the Session wrote and is never rewritten. nextStepStatuses says what became of each, named by how it begins in step, up to 40 characters (unknown: no item is stored for it). Read it before telling the user a next step is still to do. It comes with workSummary.nextSteps in every view and select, and names a closing Session in closedBySession. " +
+      closingRecordContract,
     inputShape: sessionDetailQuerySchemaBase.shape,
     schema: sessionDetailQuerySchema,
     annotations: READ_ONLY,
@@ -1373,86 +1334,13 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_list_outstanding_items", {
     title: "List outstanding work items",
     description:
-      'List source-linked nextSteps items from tracked Sessions in arrival order, oldest first. They are follow-ups a Session left, not decisions: for what the user decided, carried out or not, read work_list_decisions, since a decision often has no item here. status defaults to pending and may select completed or not_needed. Each page is filled up to the answer\'s size (about 24,000 characters), so its item count varies; limit caps it lower. q keeps the items with every word ("a phrase" counts as one word) in the text or in sourceSessionTitle. Every item that stays in the list is listed exactly once, even while you close items between pages, and items added meanwhile appear at the end. total (the exact count) comes with the first page only. With projectRoot, the project appears once as project { id, name } instead of on every item. text is up to 4,000 characters (textTruncated when cut; storage keeps the whole text). This is read-only; update status in the Web UI, and only resolve pending items you verified as completed by passing their ids to work_finalize_session. A projectRoot is policy-gated before reading; untracked projects are skipped quietly.',
+      'List source-linked nextSteps items from tracked Sessions in arrival order, oldest first. They are follow-ups a Session left, not decisions: for what the user decided, carried out or not, read work_list_decisions, since a decision often has no item here. status defaults to pending and may select completed or not_needed. Each page is filled up to the answer\'s size (about 24,000 characters), so its item count varies; limit caps it lower. q keeps the items with every word ("a phrase" counts as one word) in the text or in sourceSessionTitle. Every item that stays in the list is listed exactly once, even while you close items between pages, and items added meanwhile appear at the end. total (the exact count) comes with the first page only. With projectRoot, the project appears once as project { id, name } instead of on every item. text is up to 4,000 characters (textTruncated when cut; storage keeps the whole text). This is read-only; update status in the Web UI, and only resolve pending items you verified as completed by passing their ids to work_finalize_session. A projectRoot is policy-gated before reading; untracked projects are skipped quietly. sessions holds, by id, each Session the page names. A closed item names the one that closed it by closedBySessionId, and only the entry of a closing Session has verification: an entry without it says nothing of it here. ' +
+      closingRecordContract,
     inputShape: mcpOutstandingItemListQuerySchema.shape,
     schema: mcpOutstandingItemListQuerySchema,
     annotations: READ_ONLY,
     invalidMessage: "Invalid outstanding item query.",
-    run: (input) => {
-      const projectAtTop = input.projectRoot !== undefined;
-      const { status } = input;
-      const frame = ({ project, total, warnings }: OutstandingItemFrame) =>
-        listFrameLength("outstanding_items", KEYSET_CURSOR_SHAPES.outstandingIds, {
-          ...(projectAtTop && project ? { project } : {}),
-          ...(total === undefined ? {} : { total }),
-        }) +
-        addedLength({ status, warnings }) +
-        // The dictionary's braces: each entry counts the separator before it, which the first one does not take.
-        addedLength({ sessions: {} }) -
-        1;
-      // A row is fitted as the item with its own Session's entry, which is never narrower than the two apart: so the
-      // first row of a page fits with its dictionary, however wide the Session's title is. The entry's id is a text of
-      // the row too: an imported id too wide to show is cut as the item's `sourceSessionId` is, and so is its key.
-      const { budget, row } = fittedBudget({
-        capacity: AGENT_ANSWER_CHARACTERS,
-        frame,
-        // Only the first page has a total; its widest is counted on every page, so a row has the same room on each.
-        rowFrame: (framed) => frame({ ...framed, total: WIDEST_INTEGER }),
-        row: ({ item, checkout }: { item: OutstandingItem; checkout: SessionSource }) => ({
-          ...agentOutstandingItem(item),
-          session: { id: item.sourceSessionId, ...agentOutstandingSession(item, projectAtTop, checkout) },
-        }),
-        form: TEXT_ROW,
-      });
-      const parts = (stored: OutstandingItem, checkout: SessionSource) => {
-        const { session, ...item } = row({ item: stored, checkout });
-        const { id, ...entry } = session;
-        return { item, dictionary: { [id]: entry } };
-      };
-      const sources = store.sessionSources();
-      // Every row of a page with its Session's source, which the page reads once.
-      const partsOf = (page: readonly OutstandingItem[]) => {
-        const checkouts = sources.of(page.map((stored) => stored.sourceSessionId));
-        return page.map((stored) => ({ stored, ...parts(stored, checkouts.get(stored.sourceSessionId)!) }));
-      };
-      const result = store.walkOutstandingItems({
-        ...input,
-        budget: {
-          ...budget,
-          // A lower bound of a row: without the dictionary entry, which only a Session's first item of a page brings, and
-          // cut as beside the widest source, which is known only once the page is read.
-          weigh: (stored) => itemWeight(parts(stored, WIDEST_SOURCE).item),
-          exact: (items) => {
-            const seen = new Set<string>();
-            return partsOf(items).map(({ stored, item, dictionary }) => {
-              const entry = seen.has(stored.sourceSessionId) ? 0 : addedLength(dictionary);
-              seen.add(stored.sourceSessionId);
-              return itemWeight(item) + entry;
-            });
-          },
-        },
-      });
-      if (result.outcome !== "outstanding_items") return result;
-      const { outcome, project, items, completeness, total, warnings } = result;
-      // The first item of each Session gives the page's entry, as `exact` counted it.
-      const entries = new Map<string, ReturnType<typeof parts>["dictionary"]>();
-      const shown = partsOf(items).map(({ stored, item, dictionary }) => {
-        if (!entries.has(stored.sourceSessionId)) entries.set(stored.sourceSessionId, dictionary);
-        return item;
-      });
-      const answer = {
-        outcome,
-        status,
-        ...(projectAtTop && project ? { project } : {}),
-        // Built from entries, not assigned: an imported Session may be named `__proto__`.
-        sessions: Object.fromEntries([...entries.values()].flatMap((entry) => Object.entries(entry))),
-        items: shown,
-        completeness,
-        ...(total === undefined ? {} : { total }),
-        warnings,
-      };
-      return fitAnswer(answer, ["sessions", "items"]);
-    },
+    run: (input) => listOutstandingItems(store, input),
   });
 
   registerStoreTool("work_resolve_outstanding_items", {
@@ -1523,9 +1411,9 @@ export function createWorkIntelligenceMcpServer(
     run: (input) => {
       const result = store.searchForAgent(input.q, input.projectRoot, { from: input.from, to: input.to });
       if (result.outcome !== "search") return result;
-      const queryTerms = input.q.toLocaleLowerCase().match(/[\p{L}\p{M}\p{N}_-]+/gu) ?? [];
+      const queryTerms = foldForSearch(input.q).match(/[\p{L}\p{M}\p{N}_-]+/gu) ?? [];
       const hits = result.hits.map(({ session, matchedIn, matchedVia, section, excerpt }) => {
-        const summary = session.summary.toLocaleLowerCase();
+        const summary = foldForSearch(session.summary);
         const excerptSource =
           matchedIn === "title" && queryTerms.some((term) => summary.includes(term)) ? session.summary : excerpt;
         const compactExcerpt = compactSearchExcerpt(excerptSource, queryTerms, 110);

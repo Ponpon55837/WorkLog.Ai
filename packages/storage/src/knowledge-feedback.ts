@@ -475,13 +475,16 @@ export function recordSessionReport(
   return other ? "corrected" : same ? "repeated" : "recorded";
 }
 
-/** The Knowledge whose answers a Session's state is part of: what it reported, and the active ones it is the source of. */
+/** The Knowledge whose answers a Session's state is part of, each once: what it reported, and the active ones it is the source of. */
 export function knowledgeOfSession(db: DatabaseSync, sessionId: string): string[] {
-  const own = prepared(
+  // One statement, as every changed Session runs it under the write lock; most find nothing.
+  const rows = prepared(
     db,
-    `SELECT k.id FROM ${throughIndex("idx_knowledge_session_active", "k")} WHERE k.session_id = ? AND k.status = 'active'`,
-  ).all(sessionId) as Array<{ id: string }>;
-  return [...new Set([...reportedKnowledgeIds(db, [sessionId]), ...own.map(({ id }) => id)])];
+    `SELECT f.knowledge_id AS id FROM ${throughIndex("idx_knowledge_feedback_session_occurred", "f")} WHERE f.session_id = ?
+     UNION ALL
+     SELECT k.id FROM ${throughIndex("idx_knowledge_session_active", "k")} WHERE k.session_id = ? AND k.status = 'active'`,
+  ).all(sessionId, sessionId) as Array<{ id: string }>;
+  return [...new Set(rows.map(({ id }) => id))];
 }
 
 /** The Knowledge the listed Sessions have reported. */

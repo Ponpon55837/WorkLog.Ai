@@ -1045,6 +1045,7 @@ export class AgentStore {
     this.sessionAgentReads = new SessionAgentReadService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       getSessionDetail: (sessionId, admitted) => this.sessionRecords.getSessionDetail(sessionId, admitted),
+      nextStepStatuses: (sessionId, nextSteps) => this.outstandingItems.nextStepStatuses(sessionId, nextSteps),
     });
     this.reportReader = new ReportReadService(this.db, {
       getProjectById: (projectId) => this.getProjectById(projectId),
@@ -1998,7 +1999,7 @@ export class AgentStore {
     return this.sessionRecords.updateSessionWorkSummary(input, source);
   }
 
-  /** The detail the Web reads. The Agent reads build on `sessionRecords`, so they carry no item status. */
+  /** The detail the Web reads; `sessionAgentReads` gives an Agent the same statuses in its own form. */
   public getSessionDetail(sessionId: string): SessionDetail | undefined {
     catchUpStaleness(this.db, this.readOnly);
     const detail = this.sessionRecords.getSessionDetail(sessionId);

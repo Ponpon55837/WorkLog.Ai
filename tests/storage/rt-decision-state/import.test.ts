@@ -320,7 +320,7 @@ describe("one item two computers closed", () => {
       expect(answers[0]).toMatchObject({
         state,
         parts: [{ state, reason: "voided", text: WEB, closedBySession: undefined }],
-        closedBy: [other === "user" ? null : "later_session"],
+        closedBy: [other === "user" ? "unknown" : "later_session"],
       });
     } finally {
       vi.useRealTimers();

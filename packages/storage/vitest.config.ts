@@ -11,6 +11,7 @@ const namedIndexGuardSetup = fileURLToPath(new URL("../../tests/helpers/named-in
 
 export const storageAliases = {
   "@work-intelligence/core/day-boundaries": fileURLToPath(new URL("../core/src/day-boundaries.ts", import.meta.url)),
+  "@work-intelligence/core/fold-for-search": fileURLToPath(new URL("../core/src/fold-for-search.ts", import.meta.url)),
   "@work-intelligence/core/instant": fileURLToPath(new URL("../core/src/instant.ts", import.meta.url)),
   "@work-intelligence/core/whole-characters": fileURLToPath(
     new URL("../core/src/whole-characters.ts", import.meta.url),

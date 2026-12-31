@@ -11,6 +11,7 @@ import { PROJECT_DATA_TABLES, type ProjectDataTable } from "../../packages/core/
 import { CHANGE_MAP, type ChangeEntry } from "../../packages/storage/src/change-map.js";
 import { PROJECTIONS } from "../../packages/storage/src/projector/projections.js";
 import type { EntityRef, OwnerBatch, ProjectionDefinition } from "../../packages/storage/src/projector/projector.js";
+import { registerSearchFold } from "../../packages/storage/src/search-fold.js";
 import { seedProjectionInputs } from "../helpers/projection-inputs-world.js";
 import { all } from "../helpers/projector-toy.js";
 import { closeStore, openStore, type Opened } from "../helpers/session-paths-world.js";
@@ -42,6 +43,7 @@ afterAll(() => {
  */
 function columnReader(path: string): DatabaseSync {
   const db = new DatabaseSync(path, { readOnly: true });
+  registerSearchFold(db);
   const prepare = db.prepare.bind(db);
   let named = new Set<string>();
   db.setAuthorizer((action, table, column) => {

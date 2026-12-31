@@ -34,6 +34,11 @@ describe("windowExcerpt", () => {
     expect(result.text.endsWith(".…")).toBe(true);
   });
 
+  it("centers a term whatever the case and place of its letters", () => {
+    const text = `${filler.repeat(20)}ΔΡΟΜΟΣ ${filler.repeat(20)}`;
+    for (const term of ["δρομος", "δρομοσ"]) expect(windowExcerpt(text, [term], 200).text).toContain("ΔΡΟΜΟΣ");
+  });
+
   it("handles a term at the end without a trailing ellipsis", () => {
     const text = `${filler.repeat(20)}Finally check the osprey`;
     const result = windowExcerpt(text, ["osprey"], 150);

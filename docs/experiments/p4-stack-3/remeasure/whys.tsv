@@ -1,0 +1,81 @@
+d2396a8c1	listThreads	第一頁回真正總數，不再只算一個窗口
+d2396a8c1	searchKnowledge	網頁搜尋讀每一筆 Knowledge，不再逐筆計算文字大小（de4077fed）
+d2396a8c1	daily: report written|Thread	連結與來源改成一次讀完
+887df1db6	compareBackup	更新請求的新資料表在兩邊各算一次（migration 94）
+887df1db6	Knowledge page saved	更新請求逐筆保存、逐筆結清（migration 94）
+887df1db6	recall evaluator	樣本多了更新請求的資料表
+887df1db6	^daily: (Session|evidence|Knowledge (kept|cand)|Agent review|next|report|metadata|reminder|projects|what)|agentReview|searchKnowledge|getGraph	查詢沒變也沒變多；樣本資料換了，差幾步（推論）
+887df1db6	.	讀知識頁時從請求表查等待中的請求（migration 94）
+9ea22c9d4	.	搜尋頁面附總數與來源待確認標記
+46f2f04de	.	報告改讀整段期間，不再只讀一頁
+0c74a8296	recall evaluator	樣本多了建立位置，讀取稽核少寫 5 列
+0c74a8296	later page	查詢與列數沒變，樣本內容少 4 位元組（推論）
+0c74a8296	.	每個 Session 附上建立位置
+d1f6706dc	.	只排序報告可能列出的註記
+397333413	.	量測樣本先結清更新請求（只改樣本，產品沒變）
+fd70cbd78	.	少讀一個窗口欄位
+71d74e134	.	游標清單改用同一個條件，差 1 步
+f4ad4266e	getFileHistory	每筆歷史附驗證狀態
+f4ad4266e	daily: (Knowledge candidates|Agent review)	接受 Knowledge 前確認來源沒作廢
+f4ad4266e	.	知識頁附等待中的請求筆數
+47589047f	.	知識頁版本只有一個順序，存檔時多查最大時間
+181b950f4	.	找字的筆數在第一頁就數完，不再逐頁重找
+4f5114031	.	連結少時從連結兩端數，不走完所有 Session
+7befae9bf	.	該頁有接續的工作才讀整份報告的連結
+7126a8b63	.	同一次讀取裡，來源與專案清單只問一次
+c7d8baa15	recall evaluator	樣本的資料表與索引變多，完整性檢查與清稽核都多走
+c7d8baa15	agentReview \(500	匯入 core 的版本欄位跟著 `SELECT *` 讀出來（之後 f46f2974c 拿掉）
+c7d8baa15	^daily: (Session edits|evidence)	每次改內容記一次「這台改了幾次」；改圖另讀整組圖表
+c7d8baa15	^daily|agentReview|finalize	每次改內容記一次「這台改了幾次」（schema 96）
+c7d8baa15	getSession|report Agent|listOutstanding|next steps	圖表照建立順序與編號排，多讀一個排序欄位
+c7d8baa15	.	新資料表與版本欄位（schema 95–97）
+f46f2974c	.	只讀畫面用到的欄位
+4ea04ddd2	.	Agent 清單第一頁附真正總數
+fbd505eed	getReport|report|what a period	報告附期間內全部決定與未結事項的總數
+fbd505eed	getContext|requestKnowledge|getAttention|Knowledge candidates	挑選候選時，有缺口的驗證不再當成通過
+fbd505eed	daily: Session	修改的回覆另數相連的工作（035bedf0a 之後拿掉）
+1896175b6	first read	每個改過的 Session 另查一次以它為來源的 Knowledge
+1896175b6	getSession	Session 記下的 Knowledge 附來源狀態
+1896175b6	finalize|^daily: (Session|Knowledge page|report|reminder|evidence|next|metadata|projects)	寫入時另查以這個 Session 為來源的 Knowledge
+1896175b6	CompactForAgent	每筆 Knowledge 附來源狀態；標記換格式，每列少 8 位元組
+1896175b6	.	每筆 Knowledge 附來源工作的狀態（作廢、驗證失敗）
+2b92377bd	.	報告的決定只帶編號走訪，不搬整列 Session
+b36331a86	.	決定清單改成跨專案合併的分頁，附總數、專案名稱、該 Session 未結事項數與來源不明筆數（#747）
+3bc75174e	.	來源狀態改用較省的寫法
+4deb7ea8a	.	確認慣例少比一個條件
+c8ca78f63	getContext|listOutstandingCleanup|getOutstandingCleanup	清理請求的項目數改數現有的列，Session 刪除後才正確（9bac744f4）
+c8ca78f63	agentReview	審查請求附項目數，刪除後才正確（9bac744f4）
+c8ca78f63	next steps	只排進投影會讀的變更（a69176921）；清理請求改數現有的列（9bac744f4）
+c8ca78f63	recall evaluator	只排進投影會讀的變更（a69176921），樣本較小
+c8ca78f63	Agent review	審查請求附項目數（9bac744f4）
+c8ca78f63	.	只排進投影會讀的變更（a69176921）
+c28a063f8	listSessionDecisions	決定附「之後怎麼了」，並分開數各種來源
+c28a063f8	getSession	決定附「之後怎麼了」
+c28a063f8	recall evaluator|compareBackup	schema 97 的 migration 紀錄多一列
+c28a063f8	finalize|^daily	寫入時另讀這個 Session 的決定留下了什麼
+175d31f06	recall evaluator|compareBackup	schema 98 的 migration 紀錄多一列
+175d31f06	.	改寫版本前先確認它讀得出來（migration 98）
+3dab2ae7e	getSession|next steps	決定的後續要看結案的驗證還算不算數
+3dab2ae7e	listSessionDecisions	決定的後續要看結案的驗證還算不算數
+3dab2ae7e	listOutstandingCleanupProposals	每筆提議多帶版本與依據筆數（migration 99）
+3dab2ae7e	getGraph	查來源 Session 的狀態，圖上才能標出
+3dab2ae7e	recall evaluator|compareBackup	schema 99 的 migration 紀錄多一列
+3dab2ae7e	Knowledge candidates|agentReview|AgentReview	候選與審查的來源不在了就不算（migration 99）
+3dab2ae7e	.	來源還算不算數改用同一個判斷
+5a738cabc	.	同一時刻的新工作都要算進知識頁
+035bedf0a	getReport|report Agent	另數期間內全部註記
+035bedf0a	getHotspots	附全部檔案或資料夾的數目
+035bedf0a	metadata backfill	缺口數改成一次數完，建立請求時少掃一次
+035bedf0a	daily: Session	相連的工作數改用清單附的總數，不再另數（490ffafb8）
+035bedf0a	.	每份報告附建立時間
+13446bc54	.	審查結果附頁面總數
+09d39ca46	^daily	結案時另讀內容與驗證最後由誰改
+09d39ca46	finalize	結案項目改成一次去重
+09d39ca46	.	未結事項附由哪筆工作結案
+369aefdc5	.	寫入前核對畫面看到的版本（#747）
+90ef2bfc4	.	未結事項附由哪筆工作結案、它的驗證還算不算數（#745）
+30dbca8b0	listSessionDecisions	第一頁列出全部等待項目時，只數一次（裁定 §1）
+30dbca8b0	.	「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）
+50b7825df	^searchKnowledge	Knowledge 的字改由一次 JS 函式比對整筆（#659），工作移進步數算不到的地方
+50b7825df	^listSessionDecisions	每個值改用共用的大小寫折疊函式比對（#659）
+50b7825df	.	Session 的搜尋文字改用共用的大小寫折疊函式建立（#659）

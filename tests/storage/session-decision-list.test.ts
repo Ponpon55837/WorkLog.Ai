@@ -11,6 +11,7 @@ import {
   type SessionDecisionListResult,
 } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { observeReads } from "../helpers/observe-reads.js";
 import { randomFrom } from "../helpers/random-text.js";
 
 const HOUR = 3_600_000;
@@ -352,6 +353,51 @@ describe("the decision list", () => {
     expect(page).not.toHaveProperty("pendingCount");
     expect(read(at.store, { status: "all" }).total).toBe(2);
     expect((at.db.prepare("PRAGMA data_version").get() as { data_version: number }).data_version).toBe(before);
+  });
+
+  it("counts the waiting decisions once for their first page, and apart wherever a condition may leave some out", () => {
+    const at = world();
+    const [first, second] = at.projects as [string, string, string];
+    const waiting = { origin: "agent_autonomous", review_status: "pending" };
+    for (const [index, projectId] of [first, first, second].entries()) {
+      addSession(at.db, `s${index}`, projectId, BASE + index * 24 * HOUR);
+      addDecision(at.db, `s${index}`, projectId, 0, waiting);
+      addDecision(at.db, `s${index}`, projectId, 1);
+    }
+    const db = (at.store as unknown as { db: DatabaseSync }).db;
+    const counts = (input: ListSessionDecisionsInput) => {
+      const { result, reads } = observeReads(db, () => at.store.listSessionDecisions(input));
+      if (result.outcome !== "session_decisions") throw new Error(result.outcome);
+      return {
+        ...result,
+        countings: reads.filter(({ sql }) => /^SELECT [^(]*COUNT\(\*\) AS (count|decisions)/.test(sql)),
+      };
+    };
+    // One grouped count per project of the scope, and nothing more.
+    for (const input of [{}, { status: "pending" }, { q: " " }, { origin: "agent_autonomous" }] as const)
+      expect(counts(input)).toMatchObject({ total: 3, pendingCount: 3, countings: { length: 2 } });
+    expect(counts({ projectId: first })).toMatchObject({ total: 2, pendingCount: 2, countings: { length: 1 } });
+    // A day that leaves waiting decisions out, and every other condition: what waits in all is a count of its own.
+    const cursor = nextOf(counts({ limit: 1 }));
+    expect(cursor).toBeDefined();
+    const day = new Date(BASE).toISOString().slice(0, 10);
+    for (const [input, total] of [
+      [{ from: day, to: day, timeZone: "UTC" }, 1],
+      [{ q: "nowhere" }, 0],
+      [{ status: "all" }, 6],
+      [{ retired: "include" }, 3],
+      [{ origin: "user_requested" }, 0],
+      [{ followUp: "open" }, undefined],
+      [{ cursor, limit: 1 }, undefined],
+    ] as Array<[ListSessionDecisionsInput, number | undefined]>) {
+      const answer = counts(input);
+      expect(answer.pendingCount, JSON.stringify(input)).toBe(3);
+      expect(
+        answer.countings.filter(({ sql }) => / AS count\b/.test(sql)),
+        JSON.stringify(input),
+      ).toHaveLength(1);
+      if (total !== undefined) expect(answer.total).toBe(total);
+    }
   });
 
   it("answers a project that is not tracked, and a root and id of two projects, with a refusal and no list", () => {

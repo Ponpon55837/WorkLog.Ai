@@ -6,9 +6,9 @@ import type {
   KnowledgeSourceState,
 } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
-import { CLEANUP_SOURCE_STATE_SQL, CLEANUP_STANDS_SQL } from "./cleanup-evidence.js";
-import { currentEventSql } from "./closing-event.js";
-import { SESSION_STANDS_SQL, SOURCE_STATE_SQL } from "./validity.js";
+import { CLEANUP_SOURCE_STATE_SQL } from "./cleanup-evidence.js";
+import { CLOSER_GONE_SQL, CLOSERS_JOIN_SQL, currentEventSql, ofCloser } from "./closing-event.js";
+import { SOURCE_STATE_SQL } from "./validity.js";
 
 /**
  * How far a part of a decision is from done, in the order in which the largest part answers for the decision. `closed`
@@ -34,19 +34,9 @@ const partsOf = (d: string) => `json_each(COALESCE(${d}.left_json, ${NEVER_SAID}
     ON i.id = part.value AND i.source_session_id = ${d}.session_id
   LEFT JOIN ${throughIndex("idx_outstanding_item_events_item", "e")}
     ON ${currentEventSql("e")}
-  LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "a")} ON a.id = e.actor_session_id
-  LEFT JOIN ${throughIndex("sqlite_autoindex_outstanding_cleanup_proposals_1", "v")} ON v.id = e.cleanup_proposal_id`;
+  ${CLOSERS_JOIN_SQL}`;
 
-/**
- * What `e` rests on: a Session, the Sessions of a cleanup verdict, or neither where a person closed it. A verdict a
- * person accepted (`web`, before schema 43) rests on that person.
- */
-const ofCloser = (session: string, verdict: string, neither: string) =>
-  `CASE WHEN e.actor_session_id IS NOT NULL THEN ${session}
-    WHEN e.source <> 'web' AND v.id IS NOT NULL THEN ${verdict} ELSE ${neither} END`;
-
-const CLOSER_GONE = ofCloser(`NOT ${SESSION_STANDS_SQL("a")}`, `NOT ${CLEANUP_STANDS_SQL("v")}`, "0");
-/** Apart from `CLOSER_GONE`, so that the levels and the counts parse no verification. */
+/** Apart from `CLOSER_GONE_SQL`, so that the levels and the counts parse no verification. */
 const CLOSER_STATE = ofCloser(SOURCE_STATE_SQL("a"), CLEANUP_SOURCE_STATE_SQL("v"), "NULL");
 /** A person closed it, or a cleanup review. */
 const REVIEWED = "(e.source = 'web' OR e.cleanup_proposal_id IS NOT NULL)";
@@ -58,7 +48,7 @@ const DISMISSED = `(${REVIEWED} AND e.actor_session_id IS NULL)`;
 
 const levelOf = (d: string) => `CASE
   WHEN i.status = 'pending' THEN ${LEVEL.open}
-  WHEN e.id IS NULL OR (${CLOSER_GONE}) THEN ${LEVEL.unknown}
+  WHEN e.id IS NULL OR (${CLOSER_GONE_SQL}) THEN ${LEVEL.unknown}
   WHEN i.status = 'completed' THEN
     CASE WHEN ${REVIEWED} OR e.actor_session_id <> ${d}.session_id THEN ${LEVEL.closed} ELSE ${LEVEL.said} END
   WHEN ${DISMISSED} THEN ${LEVEL.notNeeded}
@@ -68,7 +58,7 @@ const levelOf = (d: string) => `CASE
 const reasonOf = (d: string) => `CASE
   WHEN part.value IS NULL THEN 'unsaid'
   WHEN i.id IS NULL THEN 'missing'
-  WHEN ${CLOSER_GONE} THEN 'voided'
+  WHEN ${CLOSER_GONE_SQL} THEN 'voided'
   WHEN e.actor_session_id <> ${d}.session_id THEN 'replaced'
   ELSE 'dropped' END`;
 
