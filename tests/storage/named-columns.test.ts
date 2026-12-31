@@ -17,7 +17,8 @@ const READS: Array<[table: string, columns: (alias: string) => string, unread: s
   ["work_events", eventColumns, ["origin"]],
   ["raw_snapshots", snapshotColumns, []],
   ["evidence", evidenceColumns, ["state_changed_at", "vv", "walk_seq"]],
-  ["session_decisions", decisionColumns, ["vv"]],
+  // What is left of a decision is told as what became of it (`listedDecisionColumns`).
+  ["session_decisions", decisionColumns, ["left_json", "vv"]],
   ["session_diagrams", diagramColumns, ["idempotency_key", "state_changed_at", "vv"]],
   ["session_verification_updates", verificationUpdateColumns, ["session_id"]],
   ["void_audit", voidAuditColumns, ["project_id", "session_id"]],
