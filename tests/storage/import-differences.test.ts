@@ -3,6 +3,7 @@
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { StatementSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VERSIONED_TABLES, type ImportSide, type VersionedTable } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -262,4 +263,102 @@ describe.each(IMPORT_PATHS)("differences nobody can order (%s)", (path) => {
       expect(contentOf(b)).toEqual({ ...ofB, knowledge: ofA.knowledge });
     },
   );
+});
+
+/** Two computers with the same Sessions, each pair `[from, to]` of `linked` related; `B` has decided each itself. */
+function linkedPair(path: ImportPath, titles: readonly string[], linked: ReadonlyArray<readonly [number, number]>) {
+  vi.useFakeTimers({ now: START, toFake: ["Date"] });
+  const a = computer();
+  a.store.updateProject(a.projectId, { status: "tracked" });
+  const ids = titles.map((title, index) => {
+    const result = a.store.finalizeSession({
+      projectRoot: a.root,
+      idempotencyKey: `linked-${index}`,
+      title,
+      summary: "A fictional summary.",
+      completedAt: new Date(START).toISOString(),
+      workSummary: { outcomes: ["The valve holds."], scope: ["src"], decisions: [], verification: [], nextSteps: [] },
+    });
+    if (result.outcome !== "finalized") throw new Error(result.outcome);
+    return result.session.id;
+  });
+  const link = (on: Computer, from: number, to: number, relation: "continues" | "related") =>
+    on.store.linkSessions({ sessionId: ids[from]!, relatedSessionId: ids[to]!, relation, linked: true }, "web");
+  for (const [from, to] of linked) link(a, from, to, "related");
+  const b = computer(a.projectId);
+  bring(b, a, path);
+  for (const [from, to] of linked) {
+    link(b, from, to, "continues");
+    link(b, from, to, "related");
+  }
+  return { a, b, ids, link };
+}
+
+const linkRows = (on: Computer, input: ReturnType<typeof requestTo>) =>
+  previewWithDifferences(on.store, input).rows.filter(({ table }) => table === "session_links");
+
+describe.each(IMPORT_PATHS)("a link nobody can order (%s)", (path) => {
+  it.each([
+    [0, 1],
+    [1, 0],
+  ] as const)("says who continues whom, and takes that direction: %i continues %i", (from, to) => {
+    const { a, b, ids, link } = linkedPair(path, ["Fix the valve", "Fix the valve"], [[0, 1]]);
+    link(a, from, to, "continues");
+    const input = requestTo(b, a, path);
+    link(a, to, from, "continues");
+    const turned = requestTo(b, a, path);
+
+    const [row] = linkRows(b, input);
+    const [other] = linkRows(b, turned);
+    expect(row!.link!.local).toMatchObject({ relation: "related", from: { id: ids[0] }, to: { id: ids[1] } });
+    expect(row!.link!.file).toMatchObject({ relation: "continues", from: { id: ids[from] }, to: { id: ids[to] } });
+    expect(other!.link!.file).toMatchObject({ relation: "continues", from: { id: ids[to] }, to: { id: ids[from] } });
+    expect(row!.fields).not.toEqual(other!.fields);
+
+    importChoosing(b.store, input, "file");
+    const [seen] = b.store.listSessionLinks({ sessionId: ids[from]! }).items!;
+    expect(seen).toMatchObject({ sessionId: ids[to], relation: "continues" });
+    const again = importChoosing(b.store, input, "file");
+    expect([again.asked, again.changed]).toEqual([[], false]);
+  });
+
+  it("names an end that is only archived here, and lists none for a link with an end the file alone has", () => {
+    const { a, b, ids, link } = linkedPair(path, ["Fix the valve", "Seal → the pump"], [[0, 1]]);
+    link(a, 0, 1, "continues");
+    b.store.setSessionVoid({ sessionId: ids[1]!, voided: true, reason: "A duplicate." });
+    const [row] = linkRows(b, requestTo(b, a, path));
+    expect(row!.link!.file.to).toEqual({
+      id: ids[1],
+      title: "Seal → the pump",
+      completedAt: new Date(START).toISOString(),
+    });
+
+    // Deleted for good, the link goes with it: the file then brings both back, and nothing is left to choose.
+    b.store.deleteSession(ids[1]!);
+    expect(linkRows(b, requestTo(b, a, path))).toEqual([]);
+  });
+
+  it("reads the Sessions of a page once, however many links it lists", () => {
+    const counted = (count: number) => {
+      const titles = Array.from({ length: count + 1 }, (_, index) => `Work ${index}`);
+      const linked = Array.from({ length: count }, (_, index) => [index, index + 1] as const);
+      const { a, b, link } = linkedPair(path, titles, linked);
+      for (const [from, to] of linked) link(a, from, to, "continues");
+      const directory = mkdtempSync(join(tmpdir(), "wi-differences-"));
+      undo.push(() => rmSync(directory, { recursive: true, force: true }));
+      const preview = b.store.previewProjectDataImport(
+        requestTo(b, a, path) as Parameters<typeof b.store.previewProjectDataImport>[0],
+        directory,
+      );
+      const spies = (["all", "get", "iterate", "run"] as const).map((name) => vi.spyOn(StatementSync.prototype, name));
+      const page = b.store.listImportDifferences(directory, {
+        options: { expectedPlanDigest: preview.planDigest },
+      })!;
+      const calls = spies.reduce((total, spy) => total + spy.mock.calls.length, 0);
+      for (const spy of spies) spy.mockRestore();
+      expect(page.items.filter((row) => row.link)).toHaveLength(count);
+      return calls;
+    };
+    expect(counted(40)).toBe(counted(2));
+  });
 });

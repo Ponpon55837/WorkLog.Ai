@@ -13,6 +13,7 @@ import {
 } from "@work-intelligence/core";
 import { openAttached } from "./database-open.js";
 import { differenceName, differingFields } from "./project-data-difference-fields.js";
+import { readLinkCopies } from "./project-data-difference-links.js";
 import { changedAt, type CopiesText, type ImportDifference } from "./project-data-differences.js";
 import { rowsByIds } from "./project-data-export.js";
 import { hydrateRow } from "./project-data-spill.js";
@@ -112,7 +113,7 @@ function storedRows(path: string, { projectId, table, cursor }: ImportDifference
   }
 }
 
-/** The rows here by table and id; a link with the titles of the two Sessions it goes between. */
+/** The rows here by table and id. */
 function localRows(db: DatabaseSync, stored: readonly StoredDifference[]) {
   const rows = new Map<VersionedTable, Map<string, ProjectDataRow>>();
   for (const table of new Set(stored.map((entry) => entry.table))) {
@@ -120,14 +121,6 @@ function localRows(db: DatabaseSync, stored: readonly StoredDifference[]) {
     rows.set(table, new Map(rowsByIds(db, table, "id", ids).map((row) => [String(row.id), row])));
   }
   return rows;
-}
-
-function sessionTitles(db: DatabaseSync, links: readonly ProjectDataRow[]): Map<string, string> {
-  const ids = links.flatMap((link) => [String(link.session_id), String(link.related_session_id)]);
-  if (ids.length === 0) return new Map();
-  return new Map(
-    rowsByIds(db, "sessions", "id", [...new Set(ids)]).map(({ id, title }) => [String(id), String(title)]),
-  );
 }
 
 const textBeside = (beside: CopiesText | undefined, side: ImportSide): ProjectDataRow =>
@@ -144,21 +137,25 @@ export function readDifferenceRows(
   const next = found[PAGE_SIZE];
   const stored = found.slice(0, PAGE_SIZE).map(({ row }) => JSON.parse(row) as StoredDifference);
   const here = localRows(db, stored);
-  const links = stored.filter(({ table }) => table === "session_links");
-  const titles = sessionTitles(
+  const rows = stored.map(({ localId, file, ...row }) => ({
+    ...row,
+    copies: { local: here.get(row.table)!.get(localId)!, file },
+  }));
+  const links = readLinkCopies(
     db,
-    links.flatMap(({ localId, file }) => [here.get("session_links")!.get(localId)!, file]),
+    rows.filter(({ table }) => table === "session_links"),
   );
-  const shown = (table: VersionedTable, row: ProjectDataRow): ProjectDataRow => {
-    if (table !== "session_links") return row;
-    const [from, to] = [row.session_id, row.related_session_id].map((id) => titles.get(String(id)) ?? String(id));
-    return { ...row, ends: `${from} → ${to}` };
-  };
   return {
-    items: stored.map(({ localId, file: ofFile, beside, ...row }) => {
-      const local = { ...shown(row.table, here.get(row.table)!.get(localId)!), ...textBeside(beside, "local") };
-      const theirs = { ...shown(row.table, ofFile), ...textBeside(beside, "file") };
-      return { ...row, name: differenceName(row.table, local), fields: differingFields(row.table, local, theirs) };
+    items: rows.map(({ copies, beside, ...row }) => {
+      const local = { ...copies.local, ...textBeside(beside, "local") };
+      const file = { ...copies.file, ...textBeside(beside, "file") };
+      const link = row.table === "session_links" ? links.get(row.id) : undefined;
+      return {
+        ...row,
+        name: link ? `${link.local.from.title} → ${link.local.to.title}` : differenceName(row.table, local),
+        fields: differingFields(row.table, local, file),
+        ...(link && { link }),
+      };
     }),
     completeness: next ? { state: "partial", reason: "page_limit", nextCursor: String(next.position) } : COMPLETE,
   };

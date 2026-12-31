@@ -6227,6 +6227,7 @@ export type ImportTake = "newer" | "undecided" | ImportSide;
 
 export type ImportDifferenceField =
   | "title"
+  | "direction"
   | "question"
   | "summary"
   | "outcomes"
@@ -6281,6 +6282,21 @@ export interface ImportDifferenceTie {
   on: Array<ImportDifferenceRecord & Pick<ImportDifferenceRow, "name">>;
 }
 
+/** A Session a link goes between, as it stands on this computer. */
+export interface ImportLinkEnd {
+  id: string;
+  title: string;
+  completedAt: string;
+}
+
+/** One copy of a link: `from` continues `to`, or the two are related, which has no order. */
+export interface ImportLinkCopy {
+  from: ImportLinkEnd;
+  to: ImportLinkEnd;
+  relation: SessionLinkRelation;
+  removed: boolean;
+}
+
 export interface ImportDifferenceRow extends Omit<ImportDifferenceGroup, "count"> {
   id: string;
   name: string;
@@ -6288,6 +6304,8 @@ export interface ImportDifferenceRow extends Omit<ImportDifferenceGroup, "count"
   fileChangedAt: string | null;
   /** Whole values as text, a list as one item per line; `null` when that copy has none. */
   fields: Array<{ field: ImportDifferenceField; local: string | null; file: string | null }>;
+  /** Present on a `session_links` row. */
+  link?: Record<ImportSide, ImportLinkCopy>;
 }
 
 export interface ImportDifferencesQuery {

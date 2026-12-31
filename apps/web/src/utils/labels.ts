@@ -136,6 +136,7 @@ export function differencesResultText({ file, local, undecided }: ImportTakenCou
 
 export const importDifferenceFieldLabels: Record<ImportDifferenceField, string> = translatedRecord({
   title: "importDifferences.field.title",
+  direction: "importDifferences.field.direction",
   question: "importDifferences.field.question",
   summary: "importDifferences.field.summary",
   outcomes: "importDifferences.field.outcomes",
