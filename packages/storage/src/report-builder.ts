@@ -1,5 +1,5 @@
 import type { ReportEvidence, ReportMetricComparison, WorkReport } from "@work-intelligence/core";
-import { REPORT_WORKS_TEXT, calendarDateIn, reportMarkdownText } from "@work-intelligence/core";
+import { WORK_RECORDS_TEXT, calendarDateIn, reportMarkdownText } from "@work-intelligence/core";
 import type { DisplayLanguage } from "../../../scripts/entry/display-language.mjs";
 import { REPORT_MARKDOWN_TEXT } from "./report-summary-text.js";
 import { reportInLanguage, type ReportRiskFact } from "./report-wording.js";
@@ -220,7 +220,7 @@ export class ReportBuilder {
     lines.push(`## ${t("evidenceHeading")}`, "", ...(evidenceNote ? [evidenceNote, ""] : []));
     lines.push(...(shown.evidence.length ? shown.evidence.map(evidenceLine(aside)) : [t("noEvidence")]), "");
 
-    lines.push("---", "", REPORT_WORKS_TEXT[language].workRecords(report.sourceSessionIds.length));
+    lines.push("---", "", WORK_RECORDS_TEXT[language](report.sourceSessionIds.length));
     return `${lines.join("\n")}\n`;
   }
 }

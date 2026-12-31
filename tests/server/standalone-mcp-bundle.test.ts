@@ -25,7 +25,7 @@ const MCP_CEILING_BYTES = 4_450_000;
 const NOT_FOR_THE_MCP_SERVER =
   /packages\/storage\/src\/(?:project-data-(?:export-preview|item-sets|decision-sets|diagram-sets|completeness|oversize|import-links)|knowledge-page-(?:import|export|transfer)|page-request-import|import-keys|plan-digest|report-(?:presentation-(?:service|export)|works-(?:service|export)))\.ts/;
 /** Sentences no MCP answer says. */
-const TEXT_NOT_FOR_THE_MCP_SERVER = /REASON_EN|COMMAND_STOP/;
+const TEXT_NOT_FOR_THE_MCP_SERVER = /REASON_EN|COMMAND_STOP|\bREPORT_WORKS_TEXT\b/;
 
 interface Loaded {
   modules: string[];
