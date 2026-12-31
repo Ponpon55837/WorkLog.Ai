@@ -38,6 +38,7 @@ import type {
   RecordedKnowledgeResult,
   RecordKnowledgeInput,
   RecordKnowledgeResult,
+  KeepKnowledgeForkInput,
   KeepKnowledgeForkResult,
   KnowledgeForkQueryResult,
   SetKnowledgeConventionInput,
@@ -1602,11 +1603,7 @@ export class KnowledgeService {
    * refused when they are not the ones that are active now; what it covers is what was shown, at this item and below, so
    * a later version of one of them asks nothing again and a new rule on a branch of its own does.
    */
-  public keepKnowledgeFork(input: {
-    projectRoot: string;
-    knowledgeId: string;
-    ruleIds: readonly string[];
-  }): KeepKnowledgeForkResult {
+  public keepKnowledgeFork(input: KeepKnowledgeForkInput): KeepKnowledgeForkResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
@@ -1624,6 +1621,9 @@ export class KnowledgeService {
       }
       const kept = { outcome: "knowledge_fork_kept", knowledgeId: row.id, ruleIds } as const;
       if (!fork.open) return { ...kept, duplicate: true };
+      if (input.seenRules && !this.readAsShown(ruleIds, input.seenRules)) {
+        return { outcome: "rejected", reason: "fork_changed", knowledgeId: row.id, ruleIds };
+      }
       const before = toKnowledge(row);
       this.insertKnowledgeAudit({
         knowledge: {
@@ -1638,6 +1638,16 @@ export class KnowledgeService {
       return { ...kept, duplicate: false };
     };
     return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
+  }
+
+  /** In the caller's write transaction: whether every one of these records still reads as the person was shown it. */
+  private readAsShown(ids: readonly string[], shown: NonNullable<KeepKnowledgeForkInput["seenRules"]>): boolean {
+    const seen = new Map(shown.map((rule) => [rule.id, rule]));
+    return ids.every((id) => {
+      const rule = seen.get(id);
+      const row = knowledgeRowById(this.db, id);
+      return Boolean(rule && row && sameContent(rule, toKnowledge(row)));
+    });
   }
 
   public listConventionPointers(projectId: string): Array<{ id: string; title: string; forked?: true }> {

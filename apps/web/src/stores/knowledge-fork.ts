@@ -1,7 +1,7 @@
 import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef } from "vue";
-import type { KnowledgeRecord } from "@work-intelligence/core";
+import { knowledgeContentOf, type KeepKnowledgeForkInput, type KnowledgeRecord } from "@work-intelligence/core";
 import { ApiError } from "../api/transport";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
@@ -77,7 +77,7 @@ export const useKnowledgeForkStore = defineStore("knowledge-fork", () => {
   });
 
   const keepMutation = useMutation({
-    mutation: async ({ knowledgeId, ...input }: { knowledgeId: string; projectRoot: string; ruleIds: string[] }) => {
+    mutation: async ({ knowledgeId, ...input }: KeepKnowledgeForkInput) => {
       const result = await useApi().client.keepKnowledgeFork(knowledgeId, input);
       if (result.outcome !== "knowledge_fork_kept") throw new Error(t("attention.detail.gone"));
     },
@@ -130,7 +130,11 @@ export const useKnowledgeForkStore = defineStore("knowledge-fork", () => {
   async function keepAll(): Promise<ForkDecision> {
     const asked = target.value;
     if (!asked || !fork.value || keeping.value) return "failed";
-    const input = { projectRoot: projectRoot.value, ruleIds: fork.value.rules.map(({ id }) => id) };
+    const input = {
+      projectRoot: projectRoot.value,
+      ruleIds: fork.value.rules.map(({ id }) => id),
+      seenRules: fork.value.rules.map((rule) => ({ id: rule.id, ...knowledgeContentOf(rule) })),
+    };
     changed.value = false;
     keepError.value = "";
     try {

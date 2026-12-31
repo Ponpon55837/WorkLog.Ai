@@ -13,6 +13,7 @@ import type {
   RecordKnowledgeResult,
   SetKnowledgeConventionResult,
   WaitingKnowledgeResult,
+  KeepKnowledgeForkInput,
   KeepKnowledgeForkResult,
   KnowledgeForkQueryResult,
 } from "@work-intelligence/core";
@@ -65,7 +66,7 @@ export interface KnowledgeApi {
   getKnowledgeFork(knowledgeId: string, projectRoot: string, signal?: AbortSignal): Promise<KnowledgeForkQueryResult>;
   keepKnowledgeFork(
     knowledgeId: string,
-    input: { projectRoot: string; ruleIds: string[] },
+    input: Omit<KeepKnowledgeForkInput, "knowledgeId">,
     signal?: AbortSignal,
   ): Promise<KeepKnowledgeForkResult>;
 }
@@ -191,7 +192,7 @@ export function createKnowledgeApi(client: ApiTransport): KnowledgeApi {
 
     keepKnowledgeFork(
       knowledgeId: string,
-      input: { projectRoot: string; ruleIds: string[] },
+      input: Omit<KeepKnowledgeForkInput, "knowledgeId">,
       signal?: AbortSignal,
     ): Promise<KeepKnowledgeForkResult> {
       return client.write<KeepKnowledgeForkResult>(

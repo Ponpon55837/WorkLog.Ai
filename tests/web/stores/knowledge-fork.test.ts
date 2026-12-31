@@ -7,7 +7,16 @@ import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/
 const FORK = "/api/knowledge/old/fork";
 const KEEP = `${FORK}/keep`;
 const target = () => ({ projectId: "p1", knowledgeId: "old" });
-const rule = (id: string, body = `${id} body`) => ({ id, projectId: "p1", title: id, body, status: "active" });
+const words = (id: string, body = `${id} body`) => ({
+  kind: "gotcha",
+  title: id,
+  body,
+  tags: [],
+  references: [],
+  appliesTo: [],
+  status: "active",
+});
+const rule = (id: string, body?: string) => ({ id, projectId: "p1", ...words(id, body) });
 
 let harness: ReturnType<typeof createStoreHarness>;
 /** The rules the server holds now, and how many of them one answer carries in full. */
@@ -72,11 +81,14 @@ describe("the rules that replaced one item", () => {
 });
 
 describe("keeping them all", () => {
-  it("names every rule on screen", async () => {
+  it("names every rule on screen, with the words shown of it", async () => {
     held = [rule("a"), rule("b"), rule("c")];
     const store = await open();
     expect(await store.keepAll()).toBe("go");
-    expect(sent()).toEqual([{ projectRoot: "/work/orchard", ruleIds: ["a", "b", "c"] }]);
+    const ruleIds = ["a", "b", "c"];
+    expect(sent()).toEqual([
+      { projectRoot: "/work/orchard", ruleIds, seenRules: ruleIds.map((id) => ({ id, ...words(id) })) },
+    ]);
   });
 
   it("is never sent again by itself when the rules had changed: they are read again and it says so", async () => {

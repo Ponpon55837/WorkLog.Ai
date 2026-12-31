@@ -1945,6 +1945,8 @@ export const keepKnowledgeForkInputSchema = knowledgeForkQuerySchema
   .extend({
     /** Every active item the user was shown, so a decision never covers one they did not see. */
     ruleIds: z.array(storedRecordIdSchema).min(2),
+    /** Those items as the user read them, so it never covers words they did not see. */
+    seenRules: z.array(knowledgeContentSchema.extend({ id: storedRecordIdSchema })).optional(),
   })
   .strict();
 

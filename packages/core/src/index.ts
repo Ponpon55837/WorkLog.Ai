@@ -1568,6 +1568,15 @@ export interface KnowledgeForkResult {
 
 export type KnowledgeForkQueryResult = KnowledgeForkResult | KnowledgeUpdateNotFoundResult | KnowledgeSkippedResult;
 
+export interface KeepKnowledgeForkInput {
+  projectRoot: string;
+  knowledgeId: string;
+  /** Every active rule the person was shown. */
+  ruleIds: string[];
+  /** Those rules as their screen showed them. Without it only the ids are compared. */
+  seenRules?: (KnowledgeContent & { id: string })[];
+}
+
 export type KeepKnowledgeForkResult =
   | { outcome: "knowledge_fork_kept"; knowledgeId: string; ruleIds: string[]; duplicate: boolean }
   /** `ruleIds` is what holds now; nothing was written. */

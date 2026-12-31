@@ -162,6 +162,7 @@ import type {
   ProjectRecord,
   RecordKnowledgeInput,
   RecordKnowledgeResult,
+  KeepKnowledgeForkInput,
   KeepKnowledgeForkResult,
   KnowledgeForkQueryResult,
   SetKnowledgeConventionInput,
@@ -2459,11 +2460,7 @@ export class AgentStore {
     return this.knowledgeService.getKnowledgeFork(input);
   }
 
-  public keepKnowledgeFork(input: {
-    projectRoot: string;
-    knowledgeId: string;
-    ruleIds: readonly string[];
-  }): KeepKnowledgeForkResult {
+  public keepKnowledgeFork(input: KeepKnowledgeForkInput): KeepKnowledgeForkResult {
     return this.knowledgeService.keepKnowledgeFork(input);
   }
 
