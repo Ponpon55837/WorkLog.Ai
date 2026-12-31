@@ -198,6 +198,34 @@ describe("M: an item that only left its list, on two computers", () => {
   );
 });
 
+describe("an item two computers closed as not needed, one by hand and one by its list", () => {
+  it.each(["local", "file"] as const)("reads as what the person said of it, whichever side is taken: %s", (side) => {
+    for (const handFirst of [true, false]) {
+      const [a, b] = pair();
+      save(a, { decisions: [user(leaves(0))], nextSteps: [WEB, SORT] });
+      take(b, fileOf(a));
+      const byHand = () => a.store.updateOutstandingItemStatus(itemOf(a, WEB), "not_needed", "web");
+      const byList = () => save(b, { nextSteps: [SORT] });
+      for (const write of handFirst ? [byHand, byList] : [byList, byHand]) write();
+      expect([stateOf(a), stateOf(b)]).toEqual(["not_needed", "unknown"]);
+      take(a, fileOf(b), side);
+      expect([handFirst, stateOf(a)]).toEqual([handFirst, "not_needed"]);
+    }
+  });
+});
+
+describe("a decision listed twice on one computer and once on the other", () => {
+  it("is what the taken Session says, with no part of it lost", () => {
+    const [a, b] = pair();
+    save(a, { decisions: [user(DONE), user(leaves(0))], nextSteps: [WEB] });
+    take(b, fileOf(a));
+    save(b, { decisions: [user()] });
+    expect(stateOf(b)).toBe("open");
+    take(a, fileOf(b));
+    expect(stateOf(a)).toBe("open");
+  });
+});
+
 describe("L, as before #747: one import after another", () => {
   it.fails("changes nothing the second time where the first was told to take the file", () => {
     const [a, b] = pair();

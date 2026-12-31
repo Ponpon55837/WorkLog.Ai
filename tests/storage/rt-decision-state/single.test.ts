@@ -1,7 +1,7 @@
 // Red team of #747 on one computer: one test a way to write, each with the answer a person would give. `it.fails` are
 // the findings of the report that still stand: each has the right answer, and becomes an ordinary test with the fix.
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { WorkSummaryDecisionInput } from "../../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
 import { fixture } from "../../helpers/repro-fixture.js";
@@ -131,6 +131,96 @@ describe("M: which event closed an item", () => {
     expect(stateOf()).toBe("done");
     store.setSessionVoid({ sessionId: last, voided: true, reason: "A mistake." });
     expect(stateOf()).toBe("unknown");
+  });
+});
+
+describe("the last event of an item", () => {
+  afterEach(() => vi.useRealTimers());
+  it("is of the change that stands, and of its time, whoever wrote it and with a clock that was set back", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: START + 30 * DAY });
+    const { store, db, save, patch, itemOf } = world();
+    const late = (day: number) => ({ completedAt: new Date(START + day * DAY).toISOString() });
+    const id = save({ nextSteps: [WEB, SORT] }, late(0));
+    const [item, other] = [itemOf(WEB), itemOf(SORT)];
+    const evidence = save({}, late(1));
+    const projectId = String(db.prepare("SELECT project_id FROM outstanding_items").get()!.project_id);
+    const reopen = () => store.updateOutstandingItemStatus(item, "pending", "web");
+    const agree = (what: string) => {
+      const read = db.prepare(`SELECT i.status, i.updated_at AS changed, e.to_status AS told, e.created_at AS at
+        FROM outstanding_items i JOIN outstanding_item_events e ON e.item_id = i.id
+        WHERE i.id = ? ORDER BY e.created_at DESC, e.id DESC LIMIT 1`);
+      for (const each of [item, other]) {
+        const { status, changed, told, at } = read.get(each)!;
+        expect([what, told, at]).toEqual([what, status, changed]);
+      }
+    };
+    const cleanup = () => {
+      const made = store.createOutstandingCleanupRequest({ projectId, idempotencyKey: "ask" });
+      if (made.outcome !== "outstanding_cleanup_request_created") throw new Error(made.outcome);
+      const sent = {
+        requestId: made.request.id,
+        idempotencyKey: "review",
+        examinedItemIds: [item],
+        proposals: [{ itemId: item, status: "completed", reason: "Checked.", evidenceSessionIds: [evidence] }],
+      };
+      store.submitOutstandingCleanupProposals(sent as never);
+    };
+    const ways: Array<[string, () => unknown]> = [
+      ["a late Session", () => save({}, { ...late(2), resolvedOutstandingItemIds: [item] })],
+      [
+        "one that takes its place",
+        () => save({ nextSteps: [AGENT] }, { ...late(3), supersededOutstandingItemIds: [item] }),
+      ],
+      ["a batch", () => store.batchUpdateOutstandingItemStatus({ itemIds: [item, other], status: "completed" })],
+      ["leaving the list", () => patch(id, { nextSteps: [SORT] })],
+      ["coming back", () => patch(id, { nextSteps: [WEB, SORT] })],
+      [
+        "its own Session",
+        () => store.resolveOutstandingItems({ sessionId: id, resolvedOutstandingItemIds: [item] } as never),
+      ],
+      ["a cleanup", cleanup],
+    ];
+    for (const [what, write] of ways) {
+      // Every write finds a row of a later day than its own.
+      vi.setSystemTime(Date.now() - DAY);
+      if (what !== "coming back") reopen();
+      const before = String(db.prepare("SELECT status FROM outstanding_items WHERE id = ?").get(item)!.status);
+      agree(`before ${what}`);
+      write();
+      expect([what, db.prepare("SELECT status FROM outstanding_items WHERE id = ?").get(item)!.status]).not.toEqual([
+        what,
+        before,
+      ]);
+      agree(what);
+    }
+  });
+});
+
+describe("M4, mended: a decision that is listed twice", () => {
+  const SAME = `  ${TOTALS.replace(" the ", "  the ")} `;
+  it.each(["patch", "replace", "edit"] as const)("keeps its open part where one stays, by %s", (way) => {
+    for (const [first, second] of [
+      [FINISHED, open(0)],
+      [open(0), FINISHED],
+      [open(0), {}],
+    ]) {
+      const { save, update, edit, stateOf } = world();
+      const id = save({ decisions: [user(first), user(second)], nextSteps: [WEB] });
+      const decisions = [user({}, SAME.trim())];
+      if (way === "edit") expect(edit(id, { decisions })).toBe("session_edits_saved");
+      else update(id, "less", { outcomes: [], scope: [], verification: [], decisions, nextSteps: [WEB] } as never, way);
+      expect(stateOf(SAME.trim()) ?? stateOf()).toBe("open");
+    }
+  });
+  it("is asked no more once the one that stays is said anew, and closes with the item", () => {
+    const { store, save, patch, itemOf, stateOf } = world();
+    const id = save({ decisions: [user(FINISHED), user(open(0))], nextSteps: [WEB] });
+    patch(id, { decisions: [user()] });
+    store.updateOutstandingItemStatus(itemOf(WEB), "completed", "web");
+    expect(stateOf()).toBe("done");
+    store.updateOutstandingItemStatus(itemOf(WEB), "pending", "web");
+    patch(id, { decisions: [user(FINISHED)] });
+    expect(stateOf()).toBe("done");
   });
 });
 

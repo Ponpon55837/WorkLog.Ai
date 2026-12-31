@@ -164,6 +164,16 @@ export class History {
     };
   }
 
+  /** The time just after the last of the Sessions some items are of, or of the first Session of all for no item. */
+  private justAfter(at: number, items: ReturnType<History["items"]>): string | undefined {
+    const all = this.db(at)
+      .prepare("SELECT id, completed_at AS time FROM sessions WHERE project_id = ? ORDER BY completed_at")
+      .all(this.pcs[at]!.projectId);
+    const theirs = all.filter(({ id }) => items.some((item) => item.session === id));
+    const last = theirs.at(-1) ?? all[0];
+    return last && new Date(Date.parse(String(last.time)) + 1).toISOString();
+  }
+
   public save(at: number): void {
     const { store, root } = this.pcs[at]!;
     const steps = Array.from({ length: this.upTo(4) }, () => words(this.name("step")));
@@ -175,6 +185,8 @@ export class History {
     const replaced = steps.length > 0 ? this.some(closed, 0.3) : [];
     const resolved = closed.filter((item) => !replaced.includes(item));
     const before = this.items(at);
+    // Work done a while ago and only recorded now: after the Sessions whose items it closes, before much of the rest.
+    const completedAt = this.chance(0.3) ? this.justAfter(at, closed) : undefined;
     const finalize = (over: object) => {
       this.options.tick();
       const result = store.finalizeSession({
@@ -184,6 +196,7 @@ export class History {
         summary: "Fictional work.",
         changedFiles: [],
         verification: { status: "passed" },
+        ...(completedAt ? { completedAt } : {}),
         ...over,
       } as never);
       if (result.outcome !== "finalized") throw new Error(JSON.stringify(result));
@@ -202,7 +215,7 @@ export class History {
     };
     const session = finalize(request);
     this.told.push(
-      `${at} save ${JSON.stringify({ session, steps, decisions, resolved: resolved.map((i) => i.text), replaced: replaced.map((i) => i.text) })}`,
+      `${at} save ${JSON.stringify({ session, completedAt, steps, decisions, resolved: resolved.map((i) => i.text), replaced: replaced.map((i) => i.text) })}`,
     );
     this.learn(at, before, (text) =>
       steps.includes(text)

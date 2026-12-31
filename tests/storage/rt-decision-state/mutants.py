@@ -11,9 +11,13 @@ noticed too. The results below are records: `existing` and `red_team` are "misse
 failures with the names of the first two (a name listed once can stand for both).
 
 FIRST was planted in 6e5ed61a3, with the red team tests of a65ba160e (01, 04, 05 and 07: a draft of them shortly
-before); only what the existing tests missed was given to the red team tests. All ten of those were missed by the seven wider files as well. SECOND was planted in 820f5339e, the
-product of a9b6c8058, and holds the fix of H1. Where the fix rewrote a line, a pattern of FIRST no longer stands in the
-newer code; `check` tells which. None of the missed ones was shown to be equivalent.
+before); only what the existing tests missed was given to the red team tests, and the seven wider files missed all ten
+of those as well. SECOND was planted in 820f5339e, the product of a9b6c8058, and holds the fix of H1. THIRD was planted
+in e688ef71c and holds the fixes of M1, M2 and M4; 58 to 61 are older ones in the words of the newer code. Where a fix
+rewrote a line, an older pattern no longer stands; `check` tells which.
+
+01, 03, 04, 07, 19, 20, 35, 36, 37 and 39 were planted in e688ef71c again. Each was noticed there: 01, 03 and 07 by the
+red team tests, the others by the existing ones.
 """
 import os
 import re
@@ -21,7 +25,7 @@ import subprocess
 import sys
 from typing import NamedTuple, Union
 
-FIRST, SECOND = "6e5ed61a3", "820f5339e"
+FIRST, SECOND, THIRD = "6e5ed61a3", "820f5339e", "e688ef71c"
 Seen = Union[str, None, tuple]
 
 
@@ -208,6 +212,61 @@ MUTANTS = [
            'const doubted = left && silent &&',
            'const doubted = false && left && silent &&',
            existing=(5, ['decision-left-import.test.ts: keeps what is said here, and doubts it only where it brings a step nobody has here', 'decision-left-import.test.ts: doubts it too where its Session words a step as another one']), red_team=(5, ['import.test.ts: doubts a decision said to be done where a step that left the list is on it again', 'import.test.ts: doubts it where a step of the list is written anew under the ID of another'])),
+    Mutant('51', THIRD, 'event dated by the write, not by the row',
+           'packages/storage/src/outstanding-item-service.ts',
+           'item.from, to, source, actorSessionId, updatedAt);',
+           'item.from, to, source, actorSessionId, at);',
+           existing=(1, ['outstanding-items.test.ts: names the closer that wrote last where the work it recorded was done before']), red_team=(3, ['single.test.ts: is the last one where a Session closed it before', 'single.test.ts: is the last one where a person closed it before'])),
+    Mutant('52', THIRD, 'event of a cleanup dated by the write',
+           'packages/storage/src/outstanding-cleanup-service.ts',
+           '          moved.updatedAt,\n',
+           '          at,\n',
+           existing="missed", red_team=(1, ['single.test.ts: is of the change that stands, and of its time, whoever wrote it and with a clock that was set back'])),
+    Mutant('53', THIRD, 'leaving a list in the App reads as a verdict by hand',
+           'packages/storage/src/query/decision-follow-up.ts',
+           '`(${REVIEWED} AND e.actor_session_id IS NULL)`',
+           'REVIEWED',
+           existing=(1, ['decision-follow-up.test.ts: does not know of an item that only left the list, whoever edited it']), red_team=(3, ['histories.test.ts: read as they were told', 'import.test.ts: does not read as one nobody needs, done by hand before it left, once written again'])),
+    Mutant('54', THIRD, 'place nobody spoke for adds nothing to the one that stays',
+           'packages/storage/src/decision-left.ts',
+           'left?.items ?? [null]',
+           'left?.items ?? []',
+           existing=(1, ['decision-follow-up.test.ts: keeps what each place of a decision left where a write lists it fewer times: a part nobody spoke for']), red_team="missed"),
+    Mutant('55', THIRD, 'rule of a place that goes is lost',
+           'packages/storage/src/decision-left.ts',
+           'both.some((left) => left?.rule)',
+           'both[0]?.rule',
+           existing=(1, ['decision-follow-up.test.ts: keeps what each place of a decision left where a write lists it fewer times: that it is a rule']), red_team="missed"),
+    Mutant('56', THIRD, 'listed fewer times: only the row that stays counts',
+           'packages/storage/src/session-decision-service.ts',
+           'leftOf(previous) ?? null',
+           'previous.left_json',
+           existing=(4, ['decision-follow-up.test.ts: keeps what each place of a decision left where a write lists it fewer times: a part that is open', 'decision-follow-up.test.ts: keeps what each place of a decision left where a write lists it fewer times: a part nobody spoke for']), red_team=(5, ['single.test.ts: keeps its open part where one stays, by patch', 'single.test.ts: keeps its open part where one stays, by replace'])),
+    Mutant('57', THIRD, 'the same in an old file',
+           'packages/storage/src/project-data-same-words.ts',
+           'isListed(row) ? leftOnceGone(this.unlistedBy(sessionId))(read!) : read!.left_json',
+           'read!.left_json',
+           existing=(1, ['decision-left-import.test.ts: keeps what every place of a decision left where it lists it once where it stands twice here']), red_team="missed"),
+    Mutant('58', THIRD, 'decision off the list is not doubted (12 again)',
+           'packages/storage/src/decision-left.ts',
+           'AND position NOT IN (SELECT value FROM json_each(?))',
+           'AND retired_at IS NULL AND position NOT IN (SELECT value FROM json_each(?))',
+           existing=(1, ['decision-follow-up.test.ts: doubts one that was off the list while a step came, where it is back with what it said']), red_team="missed"),
+    Mutant('59', THIRD, 'App/patch adds no doubt (14 again)',
+           'packages/storage/src/session-record-service.ts',
+           'sessionId, gained, decisionInputs',
+           'sessionId, false, decisionInputs',
+           existing=(12, ["decision-follow-up.test.ts: answers with the places of the user's decisions that have a part nobody spoke for, until it is said", 'decision-follow-up.test.ts: keeps what was said where it adds no step, and doubts it where it adds one it does not speak of']), red_team=(10, ['histories.test.ts: read as they were told'])),
+    Mutant('60', THIRD, 'finalize adds no doubt (15 again)',
+           'packages/storage/src/store.ts',
+           'sessionId, gained, normalizedDecisionInputs',
+           'sessionId, false, normalizedDecisionInputs',
+           existing="missed", red_team=(1, ['single.test.ts: is that of the save that completes a start record with another list'])),
+    Mutant('61', THIRD, 'old file never doubts (16 and 40 again)',
+           'packages/storage/src/project-data-same-words.ts',
+           'left && this.bringsOpenWork(sessionId)',
+           'false',
+           existing=(6, ['decision-left-import.test.ts: keeps what is said here, and doubts it only where it brings a step nobody has here', 'decision-left-import.test.ts: doubts it too where its Session words a step as another one']), red_team=(5, ['import.test.ts: doubts a decision said to be done where a step that left the list is on it again', 'import.test.ts: doubts it where a step of the list is written anew under the ID of another'])),
 ]
 
 STORAGE, MCP = "packages/storage/vitest.config.ts", "apps/mcp/vitest.config.ts"
@@ -215,14 +274,15 @@ HERE = "tests/storage/rt-decision-state/"
 WIDER = ("row-versions", "import-json-shapes", "import-overwritten-columns", "project-data-row-round-trip",
          "import-release-export", "project-data-coverage", "request-fingerprint-column")
 SUITES = {
-    "existing": [(STORAGE, ["tests/storage/decision-follow-up", "tests/storage/decision-left-import"]),
+    "existing": [(STORAGE, ["tests/storage/decision-follow-up", "tests/storage/decision-left-import",
+                            "tests/storage/outstanding-items.test"]),
                  (MCP, ["tests/mcp/decision-follow-up-entry", "tests/mcp/decision-list.test"])],
     "red-team": [(STORAGE, [HERE + name for name in ("histories", "import", "single")]),
                  (MCP, ["tests/mcp/rt-decision-state-entry"])],
     "wider": [(STORAGE, ["tests/storage/" + name for name in WIDER])],
 }
 # How many histories the recorded runs of the red team tests played.
-HISTORIES = {FIRST: ("60", "24", "10"), SECOND: ("100", "30", "0")}
+HISTORIES = {FIRST: ("60", "24", "10"), SECOND: ("100", "30", "0"), THIRD: ("100", "30", "0")}
 
 
 def failures(tree, suite, planted_in):
