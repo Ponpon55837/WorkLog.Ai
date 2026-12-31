@@ -1263,7 +1263,10 @@ export interface SetEvidenceVoidInput {
 export interface SessionVoidItems {
   /** Its own items still to do: they leave the pending list with it, and come back when it is restored. */
   pending: number;
-  /** Items of other Sessions it was the last to close, closed still: voiding it does not open them again. */
+  /**
+   * Items of other Sessions that are closed on its word, an item once: it was the last to close them, or a cleanup
+   * review closed them on evidence it is part of. Voiding it leaves them closed, by a closer that stands no more.
+   */
   closed: number;
 }
 

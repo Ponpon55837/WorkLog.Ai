@@ -389,6 +389,12 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_outstanding_item_events_actor ON outstanding_item_events(actor_session_id, to_status, created_at, id)
         WHERE source = 'agent' AND from_status = 'pending'`,
   },
+  // The child key of an event's foreign key to the cleanup verdict it applied (migration 66).
+  idx_outstanding_item_events_cleanup_proposal: {
+    table: "outstanding_item_events",
+    sql: `CREATE INDEX idx_outstanding_item_events_cleanup_proposal ON outstanding_item_events(cleanup_proposal_id)
+        WHERE cleanup_proposal_id IS NOT NULL`,
+  },
   idx_outstanding_cleanup_requests_date: {
     table: "outstanding_cleanup_requests",
     sql: `CREATE INDEX idx_outstanding_cleanup_requests_date

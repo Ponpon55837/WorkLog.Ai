@@ -14,7 +14,7 @@ import { importedReportBlocksSchema } from "@work-intelligence/schema";
 import { citesSessionsSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
 import { forkMarks } from "./knowledge-forks.js";
-import { APPLIED_ITEMS_SQL } from "./query/closing-event.js";
+import { APPLIED_ITEMS_SQL, HANGING_ITEMS_SQL } from "./query/closing-event.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { REPORT_GROUP_COLUMNS, reportGroupUnreplaced, type ReportGroup } from "./report-versions.js";
 import { redactText } from "./secret-redaction.js";
@@ -77,8 +77,11 @@ export function readSessionVoidImpact(
 }
 
 /**
- * pending(S) = |{i of S : status(i) = pending}|; closed(S) = |{i not of S : status(i) ≠ pending ∧ applied(S, i)}|
- * (`closing-event.ts`): an item opened again, or closed by someone else since, is not S's doing any more.
+ * pending(S) = |{i of S : status(i) = pending}|
+ * closed(S)  = |{i not of S : status(i) ≠ pending ∧ (applied(S, i) ∨ hangs(S, i))}| (`closing-event.ts`)
+ *
+ * An item opened again, or closed by someone else since, is not S's doing any more. Whether S itself is voided is in
+ * neither count, so the preview, the void and one sent again say the same.
  */
 export function sessionVoidItems(db: DatabaseSync, sessionId: string): SessionVoidItems {
   return db
@@ -86,10 +89,14 @@ export function sessionVoidItems(db: DatabaseSync, sessionId: string): SessionVo
       `SELECT
          (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_session", "own")}
           WHERE own.source_session_id = ? AND own.status = 'pending') AS pending,
-         (SELECT COUNT(DISTINCT i.id) FROM ${APPLIED_ITEMS_SQL}
-            AND i.source_session_id <> e.actor_session_id AND i.status <> 'pending') AS closed`,
+         (SELECT COUNT(*) FROM (
+            SELECT i.id FROM ${APPLIED_ITEMS_SQL}
+              AND i.source_session_id <> e.actor_session_id AND i.status <> 'pending'
+            UNION
+            SELECT i.id FROM ${HANGING_ITEMS_SQL}
+              AND i.source_session_id <> piece.session_id AND i.status <> 'pending')) AS closed`,
     )
-    .get(sessionId, sessionId) as { pending: number; closed: number };
+    .get(sessionId, sessionId, sessionId) as { pending: number; closed: number };
 }
 
 /** The Knowledge that a permanent deletion leaves without its source, and so without a mark that the source is voided. */
