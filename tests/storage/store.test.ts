@@ -2570,7 +2570,7 @@ Result: PASSED
     });
     expect(
       store.listReportSummaries({ period: "week", date: "2026-09-17", scopeType: "all", currentOnly: false }),
-    ).toEqual({ outcome: "report_summaries", summaries: [] });
+    ).toEqual({ outcome: "report_summaries", summaries: [], completeness: { state: "complete" }, total: 0 });
     expect(store.listReportSynthesisRequests({ period: "week", date: "2026-09-17", scopeType: "all" })).toEqual({
       outcome: "report_synthesis_requests",
       requests: [],
