@@ -106,34 +106,58 @@ function chargeMoreAgain(key: unknown): number | null {
 let askedWords: unknown;
 let askedTerms: string[] = [];
 
-/** Where the first word that none of the texts holds is in `terms`, or -1 when they hold every word. */
-const firstMissing = (folded: readonly string[], terms: readonly string[]): number =>
-  terms.findIndex((term) => !folded.some((text) => text.includes(term)));
+/** A JSON list of strings only, each written as it is: no backslash, and no control character, which JSON refuses. */
+const PLAIN_LIST = /^\[(?:"[^"\\\p{Cc}]*"(?:,"[^"\\\p{Cc}]*")*)?\]$/u;
+/** What a plain list writes around its values. */
+const LIST_MARK = /["[\],]/;
 
-/** The row's charge covers the first word compared with it; each word after that is charged the same again. */
-function answerRecord(missing: number): number {
-  const more = missing < 0 ? askedTerms.length - 1 : missing;
-  if (activeScan && more > 0) grant(activeScan, lastLength * more, more);
-  return missing < 0 ? 1 : 0;
+/** What a search has read of one record, by column: made when a word first needs it, for all the words after it. */
+interface ReadRecord {
+  folded: string[];
+  plain: boolean[];
+  values: string[][];
+}
+
+/**
+ * Without a backslash each value stands in the list as it is: a list that lacks the word as written has no value with
+ * it, and in a plain list a word without a mark of the list is inside one value. Only the rest reads the values.
+ */
+function listHolds(list: string, index: number, read: ReadRecord, word: string): boolean {
+  if (!list.includes("\\")) {
+    if (!(read.folded[index] ??= foldForSearch(list)).includes(word)) return false;
+    if (!LIST_MARK.test(word) && (read.plain[index] ??= PLAIN_LIST.test(list))) return true;
+  }
+  return (read.values[index] ??= parseTextList(list).map(foldForSearch)).some((value) => value.includes(word));
+}
+
+/** The texts come before the lists, so a word in a text leaves the lists unread. Plain loops: this runs per record. */
+function columnsHold(columns: readonly unknown[], texts: number, read: ReadRecord, word: string): boolean {
+  for (let index = 0; index < columns.length; index += 1) {
+    const column = columns[index];
+    if (typeof column !== "string") continue;
+    if (index >= texts) {
+      if (listHolds(column, index, read, word)) return true;
+    } else if ((read.folded[index] ??= foldForSearch(column)).includes(word)) return true;
+  }
+  return false;
 }
 
 /**
  * 1 when each word of the JSON list `words` is in one of the columns, of which those past the first `texts` are JSON
- * lists. In JSON without a backslash each value stands as it is: a record whose columns as written lack a word is
- * answered without its lists being read, and the values of a folded list are the folded values.
+ * lists. The row's charge covers the first word; each word after that, up to the first that is missing, is charged the
+ * same again.
  */
 function recordHolds(words: unknown, texts: unknown, ...columns: unknown[]): number {
   if (askedWords !== words) {
     askedWords = words;
     askedTerms = parseTextList(String(words));
   }
-  const stored = columns.map((column) => (typeof column === "string" ? column : ""));
-  const escaped = stored.some((column) => column.includes("\\"));
-  const written = escaped ? stored : stored.map(foldForSearch);
-  const absent = escaped ? -1 : firstMissing(written, askedTerms);
-  if (absent >= 0) return answerRecord(absent);
-  const values = written.flatMap((column, index) => (index < Number(texts) ? column : parseTextList(column)));
-  return answerRecord(firstMissing(escaped ? values.map(foldForSearch) : values, askedTerms));
+  const read: ReadRecord = { folded: [], plain: [], values: [] };
+  let held = 0;
+  while (held < askedTerms.length && columnsHold(columns, Number(texts), read, askedTerms[held]!)) held += 1;
+  const more = Math.min(held, askedTerms.length - 1);
+  if (activeScan && more > 0) grant(activeScan, lastLength * more, more);
+  return held === askedTerms.length ? 1 : 0;
 }
 
 /**
