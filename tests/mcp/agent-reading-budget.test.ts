@@ -11,7 +11,7 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 // tool list are the measurement rounded up to hundreds, and the test fails when one shrinks by 100 or more without its
 // budget following it.
 const CORE_SKILL_CHARACTER_BUDGET = 9_800;
-const FIXED_READING_CHARACTER_BUDGET = 36_500;
+const FIXED_READING_CHARACTER_BUDGET = 36_200;
 /** The tool list alone, which every client reads whole: in the total above it could grow by what another part lost. */
 const TOOL_LIST_CHARACTER_BUDGET = 4_400;
 const BUDGET_SLACK = 100;

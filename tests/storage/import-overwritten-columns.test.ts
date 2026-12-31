@@ -110,6 +110,7 @@ const FATES = {
     review_reason: "none",
     review_request_id: "none",
     retired_at: "derived",
+    left_json: "none",
     vv: "derived",
   },
   knowledge_pages: {

@@ -122,6 +122,10 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 
 `nextStepsFlags` 是 `{ items: [{ index, category }] }`：儲存的某個 `nextSteps` 項目看起來是本次工作內的暫時狀態時才出現，`index` 是該項目在 `nextSteps` 中的位置，`category` 為 `uncommitted`（尚未 commit）、`not_pushed`（尚未 push）、`pending_merge`（PR 等待合併，或尚未合回分支）、`ci_running`（CI 執行中）、`phase_not_started`（階段尚未開始）、`scope_exclusion`（範圍排除，例如「未處理：…」「不在本 PR 範圍」）、`unverified_platform`（未實測或只在某平台驗證）、`deferred_to_user`（依使用者決定暫緩）。後三類是不需要動作的事實，應寫在 `outcomes` 或 `verification`。判斷只靠關鍵字，可能誤判；伺服器不會刪除、改寫或拒絕任何項目。冪等重播（`duplicate`）不帶這個欄位。Agent 自行判斷：本次工作會自己完成的進度，移到 `outcomes` 或 `verification`；真正留待之後處理的項目就保留。
 
+`next` 的 `decisions_unsaid` 表示有使用者的決定還有一部分沒交代，全部交代了就不出現；它只提醒，不擋存檔。`user_requested` 的決定要帶 `places`：這個決定管到的每一處各一筆 `{ place, nextStep? }`，不只列這次改到的，要找過才寫。`nextStep` 是那一處在 `nextSteps` 裡的位置（0 起算），不帶表示已經做完並確認過；`rule: true` 表示以後的工作也要照做，寫在 `places` 旁邊，不能代替它。只有不管到任何地方的工作規則才送 `places: []` 加 `rule: true`。沒帶 `places`、`places: []` 卻沒有 `rule`、`nextStep` 指到不存在的位置，或之後的更新讓清單多出待辦（新增、放回來或改字）卻沒重新交代，都算沒交代。`place` 只用來讓 Agent 逐處想過，不儲存；存下來的是每一筆下一步對應的未結項。補上時用 `work_update_session_work_summary` 的 `mode: "patch"` 重送 `decisions` 與 `nextSteps`；決定做了沒在 `work_list_decisions` 讀。更新的回條以 `decisionsUnsaid` 指出是哪幾個位置。重送同一個完成請求時，這個代碼說的是現在的狀態。
+
+另外有兩種看得出可能漏交代的決定，回條會直接問一句，格式是 `{ question, items: [{ index, text }], omitted? }`：`index` 是決定的位置，`text` 是它開頭的幾個字。`originUnsaid` 是用純文字送來、也沒有記過來源的決定，問是不是使用者要求的，是的話改用 `user_requested` 帶 `places` 重送。`placesAllChanged` 是使用者的決定，沒有留下任何下一步，而列出的每一處都含有這件工作改過的某個檔案的檔名，問還有沒有別的地方；找過都沒有就不用再做什麼。同一個決定只會出現在其中一個，也不會和 `decisions_unsaid` 重複。這兩句只提醒，不改變存了什麼。回條的字數有上限，它們排在 `nextStepsFlags` 之後、其他工作的未結項與 Knowledge 之前；放不下時只留 `omitted`（沒列出的筆數），不附問題。更新工作摘要的回條也會問，檔案以那件工作存著的清單為準；一個決定交代過 `places` 之後再送一次，就不再問第二句。重送同一個請求時照現在的狀態再問，不寫入任何資料。
+
 `knowledgeToReview` 最多列 3 筆同專案、狀態為 active 的 Knowledge，條件有二：其 `appliesTo` 直接點名本次的某個變更檔案（與路徑完全相同，或是比對得到的 glob；只涵蓋上層目錄或只是路徑後綴的不算），而且這次 Session 是它被記錄或最後確認以來第一個改到它涵蓋檔案的 Session，也就是 `possiblyStale` 因本次才開始。已經是 `possiblyStale` 的 Knowledge 在每次讀取時都會標示，不在這裡重複。回條每筆只有 `id`；標題與命中的路徑用 `work_get_knowledge_history` 或 `work_search_knowledge` 讀取，`knowledgeToReviewTruncated` 只在 storage 結果。提示直接讀路徑索引寫入時存好的「最近一次改動」，只讀因本次才可能過時的 Knowledge，由新到舊，直接點名的湊滿 3 筆就停；finalize 提交後會先追趕路徑索引，追不上時 finalize 照常成功，不列提示並標為截斷；只有手動改過資料庫、大於讀入上限的 `appliesTo` 不讀，這種情況由讀取的 `completeness`（`pending`、`skipped`）說明。本次 Session 自己記錄的、或已在本次 `appliedKnowledgeIds`／`contradictedKnowledgeIds` 回報過的 Knowledge 不列入；完成時間早於 Knowledge 確認時間的補登 Session 也不會觸發。這只是提示，不改任何 Knowledge；Agent 依契約檢查：仍成立就用 `work_update_knowledge` 帶 `confirm: true`，被本次變更推翻就告知使用者並在確認後更新，不確定就保留。它與相關未結項、知識頁提示都在交易提交後才計算，查詢失敗只會省略該欄位。`commitSha` 是可選 metadata；工作完成不要求 Git commit。
 
 `unresolved` 是請求帶了、但沒做成的 id，全部在同一個列表。每筆有 `list`（這個 id 在請求裡的參數名）與 `code`：
@@ -364,11 +368,21 @@ Web 使用的 REST `GET /api/sessions` 維持完整分頁資料，不會套用 M
 
 唯讀列出工作記錄裡的決定，工作由新到舊，同一筆工作內照原本的順序。要查使用者決定過什麼，用這份清單（`origin: "user_requested"`），不要逐筆讀工作記錄代替。
 
-篩選（可任意組合）：`projectRoot` 或 `projectId`（擇一，先通過專案政策閘門，未追蹤安靜回 `skipped`）、`origin`（`user_requested` 使用者要求、`agent_autonomous` Agent 自行決定、`unspecified` 沒有記下來源）、`status`（`pending`、`confirmed`、`rejected`、`promoted`，預設 `all`）、`from`／`to`（來源工作的完成日，含首尾，伺服器時區）、`q`（每個詞都要出現在決定自己的文字裡；切詞與 `work_list_sessions` 相同，最多 8 個詞，超過時帶 `warnings`）。`q` 直接比對保存的文字，不經索引，所以沒有索引落後的問題。已從工作摘要改寫掉的決定與已作廢的工作不列出。
+篩選（可任意組合）：`projectRoot` 或 `projectId`（擇一，先通過專案政策閘門，未追蹤安靜回 `skipped`）、`origin`（`user_requested` 使用者要求、`agent_autonomous` Agent 自行決定、`unspecified` 沒有記下來源）、`status`（`pending`、`confirmed`、`rejected`、`promoted`，預設 `all`）、`followUp`（使用者決定做了沒：`open`、`unknown`、`done`、`not_needed`、`rule`；只有使用者的決定有這個狀態）、`from`／`to`（來源工作的完成日，含首尾，伺服器時區）、`q`（每個詞都要出現在決定自己的文字裡；切詞與 `work_list_sessions` 相同，最多 8 個詞，超過時帶 `warnings`）。`q` 直接比對保存的文字，不經索引，所以沒有索引落後的問題。已從工作摘要改寫掉的決定與已作廢的工作不列出。
 
-每筆有 `id`、`text`（最多 4,000 字元，縮短時帶 `textTruncated: true`）、`origin`、`reviewStatus`、`sessionId`、`sessionTitle`、`completedAt` 與 `sessionOpenItemCount`。指定專案時專案在頂層 `project` 列一次，否則寫在每一筆。`sessionOpenItemCount` 是整筆來源工作目前 pending 的未結項數，未結項不對應到某一個決定：0 不代表這個決定已經做完，大於 0 也不代表它還沒做。沒有任何欄位記錄決定是否做完。
+每筆有 `id`、`text`（最多 4,000 字元，縮短時帶 `textTruncated: true`）、`origin`、`reviewStatus`、`sessionId`、`sessionTitle`、`completedAt` 與 `sessionOpenItemCount`。指定專案時專案在頂層 `project` 列一次，否則寫在每一筆。`sessionOpenItemCount` 是整筆來源工作目前 pending 的未結項數，不分屬於哪一個決定。
 
-第一頁帶 `total`（符合篩選的確切筆數）與 `unspecifiedOriginCount`（符合來源以外所有條件、但沒有記下來源的筆數；其中可能有使用者的決定）。之後的頁只用 `cursor` 續讀，沒有這兩個數字；`completeness` 的規則與其他清單相同。換了任何篩選再送舊游標會回 `invalid_cursor`。排列是顯示順序：讀到一半時，重新完成的工作可能移動位置。
+使用者的決定另帶 `followUp`，說它做了沒。狀態不儲存，每次讀取時由它存檔當時留下的未結項現在的樣子算出來，取最大的一個（做完＜不需要動手＜分不出來＜還沒做完）：
+
+- `open`：至少一筆還沒做，`left` 列出是哪一筆（`itemId` 與前 300 字）。
+- `unknown`：分不出來，`left` 的 `reason` 寫明原因：`unsaid`（存檔時沒交代，或之後清單多出待辦卻沒重新交代）、`missing`（找不到那筆未結項）、`voided`（把它結掉的工作已作廢或刪除）、`dropped`（它只是離開了清單）、`replaced`（被後來的工作取代）。不要當成做完。
+- `done`：留下的都做完了。`selfReported: true` 表示只有 Agent 說做完：存檔時說沒剩下，沒有後來的工作佐證。一個決定裡有的部分只有 Agent 說做完、有的部分有佐證時，不標 `selfReported`。
+- `not_needed`：留下的都已結束，其中有不需要做的。
+- `rule`：以後的工作也要照做的規則，而且沒有別的沒做。
+
+舊的決定沒有交代過，一律是 `unknown`，不會用猜的補上。**限制**：答案的來源是存檔的 Agent 說的。實測裡小型模型約有 20% 的機會把做一半的決定說成沒事，中、大型模型沒有出現；`selfReported` 的決定需要時請再核對程式碼或之後的工作。
+
+第一頁帶 `total`（符合篩選的確切筆數）與 `unspecifiedOriginCount`（符合來源以外所有條件、但沒有記下來源的筆數；其中可能有使用者的決定，不算進 `total`）。`origin: "user_requested"` 或帶 `followUp` 時另有 `followUpCounts`：其他篩選範圍內每種狀態的確切筆數，`doneSelfReported` 是 `done` 裡只有 Agent 說做完、沒有後來的工作佐證的那幾筆。之後的頁只用 `cursor` 續讀，沒有這些數字；`completeness` 的規則與其他清單相同。換了任何篩選再送舊游標會回 `invalid_cursor`。排列是顯示順序：讀到一半時，重新完成的工作可能移動位置。
 
 ## `work_list_outstanding_items`
 
@@ -504,7 +518,7 @@ Server instructions 只放路由規則；56 項 operation 的長說明與 schema
 
 ## 更新後的回條
 
-`work_update_session_metadata`、`work_update_session_summary`、`work_update_session_title`、`work_update_session_work_summary` 的 MCP 回應與 finalize 一樣是回條：只有代碼、計數、位置與固定欄位，不回顯 Session 內容或送出的內容。每一種結果都有固定的大小上界（最大 2,445 字元，遠低於 24,000）；少掉的內容用 `work_get_session` 讀取。代碼由儲存層在寫出句子的地方一起給，REST 的回應也帶同樣的代碼（見 [REST API](rest-api.md)）。
+`work_update_session_metadata`、`work_update_session_summary`、`work_update_session_title`、`work_update_session_work_summary` 的 MCP 回應與 finalize 一樣是回條：只有代碼、計數、位置與固定欄位，不回顯 Session 內容或送出的內容。每一種結果都有固定的大小上界（最大 2,550 字元，遠低於 24,000）；少掉的內容用 `work_get_session` 讀取。代碼由儲存層在寫出句子的地方一起給，REST 的回應也帶同樣的代碼（見 [REST API](rest-api.md)）。
 
 - 共同欄位：`session`（`id`、`executionStatus`、`startedAt`、`completedAt`、`updatedAt`、`writeRevision`、`verificationStatus`、`changedFilesCount`，作廢中另有 `voidedAt`；`id` 超過 64 字元時改為 `idOmitted: "too_wide"`）、有遮蔽時的 `redactions`、標籤被當成文字保存時的 `privateTagWarnings`（`fields`、`unclosed`、`stray`，不是欄位名稱的項目計入 `fieldsOmitted`），開工記錄另有 `hint`。
 - metadata：
@@ -514,7 +528,7 @@ Server instructions 只放路由規則；56 項 operation 的長說明與 schema
   - `knowledgeWarnings`：代碼 → 位置（從 0 起算，同一個 id 取第一次出現）。`applied_not_found` 與 `in_both_lists`（兩個清單都有，只記為矛盾）指 `appliedKnowledgeIds`，`contradicted_not_found` 指 `contradictedKnowledgeIds`；`applied_replaced_contradiction`、`contradicted_replaced_application` 表示這次回報取代了同一筆 Session 先前相反的回報；`applied_already_corrected`、`contradicted_already_corrected` 表示這筆 Session 之前已改掉這個結果，不能改回，沒有寫入（請使用者確認，或由另一筆 Session 回報）；對不上的警告計入 `knowledgeWarningsOmitted`。
   - `rejected`：`git.commitSha` 無法確認，帶 `code`、`field` 與 `action`，沒有寫入任何內容。
 - 摘要：`masked: true` 表示保存的文字與送出的不同（例如遮蔽後）。
-- 工作摘要：`masked` 是「段落 → 位置」，例如 `{ "outcomes": [1] }` 表示送出的第 2 項不是照原文保存；`nextStepsWarnings` 是「類別 → 位置」。
+- 工作摘要：`masked` 是「段落 → 位置」，例如 `{ "outcomes": [1] }` 表示送出的第 2 項不是照原文保存；`nextStepsWarnings` 是「類別 → 位置」；`decisionsUnsaid` 是還沒交代做了沒的使用者決定的位置，說的是這次更新之後的狀態，意思同 `work_finalize_session`；`originUnsaid` 與 `placesAllChanged` 是對這次送的決定的問題，格式也相同，這裡一定放得下。
 - 標題：`previousTitle` 是被取代的標題；保存的標題與送出的不同時另有 `title`。兩者最多顯示 200 字元，截短時帶 `previousTitleTruncated`／`titleTruncated`。
 - 沒有寫入的結果：`skipped`（`projectStatus`，可帶 `cause`；`session_voided` 表示 Session 已作廢，要先還原）、`not_found`（附 `idRule`）、摘要與工作摘要的 idempotency conflict（`outcome` 以 `summary_update_idempotency_conflict` 結尾；`cause`：`content_differs` 是 key 已用於其他內容，`unconfirmed` 是舊版留下的 key 無法確認；兩者都改用新的 key）、`private_selection_rejected`（`reason` 與 `currentVersion`）。
 - 重送帶 key 的同一個請求得到相同的回條，只有 `duplicate` 不同；`work_update_session_metadata` 沒有 key 也沒有 `duplicate`，重送會再寫一次，`redactions` 只在第一次出現。工作摘要的 `outstandingItems` 與 `nextStepsWarnings` 只在第一次寫入時出現。標題沒有 key，重送時 `previousTitle` 就是目前的標題。
@@ -597,7 +611,7 @@ Server instructions 只放路由規則；56 項 operation 的長說明與 schema
 - 仍先通過 tracked project policy；`unregistered`、`paused`、`ignored` 會安靜回傳 `outcome: "skipped"`，不讀取或寫入受保護的專案資料。
 - **未結項身分**：`nextSteps` 會與該 Session 既有的未結項比對。文字完全相同者保留；其餘仍為 pending 且未被整理請求保護的項目，會與新項目以字元 bigram 的 Dice 相似度（NFKC、小寫、去除空白與標點／符號後）配對，相似度至少 0.5 時視為改寫：保留同一個項目 id 與建立時間，只更新文字與順序，不新增狀態事件（舊版文字不另外保存）。舊文字點名了 Issue 或 PR（`#123`、`PR 123`、`owner/repo#123`、pull／issues 連結）時，只有新文字點名的編號全都在舊文字裡才配對：例如 #123 改成 #124，或多加一個 #124，都是舊項移除、另建新項目；舊文字沒有點名、或新文字少點名時照常配對。版本號、日期與提交編號不算。一對一貪婪配對，相似度高者優先，其次位置較近。已完成或不再需要的項目不會被模糊配對復活；沒有配對的舊項目照常標為「不再需要」、新文字建立新項目。離開清單的項目紀錄會保留：之後寫回完全相同的文字時是同一個項目 id，若它是因離開清單才變成「不再需要」，會重新變回 pending；人或 Agent 明確標記的狀態不變。清單有多筆相同文字時依序配對。
 - 請求帶了 `nextSteps` 時，回條可帶 `nextStepsWarnings`，判斷方式同 `work_finalize_session` 的 `nextStepsFlags`（只提示、不改動項目），內容是「類別 → 位置」；請求沒有 `nextSteps`，或是重試重播時不會出現。
-- 這次更新若改寫、新增或關閉了未結項，回條會多一個 `outstandingItems: { created, retained, reworded, closed }`；沒有變動或重試重播時省略。
+- 這次更新若改寫、新增或關閉了未結項，回條會多一個 `outstandingItems: { created, retained, reworded, notNeeded }`；沒有變動或重試重播時省略。`notNeeded` 是從清單拿掉、因此記成「不再需要」的筆數，不是做完：已經做完的，先用 `work_resolve_outstanding_items` 結案，再從清單拿掉，狀態會維持 `completed`。先拿掉的不能直接結案（會回 `not_pending`），要先把同樣的文字寫回 `nextSteps`。
 
 ```json
 {

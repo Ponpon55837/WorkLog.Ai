@@ -25,6 +25,8 @@ const said = Object.fromEntries(
     }),
   ]),
 ) as Record<VersionedTable, string[]>;
+/** Where `read` tells a column of a row. */
+export const placeOf = (table: VersionedTable, column: string): number => said[table].indexOf(column);
 /** The diagrams a Session was finalized with are part of what it says, and have no edits of their own. */
 const FINALIZED = "idempotency_key GLOB '*:diagram:[0-9]*'";
 const DRAWN = `(SELECT json_group_array(json_array(idempotency_key, title, kind, source, voided_at IS NOT NULL, void_reason))

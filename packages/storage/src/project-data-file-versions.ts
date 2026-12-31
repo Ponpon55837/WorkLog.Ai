@@ -27,14 +27,17 @@ export function rowsBy(rows: readonly ProjectDataRow[], column: string): Map<str
   return groups;
 }
 
-/** What each Session of a file says beside its columns. */
-export function filePartsOf(tables: FileTables): (session: ProjectDataRow) => string {
+/** What each Session of a file says beside its columns; `read` gives its decisions as they are compared. */
+export function filePartsOf(
+  tables: FileTables,
+  read = (decisions: readonly ProjectDataRow[]) => decisions,
+): (session: ProjectDataRow) => string {
   const drawings = rowsBy(tables.session_diagrams, "session_id");
   const decisions = rowsBy(tables.session_decisions, "session_id");
   return (session) =>
     sessionParts(
       drawnByPlace(String(session.idempotency_key), (drawings.get(String(session.id)) ?? []).map(hydrateRow)),
-      listedOrigins(session, decisions.get(String(session.id)) ?? []),
+      listedOrigins(session, read(decisions.get(String(session.id)) ?? [])),
     );
 }
 

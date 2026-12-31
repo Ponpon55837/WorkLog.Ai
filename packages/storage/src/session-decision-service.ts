@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
   PolicyDecision,
+  ProjectDataRow,
   ReviewSessionDecisionInput,
   ReviewActor,
   ReviewSessionDecisionResult,
@@ -11,10 +12,13 @@ import type {
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
+import { joinedLeft } from "./decision-left.js";
 import { pairSameWords, rankBy } from "./outstanding-item-matching.js";
 import { prepared } from "./prepared-statements.js";
+import { followUpSql, readFollowUp } from "./query/decision-follow-up.js";
 import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
 import { refusal } from "./policy-helper.js";
+import { rowsBy } from "./project-data-file-versions.js";
 import { UNDER_LOCK, writeFor } from "./observation-stamp.js";
 import { moveAside, readAsStored } from "./outstanding-item-membership.js";
 import { openStatusSql } from "./request-statuses.js";
@@ -41,6 +45,7 @@ export type SessionDecisionRow = {
   review_reason: string | null;
   review_request_id: string | null;
   retired_at?: string | null;
+  follow_up?: string | null;
   session_title?: string;
   session_completed_at?: string;
 };
@@ -62,6 +67,10 @@ const DECISION_COLUMNS = [
 ] as const satisfies readonly (keyof SessionDecisionRow)[];
 
 export const decisionColumns = selectList(DECISION_COLUMNS);
+
+/** The columns of a list of decisions: each with what became of it. */
+export const listedDecisionColumns = (alias: string): string =>
+  `${decisionColumns(alias)}, ${followUpSql(alias)} AS follow_up`;
 
 /**
  * A decision carries a verdict when someone reviewed it, it became Knowledge, an Agent review applied to it, or it is
@@ -150,6 +159,7 @@ export function toDecision(row: SessionDecisionRow): SessionDecisionRecord {
     ...(row.retired_at ? { retiredAt: row.retired_at } : {}),
     ...(row.session_title ? { sessionTitle: row.session_title } : {}),
     ...(row.session_completed_at ? { sessionCompletedAt: row.session_completed_at } : {}),
+    ...(row.follow_up ? { followUp: readFollowUp(row.follow_up) } : {}),
   };
 }
 
@@ -159,6 +169,7 @@ type DecisionRow = {
   origin: SessionDecisionRecord["origin"];
   position: number;
   retired_at: string | null;
+  left_json: string | null;
   review_status: SessionDecisionReviewStatus;
   reviewed_at: string | null;
   knowledge_id: string | null;
@@ -183,8 +194,8 @@ function keptReviewStatus(row: DecisionRow, origin: SessionDecisionRecord["origi
 function readDecisionRows(db: DatabaseSync, sessionId: string): DecisionRow[] {
   return prepared(
     db,
-    `SELECT d.id, d.text, d.origin, d.position, d.retired_at, d.review_status, d.reviewed_at, d.knowledge_id,
-         d.review_request_id, ${DECISION_VERDICT_SQL("d")} AS verdict
+    `SELECT d.id, d.text, d.origin, d.position, d.retired_at, d.left_json, d.review_status, d.reviewed_at,
+         d.knowledge_id, d.review_request_id, ${DECISION_VERDICT_SQL("d")} AS verdict
        FROM session_decisions d WHERE d.session_id = ? ORDER BY d.position ASC, d.id ASC`,
   ).all(sessionId) as DecisionRow[];
 }
@@ -219,6 +230,24 @@ function pairDecisions(texts: readonly string[], existing: readonly DecisionRow[
   return matched;
 }
 
+/**
+ * What is left of a decision once the rows of `going` left its list. A list that holds its words fewer times than before
+ * tells of all those rows in the one that stays, so what any of them left is still left.
+ */
+export function leftOnceGone(
+  going: readonly ProjectDataRow[],
+): (staying: ProjectDataRow) => ProjectDataRow[string] | undefined {
+  const byWords = rowsBy(
+    going.map((row) => ({ ...row, text: normalizeDecisionText(String(row.text)) })),
+    "text",
+  );
+  return ({ text, left_json }) =>
+    (byWords.get(normalizeDecisionText(String(text))) ?? []).reduce<ProjectDataRow[string] | undefined>(
+      (left, gone) => joinedLeft(left, gone.left_json),
+      left_json,
+    );
+}
+
 export function replaceSessionDecisions(
   db: DatabaseSync,
   sessionId: string,
@@ -227,13 +256,15 @@ export function replaceSessionDecisions(
   now = nowIso(),
 ): void {
   const existing = readDecisionRows(db, sessionId);
+  const stored = readAsStored(existing, (row) => row.retired_at === null);
   // A verdict is only ever carried to the same words. A decision is the row it was by the text the write sent
   // (`asSent`), the one the row holds; `text` is what the write stores, which differs only where the write hid a block.
   const matched = pairDecisions(
     decisions.map((decision) => decision.asSent ?? decision.text),
-    readAsStored(existing, (row) => row.retired_at === null),
+    stored,
   );
   const used = new Set(matched.flatMap((row) => (row ? [row.id] : [])));
+  const leftOf = leftOnceGone(stored.filter((row) => row.retired_at === null && !used.has(row.id)));
   const unmatched = existing.filter((row) => !used.has(row.id));
   const dropped = unmatched.filter((row) => !row.verdict).map((row) => row.id);
   const retired = unmatched.filter((row) => row.verdict);
@@ -253,7 +284,8 @@ export function replaceSessionDecisions(
   );
   const keep = prepared(
     db,
-    "UPDATE session_decisions SET position = ?, text = ?, origin = ?, review_status = ?, retired_at = NULL WHERE id = ?",
+    `UPDATE session_decisions SET position = ?, text = ?, origin = ?, review_status = ?, left_json = ?, retired_at = NULL
+     WHERE id = ?`,
   );
   const retire = prepared(
     db,
@@ -269,7 +301,8 @@ export function replaceSessionDecisions(
     if (previous) {
       // A re-finalize without an explicit origin must not wash a recorded origin back to unspecified.
       const origin = decision.origin === "unspecified" ? previous.origin : decision.origin;
-      keep.run(position, decision.text, origin, keptReviewStatus(previous, origin), previous.id);
+      const status = keptReviewStatus(previous, origin);
+      keep.run(position, decision.text, origin, status, leftOf(previous) ?? null, previous.id);
       return;
     }
     insert.run(

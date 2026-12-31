@@ -3505,18 +3505,26 @@ const MIGRATIONS: SchemaMigration[] = [
       for (const table of VERSIONED_TABLES) withoutTableTriggers(db, table, () => writeFirstVersions(db, table));
     },
   },
+  {
+    version: 97,
+    name: "decision-left",
+    // What the save of a decision said is left of it (`decision-left.ts`). Nobody was asked before, so no row has any.
+    before: (db) =>
+      db.exec(
+        "ALTER TABLE session_decisions ADD COLUMN left_json TEXT CHECK (left_json IS NULL OR json_valid(left_json))",
+      ),
+    sql: (db) => versionedTableSql(db, "session_decisions"),
+  },
 ];
 
-/** A versioned table's triggers with `vv` beside the stamps it has. */
+/** A versioned table's triggers over the columns it has now, with `vv` beside the stamps. */
 function versionedTableSql(db: DatabaseSync, table: VersionedTable): string {
   const present = (db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>).map(({ name }) => name);
-  const previous = (Object.keys(STAMP_COLUMNS) as StampColumn[]).filter(
-    (stamp) => stamp !== "vv" && present.includes(stamp),
-  );
+  const previous = (Object.keys(STAMP_COLUMNS) as StampColumn[]).filter((stamp) => present.includes(stamp));
   const changes: readonly ChangeEntry[] = MIGRATION_94_CHANGES[table];
   return stampedTableSql(db, {
     table,
-    stamps: [...previous, "vv"],
+    stamps: [...previous.filter((stamp) => stamp !== "vv"), "vv"],
     previous,
     ...(changes.length > 0 ? { changes } : {}),
     ...(table === "sessions" ? { content: SESSION_COLUMN_CLASSES } : {}),

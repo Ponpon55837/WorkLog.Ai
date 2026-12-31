@@ -116,7 +116,12 @@ const READERS: Readonly<Record<VersionedTable, readonly FieldReader[]>> = {
   // `title` names the two Sessions in the order the link goes, which `differenceRow` fills in.
   session_links: [text("title", "ends"), text("kind", "relation"), state("removed_at", "removed")],
   knowledge: KNOWLEDGE_TEXT,
-  session_decisions: [coded("review", "review_status", "reviewed_by", "review_reason"), text("kind", "origin")],
+  session_decisions: [
+    coded("review", "review_status", "reviewed_by", "review_reason"),
+    text("kind", "origin"),
+    // `left` names the items a decision left (`ImportDifference.beside`).
+    { field: "open_items", columns: ["left_json"], read: (row) => textOf(row.left) },
+  ],
   knowledge_pages: [text("title", "title"), text("question", "question")],
   session_diagrams: [
     text("title", "title"),

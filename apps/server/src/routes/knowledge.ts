@@ -278,6 +278,7 @@ export const knowledgeRoutes: Route[] = [
         projectId: textParam(url, "projectId"),
         origin: textParam(url, "origin"),
         status: textParam(url, "status"),
+        followUp: textParam(url, "followUp"),
         retired: textParam(url, "retired"),
         from: textParam(url, "from"),
         to: textParam(url, "to"),

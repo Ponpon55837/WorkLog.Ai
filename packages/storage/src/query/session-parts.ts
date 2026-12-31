@@ -1,5 +1,5 @@
 import { throughIndex } from "../database-schema.js";
-import { decisionColumns } from "../session-decision-service.js";
+import { listedDecisionColumns } from "../session-decision-service.js";
 import {
   diagramColumns,
   eventColumns,
@@ -24,7 +24,7 @@ export const SESSION_PART_SQL = {
     WHERE e.session_id = ? ORDER BY e.captured_at ASC, e.rowid ASC`,
   knowledge: `SELECT ${knowledgeColumns("k")}, ${PROJECT_NAME_SQL("k")} AS project_name FROM ${throughIndex("idx_knowledge_session_updated", "k")}
     WHERE k.session_id = ? ORDER BY k.updated_at DESC, k.id ASC`,
-  decisions: `SELECT ${decisionColumns("d")} FROM ${throughIndex("idx_session_decisions_session_position", "d")}
+  decisions: `SELECT ${listedDecisionColumns("d")} FROM ${throughIndex("idx_session_decisions_session_position", "d")}
     WHERE d.session_id = ? ORDER BY d.position ASC, d.id ASC`,
   verificationHistory: `SELECT ${verificationUpdateColumns("v")} FROM ${throughIndex("idx_session_verification_updates_session", "v")}
     WHERE v.session_id = ? ORDER BY v.created_at DESC, v.rowid DESC`,

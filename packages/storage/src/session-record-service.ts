@@ -8,7 +8,6 @@ import type {
   LinkSessionsInput,
   LinkSessionsResult,
   OutstandingItemEventSource,
-  OutstandingItemSyncSummary,
   KnowledgeRecord,
   PendingCompleteness,
   AllowedDecision,
@@ -134,6 +133,9 @@ import {
 import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
+import type { OutstandingItemSync } from "./outstanding-item-service.js";
+import { originAndLeft, storeDecisionsLeft } from "./decision-left.js";
+import { decisionQuestions, toldDecisions } from "./decision-questions.js";
 import { hideSessionCopies } from "./database-redaction.js";
 import { keptCopy, runSessionWrite } from "./stored-value-limits.js";
 import {
@@ -235,7 +237,7 @@ export interface SessionRecordDependencies {
     actorSessionId: string,
     updatedAt: string,
     asSent?: readonly string[],
-  ): OutstandingItemSyncSummary;
+  ): OutstandingItemSync;
 }
 
 export const WORK_SUMMARY_UPDATE_REPLAY_RETENTION_DAYS = 7;
@@ -1320,7 +1322,7 @@ export class SessionRecordService {
       replaceSessionDecisions(this.db, sessionId, projectId, persistedDecisions);
     }
     alignSessionDecisionTexts(this.db, sessionId, appliedWorkSummary.decisions);
-    const outstandingSummary = this.dependencies.syncOutstandingItems(
+    const { summary: outstandingSummary, gained } = this.dependencies.syncOutstandingItems(
       sessionId,
       projectId,
       appliedWorkSummary.nextSteps,
@@ -1329,6 +1331,8 @@ export class SessionRecordService {
       createdAt,
       asSent.nextSteps,
     );
+    const toldBefore = toldDecisions(this.db, sessionId);
+    storeDecisionsLeft(this.db, sessionId, gained, decisionInputs);
     this.touchSession(sessionId, createdAt);
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, projectId);
     return {
@@ -1342,6 +1346,7 @@ export class SessionRecordService {
         appliedResult.tags.filter((tag) => Object.hasOwn(sentPatch, tag.path)),
       ),
       outstandingSummary,
+      toldBefore,
     };
   }
 
@@ -1389,6 +1394,11 @@ export class SessionRecordService {
       maskedRequest: printed.value,
       redactions: logged?.redactions ?? printed.redactions,
       ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
+      ...decisionQuestions(this.db, input.sessionId, {
+        entries: input.workSummary.decisions,
+        words: printed.value.decisions,
+        changedFiles: session.changedFiles,
+      }),
     };
   }
 
@@ -1409,8 +1419,8 @@ export class SessionRecordService {
       ...(decisionInputs
         ? {
             decisions: decisionInputs.map((entry, position) => ({
+              ...entry,
               text: masked.decisions?.[position] ?? entry.text,
-              origin: entry.origin,
             })),
           }
         : {}),
@@ -1513,6 +1523,12 @@ export class SessionRecordService {
             ...(outstandingSummary.reworded + outstandingSummary.created + outstandingSummary.closed > 0
               ? { outstandingItems: outstandingSummary }
               : {}),
+            ...decisionQuestions(this.db, input.sessionId, {
+              entries: input.workSummary.decisions,
+              words: applied.appliedWorkSummary.decisions,
+              changedFiles: session.changedFiles,
+              toldBefore: applied.toldBefore,
+            }),
           };
         }),
       ),
@@ -1611,7 +1627,7 @@ export class SessionRecordService {
     const fingerprint = requestFingerprint([
       "save",
       printedParts.map((part) => part?.value ?? null),
-      decisionInputs?.map((entry) => entry.origin) ?? null,
+      decisionInputs?.map(({ origin, left }) => originAndLeft(origin, left)) ?? null,
       input.baseVersion,
       printedSelection(selection),
     ]);

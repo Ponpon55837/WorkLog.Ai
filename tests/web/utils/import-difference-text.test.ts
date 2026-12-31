@@ -40,6 +40,13 @@ describe("a field of a difference in the words of the page", () => {
       `rejected\nagent\n${REASON}`,
       `${t("status.decisionOverturned")}\n${t("labels.agent")}\n${REASON}`,
     ],
+    [
+      "session_decisions",
+      "open_items",
+      "\trule\n  Oil it.\n\tunsaid",
+      ` · ${t("importDifferences.leftRule")}\n  Oil it.\n · ${t("importDifferences.leftUnsaid")}`,
+    ],
+    ["sessions", "decisions", "Keep it dry.\n\tnothing_left", `Keep it dry.\n · ${t("importDifferences.leftNothing")}`],
     ["session_diagrams", "kind", "architecture", t("importDifferences.diagramArchitecture")],
     ["outstanding_items", "status", "not_needed", t("common.noLongerNeeded")],
   ])("%s %s: %j", (table, field, stored, shown) => {

@@ -21,7 +21,7 @@ import { differingFields } from "../../../packages/storage/src/project-data-diff
 import { hydrateRow } from "../../../packages/storage/src/project-data-spill.js";
 import { listedDecisions, listedTexts } from "../../../packages/storage/src/session-content.js";
 import { choicesOf, previewWithDifferences } from "../../helpers/import-choices.js";
-import { OPS, proposed, random, read, type Found } from "./fuzz.js";
+import { OPS, placeOf, proposed, random, read, type Found } from "./fuzz.js";
 import { union, within } from "./model.js";
 import { DIAGRAM, fileOf, first, twin, type Pc } from "./world.js";
 
@@ -29,9 +29,12 @@ type Side = "file" | "local" | "undecided";
 type Strategy = "newer-wins" | "merge";
 type Answer = (row: ImportDifferenceRow, place: number) => Side;
 
+const [REVIEW, REVIEWER] = ["review_status", "reviewed_by"].map((column) => placeOf("session_decisions", column));
+
 /** A decision nobody judged stands for its words, and goes with the list of its Session; so does what a user asked for. */
 const isUnjudged = (said: readonly unknown[]): boolean =>
-  said.includes("pending") || (said.includes("user_requested") && said.includes("confirmed") && said[3] === null);
+  said.includes("pending") ||
+  (said.includes("user_requested") && said.includes("confirmed") && said[REVIEWER!] === null);
 
 const keyed = (pc: Pc, from: Pc) => {
   const pairs = new Map(
@@ -49,11 +52,11 @@ const keyed = (pc: Pc, from: Pc) => {
     `${table}|${table === "session_links" ? (pairs.get(id) ?? id) : id}`;
 };
 
-/** A decision says its review, by its place in what `read` tells; who made it and the state that gives is its Session's. */
+/** A decision says its review; who made it, the state that gives and what is left of it are its Session's. */
 function ownWords(key: string, says: string): string {
   if (!key.startsWith("session_decisions")) return says;
   const told = JSON.parse(says) as unknown[];
-  return JSON.stringify([told[0], ...(isUnjudged(told) ? ["pending"] : told.slice(2))]);
+  return JSON.stringify([told[0], ...(isUnjudged(told) ? ["pending"] : told.slice(REVIEW))]);
 }
 
 /** Every row as it says; of a Session also who made the decisions it lists. `counted` is what a change of is an edit. */

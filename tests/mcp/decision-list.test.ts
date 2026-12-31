@@ -88,6 +88,7 @@ describe("work_list_decisions", () => {
         sessionTitle: `Work k${index}`,
         completedAt: expect.any(String),
         sessionOpenItemCount: 2 - index,
+        followUp: { state: "unknown", left: [{ state: "unknown", reason: "unsaid" }] },
       })),
     );
     // Without a project at the top, each decision names its own.

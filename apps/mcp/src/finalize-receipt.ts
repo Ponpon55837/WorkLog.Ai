@@ -19,6 +19,7 @@ import {
   type FinalizeRejectionField,
 } from "@work-intelligence/core";
 import { isCommitSha, recordedVerification, type AgentStore } from "@work-intelligence/storage";
+import { ASKED_DECISION, DECISION_QUESTIONS, DECISION_QUESTION_KEYS, askedDecisions } from "./decision-question.js";
 import {
   EXECUTION_STATUSES,
   REVISION,
@@ -34,6 +35,7 @@ import {
   COUNT,
   ID,
   INSTANT,
+  MAX_SECTION_ITEMS,
   Receipt,
   TRUE,
   boundOf,
@@ -77,7 +79,7 @@ const OID: Leaf = { width: 66 };
  * can only be written when its line exists.
  */
 const NEXT_ACTIONS = {
-  complete_start_record: "finalize again, same key, to complete it",
+  complete_start_record: "finalize again, same key",
   started_at_missing: "work_update_session_metadata { sessionId, startedAt }, only with evidence",
   verification_missing:
     "work_update_session_metadata { sessionId, verification } with the confirmed result, or not_run",
@@ -86,8 +88,9 @@ const NEXT_ACTIONS = {
   change_status_missing:
     'work_update_session_metadata { sessionId, changedFilesMode: "merge", changedFileChanges } from the diff',
   summary_sections_missing: "work_update_session_work_summary { sessionId, mode: replace } with all five sections",
+  decisions_unsaid: "work_update_session_work_summary { sessionId, mode: patch, decisions with places, nextSteps }",
   verification_gaps_missing:
-    "the text names unverified scope: resend verification whole with gaps via work_update_session_metadata",
+    "unverified scope named: resend verification whole with gaps via work_update_session_metadata",
   gaps_without_next_steps: "work_update_session_work_summary { sessionId, mode: patch, nextSteps }",
   knowledge_page_maintenance:
     "work_get_knowledge_page_context with reviewOnly: true (slugs: pendingRequests.knowledgePages of work_get_context)",
@@ -102,7 +105,7 @@ const COUNT_MEANINGS = {
   redacted: "values masked",
   notNeeded: "pending items closed as not_needed",
   changeStatusMissing: "changed files without a status",
-  serverObservedChanges: "statuses the server added from Git",
+  serverObservedChanges: "statuses added from Git",
   baselineExcluded: "baseline paths left out",
   baselineReattributed: "baseline paths you edited again",
   privateTagsUnclosed: "opening <private> tags saved as text (private-content guide)",
@@ -372,6 +375,8 @@ const ITEMS = {
   },
   timestampWarnings: { code: oneOf(...TIME_WARNING_CODES) },
   nextStepsFlags: { index: COUNT, category: oneOf(...NEXT_STEP_CATEGORIES) },
+  originUnsaid: ASKED_DECISION,
+  placesAllChanged: ASKED_DECISION,
   continued: { id: ID, sourceSessionId: ID, possiblyDone: TRUE, possibleDuplicateOf: COUNT },
   related: { id: ID, sourceSessionId: ID, possiblyDone: TRUE, possibleDuplicateOf: COUNT },
   knowledgeToReview: { id: ID },
@@ -379,10 +384,16 @@ const ITEMS = {
 } as const satisfies Record<string, Shape>;
 type ListKey = keyof typeof ITEMS;
 
+/** The room a list takes before its items: `,"key":{"items":[],"omitted":N,"partial":true}` at its widest. */
+const LIST_FRAME = `{"items":[],}`.length + boundOf(LIST);
+/** A question may come without its items, so its frame is what says that they were left out: `,"key":{"omitted":N}`. */
+const QUESTION_FRAME = `{"omitted":${MAX_SECTION_ITEMS}}`.length;
+const frameOf = (key: ListKey, frame: number) => JSON.stringify(key).length + 2 + frame;
+
 /**
  * @internal test-only: the two static bounds. `fixed[o]` is the widest receipt of outcome `o` with every list empty,
- * `structuredExtra` what structuredContent adds. The limit holds for every receipt iff every fixed bound plus
- * `structuredExtra` is within it.
+ * `structuredExtra` what structuredContent adds, and `questions` the frames of the two questions, which take the room the
+ * fixed part leaves. The limit holds for every receipt iff every fixed bound plus the two is within it.
  */
 export const FINALIZE_RECEIPT_BOUNDS = {
   fixed: Object.fromEntries(Object.entries(SHAPES).map(([outcome, shape]) => [outcome, boundOf(shape)])) as Record<
@@ -390,6 +401,7 @@ export const FINALIZE_RECEIPT_BOUNDS = {
     number
   >,
   structuredExtra: STRUCTURED_EXTRA,
+  questions: DECISION_QUESTION_KEYS.reduce((sum, key) => sum + frameOf(key, QUESTION_FRAME), 0),
   item: Object.fromEntries(Object.entries(ITEMS).map(([key, shape]) => [key, boundOf(shape)])) as Record<
     ListKey,
     number
@@ -435,32 +447,40 @@ type Candidate = Record<string, string | number | true | undefined>;
 /**
  * Fills the lists from what the limit leaves. Lists in the order given, each list's candidates in the order the store
  * ranked them; a candidate is priced once (the length of its JSON text and a separator) and a list takes its longest
- * affordable prefix, the rest counted in `omitted`. One pass: O(k + L) for k candidates of L characters in all.
+ * affordable prefix, the rest counted in `omitted`. A `question` is paid for with the first item it asks about, so it is
+ * there with one of them or not at all. One pass: O(k + L) for k candidates of L characters in all.
  * Returns nothing: the lists are written into `receipt`.
  */
 function fill(
   receipt: Record<string, unknown>,
   left: number,
-  lists: ReadonlyArray<{ key: ListKey; candidates: readonly Candidate[]; uncounted?: number; partial?: boolean }>,
+  lists: ReadonlyArray<{
+    key: ListKey;
+    question?: string;
+    candidates: readonly Candidate[];
+    uncounted?: number;
+    partial?: boolean;
+  }>,
 ): void {
-  // A list that will be written takes its frame first, `,"key":{"items":[],"omitted":N,"partial":true}` at its
-  // widest, so the items of an earlier list never take a later list's room to say what it left out.
+  // A list that will be written takes its frame first, so the items of an earlier list never take a later list's room to
+  // say what it left out.
   const active = lists.filter(({ candidates, uncounted = 0, partial }) => candidates.length + uncounted > 0 || partial);
   let room =
-    left -
-    active.reduce((sum, { key }) => sum + JSON.stringify(key).length + 2 + `{"items":[],}`.length + boundOf(LIST), 0);
-  for (const { key, candidates, uncounted = 0, partial } of active) {
+    left - active.reduce((sum, { key, question }) => sum + frameOf(key, question ? QUESTION_FRAME : LIST_FRAME), 0);
+  for (const { key, question, candidates, uncounted = 0, partial } of active) {
     const items: Candidate[] = [];
+    let opening = question ? `"question":${JSON.stringify(question)},"items":[],`.length : 0;
     for (const candidate of candidates) {
-      const cost = JSON.stringify(candidate).length + 1;
+      const cost = opening + JSON.stringify(candidate).length + 1;
       if (cost > room) break;
       room -= cost;
+      opening = 0;
       items.push(candidate);
     }
     const omitted = candidates.length - items.length + uncounted;
     if (items.length === 0 && omitted === 0 && !partial) continue;
     receipt[key] = {
-      ...(items.length > 0 ? { items } : {}),
+      ...(items.length > 0 ? { ...(question ? { question } : {}), items } : {}),
       ...(omitted > 0 ? { omitted: count(omitted) } : {}),
       ...(partial ? { partial: true } : {}),
     };
@@ -571,6 +591,7 @@ function nextCodes(input: FinalizeReceiptRequest, result: FinalizedResult): Next
   if (result.changedFilesFollowUp) next.push("changed_files_unconfirmed");
   if (result.changedFileChangesFollowUp) next.push("change_status_missing");
   if (result.workSummaryFollowUp) next.push("summary_sections_missing");
+  if (result.decisionsUnsaid) next.push("decisions_unsaid");
   if (result.verificationGapsHint) {
     next.push(session.verification?.gaps?.length ? "gaps_without_next_steps" : "verification_gaps_missing");
   }
@@ -659,6 +680,11 @@ function finalizedReceipt(
         category: codeOf(ITEMS.nextStepsFlags.category, item.category),
       })),
     },
+    ...DECISION_QUESTION_KEYS.map((key) => ({
+      key,
+      question: DECISION_QUESTIONS[key],
+      candidates: askedDecisions(result, key),
+    })),
     { key: "continued", ...pointers(result.continuedOutstandingItems) },
     { key: "related", ...pointers(result.relatedOutstandingItems) },
     { key: "knowledgeToReview", ...review, partial: result.knowledgeToReviewTruncated === true },

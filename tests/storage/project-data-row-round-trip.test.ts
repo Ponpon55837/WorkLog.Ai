@@ -105,7 +105,13 @@ function fill(db: DatabaseSync, projectId: string, session: string): void {
     evidence: { voided_at: LATER, void_reason: "wrong", state_changed_at: LATER },
     session_verification_updates: { previous_json: '{"status":"unknown","summary":"Before"}' },
     session_links: { removed_at: LATER, changed_at: LATER },
-    session_decisions: { reviewed_by: "user", review_reason: "said", retired_at: LATER, review_request_id: review },
+    session_decisions: {
+      reviewed_by: "user",
+      review_reason: "said",
+      retired_at: LATER,
+      review_request_id: review,
+      left_json: '{"items":[null],"rule":true}',
+    },
     knowledge_pages: {
       sourced_through: LATER,
       reviewed_through_revision: 99,

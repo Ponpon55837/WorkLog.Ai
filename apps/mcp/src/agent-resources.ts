@@ -182,7 +182,7 @@ function buildOperationContract(operation: AgentToolContractOperation): string {
     "",
     "Use and limits: " + operation.description,
     "",
-    "Input schema (JSON Schema derived from the complete runtime Zod schema; unknown keys are rejected; custom refinements may not appear here):",
+    "Input schema (JSON Schema; unknown keys rejected; custom refinements may be missing):",
     "```json",
     JSON.stringify(toJsonSchema(operation.schema)),
     "```",
@@ -196,17 +196,23 @@ function buildOperationContract(operation: AgentToolContractOperation): string {
   ].join("\n");
 }
 
-/** Keep the advertised contract aligned with the schema's accepted input in Zod 4. */
+/**
+ * Keep the advertised contract aligned with the schema's accepted input in Zod 4. What every reader knows without it is
+ * left out: a refusal of unknown keys (the line above the schema says it of every object), the type of a value already
+ * listed, of an array with its items or of a nested object with its properties, the widest integer, and that a key is a
+ * string.
+ */
 function toJsonSchema(schema: z.ZodType): unknown {
   const { $schema: _dialect, ...jsonSchema } = z.toJSONSchema(schema, {
     target: "draft-7",
     io: "input",
     unrepresentable: "any",
-    override: ({ zodSchema, jsonSchema }) => {
-      if (zodSchema instanceof z.ZodObject) {
-        const catchall = zodSchema._zod.def.catchall;
-        if (catchall === undefined || catchall instanceof z.ZodNever) jsonSchema.additionalProperties = false;
-      }
+    override: ({ zodSchema, jsonSchema, path }) => {
+      if (jsonSchema.additionalProperties === false) delete jsonSchema.additionalProperties;
+      const listed = jsonSchema.enum || jsonSchema.const !== undefined;
+      if (listed || jsonSchema.items || (jsonSchema.properties && path.length > 0)) delete jsonSchema.type;
+      if (jsonSchema.maximum === Number.MAX_SAFE_INTEGER) delete jsonSchema.maximum;
+      if (zodSchema instanceof z.ZodRecord) delete jsonSchema.propertyNames;
       if (
         zodSchema instanceof z.ZodString &&
         zodSchema._zod.def.checks?.some((check) => (check._zod.def as { format?: string }).format === "datetime")

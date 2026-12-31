@@ -53,6 +53,19 @@ function queueNothing(db: DatabaseSync, version: number, table: string): void {
 
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
+  if (version === 97) {
+    // The stamping triggers compare every column, so those that name this one are made again without it.
+    const written = db
+      .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND instr(sql, 'left_json') > 0")
+      .all() as Array<{ name: string; sql: string }>;
+    for (const { name } of written) db.exec(`DROP TRIGGER ${name}`);
+    db.exec("ALTER TABLE session_decisions DROP COLUMN left_json");
+    for (const { sql } of written) {
+      db.exec(sql.replace(/ (?:AND|OR) NEW\.left_json IS (?:NOT )?OLD\.left_json/g, ""));
+    }
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 94) {
     // The page holds the time of its newest waiting request again; the triggers that name its columns are made again.
     const present = db

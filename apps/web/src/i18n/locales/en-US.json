@@ -2886,6 +2886,9 @@
     "diagramMermaid": "Mermaid",
     "diagramArchitecture": "Architecture diagram",
     "linkRemoved": "Removed",
+    "leftUnsaid": "What is left was not said",
+    "leftNothing": "Nothing is left",
+    "leftRule": "Also holds for later work",
     "willUse": "Will be used",
     "field": {
       "title": "Title",

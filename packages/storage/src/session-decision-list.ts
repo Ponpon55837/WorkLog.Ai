@@ -9,6 +9,8 @@ import {
   resolveCalendarRange,
   type AnswerBudget,
   type CalendarRange,
+  type DecisionFollowUpCounts,
+  type DecisionFollowUpState,
   type ListedSessionDecision,
   type ListSessionDecisionsInput,
   type PolicyDecision,
@@ -16,6 +18,7 @@ import {
   type SessionDecisionListFrame,
   type SessionDecisionListQueryResult,
   type SessionDecisionListStatus,
+  type SessionDecisionOrigin,
   type SessionDecisionPageResult,
 } from "@work-intelligence/core";
 import { SESSION_DECISIONS_PAGE_LIMIT } from "@work-intelligence/schema";
@@ -32,9 +35,10 @@ import {
   type KeysetRequest,
   type KeysetSpec,
 } from "./query/keyset.js";
+import { followUpLevelSql, followUpOfLevel, levelsOfState } from "./query/decision-follow-up.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
-import { decisionColumns, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
+import { listedDecisionColumns, toDecision, type SessionDecisionRow } from "./session-decision-service.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 type DecisionListRow = SessionDecisionRow & {
@@ -51,13 +55,21 @@ interface DecisionListDependencies {
   countPending(projectId?: string): number;
 }
 
+interface DecisionGroup {
+  origin: SessionDecisionOrigin;
+  /** NULL where the state was not asked for, or no user made the decision. */
+  level: number | null;
+  decisions: number;
+}
+
 /** The conditions of a list on one project's decisions, for its pages and its counts alike. */
 interface DecisionFilter {
   from: string;
-  /** Every condition but the origin and the completion range. */
+  /** Every condition but the origin, the state and the completion range. */
   clauses: readonly string[];
   parameters: readonly string[];
   origin?: string;
+  followUp?: DecisionFollowUpState;
   range?: CalendarRange;
   /** What a cursor is bound to besides the range. */
   cursorFilter: KeysetFilter;
@@ -126,7 +138,7 @@ function decisionsFrom(status: SessionDecisionListStatus): string {
     WHERE s.project_id = ? AND s.voided_at IS NULL`;
 }
 
-const LIST_COLUMNS = `${decisionColumns("d")}, s.title AS session_title, s.completed_at AS session_completed_at,
+const LIST_COLUMNS = `${listedDecisionColumns("d")}, s.title AS session_title, s.completed_at AS session_completed_at,
   s.walk_seq AS session_walk_seq, ${PROJECT_NAME_SQL("s")} AS project_name,
   (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_session", "i")}
     WHERE i.source_session_id = s.id AND i.status = 'pending') AS open_items`;
@@ -152,8 +164,29 @@ function decisionFilter(
     ],
     parameters: terms,
     origin: input.origin,
+    followUp: input.followUp,
     range,
-    cursorFilter: keysetFilterOf({ projectId: project?.id, status, retired, origin: input.origin, terms }),
+    cursorFilter: keysetFilterOf({
+      projectId: project?.id,
+      status,
+      retired,
+      origin: input.origin,
+      followUp: input.followUp,
+      terms,
+    }),
+  };
+}
+
+/** The conditions a page has and the counts do not: the origin and the state asked for. */
+function askedClauses({ origin, followUp }: DecisionFilter): { clauses: string[]; parameters: string[] } {
+  return {
+    clauses: [
+      ...(origin ? ["d.origin = ?"] : []),
+      ...(followUp
+        ? [`d.origin = 'user_requested' AND ${followUpLevelSql("d")} IN (${levelsOfState(followUp).join(", ")})`]
+        : []),
+    ],
+    parameters: origin ? [origin] : [],
   };
 }
 
@@ -188,7 +221,7 @@ export class SessionDecisionList {
     if (range && isCalendarRangeIssue(range)) return range;
     const scope = this.scopeOf(input);
     if ("outcome" in scope) return scope;
-    const status = input.status ?? "pending";
+    const status = input.status ?? (input.followUp ? "all" : "pending");
     const { terms, warnings } = parseListSearchTerms(input.q ?? "");
     const filter = decisionFilter(input, status, terms, { ...scope, range });
     return runReadTransaction(this.db, () => {
@@ -240,30 +273,48 @@ export class SessionDecisionList {
     return { project: policy.project };
   }
 
-  /** The decisions every page of the list holds in all, and those whose origin nobody recorded, whatever the origin asked for. */
+  /**
+   * The decisions every page of the list holds in all, those whose origin nobody recorded, whatever the origin asked
+   * for, and, of a list of the user's decisions, those in each state, whatever the state asked for.
+   */
   private count(
     filter: DecisionFilter,
     projects: readonly string[],
-  ): { total: number; unspecifiedOriginCount: number } {
+  ): Pick<SessionDecisionListFrame, "total" | "unspecifiedOriginCount" | "followUpCounts"> {
     const completed = rangeClauses("s.completed_at", filter.range);
+    const ofUser = filter.followUp !== undefined || filter.origin === "user_requested";
     const statement = prepared(
       this.db,
-      `SELECT COUNT(*)${filter.origin ? " FILTER (WHERE d.origin = ?)" : ""} AS total,
-         COUNT(*) FILTER (WHERE d.origin = 'unspecified') AS unspecified
-       FROM ${[filter.from, ...completed.clauses, ...filter.clauses].join(" AND ")}`,
+      `SELECT d.origin, ${ofUser ? `iif(d.origin = 'user_requested', ${followUpLevelSql("d")}, NULL)` : "NULL"} AS level,
+         COUNT(*) AS decisions
+       FROM ${[filter.from, ...completed.clauses, ...filter.clauses].join(" AND ")} GROUP BY 1, 2`,
     );
-    const counts = { total: 0, unspecifiedOriginCount: 0 };
+    const states: DecisionFollowUpCounts = {
+      open: 0,
+      unknown: 0,
+      done: 0,
+      doneSelfReported: 0,
+      not_needed: 0,
+      rule: 0,
+    };
+    let total = 0;
+    let unspecifiedOriginCount = 0;
     for (const projectId of projects) {
-      const found = statement.get(
-        ...(filter.origin ? [filter.origin] : []),
+      const groups = statement.all(
         projectId,
         ...completed.parameters,
         ...filter.parameters,
-      ) as { total: number; unspecified: number };
-      counts.total += found.total;
-      counts.unspecifiedOriginCount += found.unspecified;
+      ) as unknown as DecisionGroup[];
+      for (const { origin, level, decisions } of groups) {
+        const followUp = level === null ? undefined : followUpOfLevel(level);
+        if (followUp) states[followUp.state] += decisions;
+        if (followUp?.selfReported) states.doneSelfReported += decisions;
+        if (origin === "unspecified") unspecifiedOriginCount += decisions;
+        if ((filter.origin ?? origin) === origin && (filter.followUp ?? followUp?.state) === followUp?.state)
+          total += decisions;
+      }
     }
-    return counts;
+    return { total, unspecifiedOriginCount, ...(ofUser ? { followUpCounts: states } : {}) };
   }
 
   private read(
@@ -272,12 +323,13 @@ export class SessionDecisionList {
     projects: readonly string[],
     request: Omit<KeysetRequest<DecisionListRow>, "filter" | "range">,
   ): KeysetPage<DecisionListRow> | KeysetRefusal {
-    const { range, origin } = filter;
+    const { range } = filter;
     const byCompleted = order === "completed";
     // The range is one bound with the cursor where the completion leads the key, else a condition on every row.
     const completed = rangeClauses("s.completed_at", byCompleted ? undefined : range);
-    const clauses = [filter.from, ...completed.clauses, ...filter.clauses, ...(origin ? ["d.origin = ?"] : [])];
-    const parameters = [...completed.parameters, ...filter.parameters, ...(origin ? [origin] : [])];
+    const asked = askedClauses(filter);
+    const clauses = [filter.from, ...completed.clauses, ...filter.clauses, ...asked.clauses];
+    const parameters = [...completed.parameters, ...filter.parameters, ...asked.parameters];
     return runKeysetMerged<DecisionListRow, string>(
       this.db,
       byCompleted ? DECISIONS_BY_COMPLETED : DECISIONS_BY_REVIEWED,

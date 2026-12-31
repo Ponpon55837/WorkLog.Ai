@@ -916,7 +916,7 @@ export class OutstandingCleanupService {
         VALUES (?, ?, ?, ?, ?, ?, ?)`);
       const updateItem = this.db.prepare(
         `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")}
-         WHERE id = ? AND status = 'pending'`,
+         WHERE id = ? AND status = 'pending' RETURNING updated_at AS updatedAt`,
       );
       const insertEvent = this.db.prepare(`INSERT INTO outstanding_item_events
         (id, item_id, project_id, from_status, to_status, source, actor_session_id, created_at, cleanup_request_id, cleanup_proposal_id)
@@ -952,9 +952,18 @@ export class OutstandingCleanupService {
             source.completed_at,
           );
         }
-        if (Number(updateItem.run({ now: at }, targetStatus, proposal.itemId).changes) !== 1)
-          throw new Error("Cleanup item changed during submission");
-        insertEvent.run(randomUUID(), proposal.itemId, current.project_id, targetStatus, at, current.id, proposalId);
+        const moved = updateItem.get({ now: at }, targetStatus, proposal.itemId) as { updatedAt: string } | undefined;
+        if (!moved) throw new Error("Cleanup item changed during submission");
+        insertEvent.run(
+          randomUUID(),
+          proposal.itemId,
+          current.project_id,
+          targetStatus,
+          // The time of the row, which orders the events of an item (`moveItem`).
+          moved.updatedAt,
+          current.id,
+          proposalId,
+        );
       }
       this.db
         .prepare(

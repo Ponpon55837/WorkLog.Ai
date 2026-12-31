@@ -115,7 +115,8 @@ describe("the status of each next step in a Session's detail", () => {
     const prepare = db.prepare.bind(db);
     const read: string[] = [];
     db.prepare = (sql: string) => {
-      if (/outstanding_items/.test(sql)) read.push(sql);
+      // What became of the decisions reads their items by itself.
+      if (/outstanding_items/.test(sql) && !/session_decisions/.test(sql)) read.push(sql);
       return prepare(sql);
     };
     store.getSessionDetail(sessionId);

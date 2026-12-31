@@ -11,7 +11,7 @@ export interface MaskedRequestText {
   readonly summary: string;
   readonly workSummary: object;
   readonly verification: unknown;
-  /** The decisions of the request with the origin each names, which the stored text alone does not tell apart. */
+  /** The decisions of the request with what each says beside its words, which the stored text alone does not tell apart. */
   readonly decisions: ReturnType<typeof normalizeWorkSummaryDecisions>;
 }
 
@@ -28,8 +28,8 @@ const CANON: { readonly [K in keyof Request]: Canon<K> } = {
   workSummary: (_value, masked) => ({
     ...masked.workSummary,
     decisions: (masked.workSummary as { decisions?: string[] }).decisions?.map((text, position) => ({
+      ...masked.decisions[position],
       text,
-      origin: masked.decisions[position]?.origin,
     })),
   }),
   verification: (_value, masked) => masked.verification,

@@ -924,6 +924,17 @@ describe("outstanding items", () => {
     expect(plan.map((row) => row.detail).join("\n")).toContain("idx_outstanding_item_events_item");
   });
 
+  it("names the closer that wrote last where the work it recorded was done before", () => {
+    const { store, root, projectId } = createTrackedProject("late-closer");
+    const text = "Close this item twice";
+    finalize(store, root, "late-first", [text], undefined, "2020-01-01T00:00:00.000Z");
+    const { id } = findOutstandingItem(store, projectId, text);
+    store.updateOutstandingItemStatus(id, "completed", "web");
+    store.updateOutstandingItemStatus(id, "pending", "web");
+    finalize(store, root, "late-second", [], [id], "2020-01-02T00:00:00.000Z");
+    expect(findOutstandingItem(store, projectId, text, "completed").closedBy).toBe("later_session");
+  });
+
   it("rolls back every status and audit when one batch audit insert fails", () => {
     const root = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-batch-rollback-"));
     tempDirs.push(root);

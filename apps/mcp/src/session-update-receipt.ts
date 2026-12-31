@@ -8,6 +8,7 @@ import {
 } from "@work-intelligence/core";
 import type { AgentStore } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
+import { ASKED_DECISION, DECISION_QUESTIONS, DECISION_QUESTION_KEYS, askedDecisions } from "./decision-question.js";
 import {
   COMMIT_ACTION,
   GIT_OMITTED_CODES,
@@ -37,6 +38,8 @@ import {
   BOOL,
   COUNT,
   DISPLAY_TEXT,
+  MAX_SECTION_ITEMS,
+  POSITION,
   Receipt,
   TRUE,
   UNKNOWN_CODE,
@@ -44,10 +47,10 @@ import {
   displayText,
   groupBy,
   groupsOf,
+  listOf,
   oneOf,
   subsetOf,
   within,
-  type Leaf,
   type Shape,
   everyCode,
 } from "./receipt-shape.js";
@@ -103,9 +106,6 @@ function putUpdated(
 function sameList(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
-
-/** A place in a list the request sent, from 0; no such list of these operations holds more than 100. */
-const POSITION: Leaf = { width: 2 };
 
 /** `updateSessionMetadata` takes at most this many ids in each of its two Knowledge lists. */
 const MAX_KNOWLEDGE_IDS = 30;
@@ -307,18 +307,24 @@ const SECTIONS = everyCode<WorkSummarySectionName>({
   verification: true,
   nextSteps: true,
 });
-/** A section holds at most this many items. */
-const MAX_SECTION_ITEMS = 20;
 const MASKED_ITEMS = groupsOf(SECTIONS, POSITION, SECTIONS.length * MAX_SECTION_ITEMS);
 const NEXT_STEPS_WARNINGS = groupsOf([...NEXT_STEP_CATEGORIES, UNKNOWN_CODE], POSITION, MAX_SECTION_ITEMS);
+
+const askedOf = (question: string) => ({
+  question: oneOf(question),
+  items: listOf(ASKED_DECISION, MAX_SECTION_ITEMS),
+});
 
 const WORK_SUMMARY_SHAPES = {
   work_summary_updated: {
     outcome: oneOf("work_summary_updated"),
     duplicate: BOOL,
     masked: MASKED_ITEMS,
-    outstandingItems: { created: COUNT, retained: COUNT, reworded: COUNT, closed: COUNT },
+    outstandingItems: { created: COUNT, retained: COUNT, reworded: COUNT, notNeeded: COUNT },
     nextStepsWarnings: NEXT_STEPS_WARNINGS,
+    decisionsUnsaid: listOf(POSITION, MAX_SECTION_ITEMS),
+    originUnsaid: askedOf(DECISION_QUESTIONS.originUnsaid),
+    placesAllChanged: askedOf(DECISION_QUESTIONS.placesAllChanged),
     ...UPDATED,
   },
   work_summary_update_idempotency_conflict: conflictShape("work_summary_update_idempotency_conflict"),
@@ -350,11 +356,23 @@ export function toSessionWorkSummaryReceipt(
     ),
   );
   receipt.put("masked", groupBy(MASKED_ITEMS, masked));
-  for (const key of ["created", "retained", "reworded", "closed"] as const) {
-    if (result.outstandingItems) receipt.put(`outstandingItems.${key}`, count(result.outstandingItems[key]));
+  // What a write closes by taking it off the list is not needed, as finalize says it; it is not work done.
+  for (const [key, counted] of [
+    ["created", "created"],
+    ["retained", "retained"],
+    ["reworded", "reworded"],
+    ["notNeeded", "closed"],
+  ] as const) {
+    if (result.outstandingItems) receipt.put(`outstandingItems.${key}`, count(result.outstandingItems[counted]));
   }
   const flagged = (result.nextStepsWarnings?.items ?? []).map((item) => [item.category, count(item.index)] as const);
   receipt.put("nextStepsWarnings", groupBy(NEXT_STEPS_WARNINGS, flagged));
+  receipt.put("decisionsUnsaid", result.decisionsUnsaid);
+  for (const key of DECISION_QUESTION_KEYS) {
+    if (!result[key]) continue;
+    receipt.put(`${key}.question`, DECISION_QUESTIONS[key]);
+    receipt.put(`${key}.items`, askedDecisions(result, key));
+  }
   putUpdated(receipt, result);
   putServer(receipt, around.server);
   return receipt.value;
