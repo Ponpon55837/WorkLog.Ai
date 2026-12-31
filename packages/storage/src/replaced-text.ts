@@ -36,9 +36,9 @@ import { keptCopy } from "./stored-value-limits.js";
  * and some fields keep a history of every change; quiet(f) proves nothing of a text, and the next write of f moves it.
  */
 
-/** Whether the write leaves a decision out that may be a person's. */
-export const replacesDecisions = ({ replaced = [] }: SessionSideEffects): boolean =>
-  replaced.some(({ field }) => field === "workSummary.decisions");
+/** Whether a decision the write leaves out stays as a row: it may be a person's, or nobody could read the list it was on. */
+export const keepsLeftOut = ({ replaced = [] }: SessionSideEffects, listUnread: boolean): boolean =>
+  listUnread || replaced.some(({ field }) => field === "workSummary.decisions");
 
 export type TextSource = "agent" | "web";
 /** mark(f) by field, its digests one after another; and an empty entry for each quiet(f). */

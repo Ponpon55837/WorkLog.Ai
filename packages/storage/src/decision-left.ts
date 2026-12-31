@@ -1,8 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataRow, WorkSummaryDecisionInput } from "@work-intelligence/core";
+import { decode, type ProjectDataRow, type WorkSummaryDecisionInput } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
-import { parseJson } from "./stored-json.js";
+import type { TextSource } from "./replaced-text.js";
+import { CELLS } from "./stored-cells.js";
+import { keepUnreadableLeft } from "./unreadable-cells.js";
 
 /** What a write says is left of a decision: the places in its `nextSteps` of what is still to do. */
 export interface LeftSaid {
@@ -23,9 +25,15 @@ interface DecisionLeft {
 /** `left_json` as a row holds it; a row of a file can come without the column. */
 type LeftJson = ProjectDataRow[string] | undefined;
 
-/** A stored value, whose shape is checked where a file brings one. */
-export const storedLeft = (json: unknown): DecisionLeft | null =>
-  parseJson<DecisionLeft | null>(typeof json === "string" ? json : null, null);
+const readLeft = (json: unknown) => decode(CELLS.session_decisions.left_json, typeof json === "string" ? json : null);
+
+/** A stored value; null where nobody spoke for the decision, or nobody can read what was said. */
+export function storedLeft(json: unknown): DecisionLeft | null {
+  const read = readLeft(json);
+  return read.kind === "value" ? (read.value as DecisionLeft) : null;
+}
+
+export const isUnreadableLeft = (json: unknown): boolean => readLeft(json).kind === "unreadable";
 
 /**
  * Whether a list has more open work after a write than before it: some words stand open in it more often. It asks for
@@ -47,10 +55,13 @@ export function withUnsaidPart<Value>(json: Value): Value | string {
   return !left || left.items.includes(null) ? json : JSON.stringify({ ...left, items: [...left.items, null] });
 }
 
-/** What is left of one decision two rows tell of: all that either left. A row nobody spoke for left what nobody knows. */
+/**
+ * What is left of one decision two rows tell of: all that either left. A row nobody spoke for left what nobody knows,
+ * and a value of `one` that nobody can read stays as it is.
+ */
 export function joinedLeft(one: LeftJson, other: LeftJson): LeftJson {
   const both = [storedLeft(one), storedLeft(other)];
-  if (both.every((left) => !left)) return one;
+  if (both.every((left) => !left) || isUnreadableLeft(one)) return one;
   return JSON.stringify({
     items: [...new Set(both.flatMap((left) => left?.items ?? [null]))],
     ...(both.some((left) => left?.rule) ? { rule: true } : {}),
@@ -78,7 +89,7 @@ export function originAndLeft(origin: unknown, left: unknown): unknown {
 export function storeDecisionsLeft(
   db: DatabaseSync,
   sessionId: string,
-  gained: boolean,
+  { gained, source, at }: { gained: boolean; source: TextSource; at: string },
   decisions: readonly { left?: LeftSaid }[] = [],
 ): void {
   const said = decisions.flatMap(({ left }, position) => (left ? [{ position, left }] : []));
@@ -86,12 +97,21 @@ export function storeDecisionsLeft(
     prepared(
       db,
       `UPDATE session_decisions SET left_json = json_insert(left_json, '$.items[#]', NULL)
-       WHERE session_id = ? AND left_json IS NOT NULL
-         AND position NOT IN (SELECT value FROM json_each(?))
-         AND NOT EXISTS (SELECT 1 FROM json_each(left_json, '$.items') part WHERE part.value IS NULL)`,
+       WHERE session_id = ? AND position NOT IN (SELECT value FROM json_each(?))
+         AND CASE WHEN json_valid(left_json) THEN json_type(left_json, '$.items') = 'array'
+           AND COALESCE(json_type(left_json, '$.rule'), 'true') = 'true'
+           AND NOT EXISTS (SELECT 1 FROM json_each(left_json, '$.items') part WHERE part.type <> 'text') END`,
     ).run(sessionId, JSON.stringify(said.map(({ position }) => position)));
   }
   if (said.length === 0) return;
+  const places = said.map(({ position }) => position);
+  const before = prepared(
+    db,
+    `SELECT left_json FROM session_decisions
+     WHERE session_id = ? AND retired_at IS NULL AND position IN (SELECT value FROM json_each(?))`,
+  ).all(sessionId, JSON.stringify(places)) as Array<{ left_json: string | null }>;
+  for (const { left_json: left } of before)
+    if (isUnreadableLeft(left)) keepUnreadableLeft(db, sessionId, String(left), source, at);
   const items = prepared(
     db,
     `SELECT i.position, i.id FROM ${throughIndex("idx_outstanding_items_session", "i")}

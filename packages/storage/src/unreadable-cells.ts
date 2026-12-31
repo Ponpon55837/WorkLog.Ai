@@ -3,11 +3,13 @@
  *
  *   write of a part over it   ⟹ refused, nothing written
  *   write of the whole of it  ⟹ written, and a history event keeps its text, whoever writes
+ *   what the whole of a summary leaves off its lists ⟹ stays: an item pending, a decision retired; the answer counts them
  */
 
 import type { DatabaseSync } from "node:sqlite";
 import {
   decode,
+  type KeptUnlisted,
   type PartlyWrittenField,
   type StoredValueUnreadableResult,
   type UnreadableMark,
@@ -52,6 +54,10 @@ export const storedValueUnreadable = (field: PartlyWrittenField): StoredValueUnr
 
 export const unreadableMark = (text: string): UnreadableMark => ({ unreadable: redactJsonText(text).value });
 
+/** What a write tells of the rows it left off the lists of a summary, where nobody could read it. */
+export const keptUnlisted = (listUnread: boolean, items: number, decisions: number): KeptUnlisted =>
+  listUnread && items + decisions > 0 ? { keptUnlisted: { items, decisions } } : {};
+
 /** Which of `fields` of a stored Session nobody can read, each with its text. */
 export function unreadableIn<Field extends SessionField>(
   row: SessionCells,
@@ -85,15 +91,32 @@ export function keepUnreadable(
   );
   for (const [field, previous] of marks) {
     const [, name] = SESSION_CELLS[field];
-    const summary =
-      `原有的${name["zh-TW"]}讀不懂，已由後來的寫入取代；原文保留在此事件。 ` +
-      `The stored ${name["en-US"]} could not be read, and a later write replaced it; this event keeps its text.`;
-    insertEvent(
-      db,
-      sessionId,
-      serverFact({ type: "note", summary, details: keptCopy({ field, previous, source }) }),
-      at,
-    );
+    keepText(db, sessionId, name, { field, previous, source }, at);
   }
   return marks;
+}
+
+/** The same for what was left of a decision. */
+export function keepUnreadableLeft(
+  db: DatabaseSync,
+  sessionId: string,
+  text: string,
+  source: TextSource,
+  at: string,
+): void {
+  const name = { "zh-TW": "決策剩下的工作", "en-US": "work left of a decision" };
+  keepText(db, sessionId, name, { field: "decisionLeft", previous: unreadableMark(text), source }, at);
+}
+
+function keepText(
+  db: DatabaseSync,
+  sessionId: string,
+  name: LanguageText,
+  kept: { field: string; previous: UnreadableMark; source: TextSource },
+  at: string,
+): void {
+  const summary =
+    `原有的${name["zh-TW"]}讀不懂，已由後來的寫入取代；原文保留在此事件。 ` +
+    `The stored ${name["en-US"]} could not be read, and a later write replaced it; this event keeps its text.`;
+  insertEvent(db, sessionId, serverFact({ type: "note", summary, details: keptCopy(kept) }), at);
 }

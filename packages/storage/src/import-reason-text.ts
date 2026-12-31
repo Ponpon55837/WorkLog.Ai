@@ -27,6 +27,7 @@ export const IMPORT_REASON_ZH = {
   duplicateInFile: "匯入檔內有重複的唯一識別值。",
   onlyPathsDiffer: "只有路徑不同；請確認路徑前綴轉換。",
   sessionNotImported: "所屬的工作紀錄沒有匯入。",
+  leftUnreadable: "這台讀不懂這個決策還剩哪些工作，這一筆這次不匯入，本機的保持原樣。",
   duplicateProject: "匯入檔中有重複的專案 ID。",
   projectUnavailable: "所屬專案發生衝突或不存在。",
   unnamed: "資料衝突。",
@@ -98,6 +99,8 @@ export const IMPORT_REASON_EN: Readonly<Record<ImportReasonName, string>> = {
   duplicateInFile: "The import file contains a duplicate unique identifier.",
   onlyPathsDiffer: "Only the path differs; check the path prefix replacement.",
   sessionNotImported: "Its work record was not imported.",
+  leftUnreadable:
+    "What is left of this decision cannot be read on this computer, so this one was not imported and stays as it is here.",
   duplicateProject: "The import file contains a duplicate project ID.",
   projectUnavailable: "Its project is in conflict or missing.",
   unnamed: "Data conflict.",

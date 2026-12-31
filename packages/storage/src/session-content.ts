@@ -2,10 +2,9 @@ import type { DatabaseSync } from "node:sqlite";
 import type { ProjectDataRow } from "@work-intelligence/core";
 import { originAndLeft } from "./decision-left.js";
 import { drawnByPlace, finalizeDrawings } from "./finalize-drawings.js";
-import { listItems } from "./outstanding-item-membership.js";
 import { prepared } from "./prepared-statements.js";
 import { hydrateRow } from "./project-data-spill.js";
-import { parseWorkSummarySections } from "./stored-json.js";
+import { summaryList } from "./summary-lists.js";
 
 /**
  * What a Session says beside its own columns: the drawings it was finalized with, and who made each decision it lists
@@ -17,21 +16,20 @@ export function sessionParts(drawn: string, origins: readonly unknown[]): string
 }
 
 /**
- * The decisions of a summary, by their places.
+ * The decisions of a summary, by their places; undefined where nobody can read it.
  * @internal test-only: exported for the tests that compare what each side of an import said.
  */
-export function listedTexts(session: ProjectDataRow): string[] {
-  const summary = hydrateRow(session).work_summary_json;
-  return listItems(parseWorkSummarySections(typeof summary === "string" ? summary : null)?.decisions);
-}
+export const listedTexts = (session: ProjectDataRow): string[] | undefined =>
+  summaryList(hydrateRow(session).work_summary_json, "decisions");
 
 /**
- * The rows at the places the summary has, in its order. A row the summary has no place for says nothing.
+ * The rows at the places the summary has, in its order. A row the summary has no place for says nothing; where nobody
+ * can read the summary, every row on the list has its place.
  * @internal test-only: exported for the tests that compare what each side of an import said.
  */
 export function listedDecisions(session: ProjectDataRow, decisions: readonly ProjectDataRow[]): ProjectDataRow[] {
   if (decisions.length === 0) return [];
-  const places = listedTexts(session).length;
+  const places = listedTexts(session)?.length ?? Infinity;
   return decisions
     .filter((row) => (row.retired_at ?? null) === null && Number(row.position) < places)
     .sort((left, right) => Number(left.position) - Number(right.position));

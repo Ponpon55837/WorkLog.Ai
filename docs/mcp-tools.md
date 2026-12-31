@@ -147,7 +147,7 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 `replaced` 與 `notes` 說這次寫入在請求之外還改了什麼，都只在有東西要說時出現：
 
 - `replaced.items` 是被換掉、而且這台電腦無法證明是 Agent 自己寫的欄位：`title`、`summary`、`workSummary.<段落>`、`verification`。原本的文字留在 Session 的歷史，用 `work_get_session` 讀取：文字在 `events` 裡 `details.previous`，驗證在 `verificationHistory`。搜尋找不到被換掉的文字。
-- `notes.items` 每項有 `code` 與 `say`，`say` 是可以直接照做的一句話。`text_replaced`：換掉的字可能是使用者寫的；`held_by_user`：從 `nextSteps` 拿掉的項目仍待處理，因為是使用者加的或重新開啟的。使用者加的，確定不再需要時用 `work_resolve_outstanding_items` 的 `supersededOutstandingItemIds` 結案；本 Session 結掉後使用者又重新開啟的，留給使用者決定。`held_for_review`：項目正在整理待審，所以仍待處理。
+- `notes.items` 每項有 `code` 與 `say`，`say` 是可以直接照做的一句話。`text_replaced`：換掉的字可能是使用者寫的；`held_by_user`：從 `nextSteps` 拿掉的項目仍待處理，因為是使用者加的或重新開啟的。使用者加的，確定不再需要時用 `work_resolve_outstanding_items` 的 `supersededOutstandingItemIds` 結案；本 Session 結掉後使用者又重新開啟的，留給使用者決定。`held_for_review`：項目正在整理待審，所以仍待處理。`list_was_unreadable`：被換掉的工作摘要讀不懂，沒列進新清單的都先留著；`items` 是仍待處理的未結項筆數，`decisions` 是離開清單、仍留在紀錄裡的決策筆數。
 - `voided`：這筆 Session 已作廢，寫入有保存，但不會出現在任何清單。標題、摘要、工作摘要、metadata、關聯與重送的 finalize 都照常寫入並附這一句；證據、圖表、Knowledge 與未結項結案仍要先還原。
 - `convention_withdrawn`：這次寫入讓使用者設的專案慣例被取消（回報 `contradictedKnowledgeIds`、把完成時間改到較晚，或還原一筆含反駁的 Session）；`convention_stays_withdrawn`：這次收回了反駁（改報 `appliedKnowledgeIds`，或作廢那筆 Session），但慣例不會自己回來。兩者都帶 `knowledgeIds`（最多 3 筆，其餘在 `more`），只有使用者能在網頁重新設定。重送同一個 finalize 時，使用者已重新設定的不再說。
 - `handoff_masked_whole`：交接內容太長又反覆出現疑似憑證，整份換成標記，沒有留下內容；下一筆工作需要知道的寫進工作摘要（只有 finalize 會有）。

@@ -17,8 +17,9 @@ import type { PlannedSession as SettledSession, SameWords } from "./project-data
 import { staysReadable } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
-import { parseWorkSummarySections } from "./session-record-codecs.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict, verdictFirst } from "./session-decision-service.js";
+import { parseWorkSummarySections } from "./stored-json.js";
+import { isUnreadableSummary, listedWords } from "./summary-lists.js";
 import { versionColumns, versionRank } from "./version-rank.js";
 
 /**
@@ -184,6 +185,10 @@ function decisionsOf(session: ProjectDataRow): string[] | undefined {
   return sections && listItems(sections.decisions);
 }
 
+/** The list of the side whose summary stays (`summary-lists.ts`); undefined where it has no summary. */
+const targetOf = (session: ProjectDataRow, rows: readonly PlacedRow[]): string[] | undefined =>
+  isUnreadableSummary(session.work_summary_json) ? listedWords(rows) : decisionsOf(session);
+
 /** A summary that cannot be read leaves no row without a place. */
 const placesOf = (session: ProjectDataRow): number => decisionsOf(session)?.length ?? Infinity;
 
@@ -283,8 +288,8 @@ export function planDecisionSets(
       if (fileWins && localById.has(id)) plan.followUpdateIds.add(id);
     }
     if (!fileWins && file.every((entry) => standsAlike(entry, localById.get(entry.id)))) continue;
-    const winner = fileWins ? fromFile : here;
-    const target = decisionsOf(winner);
+    const [winner, listed] = fileWins ? [fromFile, file] : [here, local];
+    const target = targetOf(winner, listed);
     if (!target) continue;
     const ours = (fileWins ? readLocal : local).map((entry) => ranked(localRow(entry, fileWins), placesOf(here)));
     const theirs = file.map((entry) => ranked(entry, placesOf(fromFile)));

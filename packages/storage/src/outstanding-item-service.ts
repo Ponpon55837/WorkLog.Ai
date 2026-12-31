@@ -190,6 +190,8 @@ export interface OutstandingItemSync {
   summary: OutstandingItemSyncSummary;
   /** Whether the list has open work it did not have before the write (`gainsOpenWork`). */
   gained: boolean;
+  /** How many items stay open off the list, since nobody could read the list they were on. */
+  unlisted: number;
 }
 
 interface OutstandingItemDependencies {
@@ -474,6 +476,23 @@ function alreadyResolved(sessionId: string, found: AskedResolution): ResolveOuts
     alreadyAppliedIds,
     duplicate: true,
   };
+}
+
+/** The open items of a Session that leaving its list does not close. */
+interface KeptOpen {
+  readonly inReview: ReadonlySet<string>;
+  readonly wanted: ReadonlySet<string>;
+}
+
+/** Why an item stays open off its list: a cleanup reviews it, a person wants it, or nobody could read that list. */
+function staysOpen(
+  id: string,
+  { inReview, wanted }: KeptOpen,
+  listUnread: boolean,
+): keyof KeptOpen | "unlisted" | undefined {
+  if (inReview.has(id)) return "inReview";
+  if (wanted.has(id)) return "wanted";
+  return listUnread ? "unlisted" : undefined;
 }
 
 const NONE_RELATED: RelatedPending = { items: [], total: 0, completeness: COMPLETE };
@@ -939,7 +958,7 @@ export class OutstandingItemService {
    * cleanup review, and `wanted` a person added or opened again, so the Agent may never have read of it. A wanted one
    * can still be the item the list has in other words; one in review stays as the review shows it.
    */
-  private keptOpen(sessionId: string, projectId: string): { inReview: Set<string>; wanted: Set<string> } {
+  private keptOpen(sessionId: string, projectId: string): KeptOpen {
     const idsOf = (rows: unknown[]) => new Set((rows as Array<{ id: string }>).map(({ id }) => id));
     const inReview = this.db
       .prepare(
@@ -985,6 +1004,11 @@ export class OutstandingItemService {
      * list's length.
      */
     asSent: readonly string[] = nextSteps,
+    /**
+     * Whether nobody could read the list before this write: what this one leaves out is then no choice of its writer,
+     * who may not have known of it, so it stays open off the list.
+     */
+    listUnread = false,
   ): OutstandingItemSync {
     const existing = prepared(
       this.db,
@@ -992,10 +1016,10 @@ export class OutstandingItemService {
                 created_at AS createdAt
          FROM outstanding_items WHERE source_session_id = ? ORDER BY position, id`,
     ).all(sessionId) as unknown as Array<MemberRow & { updatedAt: string; createdAt: string }>;
-    const { inReview, wanted } =
+    const kept: KeptOpen =
       source === "agent" && existing.some((row) => row.status === "pending")
         ? this.keptOpen(sessionId, projectId)
-        : { inReview: new Set<string>(), wanted: new Set<string>() };
+        : { inReview: new Set(), wanted: new Set() };
     const words = listItems(asSent);
     const stored = listItems(nextSteps);
     if (words.length !== stored.length) throw new Error("A masked list keeps its length.");
@@ -1005,7 +1029,7 @@ export class OutstandingItemService {
       // Only an open item still in the list can have been reworded.
       adopt: (open, unused) => {
         const candidates = unused.filter(
-          (row) => row.retiredAt === null && row.status === "pending" && !inReview.has(row.id),
+          (row) => row.retiredAt === null && row.status === "pending" && !kept.inReview.has(row.id),
         );
         const byId = new Map(candidates.map((row) => [row.id, row]));
         return pairRewordedItems(candidates, open).map((pair) => [pair.index, byId.get(pair.id)!]);
@@ -1015,7 +1039,7 @@ export class OutstandingItemService {
     });
     /** Close what left the list on this write, and reopen what leaving had closed and the list holds again. */
     const turned: Array<{ id: string; to: OutstandingItemStatus }> = [];
-    const held = { all: 0, inReview: 0 };
+    const off = { inReview: 0, wanted: 0, unlisted: 0 };
     for (const row of existing) {
       const placement = place.get(row.id)!;
       // A row behind the list keeps the words it is stored with.
@@ -1023,9 +1047,9 @@ export class OutstandingItemService {
       place.set(row.id, next);
       const to = turnedByList(row, next.retiredAt === null);
       if (to === undefined) continue;
-      if (to === "not_needed" && (inReview.has(row.id) || wanted.has(row.id))) {
-        held.all += 1;
-        held.inReview += Number(inReview.has(row.id));
+      const why = to === "not_needed" ? staysOpen(row.id, kept, listUnread) : undefined;
+      if (why) {
+        off[why] += 1;
         continue;
       }
       const at = moveItem(this.db, { id: row.id, projectId, from: row.status }, to, {
@@ -1053,14 +1077,16 @@ export class OutstandingItemService {
     const moved = new Set(turned.map(({ id }) => id));
     const closed = known.filter((row) => row.status !== "pending" && !moved.has(row.id));
     const closedPlaces = new Set(closed.map((row) => place.get(row.id)!.position));
+    const held = off.inReview + off.wanted;
     return {
+      unlisted: off.unlisted,
       summary: {
         created: create.length,
         retained: words.length - create.length - adopted.size,
         reworded: adopted.size,
         closed: turned.filter(({ to }) => to === "not_needed").length,
-        ...(held.all > 0 ? { held: held.all } : {}),
-        ...(held.inReview > 0 ? { heldForReview: held.inReview } : {}),
+        ...(held > 0 ? { held } : {}),
+        ...(off.inReview > 0 ? { heldForReview: off.inReview } : {}),
       },
       gained: gainsOpenWork(
         known.filter((row) => row.retiredAt === null && row.status === "pending").map(({ text }) => text),

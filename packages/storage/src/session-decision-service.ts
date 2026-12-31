@@ -271,6 +271,7 @@ export function saidOnceGone(
   };
 }
 
+/** Answers how many decisions left the list on this write and stay. */
 export function replaceSessionDecisions(
   db: DatabaseSync,
   sessionId: string,
@@ -278,7 +279,7 @@ export function replaceSessionDecisions(
   decisions: SessionDecisionDraft[],
   /** Whether a decision the list leaves out may be a person's: its row then stays, retired (`replaced-text.ts`). */
   keepsLeftOut = false,
-): void {
+): { retired: number } {
   const now = nowIso();
   const existing = readDecisionRows(db, sessionId);
   const stored = readAsStored(existing, (row) => row.retired_at === null);
@@ -346,6 +347,7 @@ export function replaceSessionDecisions(
     );
   });
   retired.forEach((row, index) => retire.run(decisions.length + index, now, row.id));
+  return { retired: retired.filter((row) => row.retired_at === null).length };
 }
 
 /**

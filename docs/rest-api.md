@@ -536,6 +536,8 @@ Knowledge 的提醒 `reason` 是 `review`、原因是來源 Session 已作廢（
 
 - 只送其中一部分時（`workSummary` 的幾段、`changedFilesMode: "merge"` 的檔案清單）不寫入，回答 `{ outcome: "stored_value_unreadable", field, reason }`；`field` 是 `workSummary`、`changedFiles`、`changedFilesProvenance`、`changedFileChanges` 或 `sections`。`/api/sessions/:id/edits` 與 `/api/sessions/:id/work-summary` 回 409，結果放在 `details`；`/api/sessions/:id/metadata` 回 200。
 - 送完整內容時照常寫入（工作摘要是五段都送），讀不懂的原文留在歷史事件的 `details.previous.unreadable`，憑證已遮蔽。知識頁整頁重存不留損壞的原文，已保存的版本仍在。
+- 被換掉的工作摘要讀不懂時，新清單沒列到的都先留著：未結項仍待處理，決策離開清單但留在紀錄裡。回答帶 `keptUnlisted: { items, decisions }`，重送同一個值時相同。
+- 匯入時，工作摘要讀不懂的那一邊，以它目前在清單上的未結項與決策為清單，不會因此移走任何一筆。這台讀不懂某個決策還剩哪些工作時，只有那個決策不匯入，列在 `conflictDetails`（`category: "blocked"`）。
 - 沒有送的欄位一個字元都不動。
 - 知識的 `tags`、`references`、`appliesTo` 讀不懂時，修改歷史的 `before`、`after` 裡那個欄位是 `{ unreadable: "原文" }`，不是空清單。
 

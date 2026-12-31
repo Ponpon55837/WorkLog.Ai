@@ -6,7 +6,6 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { OutstandingItemStatus } from "../../packages/core/src/index.js";
 import {
   listItems,
-  listItemsOfSummary,
   membership,
   missingItemEventId,
   missingItemId,
@@ -14,6 +13,7 @@ import {
   type MemberRow,
 } from "../../packages/storage/src/outstanding-item-membership.js";
 import { addMissingListRows, LIST_MEMBERSHIP_SQL } from "../../packages/storage/src/schema-migrations.js";
+import { listedWords, summaryList } from "../../packages/storage/src/summary-lists.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { mulberry32 } from "../helpers/graph-world.js";
 import { listViolations } from "../helpers/list-invariant.js";
@@ -129,7 +129,9 @@ describe("membership of a list", () => {
       "\uFFFD",
     ]);
     for (const value of [undefined, null, "a", { nextSteps: [] }]) expect(listItems(value)).toEqual([]);
-    for (const json of ["{", "null", "[1]", '{"nextSteps":"a"}']) expect(listItemsOfSummary(json)).toEqual([]);
+    for (const json of [null, "", "null", "{}", '{"a":1}']) expect(summaryList(json, "nextSteps")).toEqual([]);
+    for (const json of ["{", "[1]", '{"nextSteps":"a"}', '{"nextSteps":["a"],"decisions":7}', '{"nextSteps":["a",1]}'])
+      expect(summaryList(json, "nextSteps")).toBeUndefined();
   });
 
   it("gives an added row an ID from its Session and place only", () => {
@@ -486,7 +488,7 @@ describe("the upgrade that records which rows are listed", () => {
     const added: string[] = [];
     for (const { id, summary } of summaries) {
       const own = old.filter((entry) => entry.sessionId === id);
-      const { place, create } = membership(listItemsOfSummary(summary ?? "null"), own, rankListed, {
+      const { place, create } = membership(summaryList(summary, "nextSteps") ?? listedWords(own), own, rankListed, {
         retireAt: (entry) => entry.updatedAt,
       });
       for (const entry of own) expected.set(entry.id, { ...entry, ...place.get(entry.id)! });
@@ -513,6 +515,33 @@ describe("the upgrade that records which rows are listed", () => {
     addMissingListRows(db);
     expect(everything(db)).toEqual(settled);
   });
+
+  it.each(["{", '{"nextSteps":7}', '{"nextSteps":[],"scope":"x"}'])(
+    "keeps the rows of a summary nobody can read, each in a place of its own: %s",
+    (summary) => {
+      const { db, projectId, finalize } = setup();
+      const sessionId = finalize([]);
+      undoMigrationsAfter(db, BEFORE);
+      db.prepare("UPDATE sessions SET work_summary_json = ? WHERE id = ?").run(summary, sessionId);
+      const insert = db.prepare(
+        `INSERT INTO outstanding_items (id, source_session_id, project_id, position, text, status, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 'pending', '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z')`,
+      );
+      for (const [id, position] of [
+        ["x", 1],
+        ["z", 0],
+        ["y", 1],
+        ["w", 4],
+      ] as const)
+        insert.run(id, sessionId, projectId, position, `Item ${id}`);
+
+      applyMigrationsThrough(db, BEFORE + 1);
+
+      expect(db.prepare("SELECT id, position, retired_at FROM outstanding_items ORDER BY position").all()).toEqual(
+        ["z", "x", "y", "w"].map((id, position) => ({ id, position, retired_at: null })),
+      );
+    },
+  );
 });
 
 describe("a list stored before the current masking rules", () => {

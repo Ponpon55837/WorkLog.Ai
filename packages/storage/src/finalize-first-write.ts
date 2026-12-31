@@ -313,6 +313,7 @@ const ANSWER: {
   redactions: (_request, { redactions }) => redactions ?? { total: 0, byKind: {} },
   privateTagWarnings: (_request, { warnings }) => warnings,
   replaced: (_request, { replaced }) => replaced,
+  keptUnlisted: (_request, { keptUnlisted }) => keptUnlisted,
   conventionsWithdrawn: conventionsLost("contradictedKnowledgeIds"),
   conventionsStillWithdrawn: conventionsLost("appliedKnowledgeIds"),
   handoffMaskedWhole: (_request, { first }) => first?.handoffMaskedWhole,

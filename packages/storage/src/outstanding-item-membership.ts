@@ -118,7 +118,8 @@ function byWords<T extends { text: string }>(entries: readonly T[]): Map<string,
   return groups;
 }
 
-const byPlace = (left: PlacedRow, right: PlacedRow) =>
+/** The order of the rows of a list: `position`, then `id`. */
+export const byPlace = (left: Pick<PlacedRow, "id" | "position">, right: Pick<PlacedRow, "id" | "position">) =>
   left.position - right.position || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
 
 /**
@@ -192,11 +193,6 @@ export function readAsStored<Row extends { id: string; position: number; text: s
   const before = list.map((row) => row.text);
   const read = new Map(projectedRows(list, { before, after: maskedList(before) }).map((row) => [row.id, row]));
   return rows.map((row) => read.get(row.id) ?? { ...row, text: maskedList([row.text])[0]! });
-}
-
-/** The items of the list a stored work summary holds; none when it is not JSON. */
-export function listItemsOfSummary(json: string): string[] {
-  return listItems(parseJson<{ nextSteps?: unknown } | null>(json, null)?.nextSteps);
 }
 
 /** Which rows of a Session to keep among rows of the same words: listed rows first, then by status, then by place. */

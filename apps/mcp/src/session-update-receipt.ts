@@ -5,6 +5,7 @@ import {
   TIMESTAMP_WARNING_CODES,
   type KeyConflictCause,
   type GitRejectionCode,
+  type KeptUnlisted,
   type SessionSideEffects,
 } from "@work-intelligence/core";
 import type { AgentStore } from "@work-intelligence/storage";
@@ -104,7 +105,7 @@ function putUpdated(
     Extract<MetadataResult, { outcome: "updated" }>,
     "session" | "redactions" | "privateTagWarnings" | keyof SessionSideEffects
   >,
-  items?: { held?: number; heldForReview?: number },
+  items?: { held?: number; heldForReview?: number } & KeptUnlisted,
 ): void {
   putSession(receipt, result.session);
   putReplaced(receipt, { ...result, ...items, voided: Boolean(result.session.voided) });
@@ -389,7 +390,7 @@ export function toSessionWorkSummaryReceipt(
     receipt.put(`${key}.question`, DECISION_QUESTIONS[key]);
     receipt.put(`${key}.items`, askedDecisions(result, key));
   }
-  putUpdated(receipt, result, result.leftOpen);
+  putUpdated(receipt, result, { ...result.leftOpen, keptUnlisted: result.keptUnlisted });
   putServer(receipt, around.server);
   return receipt.value;
 }

@@ -9,6 +9,7 @@ import { HISTORY_EVENT_SQL, insertServerFacts, serverFact, type ServerFact } fro
 import { parseStoredObject } from "./stored-json.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { keptCopy } from "./stored-value-limits.js";
+import { isUnreadableSummary } from "./summary-lists.js";
 
 type Details = Record<string, unknown>;
 const SECTION = "workSummary.";
@@ -209,9 +210,11 @@ export function sessionsBeforeImport(db: DatabaseSync, ids: Iterable<string>): R
  * stretch the private tags of e's texts may cover then occurs in the text. `ids` are the Sessions the import updates or
  * adds an event to: a text or an entry of the file can each hide what the other still shows. A write on this computer
  * never calls this, since a block it only worded anew would go too; it hides the blocks its user selected
- * (`hideSessionCopies`). O(events of those Sessions).
+ * (`hideSessionCopies`). What a work summary nobody can read shows is not known, so it hides nothing.
+ * O(events of those Sessions).
  */
-export function hideInTextHistory(db: DatabaseSync, ids: Iterable<string>): void {
+export function hideInTextHistory(db: DatabaseSync, ids: readonly string[]): void {
+  const unreadable = [...readSessions(db, ids)].filter((row) => isUnreadableSummary(row.work_summary_json));
   const entries = db
     .prepare(
       `SELECT id, details, CASE field WHEN 'title' THEN title WHEN 'summary' THEN summary
@@ -219,10 +222,16 @@ export function hideInTextHistory(db: DatabaseSync, ids: Iterable<string>): void
               END AS shown, field
        FROM (SELECT e.id, e.details_json AS details, json_extract(e.details_json, '$.field') AS field,
                     s.title, s.summary, s.work_summary_json
-             FROM ${SESSION_EVENTS_FROM} WHERE ${HISTORY_EVENT_SQL})
+             FROM ${SESSION_EVENTS_FROM} WHERE ${HISTORY_EVENT_SQL}
+               AND (json_extract(e.details_json, '$.field') IN ('title', 'summary')
+                    OR s.id NOT IN (SELECT value FROM json_each(?))))
        WHERE field IN (SELECT value FROM json_each(?))`,
     )
-    .iterate(idListJson(ids), JSON.stringify([...NOTED_TEXT_FIELDS.keys()])) as Iterable<{
+    .iterate(
+      idListJson(ids),
+      idListJson(unreadable.map((row) => String(row.id))),
+      JSON.stringify([...NOTED_TEXT_FIELDS.keys()]),
+    ) as Iterable<{
     id: string;
     details: string;
     shown: string;

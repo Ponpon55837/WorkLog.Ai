@@ -5,6 +5,7 @@ import {
   isPrivateBlock,
   listTextOf,
   privateSelectionFieldOf,
+  type KeptUnlisted,
   type KeyConflictCause,
   type PrivateSelection,
   type PrivateSelectionField,
@@ -128,7 +129,7 @@ export function requestFingerprint(parts: readonly unknown[]): string {
  * the write earned that holds no text (marker counts by kind, the warning's field names and counts). A row written
  * before prints keeps `legacy`, the hash of the masked text it held.
  */
-export interface UpdateLogEntry {
+export interface UpdateLogEntry extends KeptUnlisted {
   fingerprint?: string;
   legacy?: string;
   redactions?: RedactionSummary;

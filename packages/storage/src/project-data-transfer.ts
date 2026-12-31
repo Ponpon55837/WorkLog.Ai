@@ -2661,8 +2661,24 @@ class ImportPlanner {
     return sessionProjects.get(String(row.session_id)) ?? sessionProjects.get(String(row.related_session_id)) ?? "";
   }
 
+  /** Why the import leaves a row out whatever it says: a value of it here nobody can read, or a part of a Session. */
+  private refusalOf(
+    table: ProjectDataTable,
+    id: string,
+  ): [reason: string, cause: "blocked" | "dependency"] | undefined {
+    if (table === "session_decisions" && this.sameWords.hasUnreadableLeft(id))
+      return [IMPORT_REASON_ZH.leftUnreadable, "blocked"];
+    const part = table === "sessions" ? this.heldSessions.get(id) : undefined;
+    return part === undefined ? undefined : [`${IMPORT_REASON_ZH.partRefused}${part}`, "dependency"];
+  }
+
   private planRow(entry: FileEntry): void {
     const { table, row, current, writeOnce, dependencyError, plan } = entry;
+    const refusal = this.refusalOf(table, String(row.id));
+    if (refusal) {
+      plan(table, row, "conflict", ...refusal);
+      return;
+    }
     // A Session the import cannot write keeps its items as they are.
     if (table === "outstanding_items" && this.itemSets.unplanned.has(String(row.source_session_id))) {
       if (current) plan(table, row, equalRows(table, current, row, writeOnce) ? "skip" : "keep");
@@ -2671,11 +2687,6 @@ class ImportPlanner {
     }
     if (this.decisionSets.keepIds.has(String(row.id)) || this.diagramSets.keepIds.has(String(row.id))) {
       plan(table, row, "keep");
-      return;
-    }
-    const partRefused = table === "sessions" ? this.heldSessions.get(String(row.id)) : undefined;
-    if (partRefused !== undefined) {
-      plan(table, row, "conflict", `${IMPORT_REASON_ZH.partRefused}${partRefused}`, "dependency");
       return;
     }
     const leftOut = heldVerdict(table, row, current, writeOnce, this.held);

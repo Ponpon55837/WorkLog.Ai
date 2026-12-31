@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { listItemsOfSummary } from "../../packages/storage/src/outstanding-item-membership.js";
+import { listedWords, summaryList } from "../../packages/storage/src/summary-lists.js";
 
 interface Row {
   id: string;
@@ -24,9 +24,10 @@ export function listViolations(db: DatabaseSync): string[] {
     summary: string | null;
   }>;
   return sessions.flatMap(({ id, summary }) => {
-    const items = listItemsOfSummary(summary ?? "null");
     const own = rows.filter((row) => row.sessionId === id);
     const listed = own.filter((row) => row.retiredAt === null);
+    // A summary nobody can read disagrees with no row.
+    const items = summaryList(summary, "nextSteps") ?? listedWords(listed);
     const retired = own.filter((row) => row.retiredAt !== null).map((row) => row.position);
     const found: string[] = [];
     if (listed.length !== items.length) found.push(`${id}: ${listed.length} listed rows, ${items.length} items`);

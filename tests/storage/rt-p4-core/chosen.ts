@@ -87,7 +87,7 @@ export function copyIn({ tables }: ProjectDataExport, { table, id }: ImportDiffe
   const row = hydrateRow(found);
   if (table === "session_links") return { row: { ...row, ends: `${row.session_id} ${row.related_session_id}` }, ends };
   if (table !== "sessions") return { row };
-  const texts = listedTexts(row);
+  const texts = listedTexts(row) ?? [];
   const makers = listedDecisions(
     row,
     tables.session_decisions.filter(({ session_id: of }) => of === id),

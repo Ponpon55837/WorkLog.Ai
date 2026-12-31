@@ -10,14 +10,14 @@ import {
 } from "@work-intelligence/core";
 import {
   closedCopy,
+  byPlace,
   closedOnlyByList,
-  listItems,
   projectedRows,
   readAsStored,
   withLeavingTimes,
   type PlacedRow,
 } from "./outstanding-item-membership.js";
-import { gainsOpenWork, storedLeft, withUnsaidPart } from "./decision-left.js";
+import { gainsOpenWork, isUnreadableLeft, storedLeft, withUnsaidPart } from "./decision-left.js";
 import { differenceKey, type CopiesText, type RowSide } from "./project-data-differences.js";
 import { rowsBy } from "./project-data-file-versions.js";
 import type { RowVerdict } from "./project-data-row-verdict.js";
@@ -25,7 +25,7 @@ import { hydrateRow } from "./project-data-spill.js";
 import { importedForm, type SessionLists } from "./project-data-stored-lists.js";
 import { listedDecisions, listedOrigins } from "./session-content.js";
 import { defaultReviewStatus, rowCarriesVerdict, saidOnceGone, type DecisionSaid } from "./session-decision-service.js";
-import { parseWorkSummarySections } from "./stored-json.js";
+import { summaryList } from "./summary-lists.js";
 
 type ListedTable = "session_decisions" | "outstanding_items";
 type VersionedRow = ProjectDataRow & { vv: string };
@@ -52,6 +52,11 @@ interface Pair {
   apart: boolean;
   /** Whether the file holds nothing of it that this computer lacks. */
   known: boolean;
+}
+
+interface ListLine {
+  text: string;
+  row?: ProjectDataRow | undefined;
 }
 
 /** A Session nobody has settled the makers of. */
@@ -102,6 +107,9 @@ const LISTED = Object.keys(KINDS) as ListedTable[];
 
 const idOf = (row: ProjectDataRow) => String(row.id);
 const isListed = (row: ProjectDataRow) => orNull(row.retired_at) === null;
+const placeOf = (row: ProjectDataRow) => ({ id: idOf(row), position: Number(row.position) });
+const inOrder = (rows: readonly ProjectDataRow[]) =>
+  [...rows].sort((one, other) => byPlace(placeOf(one), placeOf(other)));
 const covers = (here: ProjectDataRow, file: ProjectDataRow) =>
   ["same", "older"].includes(standingOf(String(file.vv), String(here.vv)));
 
@@ -139,6 +147,8 @@ export class SameWords {
   /** Every decision of an open group, also one whose own order would settle it. */
   private readonly openDecisions = new Set<string>();
   private readonly refusals = new Map<string, Refusal>();
+  /** The decisions whose copy here says something of what is left that nobody can read, and the copies of the file. */
+  private readonly unreadableLeft = new Set<string>();
 
   /** The row that gives its place up, and the one of the same words that takes it. */
   public readonly swaps = new Map<string, string>();
@@ -163,7 +173,8 @@ export class SameWords {
     this.file = { session_decisions: there("session_decisions"), outstanding_items: there("outstanding_items") };
     const here = (table: ListedTable, ids: Iterable<string>) =>
       rowsBy(db.prepare(KINDS[table].read).all(JSON.stringify([...ids])) as ProjectDataRow[], KINDS[table].owner);
-    const decisions = here("session_decisions", this.fileSessions.keys());
+    const stored = here("session_decisions", this.fileSessions.keys());
+    const decisions = new Map([...stored].map(([id, rows]) => [id, this.readableLeft(rows, id)]));
     // What is left of a decision can be an item here that the file does not hold, though its Session lists the step.
     const saying = [...decisions.values(), ...this.file.session_decisions.values()]
       .flat()
@@ -173,6 +184,31 @@ export class SameWords {
       ...saying.map((row) => String(row[KINDS.session_decisions.owner])),
     ]);
     this.here = { session_decisions: decisions, outstanding_items: here("outstanding_items", ofItems) };
+  }
+
+  /** Whether what is left of this decision cannot be read here, so that no copy of it can be compared or taken. */
+  public hasUnreadableLeft(id: string): boolean {
+    return this.unreadableLeft.has(id);
+  }
+
+  /**
+   * Nobody can tell a value they cannot read from the one of the file, so it asks nothing and changes no other row: the
+   * decision reads as the file has it, and its row stays as it is stored.
+   */
+  private readableLeft(rows: readonly ProjectDataRow[], sessionId: string): ProjectDataRow[] {
+    const file = this.file.session_decisions.get(sessionId) ?? [];
+    const taken = new Set(rows.map(idOf));
+    return rows.map((row) => {
+      if (!isUnreadableLeft(row.left_json)) return row;
+      const copy =
+        file.find((each) => idOf(each) === idOf(row)) ??
+        file.find((each) => each.text === row.text && isListed(each) === isListed(row) && !taken.has(idOf(each)));
+      for (const each of [row, ...(copy ? [copy] : [])]) {
+        this.unreadableLeft.add(idOf(each));
+        taken.add(idOf(each));
+      }
+      return { ...row, origin: copy?.origin ?? row.origin!, left_json: copy?.left_json ?? null };
+    });
   }
 
   /** Who made each decision a Session here lists, and what is left of it. */
@@ -296,6 +332,7 @@ export class SameWords {
   /** The decisions here that another maker, or something else that is left, is written on. */
   public remade(): ProjectDataRow[] {
     return [...this.here.session_decisions.values()].flat().flatMap((row) => {
+      if (this.hasUnreadableLeft(idOf(row))) return [];
       const next = this.withMaker(row);
       return next.origin === row.origin && next.left_json === row.left_json ? [] : [next];
     });
@@ -368,12 +405,13 @@ export class SameWords {
    */
   private bringsOpenWork(sessionId: string): boolean {
     const [here, file] = (["local", "file"] as const).map((side) => this.listed(side, "outstanding_items", sessionId));
-    const closed = file!.filter((row) => !this.statesOf("outstanding_items", row, "file").includes("pending"));
-    const closedPlaces = new Set(closed.map(({ position }) => Number(position)));
+    const isOpen = (row: ProjectDataRow) => this.statesOf("outstanding_items", row, "file").includes("pending");
+    const closedPlaces = new Set(file!.filter((row) => !isOpen(row)).map(({ position }) => Number(position)));
     const list = this.textsOf("outstanding_items", this.fileSessions.get(sessionId)!);
+    const open = list?.filter((_, position) => !closedPlaces.has(position));
     return gainsOpenWork(
       here!.filter(({ status }) => status === "pending").map(({ text }) => String(text)),
-      list.filter((_, position) => !closedPlaces.has(position)),
+      open ?? file!.filter(isOpen).map(({ text }) => String(text)),
     );
   }
 
@@ -428,8 +466,10 @@ export class SameWords {
     const answer = asked ? (taken ?? "undecided") : undefined;
     if (apart && answer) for (const row of [local, file]) this.answers.set(differenceKey(table, idOf(row)), answer);
     if (!["update", "skip", "keep"].includes(disposition)) return;
-    const stays = apart ? (taken ?? "local") : this.stillSaid(pair, winner);
-    if (apart && taken) this.chosen.set(differenceKey(table, idOf(pair[taken])), taken);
+    const unreadable = table === "session_decisions" && this.hasUnreadableLeft(idOf(local));
+    const settled = apart ? (taken ?? "local") : this.stillSaid(pair, winner);
+    const stays = unreadable ? "local" : settled;
+    if (apart && taken === stays) this.chosen.set(differenceKey(table, idOf(pair[taken])), taken);
     if (stays !== winner) this.swaps.set(idOf(pair[winner]), idOf(pair[stays]));
     if (stays === "file") this.followFile(table, idOf(local), idOf(file));
   }
@@ -539,37 +579,48 @@ export class SameWords {
 
   /** The rows a side lists, in the words of today's rules. */
   private listed(side: ImportSide, table: ListedTable, sessionId: string): ProjectDataRow[] {
-    const rows = [...((side === "local" ? this.here : this.file)[table].get(sessionId) ?? [])].sort(
-      (one, other) => Number(one.position) - Number(other.position),
-    );
+    const rows = inOrder((side === "local" ? this.here : this.file)[table].get(sessionId) ?? []);
     const session = (side === "local" ? this.rules.stored : this.fileSessions).get(sessionId)!;
     const list = this.textsOf(table, session);
-    // A row past the list, as an older release or an edited file left it, is no item of it.
-    const inList = (row: ProjectDataRow) => isListed(row) && Number(row.position) < list.length;
+    // A row past the list, as an older release or an edited file left it, is no item of it; a summary nobody can read
+    // tells of none.
+    const inList = (row: ProjectDataRow) => isListed(row) && (!list || Number(row.position) < list.length);
     if (side === "local") {
       const read = readAsStored(rows as Array<ProjectDataRow & PlacedRow>, isListed);
       return read.filter(inList).map((row) => importedForm(table, row).row);
     }
-    const words = this.rules.lists.get(sessionId)?.[KINDS[table].section] ?? { before: list, after: list };
+    const words = this.rules.lists.get(sessionId)?.[KINDS[table].section] ?? { before: list ?? [], after: list ?? [] };
     const read = projectedRows(rows.map(hydrateRow), words);
-    return (table === "outstanding_items" ? withLeavingTimes(read, list) : read).filter(inList);
+    return (table === "outstanding_items" && list ? withLeavingTimes(read, list) : read).filter(inList);
   }
 
-  private textsOf(table: ListedTable, session: ProjectDataRow): string[] {
-    const { work_summary_json: summary } = hydrateRow(session);
-    return listItems(parseWorkSummarySections(typeof summary === "string" ? summary : null)?.[KINDS[table].section]);
+  /** The list of a Session's summary; undefined where nobody can read it. */
+  private textsOf(table: ListedTable, session: ProjectDataRow): string[] | undefined {
+    return summaryList(hydrateRow(session).work_summary_json, KINDS[table].section);
+  }
+
+  /** The lines of a list, each with its row: the rows on the list tell them where its summary cannot be read. */
+  private toldBy(table: ListedTable, session: ProjectDataRow, rows: readonly ProjectDataRow[]): ListLine[] {
+    const listed = rows.filter(isListed);
+    return (
+      this.textsOf(table, session)?.map((text, place) => ({
+        text,
+        row: listed.find(({ position }) => Number(position) === place),
+      })) ?? inOrder(listed).map((row) => ({ text: String(hydrateRow(row).text), row }))
+    );
   }
 
   /** Each line a side lists, with who made it and what is left where only that differs, and the state where that does. */
   private linesOf(table: ListedTable, sessionId: string): Record<ImportSide, string | null> | undefined {
     const [ours, theirs] = [this.rules.stored.get(sessionId)!, this.fileSessions.get(sessionId)!];
     const pairs = this.pairsOf(sessionId).filter((pair) => pair.table === table && pair.apart);
-    const texts = { local: this.textsOf(table, ours), file: this.textsOf(table, theirs) };
     const listed = {
       local: this.withLeft(this.here[table].get(sessionId) ?? []),
       file: this.withLeft(this.file[table].get(sessionId) ?? []),
     };
-    const sameList = table === "session_decisions" && JSON.stringify(texts.local) === JSON.stringify(texts.file);
+    const told = { local: this.toldBy(table, ours, listed.local), file: this.toldBy(table, theirs, listed.file) };
+    const words = (side: ImportSide) => JSON.stringify(told[side].map(({ text }) => text));
+    const sameList = table === "session_decisions" && words("local") === words("file");
     const differs = (column: "origin" | "left_json") => {
       const says = (session: ProjectDataRow, side: ImportSide) =>
         JSON.stringify(listedDecisions(session, listed[side]).map((row) => row[column] ?? null));
@@ -578,14 +629,12 @@ export class SameWords {
     const [remade, leftApart] = [differs("origin"), differs("left_json")];
     if (pairs.length === 0 && !remade && !leftApart) return undefined;
     const lines = (side: ImportSide) => {
-      const rows = listed[side].filter(isListed);
-      const line = (text: string, place: number) => {
-        const row = rows.find(({ position }) => Number(position) === place);
+      const line = ({ text, row }: ListLine) => {
         const pair = row && pairs.find((each) => each[side].id === row.id);
-        const told = `${text}${remade && row ? `\t${String(row.origin)}` : ""}${pair ? stateLine(pair, hydrateRow(row)) : ""}`;
-        return [told, ...(leftApart && row ? this.leftLines(row) : [])].join("\n");
+        const first = `${text}${remade && row ? `\t${String(row.origin)}` : ""}${pair ? stateLine(pair, hydrateRow(row)) : ""}`;
+        return [first, ...(leftApart && row ? this.leftLines(row) : [])].join("\n");
       };
-      return texts[side].map(line).join("\n");
+      return told[side].map(line).join("\n");
     };
     return { local: lines("local"), file: lines("file") };
   }

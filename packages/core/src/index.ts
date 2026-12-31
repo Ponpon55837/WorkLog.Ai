@@ -3161,6 +3161,14 @@ export interface ReplacedText {
   field: string;
 }
 
+/**
+ * What a write of a whole work summary left off its lists and kept, since nobody could read the summary it replaced:
+ * items that are still pending, and decisions that are off the list.
+ */
+export interface KeptUnlisted {
+  keptUnlisted?: { items: number; decisions: number };
+}
+
 /** What a write of an Agent did to a Session beside what it was asked, as far as it depends on what the Session held. */
 export interface SessionSideEffects {
   replaced?: readonly ReplacedText[];
@@ -3170,7 +3178,7 @@ export interface SessionSideEffects {
   conventionsStillWithdrawn?: readonly string[];
 }
 
-export interface FinalizedSessionResult extends DecisionQuestions, SessionSideEffects {
+export interface FinalizedSessionResult extends DecisionQuestions, SessionSideEffects, KeptUnlisted {
   outcome: "finalized";
   duplicate: boolean;
   session: WorkSessionRecord;
@@ -3835,7 +3843,7 @@ export interface SessionEditsStaleResult {
 }
 
 export type SaveSessionEditsResult =
-  | {
+  | (KeptUnlisted & {
       outcome: "session_edits_saved";
       duplicate: boolean;
       session: WorkSessionRecord;
@@ -3843,7 +3851,7 @@ export type SaveSessionEditsResult =
       /** Markers this save added, by kind. */
       redactions?: RedactionSummary;
       privateTagWarnings?: PrivateTagWarnings;
-    }
+    })
   | {
       outcome: "session_edits_idempotency_conflict";
       sessionId: string;
@@ -3967,7 +3975,7 @@ export interface ItemsLeftOpen {
   heldForReview: number;
 }
 
-export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions, SessionSideEffects {
+export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions, SessionSideEffects, KeptUnlisted {
   outcome: "work_summary_updated";
   duplicate: boolean;
   session: WorkSessionRecord;

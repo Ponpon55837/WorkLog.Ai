@@ -332,16 +332,16 @@ import {
 } from "./finalize-first-write.js";
 import {
   judgeText,
+  keepsLeftOut,
   noteReplacedText,
   overUnreadable,
-  replacesDecisions,
   sectionChanges,
   textMarksIn,
   verificationChange,
   type TextSource,
 } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
-import { keepUnreadable, SESSION_CELL_FIELDS } from "./unreadable-cells.js";
+import { keepUnreadable, keptUnlisted, SESSION_CELL_FIELDS } from "./unreadable-cells.js";
 import { linkRefusal } from "./session-links.js";
 import { pairedLinks } from "./query/link-candidates.js";
 import {
@@ -1046,7 +1046,7 @@ export class AgentStore {
       applyKnowledgeFeedback: (projectId, sessionId, completedAt, input) =>
         this.applyKnowledgeFeedback(projectId, sessionId, completedAt, input),
       listDiagrams: (sessionId) => this.diagrams.listForSession(sessionId),
-      syncOutstandingItems: (sessionId, projectId, nextSteps, source, actorSessionId, updatedAt, asSent) =>
+      syncOutstandingItems: (sessionId, projectId, nextSteps, source, actorSessionId, updatedAt, asSent, listUnread) =>
         this.outstandingItems.syncForSessionInTransaction(
           sessionId,
           projectId,
@@ -1055,6 +1055,7 @@ export class AgentStore {
           actorSessionId,
           updatedAt,
           asSent,
+          listUnread,
         ),
       openOffList: (sessionId, projectId) => this.outstandingItems.openOffList(sessionId, projectId),
     });
@@ -2814,7 +2815,7 @@ export class AgentStore {
       const writtenRedactions = combineRedactionSummaries(redactions, storedProvenance.redactions);
       // The text with nothing selected: an item is the row it was, and a field the text it was, by the words sent.
       const unhidden = this.unhiddenText(input, text, selection.blocks.size > 0, asStored);
-      const { kept: replaced, marks } = this.judgeFinalized(stored, unhidden, createdAt);
+      const { kept: replaced, marks, listUnread } = this.judgeFinalized(stored, unhidden, createdAt);
       const written: FinalizeLogEntry = {
         fingerprint,
         marks,
@@ -2948,12 +2949,22 @@ export class AgentStore {
         origin: normalizedDecisionInputs[position]?.origin ?? "unspecified",
         ...(asSent ? { asSent: asSent.decisions[position] ?? text } : {}),
       }));
-      replaceSessionDecisions(this.db, sessionId, project.id, persistedDecisions, replacesDecisions(effects));
+      const { retired } = replaceSessionDecisions(
+        this.db,
+        sessionId,
+        project.id,
+        persistedDecisions,
+        keepsLeftOut(effects, listUnread),
+      );
       const sanitizedNextSteps = normalizedWorkSummary
         ? (sanitizedWorkSummary.value as typeof normalizedWorkSummary).nextSteps
         : [];
       const items = this.outstandingItems.transitionForFinalize(input, project.id, sessionId, completedAt);
-      const { gained, summary: listed } = this.outstandingItems.syncForSessionInTransaction(
+      const {
+        gained,
+        unlisted,
+        summary: listed,
+      } = this.outstandingItems.syncForSessionInTransaction(
         sessionId,
         project.id,
         sanitizedNextSteps,
@@ -2961,8 +2972,9 @@ export class AgentStore {
         sessionId,
         completedAt,
         asSent?.nextSteps,
+        listUnread,
       );
-      storeDecisionsLeft(this.db, sessionId, gained, normalizedDecisionInputs);
+      storeDecisionsLeft(this.db, sessionId, { gained, source: "agent", at: completedAt }, normalizedDecisionInputs);
       const notNeeded = this.outstandingItems.notNeededByActorSession(sessionId);
 
       const startedAtEvents =
@@ -3064,6 +3076,7 @@ export class AgentStore {
         ...written,
         marks: hidden.length > 0 ? undefined : marks,
         ...effects,
+        ...keptUnlisted(listUnread, unlisted, retired),
         redactions: diagramRedactions
           ? combineRedactionSummaries(writtenRedactions, diagramRedactions)
           : writtenRedactions,
@@ -3589,7 +3602,8 @@ export class AgentStore {
         unreadable?.get("verification"),
       ),
     ];
-    return judgeText(stored ? textMarksIn(stored.row) : {}, changes, "agent");
+    const judged = judgeText(stored ? textMarksIn(stored.row) : {}, changes, "agent");
+    return { ...judged, listUnread: unreadable?.has("workSummary") ?? false };
   }
 
   /**

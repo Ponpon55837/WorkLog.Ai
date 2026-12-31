@@ -7,7 +7,6 @@ import {
   byWinner,
   closedByLeaving,
   closedOnlyByList,
-  listItemsOfSummary,
   membership,
   missingItemEventId,
   missingItemId,
@@ -23,6 +22,7 @@ import type { PlannedSession } from "./project-data-decision-sets.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { staysReadable } from "./project-data-row-verdict.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
+import { listedWords, summaryList } from "./summary-lists.js";
 import { versionRank } from "./version-rank.js";
 
 /**
@@ -87,10 +87,13 @@ export function emptyItemSets(): ItemSetPlan {
   };
 }
 
-function summaryItems(row: { work_summary_json?: unknown } | undefined): string[] {
-  const json = row?.work_summary_json;
-  return typeof json === "string" ? listItemsOfSummary(json) : [];
-}
+/** The items of a Session's summary; undefined where nobody can read it. */
+const summaryItems = (row: { work_summary_json?: unknown } | undefined): string[] | undefined =>
+  summaryList(row?.work_summary_json, "nextSteps");
+
+/** The list of the side whose summary stays (`summary-lists.ts`). */
+const targetOf = (session: ProjectDataRow | undefined, rows: readonly PlacedRow[]): string[] =>
+  summaryItems(session) ?? listedWords(rows);
 
 function grouped<T>(entries: readonly T[], key: (entry: T) => string): Map<string, T[]> {
   const groups = new Map<string, T[]>();
@@ -102,7 +105,7 @@ function grouped<T>(entries: readonly T[], key: (entry: T) => string): Map<strin
   return groups;
 }
 
-/** The file's rows of one Session; its list says which of them left it where they do not. */
+/** The file's rows of one Session; its list, where it can be read, says which of them left it where they do not. */
 function fileSide(file: readonly ProjectDataRow[], list: string[] | undefined, fileWins: boolean): SideItem[] {
   return (list ? withLeavingTimes(file, list) : file).map((row, index): SideItem => ({
     id: String(row.id),
@@ -311,10 +314,11 @@ export function planItemSets(
     });
     if (!source && file.length === 0) continue;
     const local = localBySession.get(sessionId) ?? [];
-    const fileSession = fileSessions.get(sessionId);
-    const fileItems = fileSession ? summaryItems(hydrateRow(fileSession)) : [];
-    const list = lists.get(sessionId)?.nextSteps ?? { before: fileItems, after: fileItems };
-    const target = source ? fileItems : summaryItems(localSessions.get(sessionId));
+    const stored = fileSessions.get(sessionId);
+    const fileSession = stored && hydrateRow(stored);
+    const fileItems = summaryItems(fileSession);
+    const fileList = fileItems ?? [];
+    const list = lists.get(sessionId)?.nextSteps ?? { before: fileList, after: fileList };
     const theirs = fileSide(
       projectedRows(
         file.map((row) => hydrateRow(row)),
@@ -323,6 +327,7 @@ export function planItemSets(
       fileSession && fileItems,
       source !== null,
     );
+    const target = source ? targetOf(fileSession, theirs) : targetOf(localSessions.get(sessionId), local);
     const { place, create } = membership(target, swapped(mergedRows(local, theirs, source !== null), swaps), byWinner, {
       proven: (row) => row.winner && row.recorded,
       // A time of the row's own, so both machines record the same one.

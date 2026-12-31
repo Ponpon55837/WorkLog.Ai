@@ -9,6 +9,7 @@ import type {
   LinkSessionsInput,
   LinkSessionsResult,
   OutstandingItemEventSource,
+  KeptUnlisted,
   SessionSideEffects,
   KnowledgeRecord,
   PendingCompleteness,
@@ -55,7 +56,7 @@ import type { RequestedLink } from "./finalize-first-write.js";
 import {
   keepReplacedText,
   overUnreadable,
-  replacesDecisions,
+  keepsLeftOut,
   sectionChanges,
   sectionsAsSent,
   readTextMarks,
@@ -149,7 +150,7 @@ import {
   redactValue,
   type UnpairedTags,
 } from "./secret-redaction.js";
-import { keepUnreadable, storedValueUnreadable, unreadableIn } from "./unreadable-cells.js";
+import { keepUnreadable, keptUnlisted, storedValueUnreadable, unreadableIn } from "./unreadable-cells.js";
 import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
@@ -257,6 +258,7 @@ export interface SessionRecordDependencies {
     actorSessionId: string,
     updatedAt: string,
     asSent?: readonly string[],
+    listUnread?: boolean,
   ): OutstandingItemSync;
   openOffList(sessionId: string, projectId: string): ItemsLeftOpen | undefined;
 }
@@ -1330,16 +1332,22 @@ export class SessionRecordService {
     this.db
       .prepare("UPDATE sessions SET work_summary_json = ?, redaction_count = redaction_count + ? WHERE id = ?")
       .run(JSON.stringify(appliedWorkSummary), redactions.total, sessionId);
+    let retired = 0;
     if (decisionInputs) {
       const persistedDecisions: SessionDecisionDraft[] = decisionInputs.map((decision, position) => ({
         ...decision,
         text: appliedWorkSummary.decisions[position] ?? decision.text,
         asSent: asSent.decisions[position] ?? decision.text,
       }));
-      replaceSessionDecisions(this.db, sessionId, projectId, persistedDecisions, replacesDecisions(effects));
+      const keeps = keepsLeftOut(effects, unreadable !== undefined);
+      ({ retired } = replaceSessionDecisions(this.db, sessionId, projectId, persistedDecisions, keeps));
     }
     alignSessionDecisionTexts(this.db, sessionId, appliedWorkSummary.decisions);
-    const { summary: outstandingSummary, gained } = this.dependencies.syncOutstandingItems(
+    const {
+      summary: outstandingSummary,
+      gained,
+      unlisted,
+    } = this.dependencies.syncOutstandingItems(
       sessionId,
       projectId,
       appliedWorkSummary.nextSteps,
@@ -1347,9 +1355,10 @@ export class SessionRecordService {
       sessionId,
       createdAt,
       asSent.nextSteps,
+      unreadable !== undefined,
     );
     const toldBefore = toldDecisions(this.db, sessionId);
-    storeDecisionsLeft(this.db, sessionId, gained, decisionInputs);
+    storeDecisionsLeft(this.db, sessionId, { gained, source, at: createdAt }, decisionInputs);
     this.touchSession(sessionId, createdAt);
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, projectId);
     return {
@@ -1365,6 +1374,7 @@ export class SessionRecordService {
       outstandingSummary,
       toldBefore,
       effects,
+      kept: keptUnlisted(unreadable !== undefined, unlisted, retired),
     };
   }
 
@@ -1428,6 +1438,7 @@ export class SessionRecordService {
       maskedRequest: printed.value,
       redactions: logged?.redactions ?? printed.redactions,
       ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
+      ...(logged?.keptUnlisted ? { keptUnlisted: logged.keptUnlisted } : {}),
       ...(source === "agent"
         ? {
             ...toldAgain(
@@ -1540,6 +1551,7 @@ export class SessionRecordService {
               mode,
               workSummary: updateLogEntryOf({
                 fingerprint,
+                ...applied.kept,
                 redactions: applied.redactions,
                 ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
               }),
@@ -1564,6 +1576,7 @@ export class SessionRecordService {
             ...(privateTagWarnings ? { privateTagWarnings } : {}),
             ...(syncChangedItems(outstandingSummary) ? { outstandingItems: outstandingSummary } : {}),
             ...applied.effects,
+            ...applied.kept,
             ...(source === "agent" ? this.leftOpen(session, sentPatch) : {}),
             ...decisionQuestions(this.db, input.sessionId, {
               entries: input.workSummary.decisions,
@@ -1609,6 +1622,7 @@ export class SessionRecordService {
       idempotencyKey: input.idempotencyKey,
       ...(logged.redactions ? { redactions: logged.redactions } : {}),
       ...(logged.warnings ? { privateTagWarnings: logged.warnings } : {}),
+      ...(logged.keptUnlisted ? { keptUnlisted: logged.keptUnlisted } : {}),
     };
   }
 
@@ -1712,6 +1726,7 @@ export class SessionRecordService {
           const tags: UnpairedTags[] = [];
           const counts: RedactionSummary[] = [];
           const hidden: HiddenBlock[] = [];
+          let kept: KeptUnlisted = {};
           if (title) {
             const applied = this.applyTitle(input.sessionId, project.id, title, selected, source, at);
             hidden.push(...applied.hidden);
@@ -1739,6 +1754,7 @@ export class SessionRecordService {
             const applied = stillThere(
               this.applyWorkSummary(input.sessionId, project.id, sentPatch, decisionInputs, selected, source, at),
             );
+            kept = applied.kept;
             hidden.push(...applied.hidden);
             tags.push(...applied.tags);
             counts.push(applied.redactions);
@@ -1767,6 +1783,7 @@ export class SessionRecordService {
               idempotencyKey: input.idempotencyKey,
               entry: updateLogEntryOf({
                 fingerprint,
+                ...kept,
                 redactions,
                 ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
               }),
@@ -1780,6 +1797,7 @@ export class SessionRecordService {
             idempotencyKey: input.idempotencyKey,
             redactions,
             ...(privateTagWarnings ? { privateTagWarnings } : {}),
+            ...kept,
           };
         }),
       ),

@@ -31,7 +31,6 @@ import {
 } from "./report-versions.js";
 import {
   MAX_RECORDED_POSITION,
-  listItemsOfSummary,
   missingItemEventId,
   missingItemId,
 } from "./outstanding-item-membership.js";
@@ -52,6 +51,7 @@ import {
   writeVersionAuthor,
 } from "./row-versions.js";
 import { settleLinks, type LinkRow } from "./session-link-merge.js";
+import { summaryList } from "./summary-lists.js";
 import { CURRENT_REVISION_SQL, withoutTableTriggers } from "./table-triggers.js";
 import { rankSuccessor } from "./version-rank.js";
 
@@ -949,12 +949,38 @@ const JS_WHITE_SPACE =
 /**
  * Migration 73's placing of every Session's rows. Items of the list are those of `listItems`; rows and places of the
  * same words are paired as `membership` pairs them, and every other row is retired behind the list at
- * `pos_j = j + running max(max(n, position_i) - i)`, the closed form of its recurrence. Only rows that change are
+ * `pos_j = j + running max(max(n, position_i) - i)`, the closed form of its recurrence. Where nobody can read the
+ * summary (one of its sections is no list of texts), the rows on the list are the list, in the order they stand, so none
+ * leaves and no two share a place (`summary-lists.ts`). Only rows that change are
  * written, so it writes nothing the second time.
  * @internal test-only
  */
 export const LIST_MEMBERSHIP_SQL = `
-WITH field AS MATERIALIZED (
+WITH unread AS MATERIALIZED (
+  SELECT id AS sid FROM sessions
+  WHERE CASE
+      WHEN COALESCE(work_summary_json, '') = '' THEN 0
+      WHEN NOT json_valid(work_summary_json) THEN 1
+      WHEN json_type(work_summary_json) = 'null' THEN 0
+      WHEN json_type(work_summary_json) <> 'object' THEN 1
+      ELSE EXISTS (
+        SELECT 1 FROM json_each(work_summary_json) AS section
+        WHERE section.key IN ('outcomes', 'scope', 'decisions', 'verification', 'nextSteps')
+          AND CASE section.type
+              WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(section.value) AS item WHERE item.type <> 'text')
+              ELSE 1
+            END
+      )
+    END
+),
+own AS MATERIALIZED (
+  SELECT i.id, i.source_session_id AS sid,
+         ROW_NUMBER() OVER (PARTITION BY i.source_session_id ORDER BY i.position, i.id) - 1 AS idx,
+         COUNT(*) OVER (PARTITION BY i.source_session_id) AS n
+  FROM outstanding_items i
+  WHERE i.retired_at IS NULL AND i.source_session_id IN (SELECT sid FROM unread)
+),
+field AS MATERIALIZED (
   SELECT s.id AS sid, step.value AS text, ROW_NUMBER() OVER (PARTITION BY s.id ORDER BY step.key) - 1 AS idx
   FROM sessions s
   JOIN json_each(
@@ -968,7 +994,7 @@ WITH field AS MATERIALIZED (
       ELSE '[]'
     END
   ) AS step
-  WHERE step.type = 'text' AND trim(step.value, char(${JS_WHITE_SPACE})) <> ''
+  WHERE s.id NOT IN (SELECT sid FROM unread) AND step.type = 'text' AND trim(step.value, char(${JS_WHITE_SPACE})) <> ''
 ),
 slot AS MATERIALIZED (
   SELECT sid, text, idx, ROW_NUMBER() OVER (PARTITION BY sid, text ORDER BY idx) AS k,
@@ -976,7 +1002,11 @@ slot AS MATERIALIZED (
   FROM field
 ),
 words AS MATERIALIZED (SELECT DISTINCT sid, text, mult FROM slot),
-size AS MATERIALIZED (SELECT sid, COUNT(*) AS n FROM field GROUP BY sid),
+size AS MATERIALIZED (
+  SELECT sid, COUNT(*) AS n FROM field GROUP BY sid
+  UNION ALL
+  SELECT DISTINCT sid, n FROM own
+),
 ranked AS MATERIALIZED (
   SELECT id, source_session_id AS sid, text, position,
          ROW_NUMBER() OVER (
@@ -992,8 +1022,9 @@ chosen AS MATERIALIZED (
   WHERE r.rn <= w.mult
 ),
 listed AS MATERIALIZED (
-  SELECT i.id, i.source_session_id AS sid, i.position, slot.idx, COALESCE(size.n, 0) AS n
+  SELECT i.id, i.source_session_id AS sid, i.position, COALESCE(own.idx, slot.idx) AS idx, COALESCE(size.n, 0) AS n
   FROM outstanding_items i
+  LEFT JOIN own ON own.id = i.id
   LEFT JOIN chosen c ON c.id = i.id
   LEFT JOIN slot ON slot.sid = c.sid AND slot.text = c.text AND slot.k = c.k
   LEFT JOIN size ON size.sid = i.source_session_id
@@ -1057,7 +1088,8 @@ export function addMissingListRows(db: DatabaseSync): void {
      VALUES (?, ?, ?, NULL, 'pending', 'migration', NULL, ?)`,
   );
   for (const session of sessions) {
-    listItemsOfSummary(session.work_summary_json).forEach((text, position) => {
+    // Nobody can say what the list of an unreadable summary lacks.
+    summaryList(session.work_summary_json, "nextSteps")?.forEach((text, position) => {
       if (listed.has(JSON.stringify([session.id, position]))) return;
       const id = missingItemId(session.id, position, used);
       used.add(id);

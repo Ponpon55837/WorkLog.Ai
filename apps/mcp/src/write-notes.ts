@@ -1,4 +1,4 @@
-import type { SessionSideEffects } from "@work-intelligence/core";
+import type { KeptUnlisted, SessionSideEffects } from "@work-intelligence/core";
 import {
   COUNT,
   ID,
@@ -31,6 +31,8 @@ const NOTES = {
     "Items off nextSteps are still pending: the user added them or opened them again. Do not say they are closed. One the user added that is no longer needed: work_resolve_outstanding_items (supersededOutstandingItemIds). One this Session closed and the user opened again: leave it to the user.",
   held_for_review:
     "Items you left off nextSteps are still pending: a cleanup request holds them. Do not say they are closed.",
+  list_was_unreadable:
+    "The summary this write replaced could not be read, so what you left off its lists is kept: `items` items are still pending, `decisions` decisions stay in the record, off the list. An item still to do: put it back in nextSteps. Done: resolvedOutstandingItemIds. Not needed: ask the user to close it in the Web UI.",
   handoff_masked_whole:
     "handoffContent was long and repeated what looks like credentials, so all of it is stored masked and cannot be read. Tell the user; put what the next Session needs in the work summary (work_update_session_work_summary).",
   page_text_stays:
@@ -78,9 +80,16 @@ export const NOTE_ITEM = {
   say: oneOf(...Object.values(NOTES)),
   knowledgeIds: listOf(ID, NAMED_KNOWLEDGE),
   more: COUNT,
+  items: COUNT,
+  decisions: COUNT,
 } as const satisfies Shape;
 
-const noteOf = (code: NoteCode, knowledgeIds: readonly string[] = []) => {
+interface NoteDetails {
+  knowledgeIds?: readonly string[];
+  kept?: KeptUnlisted["keptUnlisted"];
+}
+
+const noteOf = (code: NoteCode, { knowledgeIds = [], kept }: NoteDetails = {}) => {
   const named = knowledgeIds.flatMap((id) => within(id, ID) ?? []).slice(0, NAMED_KNOWLEDGE);
   const more = count(knowledgeIds.length - named.length);
   return {
@@ -88,26 +97,28 @@ const noteOf = (code: NoteCode, knowledgeIds: readonly string[] = []) => {
     say: NOTES[code],
     ...(named.length > 0 ? { knowledgeIds: named } : {}),
     ...(more > 0 ? { more } : {}),
+    ...(kept ? { items: count(kept.items), decisions: count(kept.decisions) } : {}),
   };
 };
 
 /** What a write did beside its request: the results' own fields, and what only some of them have. */
-type Told = SessionSideEffects & {
-  /** How many items it left pending off the list. */
-  held?: number;
-  /** How many of them a cleanup request holds. */
-  heldForReview?: number;
-  /** How many items of other Sessions stay as the Session it voided closed them. */
-  closedStay?: number;
-  /** Whether a Session it wrote to is voided. */
-  voided?: boolean;
-  /** Whether its handoff is stored masked from end to end. */
-  handoffMaskedWhole?: boolean;
-  /** The words of a Knowledge page it was sent and did not apply. */
-  notChanged?: readonly unknown[];
-  /** Whether the report it took the place of holds words of the user. */
-  replacesManualText?: boolean;
-};
+type Told = SessionSideEffects &
+  KeptUnlisted & {
+    /** How many items it left pending off the list. */
+    held?: number;
+    /** How many of them a cleanup request holds. */
+    heldForReview?: number;
+    /** How many items of other Sessions stay as the Session it voided closed them. */
+    closedStay?: number;
+    /** Whether a Session it wrote to is voided. */
+    voided?: boolean;
+    /** Whether its handoff is stored masked from end to end. */
+    handoffMaskedWhole?: boolean;
+    /** The words of a Knowledge page it was sent and did not apply. */
+    notChanged?: readonly unknown[];
+    /** Whether the report it took the place of holds words of the user. */
+    replacesManualText?: boolean;
+  };
 
 export const replacedItems = ({ replaced = [] }: Told) => replaced.map(({ field }) => ({ field }));
 
@@ -123,6 +134,7 @@ export function notesOf(told: Told) {
     handoffMaskedWhole = false,
     notChanged = [],
     replacesManualText = false,
+    keptUnlisted,
   } = told;
   const holds: Record<NoteCode, boolean> = {
     text_replaced: replaced.length > 0,
@@ -132,23 +144,27 @@ export function notesOf(told: Told) {
     voided,
     held_by_user: held > heldForReview,
     held_for_review: heldForReview > 0,
+    list_was_unreadable: keptUnlisted !== undefined,
     handoff_masked_whole: handoffMaskedWhole,
     page_text_stays: notChanged.length > 0,
     earlier_version_text: replacesManualText,
   };
-  const named: Partial<Record<NoteCode, readonly string[]>> = {
-    convention_withdrawn: conventionsWithdrawn,
-    convention_stays_withdrawn: conventionsStillWithdrawn,
+  const details: Partial<Record<NoteCode, NoteDetails>> = {
+    convention_withdrawn: { knowledgeIds: conventionsWithdrawn },
+    convention_stays_withdrawn: { knowledgeIds: conventionsStillWithdrawn },
+    list_was_unreadable: { kept: keptUnlisted },
   };
-  return NOTE_CODES.filter((code) => holds[code]).map((code) => noteOf(code, named[code]));
+  return NOTE_CODES.filter((code) => holds[code]).map((code) => noteOf(code, details[code]));
 }
 
 const widthOf = (items: readonly number[]): Leaf => ({ width: 1 + items.reduce((sum, item) => sum + item + 1, 0) });
 const NAMES_KNOWLEDGE: readonly NoteCode[] = ["convention_withdrawn", "convention_stays_withdrawn"];
-/** What one note can hold: only a note about Knowledge names any. */
-const noteShape = (code: NoteCode) => {
+/** What one note can hold: only a note about Knowledge names any, and only the one about kept rows counts them. */
+const noteShape = (code: NoteCode): Shape => {
   const said = { code: oneOf(code), say: oneOf(NOTES[code]) };
-  return NAMES_KNOWLEDGE.includes(code) ? { ...NOTE_ITEM, ...said } : said;
+  const { knowledgeIds, more, items, decisions } = NOTE_ITEM;
+  if (NAMES_KNOWLEDGE.includes(code)) return { ...said, knowledgeIds, more };
+  return code === "list_was_unreadable" ? { ...said, items, decisions } : said;
 };
 /** The notes in a receipt without the finalize limit: each of `codes` at most once. */
 export const notesLeaf = (codes: readonly NoteCode[]) => ({
