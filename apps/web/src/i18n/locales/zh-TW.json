@@ -2981,6 +2981,7 @@
     "saidNote": "只有存檔時這樣說，沒有後來的工作佐證",
     "ruleNote": "以後的工作都要照做，沒有做完的時候",
     "basisFailed": "依據的工作驗證失敗",
+    "basisFailedThen": "依據的工作驗證失敗；{note}",
     "why": {
       "unsaid": "存檔時沒交代",
       "missing": "找不到它留下的未結項",

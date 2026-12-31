@@ -100,8 +100,8 @@ const SCENARIOS: Record<string, [DecisionFollowUp | undefined, [string, string],
   ],
   "work that failed its checks": [
     { ...done(later), sourceState: "verification_failed" },
-    ["success 做完", "後來的工作做完最後一處：R9，依據的工作驗證失敗"],
-    ["success Done", "Later work did the last place: R9; the work it rests on failed verification"],
+    ["success 做完", "依據的工作驗證失敗；後來的工作做完最後一處：R9"],
+    ["success Done", "The work it rests on failed verification. Later work did the last place: R9"],
   ],
   "not needed": [
     { state: "not_needed", parts: [{ state: "not_needed" }] },
@@ -111,7 +111,7 @@ const SCENARIOS: Record<string, [DecisionFollowUp | undefined, [string, string],
   "not needed, on work that failed its checks": [
     { state: "not_needed", sourceState: "verification_failed", parts: [] },
     ["neutral 不需要動手", "依據的工作驗證失敗"],
-    ["neutral No action needed", "the work it rests on failed verification"],
+    ["neutral No action needed", "The work it rests on failed verification"],
   ],
   rule: [
     { state: "rule", parts: [] },

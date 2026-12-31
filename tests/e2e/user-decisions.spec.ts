@@ -2,10 +2,10 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { filterSelect } from "./helpers/filter-select.js";
-import { tt, type MessageKey } from "./helpers/i18n.js";
+import { textIn, tt, type MessageKey } from "./helpers/i18n.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
 
 const LEFT = "匯出檔的欄位還沒換成分";
@@ -17,7 +17,7 @@ const MANY = 1_000;
 const STATES = { open: "open", unknown: "unknown", done: "done", not_needed: "notNeeded", rule: "rule" } as const;
 
 type Decisions = NonNullable<Parameters<WorkIntelligenceStore["finalizeSession"]>[0]["workSummary"]>["decisions"];
-type Work = { title: string; decisions?: Decisions; nextSteps?: string[]; closes?: string[] };
+type Work = { title: string; decisions?: Decisions; nextSteps?: string[]; closes?: string[]; failed?: true };
 type Project = { id: string; root: string };
 type Answer = {
   total: number;
@@ -60,7 +60,7 @@ function save(store: WorkIntelligenceStore, { root }: Project, work: Work): stri
     summary: "虛構示範。",
     changedFiles: [],
     completedAt: new Date(Date.UTC(2026, 0, 5, 0, minute)).toISOString(),
-    verification: { status: "passed" },
+    verification: { status: work.failed ? "failed" : "passed" },
     workSummary: {
       outcomes: [],
       scope: [],
@@ -121,6 +121,22 @@ const reader = (page: Page) => page.getByTestId("user-decision-reader");
 const stateMenu = (page: Page) => filterSelect(page.getByTestId("user-decisions-box"), tt("common.status"));
 const subjectMenu = (page: Page) => filterSelect(page, tt("followUp.show"));
 const count = (value: number) => value.toLocaleString("en-US");
+
+/** The start of a one-line text that its box shows: what is under the ellipsis or past the edge is not read. */
+function shownStart(line: Locator): Promise<string> {
+  return line.evaluate((box) => {
+    const text = box.firstChild as Text;
+    const edge = box.getBoundingClientRect().right - parseFloat(getComputedStyle(box).fontSize);
+    const range = document.createRange();
+    let end = 0;
+    for (; end < text.length; end += 1) {
+      range.setStart(text, end);
+      range.setEnd(text, end + 1);
+      if (range.getBoundingClientRect().right > edge) break;
+    }
+    return text.data.slice(0, end);
+  });
+}
 
 async function answerOf(page: Page, project: Project, query = ""): Promise<Answer> {
   const url = `${server.url}/api/session-decisions?projectId=${project.id}&status=all&origin=user_requested&limit=200`;
@@ -373,6 +389,31 @@ test("a decision whose state was not read is listed as the others are and cannot
   await expect(rows(page)).toHaveCount(5);
   await expect(rows(page).filter({ hasText: DECISION })).toContainText(tt("followUp.why.unread"));
 });
+
+for (const locale of ["zh-TW", "en-US"] as const)
+  for (const width of [1440, 390])
+    test(`${locale} ${width}px: a row shows what is wrong with a decision however long the title after it is`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.addInitScript((chosen) => localStorage.setItem("work-intelligence:locale", chosen), locale);
+      const project = addProject(`Long title shop ${locale} ${width}`);
+      const title = "匯出檔改用分 and every amount in it ".repeat(5).trim();
+      const closer = withStore((store) => {
+        save(store, project, { title: "訂單匯出", decisions: [left(DECISION)], nextSteps: [LEFT] });
+        return save(store, project, { title, closes: [itemOf(store, project, LEFT)], failed: true });
+      });
+      const line = rows(page).getByTitle(title);
+      await page.goto(listOf(project, "all"));
+      await expect(line).toHaveText(
+        textIn(locale, "followUp.basisFailedThen", { note: textIn(locale, "followUp.closedBy", { title }) }),
+      );
+      expect(await shownStart(line)).toContain(textIn(locale, "followUp.basisFailed"));
+
+      withStore((store) => store.setSessionVoid({ sessionId: closer, voided: true, reason: "虛構示範" }));
+      await expect(line).toHaveText(textIn(locale, "followUp.why.voided", { title }));
+      expect(await shownStart(line)).toContain(textIn(locale, "followUp.why.voided", { title: "" }).trim());
+    });
 
 test("a Session says the state and the reason the list says", async ({ page }) => {
   const project = addProject("Same words shop");

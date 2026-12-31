@@ -66,6 +66,6 @@ export function decisionStanding({ origin, sessionId, followUp }: Decision): Dec
   const visual = followUp.selfReported ? decisionSaidDoneVisual : decisionFollowUpVisual[followUp.state];
   const note = noteOf(followUp, sessionId);
   if (followUp.sourceState !== "verification_failed") return { visual, note };
-  const mark = t("followUp.basisFailed");
-  return { visual, note: note ? t("outstanding.closingWithMark", { sentence: note, mark }) : mark };
+  // First, because a list cuts the end of its one line, and the names in a note can be of any length.
+  return { visual, note: note ? t("followUp.basisFailedThen", { note }) : t("followUp.basisFailed") };
 }

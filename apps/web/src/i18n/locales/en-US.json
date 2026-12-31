@@ -2980,7 +2980,8 @@
     "closedEach": "Every place is closed",
     "saidNote": "Only said when it was saved; no later work backs it up",
     "ruleNote": "Applies to all later work and is never finished",
-    "basisFailed": "the work it rests on failed verification",
+    "basisFailed": "The work it rests on failed verification",
+    "basisFailedThen": "The work it rests on failed verification. {note}",
     "why": {
       "unsaid": "Nothing was said when the work was saved",
       "missing": "The open item it left cannot be found",
