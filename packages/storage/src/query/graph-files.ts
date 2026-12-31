@@ -14,6 +14,8 @@ import { projectionReadState } from "../projector/read-gate.js";
 import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../projector/session-paths.js";
 import { NEWEST_FIRST_SQL, pathsOfSession, rowsOfSpelling, spellingTag } from "../session-path-rows.js";
 import { parseChangedFiles, parseJson } from "../session-record-codecs.js";
+import { storedCellSql } from "../stored-cell-sql.js";
+import { CELLS } from "../stored-cells.js";
 import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./single-candidate.js";
 
 /** The files of a Session row the graph read, in recorded order. */
@@ -65,10 +67,17 @@ interface CountedRow {
   project_id: string;
   files: string;
   held: number;
+  /** The paths, as a JSON list, whose names nobody can read: those of its list that spell them are held too. */
+  unread: string;
 }
 
-const HELD_NAMES_SQL = `(SELECT COALESCE(SUM(CASE WHEN sp.stored_as IS NULL THEN 1 ELSE json_array_length(sp.stored_as) END), 0)
-    FROM ${byRowid("session_paths", "sp")} WHERE ${pathsOfSession("s.walk_seq")} AND sp.changed = 1)`;
+const NAMES = storedCellSql("sp.stored_as", CELLS.session_paths.stored_as);
+const ofChangedPathsSql = (value: string) =>
+  `(SELECT ${value} FROM ${byRowid("session_paths", "sp")} WHERE ${pathsOfSession("s.walk_seq")} AND sp.changed = 1)`;
+const HELD_NAMES_SQL = ofChangedPathsSql(
+  `COALESCE(SUM(CASE WHEN sp.stored_as IS NULL THEN 1 WHEN ${NAMES.certain} THEN json_array_length(sp.stored_as) END), 0)`,
+);
+const UNREAD_PATHS_SQL = ofChangedPathsSql(`json_group_array(sp.path_exact) FILTER (WHERE ${NAMES.unreadable})`);
 
 /** The live Sessions of the projects that the path projection passed over, whole or in part. */
 function skippedSessions(db: DatabaseSync, projectList: string): Iterable<CountedRow> {
@@ -77,7 +86,8 @@ function skippedSessions(db: DatabaseSync, projectList: string): Iterable<Counte
     .all(SESSION_PATHS.name) as Array<{ id: string }>;
   return db
     .prepare(
-      `SELECT s.project_id, CAST(s.changed_files_json AS TEXT) AS files, ${HELD_NAMES_SQL} AS held
+      `SELECT s.project_id, CAST(s.changed_files_json AS TEXT) AS files, ${HELD_NAMES_SQL} AS held,
+              ${UNREAD_PATHS_SQL} AS unread
          FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
         WHERE s.voided_at IS NULL AND s.project_id IN (SELECT value FROM json_each(?))`,
     )
@@ -87,7 +97,7 @@ function skippedSessions(db: DatabaseSync, projectList: string): Iterable<Counte
 function liveSessions(db: DatabaseSync, projectList: string): Iterable<CountedRow> {
   return db
     .prepare(
-      `SELECT s.project_id, CAST(s.changed_files_json AS TEXT) AS files, 0 AS held
+      `SELECT s.project_id, CAST(s.changed_files_json AS TEXT) AS files, 0 AS held, '[]' AS unread
          FROM ${byIdList("idx_sessions_project_voided_completed", "s")} ON s.project_id = ids.value
         WHERE s.voided_at IS NULL`,
     )
@@ -102,11 +112,13 @@ function listedTotals(
   const names = new Set<string>();
   let files = 0;
   let edges = 0;
-  for (const { project_id: projectId, files: json, held } of sessions) {
+  for (const { project_id: projectId, files: json, held, unread } of sessions) {
     const parsed = parseJson<unknown>(json, []);
     // Whatever the list holds is counted, a name or not.
     const list: unknown[] = Array.isArray(parsed) ? parsed : [];
-    edges += list.length - held;
+    const unreadPaths = new Set(JSON.parse(unread) as string[]);
+    const heldUnread = list.filter((item) => typeof item === "string" && unreadPaths.has(pathExact(item) ?? ""));
+    edges += list.length - held - heldUnread.length;
     for (const item of list) {
       const name = JSON.stringify([projectId, item]);
       if (names.has(name)) continue;

@@ -15,6 +15,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  decode,
   KNOWLEDGE_REVIEW_SESSIONS_MAX,
   PROJECT_DATA_EXPORT_COLUMNS,
   type KnowledgeReview,
@@ -28,6 +29,7 @@ import { prepared } from "./prepared-statements.js";
 import { CONVENTION_MARK_SQL } from "./query/knowledge-index-sql.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { LIVE_FEEDBACK_SQL, SESSION_STANDS_SQL, SOURCE_STATE_SQL, sessionStands } from "./query/validity.js";
+import { CELLS } from "./stored-cells.js";
 import { parseStoredObject } from "./stored-json.js";
 
 const DERIVED_KNOWLEDGE_COLUMNS = ["last_confirmed_at", "last_confirmed_session_id", "review_json"] as const;
@@ -333,6 +335,10 @@ export function IN_DOUBT_SQL(knowledge: string): string {
   return `(${CONTRADICTED_SQL(knowledge)} OR ${ifUnsupported(knowledge, "1")} IS NOT NULL)`;
 }
 
+/** What a report saw; absent in one from before `seen_json`. */
+const seenIn = (text: ProjectDataValue | undefined) =>
+  decode(CELLS.knowledge_feedback.seen_json, typeof text === "string" ? text : null);
+
 /**
  * `IN_DOUBT_SQL` of a convention, for reports and Sessions in memory: what an import will leave. Its mark supports it, so
  * only a contradiction puts it in doubt. A test holds the two together.
@@ -356,11 +362,16 @@ export function standsInDoubt(
   const seen = new Set<string>();
   let latestUnmarked = "";
   for (const { row, at } of valid) {
-    if (typeof row.seen_json === "string") {
-      if (!row.session_id) for (const id of JSON.parse(row.seen_json) as string[]) seen.add(id);
-    } else if (!row.session_id || (row.kind === "applied" && kinds.get(String(row.session_id))!.size === 1)) {
-      if (at > latestUnmarked) latestUnmarked = at;
+    const saw = seenIn(row.seen_json);
+    if (saw.kind === "value") {
+      if (!row.session_id) for (const id of saw.value) seen.add(id);
+      continue;
     }
+    // One nobody can read proves of no contradiction that a person saw it.
+    const isUnmarked =
+      saw.kind === "absent" &&
+      (!row.session_id || (row.kind === "applied" && kinds.get(String(row.session_id))!.size === 1));
+    if (isUnmarked && at > latestUnmarked) latestUnmarked = at;
   }
   return valid.some(
     ({ row, at }) => row.kind === "contradicted" && !seen.has(String(row.session_id)) && at > latestUnmarked,
@@ -517,11 +528,13 @@ const earliest = (left: ProjectDataValue | undefined, right: ProjectDataValue | 
   return times[0] ?? null;
 };
 
-const joinedSeen = (left: ProjectDataValue | undefined, right: ProjectDataValue | undefined): string | null => {
-  if (typeof left !== "string" || typeof right !== "string") {
-    return typeof left === "string" ? left : typeof right === "string" ? right : null;
-  }
-  return JSON.stringify([...new Set([...(JSON.parse(left) as string[]), ...(JSON.parse(right) as string[])])].sort());
+/** What either copy saw. One nobody can read joins with nothing: the text here stays as it is. */
+const joinedSeen = (here: ProjectDataValue | undefined, file: ProjectDataValue | undefined): string | null => {
+  const [ours, theirs] = [seenIn(here), seenIn(file)];
+  if (ours.kind === "value" && theirs.kind === "value")
+    return JSON.stringify([...new Set([...ours.value, ...theirs.value])].sort());
+  const kept = ours.kind === "absent" ? file : here;
+  return typeof kept === "string" ? kept : null;
 };
 
 /** A Session's report is one per kind, a person's one per instant. */
@@ -571,10 +584,11 @@ export function dropDeletedSeen(db: DatabaseSync, reports: readonly ProjectDataR
        AND value NOT IN (SELECT id FROM sessions)`,
   );
   for (const row of reports) {
-    if (typeof row.seen_json !== "string") continue;
-    const gone = new Set((deleted.all(row.seen_json) as Array<{ value: string }>).map(({ value }) => value));
+    const saw = seenIn(row.seen_json);
+    if (saw.kind !== "value") continue;
+    const gone = new Set((deleted.all(String(row.seen_json)) as Array<{ value: string }>).map(({ value }) => value));
     if (gone.size === 0) continue;
-    row.seen_json = JSON.stringify((JSON.parse(row.seen_json) as string[]).filter((id) => !gone.has(id)));
+    row.seen_json = JSON.stringify(saw.value.filter((id) => !gone.has(id)));
   }
 }
 

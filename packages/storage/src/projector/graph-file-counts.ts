@@ -6,7 +6,7 @@
  * for the Sessions without a skip. A name joins or leaves the union only when no other Session lists it, which one seek
  * of `session_paths` tells, so the names themselves are not kept again.
  */
-import { pathExact, pathKey } from "@work-intelligence/core";
+import { decode, pathExact, pathKey } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { ofPathRowId, rowsOfSpelling } from "../session-path-rows.js";
 import { rebound, type PrepareOnce } from "../prepared-statements.js";
@@ -14,7 +14,9 @@ import { CELLS } from "../stored-cells.js";
 import { KeptCountError, projectionValue, signedRows } from "./row-difference.js";
 import type { PathRow } from "./session-paths.js";
 
-type NamedRow = Pick<PathRow, "path_exact" | "stored_as">;
+type NamedRow = Pick<PathRow, "id" | "path_exact" | "stored_as">;
+/** N(r), by a reader of its own kind: a slice (`listedNames`) or a read outside one (`namesRead`). */
+type NamesOf = (prepare: PrepareOnce, row: NamedRow) => readonly string[];
 
 export interface CountedFile {
   readonly project: number;
@@ -34,12 +36,22 @@ export function storedAs(exact: string, names: readonly string[]): string | null
   return names.length === 1 && names[0] === exact ? null : JSON.stringify(names);
 }
 
-/** N(r) of a changed row: the inverse of `storedAs`. */
-function listedNames(row: NamedRow): readonly string[] {
-  return row.stored_as === null
+/** N(r) of a changed row, the inverse of `storedAs`. One nobody can read ends the slice, which resets the projection. */
+const listedNames: NamesOf = (_prepare, row) =>
+  row.stored_as === null
     ? [row.path_exact]
-    : projectionValue("session_paths.stored_as", CELLS.session_paths.stored_as, row.stored_as);
-}
+    : projectionValue<readonly string[]>("session_paths.stored_as", CELLS.session_paths.stored_as, row.stored_as);
+
+/** The same for a read, which cannot reset it: the names nobody can read are those its Session's own list spells so. */
+const namesRead: NamesOf = (prepare, row) => {
+  if (decode(CELLS.session_paths.stored_as, row.stored_as).kind !== "unreadable") return listedNames(prepare, row);
+  const session = prepare("SELECT changed_files_json AS files FROM sessions WHERE walk_seq = ?").get(
+    ofPathRowId(row.id).walkSeq,
+  ) as { files: string } | undefined;
+  const list = decode(CELLS.sessions.changed_files_json, session?.files);
+  if (list.kind !== "value") return [];
+  return list.value.filter((name): name is string => typeof name === "string" && pathExact(name) === row.path_exact);
+};
 
 function keyOf(name: string): string {
   return pathKey(pathExact(name)!);
@@ -102,7 +114,7 @@ function* plainRows(prepare: PrepareOnce, file: CountedFile, enough: number, bes
 /** The other rows of a file, each one seek of the index of the spellings, in its order, the last written first. */
 function spelledRows(prepare: PrepareOnce, file: CountedFile, besides = -1): Iterable<NamedRow & { changed: number }> {
   const spelled = prepare(
-    `SELECT sp.changed, sp.path_exact, sp.stored_as FROM ${throughIndex("idx_session_paths_spelling", "sp")}
+    `SELECT sp.id, sp.changed, sp.path_exact, sp.stored_as FROM ${throughIndex("idx_session_paths_spelling", "sp")}
      WHERE ${ROWS_OF_FILE} AND (sp.folded_key IS NOT NULL OR sp.stored_as IS NOT NULL)
      ORDER BY sp.id DESC`,
   );
@@ -121,14 +133,15 @@ export function* namingRows(
   prepare: PrepareOnce,
   file: CountedFile,
   enough: number,
-  besides = -1,
+  { besides = -1, namesOf = namesRead }: { readonly besides?: number; readonly namesOf?: NamesOf } = {},
 ): Generator<FileRows> {
   if (pathExact(file.name) === file.name) {
     for (const { rows, changed } of plainRows(prepare, file, enough, besides))
       yield { rows, entries: () => rows * changed };
   }
   for (const row of spelledRows(prepare, file, besides)) {
-    yield { rows: 1, entries: () => (row.changed ? listedNames(row).filter((name) => name === file.name).length : 0) };
+    const entries = () => (row.changed ? namesOf(prepare, row).filter((name) => name === file.name).length : 0);
+    yield { rows: 1, entries };
   }
 }
 
@@ -147,10 +160,10 @@ export function entriesOf(
   prepare: PrepareOnce,
   file: CountedFile,
   enough: number,
-  { besides }: { readonly besides?: number } = {},
+  options: { readonly besides?: number; readonly namesOf?: NamesOf } = {},
 ): number {
   let entries = 0;
-  for (const part of namingRows(prepare, file, enough, besides)) {
+  for (const part of namingRows(prepare, file, enough, options)) {
     entries += part.entries();
     if (entries >= enough) break;
   }
@@ -163,7 +176,7 @@ export function maintainGraphFiles(prepare: PrepareOnce, removed: readonly PathR
   const totals = new Map<number, { files: number; edges: number }>();
   for (const [row, sign] of signedRows(removed, added)) {
     if (!row.changed) continue;
-    const listed = listedNames(row);
+    const listed = listedNames(prepare, row);
     const edges = (totals.get(row.project)?.edges ?? 0) + sign * listed.length;
     totals.set(row.project, { files: 0, edges });
     for (const name of listed) {
@@ -177,6 +190,7 @@ export function maintainGraphFiles(prepare: PrepareOnce, removed: readonly PathR
     const { walkSeq, tag } = ofPathRowId(row.id);
     const others = entriesOf(prepare, { project: row.project, keyHash: row.key_hash, tag, name }, 1, {
       besides: walkSeq,
+      namesOf: listedNames,
     });
     if (others === 0) totals.get(row.project)!.files += is ? 1 : -1;
   }
