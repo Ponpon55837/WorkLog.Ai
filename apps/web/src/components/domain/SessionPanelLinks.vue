@@ -1,18 +1,21 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, useTemplateRef } from "vue";
 import { storeToRefs } from "pinia";
 import { useRoute } from "vue-router";
 import { PhLinkBreak, PhPlus, PhProhibit } from "@phosphor-icons/vue";
 import type { SessionDetail, WorkSessionRecord } from "@work-intelligence/core";
+import { useFirstNewRow } from "../../composables/useFirstNewRow";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatDate, formatRelative } from "../../utils/format";
 import { sessionLinkDirectionLabels } from "../../utils/labels";
+import { listCount } from "../../utils/list-count";
 import { markedName } from "../../utils/record-mark";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
+import UiLoadMore from "../ui/UiLoadMore.vue";
 import VirtualList from "../VirtualList.vue";
 import RelatedWorkBox from "./RelatedWorkBox.vue";
 import { t } from "../../i18n";
@@ -26,20 +29,29 @@ const emit = defineEmits<{
 
 const route = useRoute();
 const sessionsStore = useSessionsStore();
-const { selectedLinks, linksHaveMore, linksCheckedNothing, linksLoading, linksError } = storeToRefs(sessionsStore);
+const { selectedLinks, linksTotal, linksHaveMore, linksCheckedNothing, linksLoading, linksError } =
+  storeToRefs(sessionsStore);
+const list = useTemplateRef<{ focusItem(index: number): Promise<void> }>("list");
+const newRows = useFirstNewRow(
+  () => selectedLinks.value.map((link) => link.sessionId),
+  (id) => void list.value?.focusItem(selectedLinks.value.findIndex((link) => link.sessionId === id)),
+);
 
 const session = computed(() => props.detail.session);
+const listed = computed(() =>
+  listCount({ listed: selectedLinks.value.length, total: linksTotal.value, complete: !linksHaveMore.value }),
+);
+
+function loadMore(): void {
+  newRows.expect();
+  void sessionsStore.loadMoreLinks();
+}
 </script>
 
 <template>
-  <UiDisclosure
-    flat
-    heading
-    :title="t('session.linkedSessions')"
-    :count="selectedLinks.length"
-    data-testid="session-links"
-  >
+  <UiDisclosure flat heading :title="t('session.linkedSessions')" :count="listed.count" data-testid="session-links">
     <VirtualList
+      ref="list"
       :items="selectedLinks"
       :enabled="selectedLinks.length > 4"
       :estimate-item-height="80"
@@ -72,19 +84,18 @@ const session = computed(() => props.detail.session);
       </template>
     </VirtualList>
     <UiFlash v-if="linksError" tone="danger">{{ linksError }}</UiFlash>
-    <div v-if="linksHaveMore" class="session-panel__item session-panel__item--action">
-      <span v-if="linksCheckedNothing" data-testid="session-links-checked-nothing">{{
-        t("common.checkedRowsHeldNothing")
-      }}</span>
-      <UiButton
-        size="sm"
-        variant="invisible"
-        data-testid="session-links-more"
-        :disabled="linksLoading"
-        @click="sessionsStore.loadMoreLinks()"
-        >{{ t("session.loadMoreLinks") }}</UiButton
-      >
-    </div>
+    <span v-if="linksCheckedNothing" class="session-panel__checked" data-testid="session-links-checked-nothing">{{
+      t("common.checkedRowsHeldNothing")
+    }}</span>
+    <UiLoadMore
+      v-if="linksHaveMore"
+      name="session-links"
+      :shown="selectedLinks.length"
+      :total="listed.count"
+      :has-more="linksHaveMore"
+      :loading="linksLoading"
+      @more="loadMore"
+    />
     <div class="session-panel__item session-panel__item--action">
       <UiButton size="sm" :icon="PhPlus" @click="emit('addLink', session)">{{ t("session.addLink") }}</UiButton>
     </div>
@@ -131,6 +142,11 @@ const session = computed(() => props.detail.session);
 
 .session-panel__link:hover {
   color: var(--accent);
+}
+
+.session-panel__checked {
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--text-sm);
 }
 
 .session-panel__item--action {

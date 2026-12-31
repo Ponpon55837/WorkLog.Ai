@@ -18,6 +18,9 @@ import { useProjectsStore } from "./projects";
 import { useSessionsStore } from "./sessions";
 import { t } from "../i18n";
 
+/** The most Sessions one request takes, as the server decides it (a test holds the two together). */
+export const BACKFILL_REQUEST_LIMIT = 500;
+
 export function metadataBackfillInstruction(): string {
   return t("projects.pleaseProcessTheMetadataGaps");
 }

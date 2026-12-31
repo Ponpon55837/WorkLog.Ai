@@ -14,10 +14,14 @@ const listed = {
   verification: { status: "failed" },
 } as WorkSessionRecord;
 
-function render(risk: Partial<ReportPageRisk>, unverified = reportList([listed])): Promise<string> {
+function render(
+  risk: Partial<ReportPageRisk>,
+  unverified = reportList([listed]),
+  notes: { total?: number; items: object[] } = { total: 0, items: [] },
+): Promise<string> {
   const report = {
     risks: [{ kind: "verification", label: "Risk label", detail: "Risk detail", newestSessionId: "s1", ...risk }],
-    notes: { total: 0, items: [] },
+    notes,
     agentAutonomousDecisions: { total: 0, pending: 0, pendingItems: [] },
   } as unknown as ReportPage;
   const lists = { unverified, pendingDecisions: reportList([]), decidedDecisions: reportList([]) };
@@ -61,5 +65,21 @@ describe("report risks panel source count", () => {
     const html = await render(risk, { ...reportList([listed]), total: 300, paged: true, hasMore: true });
     expect(html).toContain(t("attention.shownOf", { shown: 1, count: 300 }));
     expect(html).toContain('data-testid="unverified-more"');
+  });
+
+  it("says how many of the notes it lists, only when it lists a part, and nothing of a total nobody knows", async () => {
+    const items = Array.from({ length: 20 }, (_, at) => ({
+      summary: `Fictional note ${at}`,
+      sessionId: "s1",
+      sessionTitle: "Fictional work",
+      occurredAt: "2031-03-01T00:00:00.000Z",
+    }));
+    const notes = (total?: number) => render({ code: "failed" }, undefined, { total, items });
+    const sentence = (count: string) => t("reports.notesListed", { shown: "20", count });
+    expect(await notes(20)).not.toContain("report-notes-listed");
+    expect(await notes(21)).toContain(sentence("21"));
+    expect(await notes(1234)).toContain(sentence("1,234"));
+    expect(await notes(undefined)).not.toContain("report-notes-listed");
+    expect(await render({ code: "failed" })).not.toContain("report-notes-listed");
   });
 });
