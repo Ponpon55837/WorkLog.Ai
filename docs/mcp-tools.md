@@ -157,8 +157,8 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 
 Session 以外的寫入，用同樣的兩個欄位：
 
-- `work_update_knowledge`：`replaced.items` 是 `kind`、`title`、`body`、`tags`、`references`、`appliesTo` 中被換掉、而且歷史無法證明是 Agent 寫的欄位。原本的內容在 `work_get_knowledge_history`。判斷方式是從歷史找出被換掉的內容最後一次是誰放進去的，清單逐項看；是 Agent 才算它自己的，歷史裡找不到就列出。
-- `work_save_report_summary` 與沒帶 `reviewToken` 的 `work_save_knowledge_page`：`notes` 的 `earlier_version_text` 表示前一個版本有使用者寫的文字，新的版本沒有。那些文字留在前一個版本，使用者在網頁看得到。
+- `work_update_knowledge`：`replaced.items` 是 `kind`、`title`、`body`、`tags`、`references`、`appliesTo` 中被換掉、而且歷史無法證明是 Agent 寫的欄位。原本的內容在 `work_get_knowledge_history`。判斷方式是看歷史裡每一次放進這段內容的是誰，清單逐項看，不看先後（匯入會把兩台電腦的歷史併在一起）：每一次都是 Agent 才算它自己的。使用者曾經寫過同樣的字、歷史缺了建立那一筆、有一筆讀不出，或歷史裡找不到這段內容，都會列出。
+- `work_save_report_summary` 與沒帶 `reviewToken` 的 `work_save_knowledge_page`：`notes` 的 `earlier_version_text` 表示前一個版本可能有使用者寫的文字，新的版本沒有（那個版本讀不出來時也會說）。那些文字留在前一個版本，使用者在網頁看得到。
 
 `counts` 只列大於 0 的計數：`redacted`（遮蔽的值）、`notNeeded`（本 Session 自己關成 `not_needed` 的項目）、`held`（從 `nextSteps` 拿掉但仍待處理的項目：使用者加的、重新開啟的，或正在整理待審，`notes` 說是哪一種）、`changeStatusMissing`、`serverObservedChanges`（伺服器從 Git 補上的狀態數）、`baselineExcluded`／`baselineReattributed`（排除與因重新修改而保留的基準路徑數；重複 finalize 不附）、`privateTagsUnclosed`、`privateTagsStray`。寫入把 `<private>` 標籤當成文字保存時，`privateTagsUnclosed` 是以文字保存的開頭標籤數，`privateTagsStray` 是以文字保存的結尾標籤數：新建記錄與附加時，表示標籤在這次送出的文字裡沒有配對；整欄更新時，數量等於送出文字中落在選取範圍外的標籤數，出現就表示有區塊沒被選取，內容已照原文保存。這時回條的 `session.writeRevision` 是下一次選取要對照的版本：用它帶 `privateSelection` 再送一次該欄位。只回報次數，不回傳位置與內容，資料照常保存。重播（`duplicate`）回覆第一次寫入時的同一份計數。開工記錄（`verification.status` 為 `in_progress`）的回條也帶 `session.writeRevision`，用同一個 `idempotencyKey` 原位完成時，`privateSelection.baseVersion` 就是它。選取被拒的 finalize 回條是 `{ outcome: "private_selection_rejected", sessionId, reason, currentVersion }`，整筆不保存。
 

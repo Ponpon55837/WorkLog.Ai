@@ -98,7 +98,8 @@ describe("a row of the history of a Knowledge item that cannot be read", () => {
        WHERE sequence = (SELECT MAX(sequence) FROM knowledge_audit)`,
       tags,
     );
-    expect(fieldsOf(await update(c, id, { body: "Gates are open.", tags: ["open"] }))).toEqual(["tags"]);
+    // Every row that can be read says that an Agent wrote "gate".
+    expect(fieldsOf(await update(c, id, { body: "Gates are open.", tags: ["rust"] }))).toEqual(["tags"]);
   });
 
   it.each(["7", '["gate",7]'])("tells the list of the item itself, once it is replaced: tags = %s", async (tags) => {
