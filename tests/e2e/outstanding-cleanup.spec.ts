@@ -1,4 +1,4 @@
-import { mkdtempSync } from "node:fs";
+import { mkdirSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
@@ -15,7 +15,9 @@ async function seed(
   request: APIRequestContext,
   count = 12,
 ): Promise<{ projectId: string; evidenceId: string; sourceId: string }> {
-  const root = mkdtempSync(join(tmpdir(), "cleanup-browser-fictional-"));
+  // A row shows the folder right before its count, so the name ends in a letter: a digit would read as part of the count.
+  const root = `${mkdtempSync(join(tmpdir(), "cleanup-browser-fictional-"))}-root`;
+  mkdirSync(root);
   const projectResponse = await request.post("/api/projects", {
     data: { name: "Cleanup Browser Fixture", rootPath: root },
   });
