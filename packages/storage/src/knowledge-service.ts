@@ -1491,6 +1491,32 @@ export class KnowledgeService {
       : [];
   }
 
+  /** The answer of a convention mark that writes nothing: sent before, resting on what is gone, there already, refused. */
+  private conventionUnwritten(
+    current: KnowledgeRecord,
+    input: SetKnowledgeConventionInput,
+  ): SetKnowledgeConventionResult | undefined {
+    const sent = sentBefore(
+      this.db,
+      current.id,
+      input,
+      ({ after, changedFields }) =>
+        changedFields.includes("convention") && Boolean(after.conventionConfirmedAt) === input.confirmed,
+    );
+    const stale = sent === "stored" ? undefined : (sent ?? staleWrite(current, input));
+    if (stale) return stale;
+    if (sent || input.confirmed === Boolean(current.conventionConfirmedAt)) {
+      return this.trustedOnceCommitted({
+        outcome: "knowledge_updated" as const,
+        ...(sent ? { duplicate: true as const } : {}),
+        knowledge: current,
+        conventionCount: this.countConventions(current.projectId),
+      });
+    }
+    const refused = input.confirmed ? this.conventionRefusal(current) : undefined;
+    return refused && { outcome: "rejected", reason: refused, knowledgeId: current.id };
+  }
+
   public setKnowledgeConvention(input: SetKnowledgeConventionInput): SetKnowledgeConventionResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
@@ -1503,25 +1529,8 @@ export class KnowledgeService {
       if (!row) return { outcome: "not_found", knowledgeId: input.knowledgeId };
 
       const before = toKnowledge(row);
-      const sent = sentBefore(
-        this.db,
-        row.id,
-        input,
-        ({ after, changedFields }) =>
-          changedFields.includes("convention") && Boolean(after.conventionConfirmedAt) === input.confirmed,
-      );
-      const unwritten = sent === "stored" ? undefined : (sent ?? staleWrite(before, input));
+      const unwritten = this.conventionUnwritten(before, input);
       if (unwritten) return unwritten;
-      if (sent || input.confirmed === Boolean(before.conventionConfirmedAt)) {
-        return this.trustedOnceCommitted({
-          outcome: "knowledge_updated" as const,
-          ...(sent ? { duplicate: true as const } : {}),
-          knowledge: before,
-          conventionCount: this.countConventions(project.id),
-        });
-      }
-      const refused = input.confirmed ? this.conventionRefusal(before) : undefined;
-      if (refused) return { outcome: "rejected", reason: refused, knowledgeId: before.id };
 
       const at = nowIso();
       const after: KnowledgeRecord = { ...before };
