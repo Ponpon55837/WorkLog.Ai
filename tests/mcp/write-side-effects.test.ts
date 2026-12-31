@@ -7,15 +7,8 @@
 import { afterAll, describe, expect, it } from "vitest";
 import type { Answered as Receipt } from "../helpers/entry-computer.js";
 import { callOf, connect, operationOf, REGISTERED_WRITES } from "../helpers/mcp-write-entries.js";
-import {
-  changesBetween,
-  DEPENDS,
-  ENTRIES,
-  REGISTER,
-  rowsOf,
-  unitsOf,
-  type Dependent,
-} from "../helpers/write-side-effects.js";
+import { changesBetween, rowsOf } from "../helpers/row-changes.js";
+import { DEPENDS, ENTRIES, REGISTER, unitsOf, type Dependent } from "../helpers/write-side-effects.js";
 import { WriteWorlds, type WriteEntry, type WriteWorld } from "../helpers/write-world.js";
 import { NOTE_ITEM } from "../../apps/mcp/src/write-notes.js";
 
