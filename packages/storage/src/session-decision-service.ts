@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { normalizeDecisionText, pairSameWords, rankBy } from "@work-intelligence/core";
 import type {
   PolicyDecision,
   ProjectDataRow,
@@ -13,7 +14,6 @@ import type {
 import { nowIso } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
 import { joinedLeft } from "./decision-left.js";
-import { pairSameWords, rankBy } from "./outstanding-item-matching.js";
 import { prepared } from "./prepared-statements.js";
 import { followUpSql, readFollowUp } from "./query/decision-follow-up.js";
 import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
@@ -126,15 +126,6 @@ export function readReviewStatus(
 /** The review state of a decision nobody judged: only an autonomous one waits for review. */
 export function defaultReviewStatus(origin: SessionDecisionRecord["origin"]): SessionDecisionReviewStatus {
   return origin === "agent_autonomous" ? "pending" : "confirmed";
-}
-
-/** Re-serialisation, not rewording: Unicode NFC, trimmed, white space collapsed, one trailing full stop dropped. */
-function normalizeDecisionText(text: string): string {
-  return text
-    .normalize("NFC")
-    .trim()
-    .replace(/\s+/g, " ")
-    .replace(/[.。]$/u, "");
 }
 
 interface SessionDecisionDependencies {

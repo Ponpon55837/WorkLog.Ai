@@ -1,16 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
-import { COMPLETE, type ScanCompleteness } from "@work-intelligence/core";
-import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
-import { segmentsOf } from "./applies-to-keys.js";
-import { throughIndex } from "./database-schema.js";
-import { filesHolding, filesIn, listedFiles } from "./listed-files.js";
 import {
   compareBinary,
+  COMPLETE,
   identifiersIn,
   mergedIssueSpansIn,
   sharesIdentifier,
   spansOverlap,
-} from "./outstanding-item-relevance.js";
+  type ScanCompleteness,
+} from "@work-intelligence/core";
+import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
+import { segmentsOf } from "./applies-to-keys.js";
+import { throughIndex } from "./database-schema.js";
+import { filesHolding, filesIn, listedFiles } from "./listed-files.js";
 import type { OutstandingItemFocus } from "./outstanding-item-service.js";
 import { createPathQueryCounter } from "./path-query-counter.js";
 import { prepared, rowsOf } from "./prepared-statements.js";
