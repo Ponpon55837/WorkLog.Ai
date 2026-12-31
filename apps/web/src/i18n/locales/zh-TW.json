@@ -513,6 +513,8 @@
     "organizeProject": "整理",
     "organizeProjectLabel": "整理 {project} 的候選",
     "initialContent": "初始內容",
+    "changeUnreadable": "這一筆的內容讀不到。",
+    "beforeUnreadable": "變更前的內容讀不到。",
     "interruptedLastTimeCanBe": "（上次中斷，可重新處理）",
     "itemsAppearHereOnceThe": "Agent 明確提交 decision、pattern、gotcha、procedure 或 skill 後，會出現在這裡。",
     "knowledgeArchived": "Knowledge 已封存。",

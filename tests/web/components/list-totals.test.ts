@@ -193,6 +193,14 @@ const PLACES: Record<string, Place> = {
   },
 };
 
+/** The changes of one record as the page shows them. */
+async function changeTexts(...changes: object[]): Promise<string> {
+  await PLACES["changes of a Knowledge record"]!.show(0, changes.length);
+  const items = changes.map((change, at) => ({ id: `c${at}`, action: "updated", occurredAt: AT, ...change }));
+  Object.assign(held.stores.knowledge!, { knowledgeHistory: items });
+  return render(KnowledgeRecordHistory, { knowledgeId: "k" });
+}
+
 function pageVersions(listed: number, older: boolean): Promise<string> {
   held.stores.pages = store({
     openPage: { version: listed },
@@ -245,5 +253,25 @@ describe.each(["zh-TW", "en-US"] as const)("the number of a list in %s", (langua
     expect(await PLACES["work without metadata"]!.show(50, 500)).not.toContain(limit("0"));
     expect(await PLACES["work without metadata"]!.show(50, 501)).toContain(limit("1"));
     expect(await PLACES["work without metadata"]!.show(50, 812)).toContain(limit("312"));
+  });
+
+  it("a change of a Knowledge record that cannot be read keeps its row and says so", async () => {
+    const readable = { before: { title: "Old" }, after: { title: "New" } };
+    const [whole, lost, half, first] = [
+      await changeTexts(readable),
+      await changeTexts(readable, { unreadable: true }),
+      await changeTexts({ after: { title: "New" } }),
+      await changeTexts({ action: "created", after: { title: "New" } }),
+    ];
+    const [unreadable, beforeUnreadable] = [t("knowledge.changeUnreadable"), t("knowledge.beforeUnreadable")];
+    expect([whole, lost, half, first].map((text) => text.includes(unreadable))).toEqual([false, true, false, false]);
+    expect([whole, lost, half, first].map((text) => text.includes(beforeUnreadable))).toEqual([
+      false,
+      false,
+      true,
+      false,
+    ]);
+    expect(headingCount(lost, t("knowledge.changeHistory"))).toBe("2");
+    expect(half).not.toContain(t("knowledge.initialContent"));
   });
 });

@@ -513,6 +513,8 @@
     "organizeProject": "Organize",
     "organizeProjectLabel": "Organize candidates for {project}",
     "initialContent": "Initial content",
+    "changeUnreadable": "The content of this change cannot be read.",
+    "beforeUnreadable": "The content before this change cannot be read.",
     "interruptedLastTimeCanBe": " (interrupted last time; can be processed again)",
     "itemsAppearHereOnceThe": "Items appear here once the Agent explicitly submits a decision, pattern, gotcha, procedure or skill.",
     "knowledgeArchived": "Knowledge archived.",

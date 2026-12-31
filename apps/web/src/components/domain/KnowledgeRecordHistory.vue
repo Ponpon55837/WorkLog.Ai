@@ -179,7 +179,13 @@ defineExpose({ reveal });
               formatRelative(entry.occurredAt)
             }}</time>
           </div>
-          <div class="history__snapshots">
+          <p v-if="entry.unreadable" class="history__unreadable" data-testid="knowledge-change-unreadable">
+            {{ t("knowledge.changeUnreadable") }}
+          </p>
+          <div v-else class="history__snapshots">
+            <p v-if="!entry.before && entry.action !== 'created'" class="history__unreadable">
+              {{ t("knowledge.beforeUnreadable") }}
+            </p>
             <div v-if="entry.before" class="history__snapshot">
               <span class="history__snapshot-label">{{ t("knowledge.before") }}</span>
               <strong>{{ entry.before.title }}</strong>
@@ -187,7 +193,7 @@ defineExpose({ reveal });
             </div>
             <div class="history__snapshot history__snapshot--after">
               <span class="history__snapshot-label">{{
-                entry.before ? t("knowledge.after") : t("knowledge.initialContent")
+                entry.action === "created" ? t("knowledge.initialContent") : t("knowledge.after")
               }}</span>
               <strong>{{ entry.after.title }}</strong>
               <p>{{ entry.after.body }}</p>
@@ -210,7 +216,8 @@ defineExpose({ reveal });
 </template>
 
 <style scoped>
-.history__note {
+.history__note,
+.history__unreadable {
   color: var(--fg-muted);
   font-size: var(--text-sm);
 }
