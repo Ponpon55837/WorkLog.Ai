@@ -25,6 +25,7 @@ const CODE_GLOB = "[A-Za-z0-9_-]".repeat(11);
 /**
  * `parseVersionVector` reads `vv`, as a condition on a stored value: 1 or 0, never NULL. Strict JSON with no escape and
  * no space has one text for a count, so what is left to ask is the codes, that none comes twice, and the range.
+ * @internal test-only export
  */
 export const readableVersionSql = (vv: string): string => `CASE
   WHEN typeof(${vv}) = 'text' AND instr(${vv}, '\\') = 0 AND json_valid(${vv}) THEN ${vv} = json(${vv}) AND ifnull((
