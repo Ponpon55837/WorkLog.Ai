@@ -3,6 +3,8 @@
 // The pages were recorded once more when a passed check with gaps came to say so (`partiallyVerified`) in every list.
 // All were recorded again when the period summary came to count file changes, not `檔案變更 metadata` (#724): with those
 // words put back, every answer has the bytes recorded before. The report of no Session counts none, so it is unchanged.
+// All were recorded again when the notes came with their total and an omission came to count against it: the items are
+// the same, but the first page of 200 Sessions has room for one pending decision less.
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import type { ReportSpanningSessions, WorkReport } from "../../packages/core/src/index.js";
@@ -87,27 +89,27 @@ describe("an Agent's report answers", () => {
   it.each([
     [
       0,
-      "08db650803d8d95147103fee4ab7339710ba71a0a53622cabe29cd4148cc1db5",
-      "8c7089c8b32d70f040b4b7ad156ed7311e0049321debf3fd309ca4393331f9a6",
-      "77ed4fd6d32c0cffa86e89962c00b4bde5a5ac785d936f42d7b197853693209f",
+      "8d87b1d7c7e5212e309822376960ab58e99f212f69008571d8e5877e6e7f6f57",
+      "491dee276d145136b6417fc736e6931e0641c0373815159246f4c3351a1708ea",
+      "e890363609cc13b5169babb628a62cac8beb66392aa32fe818415a5a587817aa",
     ],
     [
       200,
-      "5586b4d7e50db8356c949290fd9ae0bc6ee4328520028663777587ee7f61dbc9",
-      "c5b0a307a47e54eb34c926c9ebbe67730e5949fb725f13e36d4c266cbcc44160",
-      "74b18bfca43cbf3abfbe9a1057c07ca09f060c8f67e2f41585967ba529f92353",
+      "2514719c647501d49455b24176546eb45e470f222e4476224a6360926e7e555b",
+      "2e59d171c159cd48cd67c961f7998319e6db247566c4b24c31881295d130f7dc",
+      "7ccec5c6896b411e1feafaedcb2dc2e197c1480317183302ee987c1b2d2d95da",
     ],
     [
       201,
-      "02585d37c88b8dbc1b221dbed690449ae925507216bb5242dc77054f1291d769",
-      "947069adbab8113eed81e2615846d5a73b5b816dfad6e0b8de263ba70456a562",
-      "3d0c91cf490430cde8fc6bccd5968dfbb26172071ac0796af97ba133b217554c",
+      "feba3a5eea485095fb5d703b2a4fb5f543aa498f5d9e28fce60ad24fd7f992cd",
+      "dfe9bf128d20b0603b4440938059a9010e7bf564142ecc46dfe4517f6f60ac3e",
+      "99f4fa63ad8e9478768187a7f1176c879499b09dd9406b62d6b88029b73e70ac",
     ],
     [
       450,
-      "a493fba3a93316a9b2a0bdd2d8f4ce54a08be851c3c8d605e73a71ee8abdfea8",
-      "0ca430489018d0bd9ae2ac7cd663dd2b9f2aa4efb56f0eabd3cdadf504f198dc",
-      "83a40e9b7c682f1936ea54202dd5ec059a7d66c7e28bc2b26e55e36c78061043",
+      "8cfa2e9d22982e1d39397aaaa293212bc5d000b09bb59c5afd6a931f0a126cca",
+      "f1bf98ac6178f858819ed82b5abc58f42da0ba16ff02a65a7f9f65e5e49331a6",
+      "f7d5b3ddec0ccb9c3af0c71d326c0e2f302e9074b9db2fe5aba4906f7ea614cd",
     ],
   ])("are the bytes recorded for %i Sessions", (total, paged, full, context) => {
     const f = fixture();
@@ -124,7 +126,7 @@ describe("an Agent's report answers", () => {
     const seed = seedPeriod(f, 200);
     noteOnTheOldest(f);
     expect(digest([agentPages(f), synthesisContext(f)], seed)).toBe(
-      "b26afbb4585e3a720d05a598f7ad0633b6afec92f7631352aaadb7b3203306ce",
+      "68e095679852935ff247edfccb940e6ec8caf7012d2c5bf1198750bcf7f754a9",
     );
   });
 

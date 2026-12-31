@@ -352,7 +352,7 @@ describe("static bounds", () => {
         skipped: 253,
       },
       work_request_metadata_backfill: {
-        metadata_backfill_request: 994,
+        metadata_backfill_request: 1_017,
         metadata_backfill_not_needed: 210,
         idempotency_conflict: 176,
         skipped: 253,
