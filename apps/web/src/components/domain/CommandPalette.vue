@@ -9,7 +9,7 @@ import {
   PhClockCounterClockwise,
 } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
-import type { KnowledgePageSearchItem, KnowledgePageSearchSection } from "@work-intelligence/core";
+import { foldForSearch, type KnowledgePageSearchItem, type KnowledgePageSearchSection } from "@work-intelligence/core";
 import StatusLabel from "./StatusLabel.vue";
 import { navItems, navTarget } from "../layout/navigation";
 import type { IconComponent } from "../ui/types";
@@ -88,9 +88,9 @@ const notices = computed(() => {
   ];
 });
 const items = computed<PaletteItem[]>(() => {
-  const term = query.value.trim().toLowerCase();
+  const term = foldForSearch(query.value.trim());
   const pages = navItems
-    .filter((item) => !term || item.label.toLowerCase().includes(term) || item.name.includes(term))
+    .filter((item) => !term || foldForSearch(item.label).includes(term) || item.name.includes(term))
     .map((item) => ({
       id: `page-${item.name}`,
       group: t("palette.pages"),
@@ -109,7 +109,7 @@ const items = computed<PaletteItem[]>(() => {
       run: () => void changeLocale(option.value),
     })),
   ]
-    .filter((item) => !term || `${item.label} ${item.keywords}`.toLowerCase().includes(term))
+    .filter((item) => !term || foldForSearch(`${item.label} ${item.keywords}`).includes(term))
     .map(({ keywords: _keywords, ...item }) => ({ ...item, group: t("palette.preferences") }));
   const sessionItems = (remoteReady.value ? sessions.value : []).map((session) => ({
     id: `session-${session.id}`,

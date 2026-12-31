@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { storeToRefs } from "pinia";
 import { PhDownloadSimple } from "@phosphor-icons/vue";
+import { foldForSearch } from "@work-intelligence/core";
 import { useProjectDataTransferStore } from "../../stores/project-data-transfer";
 import { useProjectExportStore } from "../../stores/project-export";
 import { useProjectsStore } from "../../stores/projects";
@@ -49,8 +50,8 @@ const search = ref("");
 
 const chosen = computed(() => new Set(chosenIds.value));
 const matches = computed(() => {
-  const term = search.value.trim().toLowerCase();
-  return projects.value.filter((project) => project.name.toLowerCase().includes(term));
+  const term = foldForSearch(search.value.trim());
+  return projects.value.filter((project) => foldForSearch(project.name).includes(term));
 });
 const chips = computed(() =>
   chosenProjects.value.map(({ id, name }) => ({
