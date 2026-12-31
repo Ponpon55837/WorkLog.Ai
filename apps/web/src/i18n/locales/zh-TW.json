@@ -2890,10 +2890,6 @@
     "leftUnsaid": "沒交代還剩什麼",
     "leftNothing": "沒有剩下的",
     "leftRule": "以後的工作也照做",
-    "mark": {
-      "at": "{name}（{time}）",
-      "atId": "{name}（{time}・{id}）"
-    },
     "link": {
       "continues": "{from}接續自{to}",
       "related": "{from}與{to}一般相關",
@@ -2928,5 +2924,9 @@
       "review": "審查",
       "other": "其他內容"
     }
+  },
+  "recordMark": {
+    "at": "{name}（{time}）",
+    "atId": "{name}（{time}・{id}）"
   }
 }

@@ -9,6 +9,7 @@ import { useKnowledgeStore } from "../stores/knowledge";
 import { useKnowledgeCandidateEditorStore } from "../stores/knowledge-candidate-editor";
 import { errorMessage } from "../utils/format";
 import { confirmAction } from "./useConfirm";
+import { markedName } from "../utils/record-mark";
 import { useToast } from "./useToast";
 import { t } from "../i18n";
 
@@ -110,7 +111,7 @@ async function rejectCandidate(candidate: KnowledgeCandidate, refreshProjectRoot
   const confirmed = await confirmAction({
     title: t("knowledge.rejectThisCandidate"),
     message: t("knowledge.willNotBecomeKnowledgeAnd", {
-      title: candidate.title,
+      title: markedName(candidate.title, { time: candidate.createdAt }),
     }),
     confirmLabel: t("knowledge.reject"),
     danger: true,

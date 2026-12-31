@@ -7,6 +7,7 @@ import type { SessionDetail, WorkSessionRecord } from "@work-intelligence/core";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatDate, formatRelative } from "../../utils/format";
 import { sessionLinkDirectionLabels } from "../../utils/labels";
+import { markedName } from "../../utils/record-mark";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
@@ -59,7 +60,9 @@ const session = computed(() => props.detail.session);
               :icon="PhLinkBreak"
               :label="t('session.removeLink')"
               size="sm"
-              @click="emit('removeLink', session.id, link.sessionId, link.title)"
+              @click="
+                emit('removeLink', session.id, link.sessionId, markedName(link.title, { time: link.completedAt }))
+              "
             />
           </div>
           <RouterLink class="session-panel__link" :to="{ query: { ...route.query, session: link.sessionId } }">{{

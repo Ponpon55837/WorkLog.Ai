@@ -43,7 +43,7 @@ const statements = (row: ImportDifferenceRow) => {
 };
 
 const named = (title: string, time: string) =>
-  t("importDifferences.mark.at", { name: t("importDifferences.link.title", { title }), time: formatDate(time) });
+  t("recordMark.at", { name: t("importDifferences.link.title", { title }), time: formatDate(time) });
 
 afterEach(async () => {
   locale.value = "zh-TW";
@@ -80,7 +80,7 @@ describe("a link difference in the words of the page", () => {
     const [one, other] = [end(x.id, x.title, MORNING, "a"), end(y.id, x.title, MORNING, "b")];
     const { file } = statements(rowOf(copy(one, other, "related"), copy(one, other)));
     const at = (id: string) =>
-      t("importDifferences.mark.atId", {
+      t("recordMark.atId", {
         name: t("importDifferences.link.title", { title: x.title }),
         time: formatDate(MORNING),
         id,
@@ -121,7 +121,7 @@ describe("a link difference in the words of the page", () => {
         named({ time: MORNING, shortId: "b" }),
       ].map(([name]) => name!);
       expect(new Set(names).size).toBe(4);
-      expect(names[0]).toBe(t("importDifferences.mark.at", { name: "Fix the valve", time: formatDate(MORNING) }));
+      expect(names[0]).toBe(t("recordMark.at", { name: "Fix the valve", time: formatDate(MORNING) }));
       expect(names[2]).toContain("Fix the valve");
     },
   );

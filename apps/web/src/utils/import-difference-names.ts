@@ -1,21 +1,6 @@
-import type {
-  ImportDifferenceRow,
-  ImportLinkCopy,
-  ImportLinkEnd,
-  ImportRecordMark,
-  ImportSide,
-} from "@work-intelligence/core";
+import type { ImportDifferenceRow, ImportLinkCopy, ImportLinkEnd, ImportSide } from "@work-intelligence/core";
 import { t } from "../i18n";
-import { formatDate } from "./format";
-
-/** A name with what tells it from another of the same name: always its time, and a short ID where the API gives one. */
-export function markedName(name: string, mark: ImportRecordMark | undefined): string {
-  if (!mark) return name;
-  const { time, shortId } = mark;
-  const at = time === null ? undefined : formatDate(time);
-  if (shortId === undefined) return at === undefined ? name : t("importDifferences.mark.at", { name, time: at });
-  return t("importDifferences.mark.atId", { name, time: at ?? t("importDifferences.timeUnknown"), id: shortId });
-}
+import { markedName } from "./record-mark";
 
 const endName = (end: ImportLinkEnd): string =>
   markedName(t("importDifferences.link.title", { title: end.title }), end);

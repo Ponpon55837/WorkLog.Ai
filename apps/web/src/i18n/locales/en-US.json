@@ -2890,10 +2890,6 @@
     "leftUnsaid": "What is left was not said",
     "leftNothing": "Nothing is left",
     "leftRule": "Also holds for later work",
-    "mark": {
-      "at": "{name} ({time})",
-      "atId": "{name} ({time}, {id})"
-    },
     "link": {
       "continues": "{from} continues {to}",
       "related": "{from} is related to {to}",
@@ -2928,5 +2924,9 @@
       "review": "Review",
       "other": "Other content"
     }
+  },
+  "recordMark": {
+    "at": "{name} ({time})",
+    "atId": "{name} ({time}, {id})"
   }
 }

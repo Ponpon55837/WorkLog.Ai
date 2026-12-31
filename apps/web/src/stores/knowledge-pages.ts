@@ -15,6 +15,7 @@ import { ApiError } from "../api/client";
 import { useApi } from "../composables/useApi";
 import { useCursorPages, type CursorPage } from "../composables/useCursorPages";
 import { confirmAction } from "../composables/useConfirm";
+import { markedName } from "../utils/record-mark";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage, withRewriteNote } from "../utils/format";
@@ -313,7 +314,10 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
         title: t("knowledge.deleteThisKnowledgePage"),
         message: [
           ...(changed ? [t("knowledge.knowledgePageChangedBeforeDeletion")] : []),
-          t("knowledge.knowledgePageWillBeDeleted", { title: page.title, versionCount: counted.versionCount }),
+          t("knowledge.knowledgePageWillBeDeleted", {
+            title: markedName(page.title, { time: page.createdAt }),
+            versionCount: counted.versionCount,
+          }),
         ].join(" "),
         confirmLabel: t("knowledge.deleteKnowledgePage"),
         danger: true,
