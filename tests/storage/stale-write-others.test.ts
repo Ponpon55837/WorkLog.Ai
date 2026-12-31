@@ -144,3 +144,48 @@ describe("reviewing a decision", () => {
     expect(review("confirmed")).toMatchObject({ outcome: "session_decision_reviewed", duplicate: false });
   });
 });
+
+describe("naming a project's repository", () => {
+  const FIRST = "https://example.invalid/first";
+  const SECOND = "https://example.invalid/second";
+  const MINE = "https://example.invalid/mine";
+  const name = (repositoryUrl: string | null, expectedRepositoryUrl?: string | null) =>
+    world.store.updateProject(world.projectId, {
+      repositoryUrl,
+      ...(expectedRepositoryUrl === undefined ? {} : { expectedRepositoryUrl }),
+    });
+  const stored = () => world.store.getProjectById(world.projectId)?.repositoryUrl ?? null;
+
+  it.each([
+    { was: null, since: SECOND, asked: MINE },
+    { was: FIRST, since: SECOND, asked: MINE },
+    { was: FIRST, since: null, asked: MINE },
+    { was: FIRST, since: SECOND, asked: null },
+  ])("shown $was, changed to $since: asking for $asked is refused, then stored", ({ was, since, asked }) => {
+    name(was);
+    name(since);
+    const { untouched } = leaves(() => expect(() => name(asked, was)).toThrow(/project_repository_url_changed/));
+    expect(untouched).toBe(true);
+    name(asked, since);
+    expect(stored()).toBe(asked);
+  });
+
+  it("is not stopped by a change of the project's name or state", () => {
+    name(FIRST);
+    world.store.updateProject(world.projectId, { name: "Fictional meadow" });
+    expect(name(MINE, FIRST)?.repositoryUrl).toBe(MINE);
+  });
+
+  it("is answered as done when its answer was lost", () => {
+    name(MINE, null);
+    expect(name(MINE, null)?.repositoryUrl).toBe(MINE);
+  });
+
+  it("compares nothing for a caller that says nothing of the URL, or changes something else", () => {
+    name(FIRST);
+    expect(name(MINE)?.repositoryUrl).toBe(MINE);
+    expect(world.store.updateProject(world.projectId, { status: "paused", expectedRepositoryUrl: null })).toMatchObject(
+      { status: "paused", repositoryUrl: MINE },
+    );
+  });
+});

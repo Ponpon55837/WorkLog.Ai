@@ -1186,6 +1186,8 @@
     "couldNotUpdateTheGitSource": "無法更新 Git 來源設定。",
     "couldNotUpdateTheProject": "更新專案狀態失敗。",
     "couldNotUpdateTheRepository": "更新儲存庫網址失敗。",
+    "repositoryUrlRemovedSince": "打開之後，網址已經移除，所以這次沒有儲存。你輸入的內容還在；仍要設定時再按一次「儲存」。",
+    "repositoryUrlChangedTo": "打開之後，網址已經改成 {url}，所以這次沒有儲存。你輸入的內容還在；仍要換掉時再按一次「儲存」。",
     "createBackfillRequestAgain": "重新建立請求",
     "dataBackup": "備份與還原",
     "deleteBackup": "刪除備份 {fileName}",

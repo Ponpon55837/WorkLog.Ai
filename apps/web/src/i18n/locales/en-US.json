@@ -1186,6 +1186,8 @@
     "couldNotUpdateTheGitSource": "Could not update the Git source.",
     "couldNotUpdateTheProject": "Could not update the project status.",
     "couldNotUpdateTheRepository": "Could not update the repository URL.",
+    "repositoryUrlRemovedSince": "The URL was removed after you opened this, so nothing was saved. What you typed is still here. To set it anyway, choose Save again.",
+    "repositoryUrlChangedTo": "The URL was changed to {url} after you opened this, so nothing was saved. What you typed is still here. To replace it anyway, choose Save again.",
     "createBackfillRequestAgain": "Create the request again",
     "dataBackup": "Backup and restore",
     "deleteBackup": "Delete backup {fileName}",

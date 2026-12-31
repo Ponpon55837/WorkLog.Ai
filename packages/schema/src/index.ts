@@ -268,6 +268,8 @@ export const updateProjectInputSchema = z.object({
   name: z.string().trim().min(1).max(PROJECT_NAME_MAX_LENGTH).optional(),
   status: projectStatusSchema.optional(),
   repositoryUrl: repositoryUrlSchema.nullable().optional(),
+  /** The URL the form opened with; compared as it was read, so one stored under older rules can still be replaced. */
+  expectedRepositoryUrl: z.string().nullable().optional(),
 });
 
 export const updateProjectLocationInputSchema = z.object({

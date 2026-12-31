@@ -22,8 +22,6 @@ interface Basis<Field> {
   sends?: readonly Field[];
   /** What the write does when that content was changed first. */
   changedFirst: string;
-  /** It would then write over somebody's words, or stand behind words nobody read. */
-  gap?: true;
   /** The client offers it and no screen calls it. */
   uncalled?: true;
 }
@@ -81,9 +79,8 @@ const WRITES = {
   },
   keepKnowledgeFork: {
     basis: "the rules shown and their text",
-    sends: ["ruleIds"],
-    changedFirst: "refused for another set of rules; keeps rules whose text nobody read",
-    gap: true,
+    sends: ["ruleIds", "seenRules"],
+    changedFirst: "refused, nothing written",
   },
   createMetadataBackfillRequest: { basis: NOTHING_READ, changedFirst: ADDS_ONLY },
   cancelMetadataBackfillRequest: { basis: "the request is open", changedFirst: "a finished one is left as it is" },
@@ -109,8 +106,8 @@ const WRITES = {
   createProject: { basis: NOTHING_READ, changedFirst: "answers the project the folder has" },
   updateProject: {
     basis: "the repository URL the form opened with; for the tracking state, nothing but the state asked for",
-    changedFirst: "writes the form's URL over the new one",
-    gap: true,
+    sends: ["expectedRepositoryUrl"],
+    changedFirst: "refused for a URL changed since; a tracking state is set as asked for",
   },
   updateProjectLocation: {
     basis: "the folder shown",
@@ -136,8 +133,8 @@ const WRITES = {
   },
   reviewSessionDecision: {
     basis: "the decision's words, which are never rewritten, and its review",
-    changedFirst: "writes over a review nobody saw",
-    gap: true,
+    sends: ["expectedStatus"],
+    changedFirst: "version_conflict, nothing written",
   },
   updateSessionVerification: { basis: "the verification", changedFirst: "writes over it", uncalled: true },
   linkSession: { basis: "that the two are related", changedFirst: "one already there is answered so" },
@@ -221,10 +218,5 @@ describe("what a web write rests on", () => {
         .map((field) => [name, field]),
     );
     expect(unsent).toEqual([]);
-  });
-
-  it("is compared by every write that would touch somebody's words, but for these", () => {
-    const gaps = Object.entries(declared).filter(([, { gap }]) => gap);
-    expect(gaps.map(([name]) => name)).toEqual(["keepKnowledgeFork", "updateProject", "reviewSessionDecision"]);
   });
 });

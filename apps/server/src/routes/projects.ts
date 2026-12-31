@@ -6,7 +6,12 @@ import {
   updateProjectLocationInputSchema,
   flattenInputError,
 } from "@work-intelligence/schema";
-import { ProjectDeletionError, ProjectGitSourceError, ProjectLocationError } from "@work-intelligence/storage";
+import {
+  ProjectDeletionError,
+  ProjectGitSourceError,
+  ProjectLocationError,
+  RepositoryUrlChangedError,
+} from "@work-intelligence/storage";
 import { inspectProjectFolder, readJsonBody, sendError, sendJson, withProjectFolderStatus } from "../http.js";
 import { parseRequestInput, validatedRoute, type Route, type RouteContext } from "./router.js";
 
@@ -141,12 +146,20 @@ async function updateProject({ store, request, response, params }: RouteContext)
     sendError(response, 400, "Invalid project update payload.", flattenInputError(parsed.error));
     return;
   }
-  const project = store.updateProject(params.projectId!, parsed.data);
-  if (!project) {
-    sendError(response, 404, "Project not found.");
-    return;
+  try {
+    const project = store.updateProject(params.projectId!, parsed.data);
+    if (project) sendJson(response, 200, project);
+    else sendError(response, 404, "Project not found.");
+  } catch (error) {
+    if (!(error instanceof RepositoryUrlChangedError)) throw error;
+    sendError(
+      response,
+      409,
+      "Repository 網址在你打開表單後已經改過，沒有寫入。",
+      { repositoryUrl: error.current },
+      "project_repository_url_changed",
+    );
   }
-  sendJson(response, 200, project);
 }
 
 export const projectRoutes: Route[] = [

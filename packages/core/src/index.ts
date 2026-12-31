@@ -67,6 +67,7 @@ export const API_ERROR_CODES = [
   "project_location_confirmation_required",
   "project_location_conflict",
   "project_location_invalid",
+  "project_repository_url_changed",
   "git_source_not_checkout",
   "git_source_not_containing",
   "git_source_not_witnessed",

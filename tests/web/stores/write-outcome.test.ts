@@ -94,7 +94,10 @@ describe("a write that succeeded is reported as succeeded when the reload after 
   it.each<[string, (store: ReturnType<typeof useProjectsStore>) => Promise<unknown>]>([
     ["add", (store) => store.addProject({ name: "Beta", rootPath: "/work/beta" })],
     ["status", (store) => store.updateProjectStatus(project, "ignored")],
-    ["repository URL", (store) => store.updateProjectRepository(project, "https://example.invalid/alpha")],
+    [
+      "repository URL",
+      (store) => store.updateProjectRepository(project, "https://example.invalid/alpha", null, vi.fn()),
+    ],
     ["location", (store) => store.updateProjectLocation(project)],
     ["Git source", (store) => store.updateProjectGitSource(project, { followWorktrees: true })],
     ["deletion", (store) => store.deleteProject(project, "Alpha")],
@@ -119,6 +122,32 @@ describe("a write that succeeded is reported as succeeded when the reload after 
     expect(store.projects).toEqual([{ ...project, gitSource: followed }]);
   });
 
+  it("says which repository URL was stored since, and replaces it only when asked again", async () => {
+    const theirs = "https://example.invalid/theirs";
+    harness.setResponder((request) =>
+      request.method === "PATCH"
+        ? jsonResponse(
+            { error: "changed", code: "project_repository_url_changed", details: { repositoryUrl: theirs } },
+            409,
+          )
+        : respond(request),
+    );
+    const onChanged = vi.fn();
+    const store = useProjectsStore();
+    await store.loadProjects();
+
+    expect(await store.updateProjectRepository(project, "https://example.invalid/mine", null, onChanged)).toContain(
+      theirs,
+    );
+
+    expect(onChanged.mock.calls).toEqual([[theirs]]);
+    expect(tones()).toEqual([]);
+    expect(harness.calls.find(({ method }) => method === "PATCH")?.body).toEqual({
+      repositoryUrl: "https://example.invalid/mine",
+      expectedRepositoryUrl: null,
+    });
+  });
+
   it("shows a removed repository URL as removed before the list is read again", async () => {
     const linked = { ...project, repositoryUrl: "https://example.invalid/alpha" };
     harness.setResponder((request) =>
@@ -128,7 +157,7 @@ describe("a write that succeeded is reported as succeeded when the reload after 
     await store.loadProjects();
     harness.setResponder((request) => (request.method === "GET" ? new Promise(() => undefined) : respond(request)));
 
-    expect(await store.updateProjectRepository(linked, "")).toBeNull();
+    expect(await store.updateProjectRepository(linked, "", linked.repositoryUrl, vi.fn())).toBeNull();
 
     expect(store.projects).toEqual([project]);
   });

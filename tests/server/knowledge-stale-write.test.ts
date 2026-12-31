@@ -114,3 +114,49 @@ describe("two tabs on one Knowledge record", () => {
     expect((await patch({ confirm: true, basedOn: { body: "v1" } })).status).toBe(400);
   });
 });
+
+describe("two tabs on one project's repository URL", () => {
+  const name = (expected: string | null, url: string) =>
+    send("PATCH", `/api/projects/${rule.projectId}`, {
+      projectRoot: undefined,
+      repositoryUrl: url,
+      expectedRepositoryUrl: expected,
+    });
+
+  it("answers the URL stored since, and saves once that one was seen", async () => {
+    await name(null, "https://example.invalid/theirs");
+    const refused = await name(null, "https://example.invalid/mine");
+    expect(refused).toMatchObject({
+      status: 409,
+      body: { code: "project_repository_url_changed", details: { repositoryUrl: "https://example.invalid/theirs" } },
+    });
+    const saved = await name("https://example.invalid/theirs", "https://example.invalid/mine");
+    expect(saved).toMatchObject({ status: 200, body: { repositoryUrl: "https://example.invalid/mine" } });
+  });
+});
+
+describe("two tabs on one decision", () => {
+  it("answers the review found, and writes none over it", async () => {
+    const finalized = store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: "decided",
+      title: "Fictional session",
+      summary: "Fictional summary.",
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        decisions: [{ text: "Fictional choice", origin: "agent_autonomous" }],
+        verification: [],
+        nextSteps: [],
+      },
+    });
+    if (finalized.outcome !== "finalized") throw new Error("Expected a Session.");
+    const { id } = store.getSessionDetail(finalized.session.id)!.decisions![0]!;
+    const review = (body: object) => send("PATCH", `/api/session-decisions/${id}/review`, body);
+    await review({ reviewStatus: "rejected", expectedStatus: "pending" });
+    expect(await review({ reviewStatus: "confirmed", expectedStatus: "pending" })).toMatchObject({
+      status: 200,
+      body: { outcome: "version_conflict", decision: { reviewStatus: "rejected" } },
+    });
+  });
+});

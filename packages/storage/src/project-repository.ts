@@ -56,6 +56,28 @@ export interface ProjectUpdate {
   name?: string;
   status?: ProjectStatus;
   repositoryUrl?: string | null;
+  /** The URL the person's form opened with, `null` for none. Without it nothing is compared. */
+  expectedRepositoryUrl?: string | null;
+}
+
+/** The project's repository URL is not the one the form opened with any more; nothing was written. */
+export class RepositoryUrlChangedError extends Error {
+  public constructor(public readonly current: string | null) {
+    super("project_repository_url_changed");
+    this.name = "RepositoryUrlChangedError";
+  }
+}
+
+function repositoryUrlAfter(existing: ProjectRecord, update: ProjectUpdate): string | undefined {
+  if (update.repositoryUrl === undefined) return existing.repositoryUrl;
+  const next = update.repositoryUrl?.trim() || undefined;
+  const { expectedRepositoryUrl } = update;
+  const seen = expectedRepositoryUrl === undefined || (expectedRepositoryUrl ?? undefined) === existing.repositoryUrl;
+  // The one asked for is there already when the answer of this very write was lost.
+  if (!seen && next !== existing.repositoryUrl) {
+    throw new RepositoryUrlChangedError(existing.repositoryUrl ?? null);
+  }
+  return next;
 }
 
 export class ProjectRepository {
@@ -218,8 +240,7 @@ export class ProjectRepository {
       return undefined;
     }
 
-    const repositoryUrl =
-      update.repositoryUrl === undefined ? existing.repositoryUrl : update.repositoryUrl?.trim() || undefined;
+    const repositoryUrl = repositoryUrlAfter(existing, update);
     const next: ProjectRecord = {
       ...existing,
       name: update.name?.trim() || existing.name,

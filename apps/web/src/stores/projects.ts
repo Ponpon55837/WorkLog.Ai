@@ -9,6 +9,7 @@ import type {
   ProjectStatus,
 } from "@work-intelligence/core";
 import type { ProjectGitSourceChange } from "../api/projects";
+import { ApiError } from "../api/transport";
 import { errorMessage, withRewriteNote } from "../utils/format";
 import { statusLabels } from "../utils/labels";
 import { useApi } from "../composables/useApi";
@@ -145,8 +146,14 @@ export const useProjectsStore = defineStore("projects", () => {
     },
   });
   const updateProjectRepositoryMutation = useMutation({
-    mutation: ({ projectId, repositoryUrl }: { projectId: string; repositoryUrl: string | null }) =>
-      useApi().client.updateProject(projectId, { repositoryUrl }),
+    mutation: ({
+      projectId,
+      ...change
+    }: {
+      projectId: string;
+      repositoryUrl: string | null;
+      expectedRepositoryUrl: string | null;
+    }) => useApi().client.updateProject(projectId, change),
     onSuccess: (updated) => {
       placeProject(updated);
       reloadAfterSave({ key: queryKeys.attention.list }, PROJECT_LIST, { key: queryKeys.sessions.detail });
@@ -321,13 +328,22 @@ export const useProjectsStore = defineStore("projects", () => {
     }
   }
 
-  /** Answers `null` when saved, otherwise why not, for the dialog to show while it stays open. */
-  async function updateProjectRepository(project: ProjectRecord, repositoryUrl: string): Promise<string | null> {
+  /**
+   * Answers `null` when saved, otherwise why not, for the dialog to show while it stays open. `shown` is the URL it
+   * showed; one stored since goes to `onChanged` and nothing is written.
+   */
+  async function updateProjectRepository(
+    project: ProjectRecord,
+    repositoryUrl: string,
+    shown: string | null,
+    onChanged: (current: string | null) => void,
+  ): Promise<string | null> {
     const { showToast } = useToast();
     try {
       await updateProjectRepositoryMutation.mutateAsync({
         projectId: project.id,
         repositoryUrl: repositoryUrl.trim() || null,
+        expectedRepositoryUrl: shown,
       });
       showToast(
         repositoryUrl.trim()
@@ -337,6 +353,14 @@ export const useProjectsStore = defineStore("projects", () => {
       );
       return null;
     } catch (error) {
+      if (error instanceof ApiError && error.code === "project_repository_url_changed") {
+        const { repositoryUrl: current } = error.details as { repositoryUrl: string | null };
+        onChanged(current);
+        reloadAfterSave(PROJECT_LIST);
+        return current
+          ? t("projects.repositoryUrlChangedTo", { url: current })
+          : t("projects.repositoryUrlRemovedSince");
+      }
       return errorMessage(error, t("projects.couldNotUpdateTheRepository"));
     }
   }
