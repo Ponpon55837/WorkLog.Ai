@@ -146,10 +146,10 @@ describe("an answer 'stored before'", () => {
 
   it("is given for one stored with a secret in it, whose stored form is masked", () => {
     const id = recorded(world, "rule");
-    const body = "Use token=ghp_abcdefghijklmnopqrstuvwxyz0123456789 at the gate.";
+    const body = `Use token=ghp_${"a1B2".repeat(9)} at the gate.`;
     const write = { ...target(id), body, basedOn: seen(world, id), operationId };
     expect(world.store.updateKnowledgeByPerson(write)).toMatchObject({ outcome: "knowledge_updated" });
-    expect(shown(world, id).body).not.toContain("ghp_abc");
+    expect(shown(world, id).body).not.toContain("ghp_a1B");
     expect(world.store.updateKnowledgeByPerson(write)).toMatchObject({ outcome: "knowledge_updated", duplicate: true });
   });
 });
@@ -159,7 +159,7 @@ describe("a record stored before today's rules", () => {
     world.store.databaseHandle.prepare(`UPDATE knowledge SET ${column} = ? WHERE id = ?`).run(value, id);
 
   it.each([
-    ["body", "Old token=ghp_abcdefghijklmnopqrstuvwxyz0123456789 kept."],
+    ["body", `Old token=ghp_${"a1B2".repeat(9)} kept.`],
     ["title", "T".repeat(5_000)],
     ["body", "b".repeat(200_000)],
     ["tags_json", JSON.stringify(["a, b", " c ", "a, b"])],

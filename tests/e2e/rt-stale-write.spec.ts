@@ -226,7 +226,7 @@ test.describe("a record the editor shows differently from how it is stored can b
     {
       name: "a secret stored before its rule",
       column: "body",
-      value: "token=ghp_abcdefghijklmnopqrstuvwxyz0123456789",
+      value: `token=ghp_${"a1B2".repeat(9)}`,
     },
     { name: "a character of two halves and a control character", column: "body", value: "half \u{1F331} \u0007 end" },
   ];

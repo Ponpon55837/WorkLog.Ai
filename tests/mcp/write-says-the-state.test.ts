@@ -106,8 +106,7 @@ async function conventions(c: EntryComputer): Promise<Theme> {
   const isOne = async () =>
     ((await c.agent("work_get_context", { projectRoot: c.root })).conventions?.items ?? []).length === 1;
   const set = async () => {
-    await c.person("PATCH", `/knowledge/${knowledge.id}`, { projectRoot: c.root, confirm: true });
-    await c.person("PUT", `/knowledge/${knowledge.id}/convention`, { projectRoot: c.root, confirmed: true });
+    await c.setConvention(knowledge.id);
     expect(await isOne()).toBe(true);
   };
   const write = async (sessionId: string, field: string) => {
