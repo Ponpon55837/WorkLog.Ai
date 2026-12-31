@@ -1,5 +1,10 @@
 /** A stored Knowledge page and its position, in the forms its readers and its writes share. */
-import { decode, type KnowledgePageAuthor, type KnowledgePageSection } from "@work-intelligence/core";
+import {
+  decode,
+  type KnowledgePageAuthor,
+  type KnowledgePageRecord,
+  type KnowledgePageSection,
+} from "@work-intelligence/core";
 import { NEWEST_REQUEST_SQL, PENDING_REQUESTS_SQL, REQUEST_COUNT_SQL } from "./knowledge-page-requests.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { CELLS } from "./stored-cells.js";
@@ -118,6 +123,9 @@ export function parseStoredSections(json: string | null): StoredKnowledgePageSec
 
 export const hasUnreadableSections = (json: string): boolean =>
   decode(CELLS.knowledge_pages.sections_json, json).kind === "unreadable";
+
+export const unreadablePageFields = (row: Pick<PageRow, "sections_json">): Pick<KnowledgePageRecord, "unreadable"> =>
+  hasUnreadableSections(row.sections_json) ? { unreadable: ["sections"] } : {};
 
 /** Equal for two stored texts exactly when their readers see the same sections, or neither can be read and both say the same. */
 export function sectionsText(json: string): string {

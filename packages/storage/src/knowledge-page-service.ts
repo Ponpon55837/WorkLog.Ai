@@ -86,6 +86,7 @@ import {
   type PageBodyRow,
   type PageRow,
   type StoredKnowledgePageSection,
+  unreadablePageFields,
 } from "./knowledge-page-row.js";
 import { isKept, pageCounts, readableSessions, type PageCounts } from "./knowledge-page-counts.js";
 import { storedValueUnreadable } from "./unreadable-cells.js";
@@ -1945,6 +1946,7 @@ export class KnowledgePageService {
           title: row.title,
           question: row.question,
           sections: sections.map(publicSection),
+          ...unreadablePageFields(row),
           version: row.version,
           status: row.version === 0 ? "empty" : newSessionCount > 0 ? "has_new_data" : "fresh",
           newSessionCount,

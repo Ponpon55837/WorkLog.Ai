@@ -13,6 +13,7 @@ import {
   type PartlyWrittenField,
   type StoredValueUnreadableResult,
   type UnreadableMark,
+  type WorkSessionRecord,
 } from "@work-intelligence/core";
 import type { LanguageText } from "@work-intelligence/shared/language-error";
 import { prepared } from "./prepared-statements.js";
@@ -22,6 +23,7 @@ import { redactJsonText } from "./secret-redaction.js";
 import { insertEvent, serverFact } from "./server-facts.js";
 import { CELLS } from "./stored-cells.js";
 import { keptCopy } from "./stored-value-limits.js";
+import { isUnreadableSummary } from "./summary-lists.js";
 
 type SessionField = Exclude<PartlyWrittenField, "sections"> | "verification";
 
@@ -71,6 +73,12 @@ export function unreadableIn<Field extends SessionField>(
     }),
   );
 }
+
+/** What one Session, read by itself, says of its work summary where nobody can read it. */
+export const unreadableFields = (
+  row: Pick<SessionCells, "work_summary_json">,
+): Pick<WorkSessionRecord, "unreadable"> =>
+  isUnreadableSummary(row.work_summary_json) ? { unreadable: ["workSummary"] } : {};
 
 /**
  * Inside a write of the whole of `fields`, before it: keeps the text of each one nobody can read as an event, and

@@ -11,6 +11,7 @@ import { t } from "../../i18n";
 /** `verification` is the one-line account of the checks, `gaps` what was not checked. */
 const props = defineProps<{
   summary?: WorkSummarySections;
+  unreadable?: boolean;
   nextStepStatuses?: NextStepStatus[];
   verification?: string;
   gaps: string[];
@@ -47,8 +48,10 @@ function markOf(section: keyof WorkSummarySections, index: number) {
 
 <template>
   <div data-testid="session-work-summary">
-    <p v-if="!summary" class="reader-caution">
-      <PhWarning :size="18" aria-hidden="true" />{{ t("session.thisSessionHasNoFive") }}
+    <p v-if="unreadable || !summary" class="reader-caution">
+      <PhWarning :size="18" aria-hidden="true" />{{
+        unreadable ? t("session.summaryUnreadable") : t("session.thisSessionHasNoFive")
+      }}
     </p>
     <template v-for="section in sections" :key="section.key">
       <section v-if="section.shown" class="reader-section">

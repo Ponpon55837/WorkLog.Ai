@@ -862,6 +862,8 @@ export interface WorkSessionRecord {
    * against. It changes on every write of the Session and never returns to an earlier value.
    */
   writeRevision?: string;
+  /** Where one Session was read: the fields stored with a value nobody can read, left out of this record. Not empty: not known. */
+  unreadable?: Array<"workSummary">;
   redactionCount?: number;
   agentClient?: string;
   /** Model id as reported by the Agent when it chose to; never guessed. */
@@ -4313,6 +4315,8 @@ export interface KnowledgePageRecord {
   title: string;
   question: string;
   sections: KnowledgePageSection[];
+  /** The page is stored with sections nobody can read; `sections` is then empty, which is not what the page says. */
+  unreadable?: Array<"sections">;
   version: number;
   status: KnowledgePageStatus;
   /** Sessions finished after the review cursor, plus the late ones. */
@@ -6187,6 +6191,8 @@ export interface AgentSessionRevision {
   revision: string;
   /** What a write to the Session is made against (`WorkSessionRecord.writeRevision`), on every read of it. */
   writeRevision?: string;
+  /** As `WorkSessionRecord.unreadable`, whichever fields were asked for. */
+  unreadable?: WorkSessionRecord["unreadable"];
 }
 export interface SessionProjectionResult {
   outcome: "session_detail";

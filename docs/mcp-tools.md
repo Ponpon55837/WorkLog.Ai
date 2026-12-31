@@ -558,6 +558,8 @@ Server instructions 只放路由規則；56 項 operation 的長說明與 schema
 - 沒有寫入的結果：`skipped`（`projectStatus`，可帶 `cause`）、`not_found`（附 `idRule`）、摘要與工作摘要的 idempotency conflict（`outcome` 以 `summary_update_idempotency_conflict` 結尾；`cause`：`content_differs` 是 key 已用於其他內容，`unconfirmed` 是舊版留下的 key 無法確認；兩者都改用新的 key）、`private_selection_rejected`（`reason` 與 `currentVersion`）。
 - 重送帶 key 的同一個請求得到相同的回條，只有 `duplicate` 不同；`work_update_session_metadata` 沒有 key 也沒有 `duplicate`，重送會再寫一次，`redactions` 只在第一次出現。工作摘要的 `outstandingItems` 與 `nextStepsWarnings` 只在第一次寫入時出現。標題沒有 key，重送時 `previousTitle` 就是目前的標題。
 
+`work_get_session` 的每一種 view 與 `select` 在工作摘要讀不懂時都帶 `session.unreadable: ["workSummary"]`，知識頁的 `page` 在段落讀不懂時帶 `unreadable: ["sections"]`：缺少的內容是讀不懂，不是沒有。
+
 存著的內容讀不懂時，只送其中一部分的更新不寫入，回傳 `outcome: "stored_value_unreadable"`、`field`（`workSummary`、`changedFiles`、`changedFilesProvenance`、`changedFileChanges`）與 `say`（要送哪些完整內容）。適用 `work_update_session_work_summary` 的 `mode: "patch"` 與 `changedFilesMode: "merge"`。送完整內容時照常寫入，讀不懂的原文留在這筆 Session 的歷史事件；沒有送的欄位不動。
 
 ## `work_update_session_metadata`

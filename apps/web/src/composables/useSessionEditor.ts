@@ -25,6 +25,8 @@ import { errorMessage } from "../utils/format";
 import { workSummarySectionLabels } from "../utils/labels";
 import { t } from "../i18n";
 
+type SavedEdits = Awaited<ReturnType<ReturnType<typeof useSessionsStore>["saveSessionEdits"]>>;
+
 // The same split the server counts a selected block in (core/private-selection).
 const sectionItems = listItemsOfText;
 
@@ -200,6 +202,25 @@ function newIdempotencyKey(kind: string, sessionId: string): string {
   return `web-${kind}-${sessionId}-${crypto.randomUUID()}`;
 }
 
+/** The sections a save sends. Beside a summary nobody can read there is nothing to keep the others from: all five go. */
+function sectionsToSend<Key extends keyof WorkSummarySections>(
+  session: WorkSessionRecord,
+  all: readonly Key[],
+  changed: readonly Key[],
+): readonly Key[] {
+  return changed.length > 0 && session.unreadable?.includes("workSummary") ? all : changed;
+}
+
+/** What to say of a stored save. Tags stored as text hide nothing, and items kept off the lists are still open. */
+function savedMessage({ privateTagWarnings, keptUnlisted }: SavedEdits): string {
+  const storedAsText = (privateTagWarnings?.unclosed ?? 0) + (privateTagWarnings?.stray ?? 0);
+  const notes = [
+    ...(storedAsText > 0 ? [t("session.privateTagsStoredAsText", { count: storedAsText })] : []),
+    ...(keptUnlisted ? [t("session.sessionUpdatedKept", { ...keptUnlisted })] : []),
+  ];
+  return notes.length > 0 ? notes.join(" ") : t("session.sessionUpdated");
+}
+
 /**
  * Saves only what changed, on the same Session: the summary is replaced, edited sections are
  * patched so untouched sections (and legacy Sessions without workSummary) are preserved, and a
@@ -226,9 +247,12 @@ async function saveSessionEditor(): Promise<void> {
   const chosenKeys = new Set(useSessionEditorStore().sessionEditorPrivateChoices);
   const chosen = privateBlockChoices(form).filter((choice) => chosenKeys.has(choice.key));
   const chosenIn = (field: PrivateSelectionField) => chosen.some((choice) => choice.field === field);
-  const changedSections = workSummarySectionLabels
-    .map(({ key }) => key)
-    .filter((key) => form.sections[key] !== original.sections[key] || chosenIn(`workSummary.${key}`));
+  const sectionKeys = workSummarySectionLabels.map(({ key }) => key);
+  const changedSections = sectionsToSend(
+    session,
+    sectionKeys,
+    sectionKeys.filter((key) => form.sections[key] !== original.sections[key] || chosenIn(`workSummary.${key}`)),
+  );
   const titleChanged = title !== session.title.trim() || chosenIn("title");
   const summaryChanged = summary !== session.summary.trim() || chosenIn("summary");
   const verificationStatus = form.verificationStatus;
@@ -265,7 +289,7 @@ async function saveSessionEditor(): Promise<void> {
   }
   useSessionEditorStore().sessionEditorSaving = true;
   useSessionEditorStore().sessionEditorError = "";
-  let storedAsText: number;
+  let message: string;
   try {
     const edits: SessionEditorSaveInput = {
       sessionId: session.id,
@@ -292,9 +316,7 @@ async function saveSessionEditor(): Promise<void> {
         ...(gaps ? { gaps } : {}),
       };
     }
-    const saved = await useSessionsStore().saveSessionEdits(edits);
-    const warnings = saved.privateTagWarnings;
-    storedAsText = warnings ? warnings.unclosed + (warnings.stray ?? 0) : 0;
+    message = savedMessage(await useSessionsStore().saveSessionEdits(edits));
   } catch (error) {
     const refusal =
       error instanceof ApiError ? (error.details as { outcome?: string } | undefined)?.outcome : undefined;
@@ -314,10 +336,7 @@ async function saveSessionEditor(): Promise<void> {
 
   useSessionEditorStore().sessionEditorSaving = false;
   closeSessionEditor();
-  // Tags the save stored as text hide nothing: say so, where "saved" alone would read as hidden.
-  useToast().showToast(
-    storedAsText > 0 ? t("session.privateTagsStoredAsText", { count: storedAsText }) : t("session.sessionUpdated"),
-  );
+  useToast().showToast(message);
 }
 
 export function useSessionEditor() {

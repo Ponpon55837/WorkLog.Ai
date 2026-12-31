@@ -61,6 +61,7 @@ const sessionTarget = computed<VoidTarget>(() => ({
 
   <WorkSummarySections
     :summary="session.workSummary"
+    :unreadable="session.unreadable?.includes('workSummary')"
     :next-step-statuses="detail.nextStepStatuses"
     :verification="session.verification?.summary"
     :gaps="gaps"

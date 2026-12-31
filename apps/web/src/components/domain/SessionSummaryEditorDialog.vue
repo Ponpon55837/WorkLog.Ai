@@ -104,6 +104,13 @@ function choosePrivateBlock(key: string, chosen: boolean): void {
           <p>{{ item.text }}</p>
         </div>
       </UiFlash>
+      <UiFlash
+        v-if="sessionEditor?.unreadable?.includes('workSummary')"
+        tone="attention"
+        :title="t('session.summaryUnreadableTitle')"
+        data-testid="session-editor-unreadable"
+        >{{ t("session.summaryUnreadableEdit") }}</UiFlash
+      >
       <UiField :label="t('session.title')" :hint="t('session.titleEditHint')"
         ><UiTextInput v-model="sessionEditorForm.title" :label="t('session.title')" :maxlength="300" required autofocus
       /></UiField>

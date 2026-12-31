@@ -106,6 +106,12 @@ function fieldsFor(query: SessionAgentReadQuery): SessionReadField[] {
   return SESSION_READ_FIELDS.filter((field) => selected.has(field));
 }
 
+/** Those of `fields` a record has. */
+const present = <Row, Field extends keyof Row>(row: Row, fields: readonly Field[]): Partial<Pick<Row, Field>> =>
+  Object.fromEntries(
+    fields.flatMap((field) => (row[field] === undefined ? [] : [[field, row[field]] as const])),
+  ) as Partial<Pick<Row, Field>>;
+
 function changedFileList(row: SelectedRow): string[] | undefined {
   const files = parseJson<unknown>(row.changed_files_json ?? null, undefined);
   // Older Sessions stored [] for "not reported", so an empty list counts as known only once confirmed.
@@ -315,7 +321,7 @@ export class SessionAgentReadService {
         ...(row.updated_at ? { updatedAt: row.updated_at } : {}),
         ...(row.voided_at ? { voided: { at: row.voided_at, reason: row.void_reason ?? "" } } : {}),
         revision: full.session.revision,
-        ...(full.session.writeRevision ? { writeRevision: full.session.writeRevision } : {}),
+        ...present(full.session, ["writeRevision", "unreadable"]),
       },
     };
     const unavailable = new Set<SessionReadField>();

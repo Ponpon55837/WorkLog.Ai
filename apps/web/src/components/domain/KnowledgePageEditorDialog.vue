@@ -398,6 +398,9 @@ watch(
   >
     <form id="knowledge-page-editor-form" class="page-editor" @submit.prevent="save">
       <UiFlash v-if="error" tone="danger">{{ error }}</UiFlash>
+      <UiFlash v-if="page?.unreadable" tone="attention" data-testid="knowledge-page-editor-unreadable">{{
+        t("knowledge.sectionsUnreadableEdit")
+      }}</UiFlash>
       <UiFlash v-if="conflictVersion !== null" tone="attention">
         <span>{{ t("knowledge.pageChangedWhileEditing", { version: conflictVersion }) }}</span>
         <span v-if="loadError" class="page-editor__error">{{ t("knowledge.couldNotLoadLatestVersion") }}</span>
