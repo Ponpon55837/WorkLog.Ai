@@ -6282,6 +6282,9 @@ export interface ImportDifferenceTie {
   on: Array<ImportDifferenceRecord & Pick<ImportDifferenceRow, "name" | "mark">>;
 }
 
+/** The fewest characters of an id shown to tell namesakes apart; fewer do not read as an id. */
+export const SHORT_ID_MINIMUM = 4;
+
 /**
  * What tells a record from another of its name: when its work was done or it was made, and the start of its id where
  * another of the differences has that name at that minute too.

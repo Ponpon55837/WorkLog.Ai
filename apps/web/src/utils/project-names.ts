@@ -1,3 +1,5 @@
+import { SHORT_ID_MINIMUM } from "@work-intelligence/core";
+
 /** A project of the set a choice is made from; the path is absent where the caller has none. */
 export interface NamedProject {
   id: string;
@@ -17,9 +19,9 @@ function shortestTail(own: readonly string[], others: readonly string[][]): { pa
   return { path: tail(own, 2), alone: false };
 }
 
-/** The start of the ID, from four characters, that no other of these starts with. */
+/** The start of the ID, from SHORT_ID_MINIMUM characters, that no other of these starts with. */
 function shortId(id: string, others: readonly string[]): string {
-  let length = 4;
+  let length = SHORT_ID_MINIMUM;
   while (length < id.length && others.some((other) => other.startsWith(id.slice(0, length)))) length += 1;
   return id.slice(0, length);
 }

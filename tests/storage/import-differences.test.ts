@@ -364,7 +364,8 @@ describe.each(IMPORT_PATHS)("a link nobody can order (%s)", (path) => {
     const length = ends.get(alike[0]!)!.shortId!.length;
     expect(alike.map((id) => ends.get(id)!.shortId)).toEqual(alike.map((id) => id.slice(0, length)));
     expect(new Set(alike.map((id) => id.slice(0, length))).size).toBe(3);
-    expect(new Set(alike.map((id) => id.slice(0, length - 1))).size).toBeLessThan(3);
+    // No longer than it has to be, above the floor of four.
+    expect(length === 4 || new Set(alike.map((id) => id.slice(0, length - 1))).size < 3).toBe(true);
     expect(ends.get(ids[3]!)).not.toHaveProperty("shortId");
   });
 

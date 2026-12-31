@@ -1,11 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
-import type {
-  ImportDifferenceRow,
-  ImportDifferenceTie,
-  ImportLinkCopy,
-  ImportRecordMark,
-  ProjectDataRow,
-  VersionedTable,
+import {
+  SHORT_ID_MINIMUM,
+  type ImportDifferenceRow,
+  type ImportDifferenceTie,
+  type ImportLinkCopy,
+  type ImportRecordMark,
+  type ProjectDataRow,
+  type VersionedTable,
 } from "@work-intelligence/core";
 import { differenceName } from "./project-data-difference-fields.js";
 import { differenceKey, type ImportDifference } from "./project-data-differences.js";
@@ -52,8 +53,8 @@ function sharedStart(left: string, right: string): number {
 
 /**
  * mark(r) = (time(r), shortId(r)), shortId only in a group G of two records or more of one name and one minute: the
- * first L characters of the id, L = 1 + max over G of the longest start two ids share, which neighbours in sorted order
- * have. A record is counted once by its id, and records of two kinds are told apart by their kind. O(n log n).
+ * first L characters of the id, L = max(SHORT_ID_MINIMUM, 1 + max over G of the longest start two ids share), which
+ * neighbours in sorted order have. A record is counted once by its id, and records of two kinds are told apart by their kind. O(n log n).
  */
 function marksOf(records: readonly Named[]): Map<string, ImportRecordMark> {
   const groups = new Map<string, Map<string, string>>();
@@ -66,7 +67,7 @@ function marksOf(records: readonly Named[]): Map<string, ImportRecordMark> {
   for (const group of groups.values()) {
     if (group.size < 2) continue;
     const ids = [...group.keys()].sort();
-    const length = 1 + Math.max(...ids.slice(1).map((id, index) => sharedStart(ids[index]!, id)));
+    const length = Math.max(SHORT_ID_MINIMUM, ...ids.slice(1).map((id, index) => 1 + sharedStart(ids[index]!, id)));
     for (const [id, key] of group) marks.set(key, { ...marks.get(key)!, shortId: id.slice(0, length) });
   }
   return marks;

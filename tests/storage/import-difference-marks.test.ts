@@ -58,6 +58,16 @@ describe("what tells the records of import differences apart", () => {
     db.close();
   });
 
+  it("shows at least four characters of an id, however early two ids differ", () => {
+    const { db } = withSessions();
+    const evidence = (id: string) => difference("evidence", { id, reference: "pnpm test", captured_at: MORNING });
+
+    const found = identifyDifferences(db, ["6aaa1111", "bbbb2222"].map(evidence));
+
+    expect(found.map(({ mark }) => mark!.shortId)).toEqual(["6aaa", "bbbb"]);
+    db.close();
+  });
+
   it("gives a decision the time of its work, and marks what a choice waits for as its own row", () => {
     const { db, ids } = withSessions(MORNING);
     const decision = difference("session_decisions", { id: "decision-1", session_id: ids[0]!, text: "Round up." });
