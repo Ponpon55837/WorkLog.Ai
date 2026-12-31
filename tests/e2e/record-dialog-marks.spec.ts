@@ -47,8 +47,8 @@ test.afterEach(async () => {
 });
 
 const linked = () => {
-  const answer = store.listSessionLinks(hub);
-  if (answer.outcome !== "session_links") throw new Error("Expected links");
+  const answer = store.listSessionLinks({ sessionId: hub });
+  if (answer.outcome !== "session_links_page") throw new Error("Expected links");
   return answer.items.map((link) => link.sessionId);
 };
 
