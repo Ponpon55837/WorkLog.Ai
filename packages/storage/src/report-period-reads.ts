@@ -1,0 +1,74 @@
+import type { DatabaseSync } from "node:sqlite";
+import type { ClosedCalendarRange } from "@work-intelligence/core";
+import { reportSessionFilter } from "./report-service.js";
+import type { SessionKey, SessionStep, WalkReads } from "./session-repository.js";
+
+/** The finished Sessions of a period: what every list of a report is made of. */
+export interface ReportListScope {
+  readonly range: ClosedCalendarRange;
+  readonly projectId?: string;
+}
+
+/** `scope`, with what the steps of one answer's walk have read of its projects. */
+export interface WalkedScope extends ReportListScope {
+  readonly reads: WalkReads;
+}
+
+export interface ListRead<Item> {
+  page(after: SessionKey | undefined): SessionStep<Item>;
+  /** How many the whole list has; `first` is its first page. */
+  total(first: SessionStep<Item>): number;
+}
+
+/** The Sessions one step of a walk reads. */
+export const STEP = 100;
+/** A page of a list made of a period's Sessions ends after the step that brings it to so many items. */
+const PAGE = 50;
+/** The most Sessions a page examines, however few of them have an item. */
+const EXAMINE = 2_000;
+export const SHORT_PAGE = 20;
+
+/**
+ * A list made of the period's Sessions: `step` reads as much of the next of them as `itemsOf` needs to make its items,
+ * and `countSql` is how many that is for one `s`.
+ */
+export function sessionsRead<Session, Item>(
+  db: DatabaseSync,
+  scope: ReportListScope,
+  step: (after?: SessionKey) => SessionStep<Session>,
+  itemsOf: (sessions: readonly Session[]) => Item[],
+  countSql: string,
+): ListRead<Item> {
+  return {
+    page: (after) => {
+      const items: Item[] = [];
+      let next = after;
+      for (let examined = 0; examined < EXAMINE && items.length < PAGE; examined += STEP) {
+        const found = step(next);
+        items.push(...itemsOf(found.items));
+        next = found.next;
+        if (!next) break;
+      }
+      return { items, next };
+    },
+    total: () => sumOfSessions(db, scope, countSql),
+  };
+}
+
+export function periodSessions({ range, projectId }: ReportListScope, inProgress: "exclude" | "only" = "exclude") {
+  return { completedIn: range, projectId, trackedOnly: true, inProgress };
+}
+
+/** The sum of `sql` over the Sessions `s` of the period. */
+export function sumOfSessions(
+  db: DatabaseSync,
+  { range, projectId }: ReportListScope,
+  sql: string,
+  state?: "in_progress",
+): number {
+  const filter = reportSessionFilter(range, projectId, state);
+  const row = db
+    .prepare(`SELECT COALESCE(SUM(${sql}), 0) AS total FROM ${filter.from} WHERE ${filter.sql}`)
+    .get(...filter.parameters) as { total: number };
+  return row.total;
+}

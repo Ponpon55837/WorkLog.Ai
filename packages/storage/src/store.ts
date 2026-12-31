@@ -372,6 +372,7 @@ import { ProjectRepository, type ProjectUpdate } from "./project-repository.js";
 import { ProjectLocationService } from "./project-location-service.js";
 import { ProjectGitSourceService, type ProjectWithGitSource } from "./project-git-source-service.js";
 import { MetadataBackfillService, type MetadataBackfillObservation } from "./metadata-backfill-service.js";
+import { ReportDecisionReader } from "./report-decisions.js";
 import { ReportListReader } from "./report-lists.js";
 import { ReportReadService, type ReportReadOptions } from "./report-service.js";
 import { reportSources, type ReportEvidenceRows } from "./report-source-evidence.js";
@@ -900,7 +901,7 @@ export class AgentStore {
   protected readonly backupOptions: BackupWriteOptions;
   private readonly projects: ProjectRepository;
   protected readonly sessions: SessionRepository;
-  protected readonly reportLists: ReportListReader;
+  protected readonly reportDecisions: ReportDecisionReader;
   private readonly sessionRecords: SessionRecordService;
   private readonly sessionAgentReads: SessionAgentReadService;
   private readonly diagrams: DiagramService;
@@ -1001,7 +1002,7 @@ export class AgentStore {
     this.projectLocationService = new ProjectLocationService(this.db, this.projects);
     this.projectGitSources = new ProjectGitSourceService(this.db, this.projects);
     this.sessions = new SessionRepository(this.db, toSession, createPageInfo);
-    this.reportLists = new ReportListReader(this.db, this.sessions);
+    this.reportDecisions = new ReportDecisionReader(this.db, this.sessions);
     this.diagrams = new DiagramService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
       touchSession: (sessionId, at) => this.sessionRecords.touchSession(sessionId, at),
@@ -1045,7 +1046,7 @@ export class AgentStore {
       // Inside the report's read transaction.
       listReportSessions: (options, names) => this.sessions.listForReport(options, names),
       listSpanningSessions: (read, limit, names) => this.sessions.listSpanningReport(read, limit, names),
-      listReportDecisions: (scope, limit) => this.reportLists.decisions(scope, limit),
+      listReportDecisions: (scope, limit) => this.reportDecisions.newest(scope, limit),
     });
     this.knowledge = new KnowledgeRepository(this.db, toKnowledge, createPageInfo, {
       listTrackedProjects: () => this.projects.listTracked(),
@@ -4156,6 +4157,7 @@ export class WorkIntelligenceStore extends AgentStore {
   private readonly reportPresentations = new ReportPresentationService(this.db, (id) =>
     this.reportSynthesis.getReportSummaryById(id),
   );
+  private readonly reportLists = new ReportListReader(this.db, this.sessions, this.reportDecisions);
 
   public listProjectDataCounts(): ProjectDataProjectCounts[] {
     return projectDataProjectCounts(this.db);
