@@ -1,20 +1,30 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgePageAuthor } from "@work-intelligence/core";
-import { parseStoredSections } from "./knowledge-page-row.js";
+import type { StoredKnowledgePageSection } from "./knowledge-page-row.js";
 import { prepared } from "./prepared-statements.js";
+import { parseJson } from "./stored-json.js";
 
 interface Version {
   readonly author: KnowledgePageAuthor;
   readonly sections_json: string;
 }
 
-const textsOf = ({ sections_json }: Version): Set<string> =>
-  new Set(parseStoredSections(sections_json).map(({ heading, content }) => JSON.stringify([heading, content])));
+/** The sections of a version; undefined where they cannot be read. */
+function textsOf({ sections_json }: Version): Set<string> | undefined {
+  const sections = parseJson<Array<Partial<StoredKnowledgePageSection> | null> | undefined>(sections_json, undefined);
+  const readable =
+    Array.isArray(sections) &&
+    sections.every((section) => typeof section?.heading === "string" && typeof section.content === "string");
+  return readable
+    ? new Set(sections.map((section) => JSON.stringify([section?.heading, section?.content])))
+    : undefined;
+}
 
 /**
  * Whether the version of the page saved under the key left out a section the user wrote (#747): one the version before
  * it has and it has not, where the first of the versions that have it one after another is the user's. Read from the
- * versions, newest first, until every such section is settled; the same save sent again answers the same.
+ * versions, newest first, until every such section is settled; the same save sent again answers the same. A version
+ * that cannot be read may hold the user's words.
  */
 export function replacesManualSections(db: DatabaseSync, pageId: string, idempotencyKey: string): boolean {
   const versions = prepared(
@@ -29,6 +39,7 @@ export function replacesManualSections(db: DatabaseSync, pageId: string, idempot
   let author: KnowledgePageAuthor = "agent";
   for (const version of versions) {
     const texts = textsOf(version);
+    if (!texts) return true;
     if (!kept) {
       kept = texts;
       continue;

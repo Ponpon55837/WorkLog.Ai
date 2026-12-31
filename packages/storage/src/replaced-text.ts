@@ -10,7 +10,7 @@ import { redactStoredValue } from "./secret-redaction.js";
 import { HISTORY_EVENT_SQL, insertEvent, serverFact } from "./server-facts.js";
 import { sameVerification } from "./session-record-codecs.js";
 import { readUpdateLogEntry, updateLogEntryOf } from "./session-text-writes.js";
-import { parseVerification, parseWorkSummarySections } from "./stored-json.js";
+import { isTexts, parseVerification, parseWorkSummarySections } from "./stored-json.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { keptCopy } from "./stored-value-limits.js";
 
@@ -157,7 +157,11 @@ function readCell(db: DatabaseSync, sessionId: string) {
   return row.cell === null ? {} : readUpdateLogEntry(row.cell);
 }
 
-export const readTextMarks = (db: DatabaseSync, sessionId: string): TextMarks => readCell(db, sessionId).marks ?? {};
+/** An entry that cannot be read is left out: it proves nothing. */
+export const readTextMarks = (db: DatabaseSync, sessionId: string): TextMarks =>
+  Object.fromEntries(
+    Object.entries(readCell(db, sessionId).marks ?? {}).filter(([, mark]) => typeof mark === "string"),
+  );
 
 /** Keeps the print and the outcomes the cell has: a repeat of the call that wrote the Session is known by them. */
 function moveTextMarks(db: DatabaseSync, sessionId: string, before: TextMarks, marks: TextMarks): void {
@@ -266,16 +270,23 @@ function reverifiedLastByAgent(db: DatabaseSync, sessionId: string): boolean {
   return last?.source === "agent" && last.replaces === 1;
 }
 
-/** The text fields of which an Agent's write at the time of the Session's last one left an event. */
-const replacedLast = (db: DatabaseSync, sessionId: string) =>
-  (
-    prepared(
-      db,
-      `SELECT json_extract(e.details_json, '$.field') AS field FROM ${throughIndex("idx_events_session_occurred", "e")}
-       WHERE e.session_id = ? AND e.occurred_at = (SELECT updated_at FROM sessions WHERE id = ?)
-         AND ${HISTORY_EVENT_SQL} AND json_extract(e.details_json, '$.source') = 'agent'`,
-    ).all(sessionId, sessionId) as Array<{ field: string }>
-  ).map(({ field }) => field);
+/**
+ * The text fields of which an Agent's write at the time of the Session's last one left an event; undefined where an
+ * event of that time cannot be read, which may be one of any.
+ */
+function replacedLast(db: DatabaseSync, sessionId: string): string[] | undefined {
+  const rows = prepared(
+    db,
+    `SELECT CASE WHEN json_valid(e.details_json) THEN json_extract(e.details_json, '$.field') END AS field
+     FROM ${throughIndex("idx_events_session_occurred", "e")}
+     WHERE e.session_id = ? AND e.occurred_at = (SELECT updated_at FROM sessions WHERE id = ?)
+       AND e.origin IS NOT NULL AND e.details_json IS NOT NULL
+       AND CASE WHEN json_valid(e.details_json)
+             THEN ${HISTORY_EVENT_SQL} AND json_extract(e.details_json, '$.source') = 'agent' ELSE 1 END`,
+  ).all(sessionId, sessionId) as Array<{ field: unknown }>;
+  const fields = rows.map(({ field }) => field);
+  return isTexts(fields) ? fields : undefined;
+}
 
 /**
  * told(f) of the last write, for a call of an Agent that finds each of `fields` as it sends it: a call sent again, whose
@@ -287,7 +298,7 @@ const replacedLast = (db: DatabaseSync, sessionId: string) =>
  */
 export function toldAgain(db: DatabaseSync, sessionId: string, fields: readonly string[]): SessionSideEffects {
   const marks = readTextMarks(db, sessionId);
-  const written = new Set(replacedLast(db, sessionId));
+  const written = new Set(replacedLast(db, sessionId) ?? fields);
   if (fields.includes(VERIFICATION) && reverifiedLastByAgent(db, sessionId)) written.add(VERIFICATION);
   const replaced = fields
     .filter((field) => written.has(field) && marks[quietOf(field)] === undefined)

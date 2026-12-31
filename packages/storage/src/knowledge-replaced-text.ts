@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from "node:util";
 import type { KnowledgeRecord, KnowledgeSnapshot, ReplacedText, UpdateKnowledgeInput } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
+import { isTexts, parseJson, parseStoredObject } from "./stored-json.js";
 
 /*
  * What a person wrote in a Knowledge item, when the write of an Agent replaces it (#747): the rule of
@@ -12,12 +13,12 @@ import { prepared } from "./prepared-statements.js";
  *   told(f)     ⟺ the writer is an Agent ∧ ∃ x ∈ old(f) ∖ new(f) : origin(x,f) is not an Agent
  *
  * A row without a writer is of a version before this one, or no person's or Agent's; its text may be the user's. So may
- * a text the history does not lead to.
+ * a text the history does not lead to, or leads to past a row or a list that cannot be read.
  */
 const TEXT_FIELDS = ["kind", "title", "body", "tags", "references", "appliesTo"] as const;
 type TextField = (typeof TEXT_FIELDS)[number];
 /** What is left to find the origin of, by field. */
-type Lost = Map<TextField, Set<string>>;
+type Lost = Map<TextField, Set<unknown>>;
 
 interface HistoryRow {
   changed: ReadonlySet<string>;
@@ -25,21 +26,33 @@ interface HistoryRow {
   after: KnowledgeSnapshot;
 }
 
-const itemsOf = (value: string | readonly string[] | undefined): readonly string[] =>
-  value === undefined || value === "" ? [] : typeof value === "string" ? [value] : value;
+/** The items of a text or a list as it is stored; undefined where it cannot be read. */
+function itemsOf(value: unknown): readonly string[] | undefined {
+  if (value === undefined || value === null || value === "") return [];
+  if (typeof value === "string") return [value];
+  return isTexts(value) ? value : undefined;
+}
 
 function lostItems(before: KnowledgeRecord, next: KnowledgeRecord, fields: readonly TextField[]): Lost {
   const lost: Lost = new Map();
   for (const field of fields) {
-    const after = new Set(itemsOf(next[field]));
-    const items = itemsOf(before[field]).filter((item) => !after.has(item));
+    if (isDeepStrictEqual(before[field], next[field])) continue;
+    const after = new Set<unknown>(itemsOf(next[field]));
+    // What cannot be read is one item, which no row of the history leads to.
+    const items = (itemsOf(before[field]) ?? [before[field]]).filter((item) => !after.has(item));
     if (items.length > 0) lost.set(field, new Set(items));
   }
   return lost;
 }
 
-/** The history of an item, newest first: the order is read from the index alone, and a row only when it is asked for. */
-function historyOf(db: DatabaseSync, knowledgeId: string): { rows: number; at: (place: number) => HistoryRow } {
+/**
+ * The history of an item, newest first: the order is read from the index alone, and a row only when it is asked for.
+ * A row that cannot be read is undefined.
+ */
+function historyOf(
+  db: DatabaseSync,
+  knowledgeId: string,
+): { rows: number; at: (place: number) => HistoryRow | undefined } {
   const places = prepared(
     db,
     `SELECT a.rowid AS place FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")}
@@ -49,17 +62,17 @@ function historyOf(db: DatabaseSync, knowledgeId: string): { rows: number; at: (
     db,
     "SELECT before_json, after_json, changed_fields_json FROM knowledge_audit WHERE rowid = ?",
   );
-  const at = (index: number): HistoryRow => {
+  const at = (index: number): HistoryRow | undefined => {
     const row = rowAt.get(places[index]!.place) as {
       before_json: string | null;
       after_json: string;
       changed_fields_json: string;
     };
-    return {
-      changed: new Set(JSON.parse(row.changed_fields_json) as string[]),
-      ...(row.before_json === null ? {} : { before: JSON.parse(row.before_json) as KnowledgeRecord }),
-      after: JSON.parse(row.after_json) as KnowledgeSnapshot,
-    };
+    const changed = parseJson<unknown>(row.changed_fields_json, undefined);
+    const before = parseStoredObject<KnowledgeRecord>(row.before_json);
+    const after = parseStoredObject<KnowledgeSnapshot>(row.after_json);
+    if (!isTexts(changed) || !after || (row.before_json !== null && !before)) return undefined;
+    return { changed: new Set(changed), ...(before ? { before } : {}), after };
   };
   return { rows: places.length, at };
 }
@@ -68,14 +81,20 @@ function historyOf(db: DatabaseSync, knowledgeId: string): { rows: number; at: (
 function notAgents(history: ReturnType<typeof historyOf>, from: number, lost: Lost): Set<TextField> {
   const told = new Set<TextField>();
   for (let index = from; index < history.rows && lost.size > 0; index += 1) {
-    const { changed, before, after } = history.at(index);
+    const row = history.at(index);
+    if (!row) break;
     for (const [field, items] of lost) {
-      if (!changed.has(field)) continue;
-      const [had, has] = [new Set(itemsOf(before?.[field])), new Set(itemsOf(after[field]))];
-      for (const item of items) {
+      if (!row.changed.has(field)) continue;
+      const [had, has] = [itemsOf(row.before?.[field]), itemsOf(row.after[field])].map((list) => list && new Set(list));
+      if (!had || !has) {
+        told.add(field);
+        lost.delete(field);
+        continue;
+      }
+      for (const item of items as Set<string>) {
         if (has.has(item) && had.has(item)) continue;
         items.delete(item);
-        if (!has.has(item) || after.writer !== "agent") told.add(field);
+        if (!has.has(item) || row.after.writer !== "agent") told.add(field);
       }
       if (items.size === 0 || told.has(field)) lost.delete(field);
     }
@@ -105,14 +124,19 @@ export function replacedKnowledgeText(
   return TEXT_FIELDS.filter((field) => told.has(field)).map((field) => ({ field }));
 }
 
-/** Those of `fields` that the last write told, if it was an Agent's; a call that changed nothing is no write. */
+/**
+ * Those of `fields` that the last write told, if it was an Agent's; a call that changed nothing is no write. Of a last
+ * write that cannot be read, each may have been told.
+ */
 function toldLast(
   history: ReturnType<typeof historyOf>,
   now: KnowledgeRecord,
   fields: readonly TextField[],
 ): Set<TextField> {
   for (let index = 0; index < history.rows; index += 1) {
-    const { changed, before, after } = history.at(index);
+    const row = history.at(index);
+    if (!row) return new Set(fields);
+    const { changed, before, after } = row;
     if (changed.size === 0) continue;
     if (after.writer !== "agent" || !before) return new Set();
     const written = fields.filter((field) => changed.has(field));
