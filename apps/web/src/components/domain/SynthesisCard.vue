@@ -1,19 +1,22 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { computed } from "vue";
+import { computed, useTemplateRef } from "vue";
 import { PhArrowCounterClockwise, PhSparkle, PhTrash } from "@phosphor-icons/vue";
 import type { ReportSummary } from "@work-intelligence/core";
 import { useActiveRequestWatch } from "../../composables/useActiveRequestWatch";
+import { useFirstNewRow } from "../../composables/useFirstNewRow";
 import { useToast } from "../../composables/useToast";
 import { reportSynthesisInstruction, useReportsStore } from "../../stores/reports";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatDate, formatPointerTime, formatRelative } from "../../utils/format";
+import { listCount } from "../../utils/list-count";
 import { requestStatus } from "../../utils/status";
 import { viewerTimeZone } from "../../utils/time-zone";
 import UiButton from "../ui/UiButton.vue";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
+import UiLoadMore from "../ui/UiLoadMore.vue";
 import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
@@ -27,6 +30,7 @@ const version = defineModel<"agent" | "raw">("version", { required: true });
 defineSlots<{
   raw(): unknown;
 }>();
+
 const reportsStore = useReportsStore();
 const {
   report,
@@ -42,6 +46,10 @@ const {
   reportSynthesisForeignZone: foreignZone,
   reportSynthesisCalendarKey: calendarKey,
   reportSynthesisHistory: history,
+  reportSynthesisHistoryTotal: historyTotal,
+  reportSynthesisHistoryHasMore: historyHasMore,
+  reportSynthesisHistoryLoading: historyLoading,
+  reportSynthesisHistoryError: historyError,
   reportSynthesisLoaded,
   reportSynthesisPending,
   reportSynthesisLoading,
@@ -59,6 +67,7 @@ const {
   retryReportSynthesisRequest,
   cancelReportSynthesisRequest,
   deleteReportSynthesisVersion,
+  loadMoreReportSynthesisHistory,
 } = reportsStore;
 const sessionsStore = useSessionsStore();
 const { openSessionDetail } = sessionsStore;
@@ -78,6 +87,12 @@ useActiveRequestWatch({
   },
 });
 
+const versionList = useTemplateRef<HTMLElement>("versionList");
+const newVersions = useFirstNewRow(
+  () => history.value.map((item) => item.id),
+  (id) => versionList.value?.querySelector<HTMLElement>(`[data-version-id="${CSS.escape(id)}"]`)?.focus(),
+);
+
 /** Nothing requested and nothing saved: one line and one button, in the open. */
 const showBanner = computed(
   () =>
@@ -93,6 +108,9 @@ const showRaw = computed(() => (summary.value ? version.value === "raw" : !linke
 /** A synthesis written from fewer Sessions than the period has now. */
 const partialCoverage = computed(() =>
   Boolean(report.value && summary.value && summary.value.sourceSessionIds.length < report.value.totals.sessions),
+);
+const versionsListed = computed(() =>
+  listCount({ listed: history.value.length, total: historyTotal.value, complete: !historyHasMore.value }),
 );
 const title = computed(
   () => summary.value?.title ?? t("reports.completedTitle", { count: report.value?.totals.sessions ?? 0 }),
@@ -120,6 +138,11 @@ const pendingMessage = computed(() => {
   }
   return t("reports.thisReportHasNoAi");
 });
+
+function loadMoreVersions(): void {
+  newVersions.expect();
+  void loadMoreReportSynthesisHistory();
+}
 
 function openSources(sessionIds: string[], startId = sessionIds[0]): void {
   void openSessionDetail(startId, { origin: { kind: "list", ids: sessionIds } });
@@ -213,10 +236,10 @@ function versionMeta(version: ReportSummary): string {
       <UiDisclosure
         flat
         :title="t('reports.pastVersions')"
-        :count="history.length"
+        :count="versionsListed.count"
         data-testid="report-synthesis-history"
       >
-        <ul class="synthesis__versions" :aria-label="t('reports.reportSynthesisVersionList')">
+        <ul ref="versionList" class="synthesis__versions" :aria-label="t('reports.reportSynthesisVersionList')">
           <li
             v-for="item in history"
             :key="item.id"
@@ -227,6 +250,7 @@ function versionMeta(version: ReportSummary): string {
             <button
               type="button"
               class="synthesis__version"
+              :data-version-id="item.id"
               :aria-pressed="item.id === summary.id"
               @click="selectReportSynthesisVersion(item)"
             >
@@ -242,6 +266,16 @@ function versionMeta(version: ReportSummary): string {
             />
           </li>
         </ul>
+        <UiFlash v-if="historyError" tone="danger">{{ historyError }}</UiFlash>
+        <UiLoadMore
+          v-if="historyHasMore"
+          name="report-synthesis-history"
+          :shown="history.length"
+          :total="versionsListed.count"
+          :has-more="historyHasMore"
+          :loading="historyLoading"
+          @more="loadMoreVersions"
+        />
       </UiDisclosure>
       <SynthesisPresentation
         :summary="summary"

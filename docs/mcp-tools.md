@@ -897,7 +897,7 @@ Knowledge 會出現在「知識」頁的「條目」分頁，也會由 `work_get
 | `view` | 回傳 | 用在 |
 | --- | --- | --- |
 | `current` | `{ outcome: "knowledge_current", project: { id, name }, knowledge }`，`knowledge` 是現行一筆與可信度訊號；不讀任何稽核事件，讀取量與歷史長度無關。帶 `cursor` 會被拒絕 | 「現在的做法是什麼、適用在哪裡、要不要複查」 |
-| `changes` | `{ outcome: "knowledge_changes", knowledgeId, changes }`，新到舊；每個事件只有 `id`、`action`、`occurredAt`、`changedFields` 與這些欄位的 `before`、`after`（建立事件的 `after` 是初始完整內容）。沒有改到的欄位（例如只更新確認時間時的正文）不在回應裡。分頁與 cursor 和 `history` 相同；沒有歷史的舊資料回空清單。第一頁帶 `total`（全部事件數），之後的頁不帶 | 「上次改了什麼」（`limit: 1`） |
+| `changes` | `{ outcome: "knowledge_changes", knowledgeId, changes }`，新到舊；每個事件只有 `id`、`action`、`occurredAt`、`changedFields` 與這些欄位的 `before`、`after`（建立事件的 `after` 是初始完整內容）。沒有改到的欄位（例如只更新確認時間時的正文）不在回應裡。內容讀不出來的事件照列、照算，帶 `unreadable: true`，沒有 `before` 與 `after`。分頁與 cursor 和 `history` 相同；沒有歷史的舊資料回空清單。第一頁帶 `total`（全部事件數），之後的頁不帶 | 「上次改了什麼」（`limit: 1`） |
 
 ```json
 { "knowledgeId": "<Knowledge id>", "view": "current" }

@@ -6,6 +6,7 @@ import UiDisclosure from "../ui/UiDisclosure.vue";
 import UiMeter from "../ui/UiMeter.vue";
 import { useUsageStore } from "../../stores/usage";
 import { formatCount, formatPercent, formatTokens } from "../../utils/format";
+import { listCount } from "../../utils/list-count";
 import { USAGE_TOKEN_TONES, usageModelRows, withRatio } from "../../utils/usage";
 import { t } from "../../i18n";
 
@@ -43,6 +44,18 @@ const sessionRows = computed(() =>
 );
 const operationRows = computed(() => withRatio(result.value?.operations ?? [], (operation) => operation.calls));
 const otherToolRows = computed(() => withRatio(result.value?.otherTools.items ?? [], (tool) => tool.calls));
+const sessionsListed = computed(() =>
+  listCount(
+    { listed: sessionRows.value.length, total: result.value?.sessions.total, complete: false },
+    { part: "usage.sessionsListed" },
+  ),
+);
+const otherToolsListed = computed(() =>
+  listCount(
+    { listed: otherToolRows.value.length, total: result.value?.otherTools.total, complete: false },
+    { part: "usage.otherToolsListed" },
+  ),
+);
 
 function ratioBar(ratio: number, label: string): { value: number; tone: "accent"; label: string }[] {
   return [{ value: ratio, tone: "accent", label }];
@@ -99,7 +112,7 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
       </table>
     </UiDisclosure>
 
-    <UiDisclosure flat :title="t('usage.sessionsTitle')" :count="sessionRows.length" data-testid="usage-sessions">
+    <UiDisclosure flat :title="t('usage.sessionsTitle')" :count="sessionsListed.count" data-testid="usage-sessions">
       <p v-if="sessionRows.length === 0" class="usage-breakdowns__hint">{{ t("usage.sessionsEmpty") }}</p>
       <table v-else class="usage-breakdowns__table">
         <thead>
@@ -132,6 +145,9 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
           </tr>
         </tbody>
       </table>
+      <p v-if="sessionsListed.note" class="usage-breakdowns__hint" data-testid="usage-sessions-listed">
+        {{ sessionsListed.note }}
+      </p>
     </UiDisclosure>
 
     <UiDisclosure flat :title="t('usage.operations')" :count="operationRows.length" data-testid="usage-operations">
@@ -170,7 +186,7 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
       </table>
     </UiDisclosure>
 
-    <UiDisclosure flat :title="t('usage.otherTools')" :count="otherToolRows.length" data-testid="usage-other-tools">
+    <UiDisclosure flat :title="t('usage.otherTools')" :count="otherToolsListed.count" data-testid="usage-other-tools">
       <p v-if="otherToolRows.length === 0" class="usage-breakdowns__hint">{{ t("usage.otherToolsEmpty") }}</p>
       <div v-else class="usage-breakdowns__tools">
         <UiBoxRow v-for="tool in otherToolRows" :key="tool.name">
@@ -183,6 +199,9 @@ function ratioBar(ratio: number, label: string): { value: number; tone: "accent"
           >
         </UiBoxRow>
       </div>
+      <p v-if="otherToolsListed.note" class="usage-breakdowns__hint" data-testid="usage-other-tools-listed">
+        {{ otherToolsListed.note }}
+      </p>
     </UiDisclosure>
   </div>
 </template>

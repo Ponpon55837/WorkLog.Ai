@@ -56,6 +56,7 @@ const {
   requests,
   requestPageInfo,
   proposals,
+  proposalsLoaded,
   proposalPageInfo,
   selectedRequest,
   activeRequest,
@@ -369,7 +370,10 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
         </UiBox>
         <UiBox v-if="requestId">
           <template #header>
-            <UiBoxTitle :title="t('outstanding.closedByAgent')" :count="proposalPageInfo.total" />
+            <UiBoxTitle
+              :title="t('outstanding.closedByAgent')"
+              :count="proposalsLoaded ? proposalPageInfo.total : undefined"
+            />
           </template>
           <div v-if="selectedRequest" class="outstanding-cleanup__summary">
             <StatusLabel :status="outstandingCleanupRequestVisual[selectedRequest.status]" />

@@ -160,18 +160,23 @@ describe("work knowledge pending store", () => {
 
 describe("session decisions store list", () => {
   it.each([
-    { listed: 200, waiting: 201, partial: true },
-    { listed: 200, waiting: 200, partial: false },
-    { listed: 3, waiting: 3, partial: false },
-  ])("knows that $listed listed of $waiting leaves some unread: $partial", async ({ listed, waiting, partial }) => {
-    harness.setResponder(() => ({
-      outcome: "session_decisions",
-      items: Array.from({ length: listed }, (_, index) => ({ id: `decision-${index}` })),
-      pendingCount: waiting,
-    }));
-    const store = useSessionDecisionsStore();
-    store.setListActive(true);
-    await vi.waitFor(() => expect(store.decisions).toHaveLength(listed));
-    expect(store.decisionsPartial).toBe(partial);
-  });
+    { listed: 200, total: 201 },
+    { listed: 200, total: 200 },
+    { listed: 0, total: 0 },
+  ])(
+    "takes the server's total of $total with $listed listed, and none before the answer",
+    async ({ listed, total }) => {
+      harness.setResponder(() => ({
+        outcome: "session_decisions",
+        items: Array.from({ length: listed }, (_, index) => ({ id: `decision-${index}` })),
+        pendingCount: total + 5,
+        total,
+      }));
+      const store = useSessionDecisionsStore();
+      expect(store.decisionsTotal).toBeUndefined();
+      store.setListActive(true);
+      await vi.waitFor(() => expect(store.decisionsTotal).toBe(total));
+      expect(store.decisions).toHaveLength(listed);
+    },
+  );
 });

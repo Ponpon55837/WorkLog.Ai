@@ -51,6 +51,11 @@ function unwritten(result: Exclude<UpdateKnowledgeByPersonResult, { outcome: "kn
   }
 }
 
+/** `text`, and that the version a restored record replaces is no project convention any more, when that ended here. */
+function withConventionEnded(text: string, { warningCodes }: UpdatedKnowledgeResult): string {
+  return warningCodes?.includes("convention_withdrawn") ? `${text}${t("knowledge.replacedConventionEnded")}` : text;
+}
+
 /** Writes changes of a record as `item` shows it; one changed since goes to `onNewer`, or is only told of. */
 async function patchKnowledge(
   item: KnowledgeRecord,
@@ -204,7 +209,9 @@ async function saveEdit(item: KnowledgeRecord, form: KnowledgeEditorForm): Promi
     });
     if (!saved) return;
     useToast().showToast(
-      changes.status === "archived" ? t("knowledge.knowledgeUpdatedAndArchived") : t("knowledge.knowledgeUpdated"),
+      changes.status === "archived"
+        ? t("knowledge.knowledgeUpdatedAndArchived")
+        : withConventionEnded(t("knowledge.knowledgeUpdated"), saved),
     );
     const notice = appliesToBreadthNotice(saved);
     if (notice) useToast().showToast(notice);
@@ -239,8 +246,13 @@ async function saveKnowledge(): Promise<void> {
 }
 
 async function setKnowledgeStatus(item: KnowledgeRecord, status: KnowledgeStatus): Promise<void> {
-  if (!(await patchKnowledge(item, { status }))) return;
-  useToast().showToast(status === "archived" ? t("knowledge.knowledgeArchived") : t("knowledge.knowledgeRestored"));
+  const saved = await patchKnowledge(item, { status });
+  if (!saved) return;
+  useToast().showToast(
+    status === "archived"
+      ? t("knowledge.knowledgeArchived")
+      : withConventionEnded(t("knowledge.knowledgeRestored"), saved),
+  );
 }
 
 /** False also when a report the person was not shown leaves the record waiting. */

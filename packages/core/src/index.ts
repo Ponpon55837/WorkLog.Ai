@@ -1514,16 +1514,23 @@ export interface KnowledgeStaleness {
 export const KNOWLEDGE_AUDIT_ACTIONS = ["created", "updated", "archived", "restored"] as const;
 export type KnowledgeAuditAction = (typeof KNOWLEDGE_AUDIT_ACTIONS)[number];
 
-export interface KnowledgeAuditRecord {
+/** A change of a Knowledge record; `unreadable` when the snapshot it left does not read as a record. */
+export type KnowledgeAuditRecord = {
   id: string;
   knowledgeId: string;
   projectId: string;
   action: KnowledgeAuditAction;
-  before?: KnowledgeRecord;
-  after: KnowledgeRecord;
   changedFields: string[];
   occurredAt: string;
-}
+} & (
+  | { unreadable: true; before?: never; after?: never }
+  | {
+      unreadable?: never;
+      /** Missing on a creation, and on any other change whose earlier snapshot cannot be read. */
+      before?: KnowledgeRecord;
+      after: KnowledgeRecord;
+    }
+);
 
 export interface RecordKnowledgeInput {
   projectRoot: string;
@@ -1992,16 +1999,18 @@ export interface KnowledgeCurrentResult {
 
 /**
  * One audit row without what it left as it was: `before` and `after` hold the fields of `changedFields` (a field the
- * snapshot does not carry is left out), and a creation holds the whole first record as `after`.
+ * snapshot does not carry is left out), and a creation holds the whole first record as `after`. A snapshot that cannot
+ * be read is treated as in `KnowledgeAuditRecord`.
  */
-export interface KnowledgeChange {
+export type KnowledgeChange = {
   id: string;
   action: KnowledgeAuditAction;
   occurredAt: string;
   changedFields: string[];
-  before?: Partial<KnowledgeRecord>;
-  after: Partial<KnowledgeRecord>;
-}
+} & (
+  | { unreadable: true; before?: never; after?: never }
+  | { unreadable?: never; before?: Partial<KnowledgeRecord>; after: Partial<KnowledgeRecord> }
+);
 
 /** The changes, newest first, paged by the cursor of the audit history. */
 export interface KnowledgeChangesResult {
@@ -4659,6 +4668,8 @@ export type KnowledgePageVersionListResult =
       pageId: string;
       versions: KnowledgePageVersionSummary[];
       completeness: Completeness;
+      /** Every stored version, beside the first page only: a row count, as in `KnowledgePageVersionCountResult`. */
+      total?: number;
     }
   | { outcome: "not_found"; pageId: string; reason: string }
   | { outcome: "invalid_cursor"; reason: string }
@@ -6740,6 +6751,11 @@ export type ProjectDataImportHistoryItem = {
       renumbered: ProjectDataCounts | null;
       replacedLocal: ProjectDataCounts | null;
       changed: boolean | null;
+      /** The differences and whose copy was kept; also `null` when nothing differed. */
+      taken: ImportTakenCounts | null;
+      /** The rows left out with the projects deleted here, all of these together; a project put back is not one. */
+      deletedHere: ProjectDataCounts | null;
+      deletedAlone: ProjectDataCounts | null;
     }
 );
 

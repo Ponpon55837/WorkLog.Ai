@@ -194,6 +194,19 @@ describe("deletion record", () => {
       const withProjects = selectedProjects.reduce((total, { deletedHere = {} }) => total + sum(deletedHere), 0);
       expect(sum(additions) + withProjects + sum(deletedAlone)).toBe(rows);
     }
+
+    // The history adds up what the result says of each project, without the one put back.
+    for (const takeBack of [[], [hive.id], [orchard.id]]) {
+      const result = take(b, file, ...takeBack);
+      const [latest] = b.store.listImportHistory().items;
+      if (!latest || latest.unreadable) throw new Error("Expected the import just made");
+      const { deletedHere, deletedAlone } = latest;
+      const withProjects = result.selectedProjects.reduce((total, { deletedHere = {} }) => total + sum(deletedHere), 0);
+      expect(sum(deletedHere!)).toBe(withProjects);
+      expect(deletedAlone).toEqual(result.deletedAlone);
+      expect(deletedAlone!.sessions).toBe(1);
+      expect(deletedHere!.sessions).toBe(takeBack.includes(orchard.id) ? undefined : takeBack.length > 0 ? 2 : 3);
+    }
   });
 
   it("offers no project back for a row that another project's deletion took along", () => {

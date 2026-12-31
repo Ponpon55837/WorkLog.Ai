@@ -162,6 +162,7 @@ export const useOutstandingCleanupStore = defineStore("outstanding-cleanup", () 
       ? proposalsQuery.data.value
       : undefined,
   );
+  const proposalsLoaded = computed(() => proposalResult.value !== undefined);
   const proposals = computed(() => proposalResult.value?.proposals ?? []);
   const proposalPageInfo = computed(() =>
     proposalResult.value
@@ -293,6 +294,7 @@ export const useOutstandingCleanupStore = defineStore("outstanding-cleanup", () 
     requests,
     requestPageInfo,
     proposals,
+    proposalsLoaded,
     proposalPageInfo,
     selectedRequest,
     activeRequest,

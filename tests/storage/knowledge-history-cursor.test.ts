@@ -225,4 +225,64 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
       expectBoundedPlan(f.db, call, { index, columns: ["knowledge_id"] });
     }
   });
+
+  const DAMAGED = ["not json", "null", "[1]", '"text"', "7"];
+  const SNAPSHOT = '{"title":"Fictional rule","body":"Made up."}';
+
+  function damage(f: ReturnType<typeof fixture>, at: number, column: string, stored: string): void {
+    f.db.exec("UPDATE knowledge_audit SET after_json = '{}', before_json = '{}' WHERE id LIKE 'au-%'");
+    f.db
+      .prepare(
+        `UPDATE knowledge_audit SET before_json = ?, after_json = ?, changed_fields_json = '["title"]' WHERE id = ?`,
+      )
+      .run(SNAPSHOT, SNAPSHOT, `au-0000${at}`);
+    f.db.prepare(`UPDATE knowledge_audit SET ${column} = ? WHERE id = ?`).run(stored, `au-0000${at}`);
+  }
+
+  // Newest first in pages of 3: row 7 stands inside the first page, 6 ends it, 5 begins the next.
+  it.each(DAMAGED.flatMap((stored) => [7, 6, 5].map((at) => [stored, at] as const)))(
+    "lists a change whose record reads as %s in its place, row %i, and says that it cannot be read",
+    (stored, at) => {
+      const { f, root } = seeded(9, 0);
+      damage(f, at, "after_json", stored);
+      expect(walkList(f, root, "history", 3)).toMatchObject({ ids: expected("au", 9), sizes: [3, 3, 3] });
+      const { history } = first(f, root, 200);
+      expect(history.total).toBe(9);
+      const id = `au-0000${at}`;
+      const named = { id, action: "updated", changedFields: ["title"] };
+      expect(history.items.filter((item) => item.unreadable)).toEqual([
+        { ...named, unreadable: true, knowledgeId: ID, projectId: expect.any(String), occurredAt: expect.any(String) },
+      ]);
+      const changes = f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, view: "changes" });
+      if (changes.outcome !== "knowledge_changes") throw new Error("Expected the changes");
+      expect(changes.changes.total).toBe(9);
+      expect(changes.changes.items.filter((item) => item.unreadable)).toEqual([
+        { ...named, unreadable: true, occurredAt: expect.any(String) },
+      ]);
+    },
+  );
+
+  it.each(DAMAGED)("leaves out only what stood before when that reads as %s", (stored) => {
+    const { f, root } = seeded(3, 0);
+    damage(f, 1, "before_json", stored);
+    const changed = f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, view: "changes" });
+    if (changed.outcome !== "knowledge_changes") throw new Error("Expected the changes");
+    for (const item of [first(f, root, 200).history.items[1]!, changed.changes.items[1]!]) {
+      expect(item).toMatchObject({ id: "au-00001", after: { title: "Fictional rule" } });
+      expect(item).not.toHaveProperty("before");
+      expect(item).not.toHaveProperty("unreadable");
+    }
+  });
+
+  it.each(["not json", "null", "{}", '"title"'])("names no field when the stored names read as %s", (stored) => {
+    const { f, root } = seeded(3, 0);
+    damage(f, 1, "changed_fields_json", stored);
+    const changed = f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, view: "changes" });
+    if (changed.outcome !== "knowledge_changes") throw new Error("Expected the changes");
+    expect(first(f, root, 200).history.items[1]).toMatchObject({
+      changedFields: [],
+      after: { title: "Fictional rule" },
+    });
+    expect(changed.changes.items[1]).toMatchObject({ id: "au-00001", changedFields: [] });
+  });
 });

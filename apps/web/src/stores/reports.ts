@@ -1,6 +1,7 @@
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import type {
+  CountedPage,
   ReportEvidence,
   ReportExportFormat,
   ReportPeriod,
@@ -14,6 +15,7 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
+import { useCursorPages } from "../composables/useCursorPages";
 import { refresh } from "../composables/useAppRefresh";
 import { confirmAction } from "../composables/useConfirm";
 import { markedName } from "../utils/record-mark";
@@ -220,6 +222,27 @@ export const useReportsStore = defineStore("reports", () => {
     },
   });
 
+  const firstVersionsPage = computed<CountedPage<ReportSummary> | undefined>(() => {
+    const result = report.value ? synthesisQuery.data.value?.summaries : undefined;
+    return result?.outcome === "report_summaries"
+      ? { items: result.summaries, completeness: result.completeness, total: result.total }
+      : undefined;
+  });
+  const versionPages = useCursorPages<ReportSummary, CountedPage<ReportSummary>>({
+    key: () => [...queryKeys.reports.synthesis, synthesisScope(), "versions"],
+    firstPage: () => firstVersionsPage.value,
+    loadPage: async (cursor, signal) => {
+      const result = await useApi().client.listReportSummaries(
+        { ...synthesisScope(), currentOnly: false, cursor },
+        signal,
+      );
+      return result.outcome === "report_summaries"
+        ? { items: result.summaries, completeness: result.completeness }
+        : { message: result.reason };
+    },
+    failureMessage: () => t("reports.couldNotLoadTheReportSynthesisStatus"),
+  });
+
   const createSynthesisMutation = useWrite("createReportSynthesisRequest", {
     send: (write, input: ReportSynthesisInput) => write(input),
   });
@@ -265,11 +288,8 @@ export const useReportsStore = defineStore("reports", () => {
   const reportSynthesisRequest = computed<ReportSynthesisRequest | null>(
     () => reportSynthesisState.value?.request ?? null,
   );
-  const reportSynthesisHistory = computed<ReportSummary[]>(() => {
-    if (!report.value) return [];
-    const result = synthesisQuery.data.value?.summaries;
-    return result?.outcome === "report_summaries" ? result.summaries : [];
-  });
+  const reportSynthesisHistory = versionPages.items;
+  const reportSynthesisHistoryTotal = computed(() => versionPages.first.value?.total);
   /** The key of the viewer's calendar over these dates: a version with this key is of the viewer's group. */
   const reportSynthesisCalendarKey = computed(() => reportSynthesisState.value?.calendarKey ?? "");
   /** A picked version, else the server's current version of the viewer's group (or of the not-recorded group). */
@@ -615,6 +635,11 @@ export const useReportsStore = defineStore("reports", () => {
     reportSynthesisForeignZone,
     reportSynthesisCalendarKey,
     reportSynthesisHistory,
+    reportSynthesisHistoryTotal,
+    reportSynthesisHistoryHasMore: versionPages.hasMore,
+    reportSynthesisHistoryLoading: versionPages.loading,
+    reportSynthesisHistoryError: versionPages.error,
+    loadMoreReportSynthesisHistory: versionPages.loadMore,
     reportSynthesisLoaded,
     reportSynthesisPending,
     reportSynthesisLoading,
