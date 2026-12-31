@@ -598,8 +598,12 @@ test.describe("Work Intelligence browser regression", () => {
     await page.getByRole("tab", { name: ttPattern("common.openItems") }).click();
     await expect(page).toHaveURL(/\/sessions\/outstanding$/);
     await expect(page.getByRole("heading", { name: tt("common.workHistory") }).first()).toBeVisible();
-    await expect(page.getByTestId("outstanding-item").filter({ hasText: primaryText })).toBeVisible();
+    // Other files write open items too, so neither fixture has to be on the first page of every project's.
+    await expect(page.getByTestId("outstanding-item").first()).toBeVisible();
+
+    await filterSelect(page, tt("common.project")).selectOption({ label: "Outstanding Filter Fixture" });
     await expect(page.getByTestId("outstanding-item").filter({ hasText: otherText })).toBeVisible();
+    await expect(primaryItem()).toHaveCount(0);
 
     await filterSelect(page, tt("common.project")).selectOption({ label: "Browser Regression Fixture" });
     await expect(page).toHaveURL(new RegExp(`itemProject=${projectId}`));
@@ -843,7 +847,9 @@ test.describe("Work Intelligence browser regression", () => {
     const requestedRanges: Array<{ from: string | null; to: string | null }> = [];
     page.on("request", (request) => {
       const url = new URL(request.url());
-      if (request.method() === "GET" && url.pathname === "/api/outstanding-items") {
+      const isList = url.pathname === "/api/outstanding-items" && url.searchParams.get("pageSize") !== "1";
+      // The total on the tab is asked with a page of one, and never for a range.
+      if (request.method() === "GET" && isList) {
         requestedRanges.push({ from: url.searchParams.get("from"), to: url.searchParams.get("to") });
       }
     });
