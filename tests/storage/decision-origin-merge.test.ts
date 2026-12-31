@@ -170,6 +170,20 @@ describe("a list that holds a decision fewer times than before", () => {
       }
     }
   });
+
+  it("keeps no more rows of a decision than its list ever held at once, however often it leaves and comes back", () => {
+    const pc = first("A");
+    save(pc, [TEXT, by(USER)], "web");
+    const held = pc.db.prepare("SELECT COUNT(*) AS rows FROM session_decisions WHERE text GLOB ?");
+    const counts: number[] = [];
+    for (let round = 0; round < 20; round += 1) {
+      save(pc, ["Another decision."], round % 3 === 0 ? "web" : "agent");
+      // In other marks it is the same decision (`normalizeDecisionText`).
+      save(pc, round % 2 === 0 ? [TEXT] : [by(AGENT), TEXT.slice(0, -1)], round % 5 === 0 ? "web" : "agent");
+      counts.push(Number(held.get(`${TEXT.slice(0, -1)}*`)!.rows));
+    }
+    expect(Math.max(...counts)).toBe(2);
+  });
 });
 
 describe("the maker of a decision, in a file", () => {
