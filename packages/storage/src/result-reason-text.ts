@@ -57,6 +57,10 @@ export const REASON_ZH = {
   evidenceDiffers: "這筆紀錄已有相同 reference 的證據，內容不同；若是新的觀察請用不同的 reference。",
   evidenceNotHere:
     "這台電腦沒有這筆證據，這次沒有寫入。要更正請先匯入另一台電腦的資料；若是新的觀察，請拿掉 correctsVoidedAt。",
+  decisionPromotedByAgent:
+    "這筆決策已由 Agent 升級為 Knowledge，且那筆 Knowledge 仍有效，這次沒有寫入任何內容；要改判請先推翻 Agent 的判定（POST /api/session-decisions/:id/overturn）。",
+  decisionPromotedByUser:
+    "這筆決策已升級為 Knowledge，且那筆 Knowledge 仍有效，這次沒有寫入任何內容；要改判請先封存那筆 Knowledge。",
   voidedTakesNoEvidence: "已作廢的 Session 不可附加證據；請先還原。",
   voidedTakesNoDiagram: "已作廢的 Session 不可附加圖表；請先還原。",
   voidedTakesNoTitle: "已作廢的 Session 不可修改標題；請先還原。",
@@ -129,6 +133,10 @@ export const REASON_EN: Readonly<Record<ReasonName, string>> = {
     "This record already has evidence of the same reference with different content. Use another reference for a new observation.",
   evidenceNotHere:
     "This evidence is not on this computer. Nothing was written. Import the other computer's data before correcting it, or leave out correctsVoidedAt for a new observation.",
+  decisionPromotedByAgent:
+    "An Agent turned this decision into Knowledge that is still active. Nothing was written. To judge it again, overturn the Agent's verdict first (POST /api/session-decisions/:id/overturn).",
+  decisionPromotedByUser:
+    "This decision became Knowledge that is still active. Nothing was written. To judge it again, archive that Knowledge first.",
   voidedTakesNoEvidence: "Evidence cannot be attached to a voided Session. Restore it first.",
   voidedTakesNoDiagram: "A diagram cannot be attached to a voided Session. Restore it first.",
   voidedTakesNoTitle: "The title of a voided Session cannot be changed. Restore it first.",
@@ -187,6 +195,7 @@ export const REASONS_OF_OUTCOME: Readonly<Record<string, readonly ReasonName[]>>
   ],
   skipped_source_voided: ["candidateSourceVoided"],
   summary_update_idempotency_conflict: ["summaryKeyTaken", "updateKeyUnconfirmed"],
+  decision_promoted: ["decisionPromotedByAgent", "decisionPromotedByUser"],
   version_conflict: ["knowledgeChangedSinceRead"],
   work_summary_update_idempotency_conflict: ["workSummaryKeyTaken", "updateKeyUnconfirmed"],
 };

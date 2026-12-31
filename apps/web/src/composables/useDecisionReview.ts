@@ -73,6 +73,10 @@ export function useDecisionReview() {
         showToast(t("knowledge.decisionNoLongerPending"));
         return false;
       }
+      if (result.outcome === "decision_promoted") {
+        showToast(result.reason, "danger");
+        return false;
+      }
       showToast(
         result.outcome === "skipped"
           ? (result.reason ?? t("common.trackingIsNotEnabledFor"))

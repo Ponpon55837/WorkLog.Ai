@@ -22,6 +22,7 @@ import { rowsBy } from "./project-data-file-versions.js";
 import { UNDER_LOCK, writeFor } from "./observation-stamp.js";
 import { moveAside, readAsStored } from "./outstanding-item-membership.js";
 import { openStatusSql } from "./request-statuses.js";
+import { REASON_ZH } from "./result-reason-text.js";
 import { selectList } from "./session-record-codecs.js";
 
 export interface SessionDecisionDraft {
@@ -343,6 +344,20 @@ export class SessionDecisionService {
     ).count;
   }
 
+  /** Why another verdict than the one that stands is not written, in the caller's write transaction. */
+  private reviewRefused(
+    row: SessionDecisionRow,
+    expectedStatus: SessionDecisionReviewStatus | undefined,
+  ): ReviewSessionDecisionResult | undefined {
+    if (expectedStatus !== undefined && expectedStatus !== row.review_status) {
+      return { outcome: "version_conflict", decision: toDecision(row) };
+    }
+    const inForce = this.db.prepare("SELECT 1 FROM knowledge WHERE id = ? AND status = 'active'").get(row.knowledge_id);
+    if (row.review_status !== "promoted" || !inForce) return undefined;
+    const reason = row.reviewed_by === "agent" ? REASON_ZH.decisionPromotedByAgent : REASON_ZH.decisionPromotedByUser;
+    return { outcome: "decision_promoted", reason, decision: toDecision(row) };
+  }
+
   public review(input: ReviewSessionDecisionInput): ReviewSessionDecisionResult {
     const policy = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!policy.allowed || !policy.project) {
@@ -373,9 +388,8 @@ export class SessionDecisionService {
       ) {
         return { outcome: "session_decision_reviewed", decision: toDecision(row), duplicate: true };
       }
-      if (input.expectedStatus !== undefined && input.expectedStatus !== row.review_status) {
-        return { outcome: "version_conflict", decision: toDecision(row) };
-      }
+      const refused = this.reviewRefused(row, input.expectedStatus);
+      if (refused) return refused;
       const reviewedAt = nowIso();
       this.db
         .prepare(

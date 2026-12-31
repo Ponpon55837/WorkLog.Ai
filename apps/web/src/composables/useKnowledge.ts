@@ -186,7 +186,8 @@ async function promoteDecision(draft: AgentDecisionDraft, form: KnowledgeEditorF
     return;
   }
   if (reviewed.outcome !== "session_decision_reviewed") {
-    useKnowledgeEditorStore().knowledgeEditorError = t("knowledge.knowledgeWasCreatedButThe");
+    useKnowledgeEditorStore().knowledgeEditorError =
+      reviewed.outcome === "decision_promoted" ? reviewed.reason : t("knowledge.knowledgeWasCreatedButThe");
     return;
   }
   useToast().showToast(t("knowledge.knowledgeCreatedAndLinkedTo"));

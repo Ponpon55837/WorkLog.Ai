@@ -749,6 +749,8 @@ export type ReviewSessionDecisionResult =
   | { outcome: "session_decision_reviewed"; decision: SessionDecisionRecord; duplicate: boolean }
   /** Somebody else reviewed it since; nothing was written. */
   | { outcome: "version_conflict"; decision: SessionDecisionRecord }
+  /** It became Knowledge that is in force, which another verdict would leave without its decision; nothing was written. */
+  | { outcome: "decision_promoted"; reason: string; decision: SessionDecisionRecord }
   | { outcome: "not_found"; decisionId: string }
   | (Refused & { outcome: "skipped"; decisionId?: string; projectStatus: PolicyStatus; reason?: string });
 

@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { SessionDecisionReviewStatus } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { fingerprintConnection } from "../helpers/database-fingerprint.js";
 import { elsewhere, seen } from "../helpers/stale-write-cases.js";
@@ -101,12 +102,14 @@ describe("keeping every rule that replaced one", () => {
 
 describe("reviewing a decision", () => {
   let decisionId: string;
+  let sessionId: string;
 
   beforeEach(() => {
-    decisionId = session(world, "source").decisionIds[0]!;
+    const source = session(world, "source");
+    [decisionId, sessionId] = [source.decisionIds[0]!, source.id];
   });
 
-  const review = (reviewStatus: "confirmed" | "rejected", expectedStatus?: "pending" | "confirmed" | "rejected") =>
+  const review = (reviewStatus: "confirmed" | "rejected", expectedStatus?: SessionDecisionReviewStatus) =>
     world.store.reviewSessionDecision({
       projectRoot: world.root,
       decisionId,
@@ -136,6 +139,52 @@ describe("reviewing a decision", () => {
     expect(leaves(() => review("confirmed", "pending"))).toMatchObject({
       answer: { outcome: "session_decision_reviewed", duplicate: true },
       untouched: true,
+    });
+  });
+
+  describe("that became Knowledge", () => {
+    let knowledgeId: string;
+    const promote = (id: string) =>
+      world.store.reviewSessionDecision({
+        projectRoot: world.root,
+        decisionId,
+        reviewStatus: "promoted",
+        knowledgeId: id,
+        expectedStatus: "pending",
+      });
+    const ofDecision = (key: string) => {
+      const input = rule(world, key, { sessionId });
+      return expectOutcome(world.store.recordKnowledge(input, "user"), "knowledge_recorded").knowledge.id;
+    };
+
+    beforeEach(() => {
+      knowledgeId = ofDecision("promoted");
+      promote(knowledgeId);
+    });
+
+    it.each(["confirmed", "rejected"] as const)("is not %s while that Knowledge is in force", (verdict) => {
+      const { answer, untouched } = leaves(() => review(verdict, "promoted"));
+      expect(answer).toMatchObject({ outcome: "decision_promoted", decision: { knowledgeId } });
+      expect((answer as { reason: string }).reason).toContain("封存");
+      expect(untouched).toBe(true);
+    });
+
+    it("takes no second promotion, answers its own as done, and is judged again once the Knowledge is archived", () => {
+      const other = ofDecision("other");
+      expect(promote(knowledgeId)).toMatchObject({ outcome: "session_decision_reviewed", duplicate: true });
+      const again = { projectRoot: world.root, decisionId, reviewStatus: "promoted" as const, knowledgeId: other };
+      expect(world.store.reviewSessionDecision(again)).toMatchObject({ outcome: "decision_promoted" });
+      elsewhere(world, knowledgeId, { status: "archived" });
+      expect(review("rejected", "promoted")).toMatchObject({ outcome: "session_decision_reviewed" });
+    });
+
+    it("points to the overturn when an Agent promoted it", () => {
+      world.store.databaseHandle
+        .prepare("UPDATE session_decisions SET reviewed_by = 'agent' WHERE id = ?")
+        .run(decisionId);
+      const answer = review("rejected");
+      expect(answer).toMatchObject({ outcome: "decision_promoted" });
+      expect((answer as { reason: string }).reason).toContain("/overturn");
     });
   });
 
