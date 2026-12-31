@@ -206,6 +206,17 @@ describe("a mark that nobody took away here", () => {
     expect(here.read(id).conventionWithdrawal).toBeUndefined();
   });
 
+  it("comes back with the file after an Agent archived it here and a person restored it on the other computer", () => {
+    const { here, there, id } = pair();
+    here.agentArchives(id);
+    there.take(here.export());
+    expect(there.restore(id)).toMatchObject({ convention: "restored" });
+    expect(here.read(id)).toMatchObject({ conventionWithdrawal: { by: "agent", reason: "archived" } });
+
+    expect(here.take(there.export())).toMatchObject({ conventionsBrought: 1 });
+    expect(here.marks()).toEqual(there.marks());
+  });
+
   it.each<[string, (here: Computer, id: string) => void]>([
     ["an Agent archived it", (here, id) => here.agentArchives(id)],
     [
