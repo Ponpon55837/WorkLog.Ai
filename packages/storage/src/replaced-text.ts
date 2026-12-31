@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { SessionSideEffects, VerificationSummary, WorkSummarySections } from "@work-intelligence/core";
+import { inEachLanguage, type LanguageText } from "@work-intelligence/shared/language-error";
 import { redactStoredValue } from "./secret-redaction.js";
 import { HISTORY_EVENT_SQL, insertEvent, serverFact } from "./server-facts.js";
 import { sameVerification } from "./session-record-codecs.js";
@@ -27,19 +28,32 @@ type Author = TextSource | "unknown";
 
 const VERIFICATION = "verification";
 const WORK_SUMMARY_FIELDS = {
-  outcomes: "成果",
-  scope: "範圍",
-  decisions: "決策",
-  verification: "驗證說明",
-  nextSteps: "下一步",
-} as const satisfies Record<keyof WorkSummarySections, string>;
+  outcomes: { "zh-TW": "成果", "en-US": "outcomes" },
+  scope: { "zh-TW": "範圍", "en-US": "scope" },
+  decisions: { "zh-TW": "決策", "en-US": "decisions" },
+  verification: { "zh-TW": "驗證說明", "en-US": "verification notes" },
+  nextSteps: { "zh-TW": "下一步", "en-US": "next steps" },
+} as const satisfies Record<keyof WorkSummarySections, LanguageText>;
 
 /** The name of each text field with a history in the events, as its note says it. */
-export const NOTED_TEXT_FIELDS: ReadonlyMap<string, string> = new Map([
-  ["title", "標題"],
-  ["summary", "摘要"],
+export const NOTED_TEXT_FIELDS: ReadonlyMap<string, LanguageText> = new Map<string, LanguageText>([
+  ["title", { "zh-TW": "標題", "en-US": "title" }],
+  ["summary", { "zh-TW": "摘要", "en-US": "summary" }],
   ...Object.entries(WORK_SUMMARY_FIELDS).map(([section, name]) => [`workSummary.${section}`, name] as const),
 ]);
+
+const REPLACED_NOTE = {
+  "zh-TW": (name: string) => `${name}被後來的寫入取代；原本的內容保留在此事件。`,
+  "en-US": (name: string) => `A later write replaced the ${name}; this event keeps the earlier text.`,
+};
+
+/** What a note says of its field, in both languages: it is shown as it was stored, whichever one its reader chose. */
+export function textNote(field: string, sentence: typeof REPLACED_NOTE): string {
+  const { "zh-TW": chinese, "en-US": english } = inEachLanguage((language) =>
+    sentence[language](NOTED_TEXT_FIELDS.get(field)![language]),
+  );
+  return `${chinese} ${english}`;
+}
 
 /** A field before and after a write, each as it is stored; `next` with nothing hidden, since hiding replaces no words. */
 interface TextChange {
@@ -127,7 +141,7 @@ function authorsOf(db: DatabaseSync, sessionId: string): (change: TextChange) =>
 const replacedTextNote = (field: string, previous: unknown, source: TextSource) =>
   serverFact({
     type: "note",
-    summary: `${NOTED_TEXT_FIELDS.get(field)}被後來的寫入取代；原本的內容保留在此事件。`,
+    summary: textNote(field, REPLACED_NOTE),
     details: keptCopy(redactStoredValue({ field, previous, source }, storedShape("work_events", "details_json")).value),
   });
 

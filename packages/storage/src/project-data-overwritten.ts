@@ -3,7 +3,7 @@ import { cutToItems, listTextOf, privateStretchesOf, type ProjectDataRow } from 
 import { importedForm } from "./project-data-stored-lists.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { byIdList, idListJson, SESSION_EVENTS_FROM } from "./query/single-candidate.js";
-import { NOTED_TEXT_FIELDS } from "./replaced-text.js";
+import { NOTED_TEXT_FIELDS, textNote } from "./replaced-text.js";
 import { redactJsonText, redactStoredText, redactStoredValue, type CopiedBlocks } from "./secret-redaction.js";
 import { HISTORY_EVENT_SQL, insertServerFacts, serverFact, type ServerFact } from "./server-facts.js";
 import { parseStoredObject } from "./stored-json.js";
@@ -42,6 +42,11 @@ const commitAndBranch = (git: unknown) => {
   return [commitSha ?? null, branch ?? null];
 };
 
+const IMPORTED_NOTE = {
+  "zh-TW": (name: string) => `匯入時${name}改為檔案的內容；原本的內容保留在此事件。`,
+  "en-US": (name: string) => `The import replaced the ${name} with the file's; this event keeps the earlier text.`,
+};
+
 /** The notes are those of a correction made on this computer (`SessionRecordService`), with the import as their source. */
 const NOTED_VALUES: readonly NotedValue[] = [
   {
@@ -54,14 +59,14 @@ const NOTED_VALUES: readonly NotedValue[] = [
   {
     field: "summary",
     columns: ["summary"],
-    summary: "匯入時摘要改為檔案的內容；原本的內容保留在此事件。",
+    summary: textNote("summary", IMPORTED_NOTE),
     details: ({ was }) => ({ previous: was.summary }),
     held: ({ previous }) => [previous],
   },
   ...SECTION_COLUMNS.map((field) => ({
     field,
     columns: [field],
-    summary: `匯入時${NOTED_TEXT_FIELDS.get(field)}改為檔案的內容；原本的內容保留在此事件。`,
+    summary: textNote(field, IMPORTED_NOTE),
     details: ({ was }: Replaced) => ({ previous: listIn(was, field) }),
     held: ({ previous }: Details) => [previous],
   })),
