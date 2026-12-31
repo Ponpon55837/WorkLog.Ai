@@ -105,7 +105,7 @@ function putUpdated(
   held?: number,
 ): void {
   putSession(receipt, result.session);
-  putReplaced(receipt, { ...result, held });
+  putReplaced(receipt, { ...result, held, voided: Boolean(result.session.voided) });
   if (result.session.verification?.status === "in_progress") receipt.put("hint", IN_PROGRESS_HINT);
   putRedactions(receipt, result.redactions);
   putPrivateTags(receipt, result.privateTagWarnings);
@@ -393,7 +393,8 @@ const VOID_SHAPES = {
     outcome: oneOf("session_void_updated"),
     duplicate: BOOL,
     session: SESSION,
-    notes: notesLeaf(["convention_withdrawn", "convention_stays_withdrawn"]),
+    outstandingItems: { pending: COUNT, closed: COUNT },
+    notes: notesLeaf(["convention_withdrawn", "convention_stays_withdrawn", "closed_items_stay"]),
     redactions: REDACTIONS,
     server: SERVER,
   },
@@ -409,7 +410,11 @@ export function toSessionVoidReceipt(result: VoidResult, around: ReceiptSurround
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
   putSession(receipt, result.session);
-  putNotes(receipt, result);
+  if (result.outstandingItems) {
+    receipt.put("outstandingItems.pending", count(result.outstandingItems.pending));
+    receipt.put("outstandingItems.closed", count(result.outstandingItems.closed));
+  }
+  putNotes(receipt, { ...result, closedStay: result.outstandingItems?.closed });
   putRedactions(receipt, result.redactions);
   putServer(receipt, around.server);
   return receipt.value;
@@ -421,6 +426,7 @@ const LINK_SHAPES = {
     duplicate: BOOL,
     relation: oneOf("continues", "continued_by", "related"),
     links: COUNT,
+    notes: notesLeaf(["voided"]),
     server: SERVER,
   },
   invalid_link: {
@@ -450,6 +456,7 @@ export function toSessionLinkReceipt(result: LinkResult, around: ReceiptSurround
   receipt.put("duplicate", result.duplicate);
   if (result.relation) receipt.put("relation", result.relation);
   receipt.put("links", count(result.links.total));
+  putNotes(receipt, { voided: result.voided });
   putServer(receipt, around.server);
   return receipt.value;
 }

@@ -269,7 +269,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       return items.length + omitted;
     };
     expect(total(text.replaced)).toBe(8);
-    expect(total(text.notes)).toBe(3);
+    expect(total(text.notes)).toBe(4);
     expect(total(text.unresolved)).toBe(881);
     expect(total(text.continued)).toBe(17);
     expect(total(text.related)).toBe(12);
@@ -526,7 +526,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       toFinalizeReceipt(
         { resolvedOutstandingItemIds: ["ok-1", UNKNOWN_ID, UUID(5)], supersededOutstandingItemIds: [UUID(6), "other"] },
         everything({
-          session: session({ verification: { status: "passed" } }),
+          session: session({ verification: { status: "passed" }, voided: undefined }),
           ...NO_NOTES,
           outstandingItemWarnings: {
             unresolvedIds: [UNKNOWN_ID, UUID(5)],

@@ -685,7 +685,7 @@ function finalizedReceipt(
   const fixed = JSON.stringify(receipt.value).length;
   fill(receipt.value, FINALIZE_RECEIPT_BUDGET - STRUCTURED_EXTRA - fixed, [
     // The sentences first: a field left out is found in the history they name.
-    { key: "notes", candidates: notesOf({ ...result, held: result.heldItems }) },
+    { key: "notes", candidates: notesOf({ ...result, held: result.heldItems, voided: Boolean(session.voided) }) },
     { key: "replaced", candidates: replacedItems(result) },
     { key: "unresolved", ...unresolvedEntries(input, result) },
     { key: "timestampWarnings", candidates: (result.timestampWarningCodes ?? []).map((code) => ({ code })) },

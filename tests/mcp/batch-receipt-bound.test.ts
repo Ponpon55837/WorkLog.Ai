@@ -164,7 +164,7 @@ describe("static bounds", () => {
     expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_149);
     expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_822);
     expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
-      backfill_applied: 5_712,
+      backfill_applied: 5_394,
       metadata_backfill_request_not_ready: 361,
       skipped: 253,
     });
@@ -1236,7 +1236,7 @@ describe(BACKFILL, () => {
     world.store.setSessionVoid({ sessionId: voided!, voided: true, reason: "Synthetic." });
     // A voided Session is not refused here: a metadata update writes it, so session_voided does not reach a batch.
     const written = await call(world, BACKFILL, { updates: [update(voided!)] });
-    expect(written).toMatchObject({ updated: 1 });
+    expect(written).toMatchObject({ updated: 1, notes: { items: [{ code: "voided" }] } });
     expect(written.skipped).toBeUndefined();
     const observe = world.store.observeMetadataBackfill.bind(world.store);
     const moved = world.folder();

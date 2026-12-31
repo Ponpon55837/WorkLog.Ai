@@ -4,6 +4,7 @@ import {
   REPORT_SOURCE_SESSION_LIMIT,
   type SessionDeletionImpactResult,
   type SessionVoidImpactResult,
+  type SessionVoidItems,
   type SourcedKnowledge,
   type VoidImpactPage,
   type VoidImpactReport,
@@ -69,8 +70,30 @@ export function readSessionVoidImpact(
       pages: { items: pages.slice(0, VOID_IMPACT_LIST_LIMIT), total: pages.length },
       reports,
       knowledge: knowledgeFrom(db, sessionId),
+      outstandingItems: sessionVoidItems(db, sessionId),
     };
   });
+}
+
+/**
+ * pending(S) = |{i of S : status(i) = pending}|; closed(S) = |{i not of S : status(i) ≠ pending ∧ the last event of i is
+ * the one with which S closed it}|: an item opened again, or closed by someone else since, is not S's doing any more.
+ */
+export function sessionVoidItems(db: DatabaseSync, sessionId: string): SessionVoidItems {
+  return db
+    .prepare(
+      `SELECT
+         (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_session", "own")}
+          WHERE own.source_session_id = @session AND own.status = 'pending') AS pending,
+         (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_item_events_actor", "e")}
+          CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = e.item_id
+          WHERE e.actor_session_id = @session AND e.source = 'agent' AND e.from_status = 'pending'
+            AND i.source_session_id <> @session AND i.status <> 'pending'
+            AND e.id = (
+              SELECT latest.id FROM ${throughIndex("idx_outstanding_item_events_item", "latest")}
+              WHERE latest.item_id = i.id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)) AS closed`,
+    )
+    .get({ session: sessionId }) as { pending: number; closed: number };
 }
 
 /** The Knowledge that a permanent deletion leaves without its source, and so without a mark that the source is voided. */

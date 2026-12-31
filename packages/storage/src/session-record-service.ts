@@ -118,6 +118,7 @@ import {
   type StoredGit,
 } from "./git-facts.js";
 import { advancedAtSql } from "./version-rank.js";
+import { sessionVoidItems } from "./void-impact.js";
 import { admitting, UNDER_LOCK, writeAdmitted, writeFor, type Admission } from "./observation-stamp.js";
 import { confirmedScope, type HeadObservation, type ConfirmedScope } from "./git-witness.js";
 import {
@@ -531,7 +532,7 @@ export class SessionRecordService {
   }
   public linkSessions(input: LinkSessionsInput, source: VerificationUpdateSource): LinkSessionsResult {
     const admit = () => this.writeAdmission(input.sessionId);
-    return writeAdmitted(this.db, admit, UNDER_LOCK, ({ project }): LinkSessionsResult => {
+    return writeAdmitted(this.db, admit, UNDER_LOCK, ({ project, voided }): LinkSessionsResult => {
       const problem = this.linkProblem(input.sessionId, input.relatedSessionId, project.id);
       if (problem) {
         return { outcome: "invalid_link", sessionId: input.sessionId, ...problem };
@@ -552,6 +553,7 @@ export class SessionRecordService {
         sessionId: input.sessionId,
         ...(relation ? { relation } : {}),
         links: { ...this.getSessionLinks(input.sessionId), total: countTrackedLinks(this.db, input.sessionId) },
+        ...(voided ? { voided } : {}),
       };
     });
   }
@@ -1275,22 +1277,12 @@ export class SessionRecordService {
         this.db,
         admit,
         UNDER_LOCK,
-        checked(({ project, voided }): UpdateSessionTitleResult => {
+        checked(({ project }): UpdateSessionTitleResult => {
           const sent = input.title.trim();
           if (!sent) {
             throw new Error("Session title must not be empty.");
           }
 
-          if (voided) {
-            return refusal(
-              {
-                projectStatus: project.status,
-                reason: REASON_ZH.voidedTakesNoTitle,
-                cause: "session_voided",
-              },
-              { sessionId: input.sessionId },
-            );
-          }
           const at = nowIso();
           const dateContent = holdSessionContent(this.db, input.sessionId);
           const applied = this.applyTitle(input.sessionId, project.id, sent, new Map(), source, at);
@@ -1447,7 +1439,7 @@ export class SessionRecordService {
   ): Admission<AskedWorkSummaryUpdate, UpdateSessionWorkSummaryResult> {
     const session = this.writeAdmission(input.sessionId);
     if ("refused" in session) return session;
-    const { project, voided } = session.found;
+    const { project } = session.found;
     const mode = input.mode ?? "replace";
     const { decisionInputs, sentPatch } = sentWorkSummary(input.workSummary, mode);
     // Each section sent replaces the stored one whole: the text it will hold is the text sent.
@@ -1475,11 +1467,6 @@ export class SessionRecordService {
     const legacyRequest = input.privateSelection
       ? undefined
       : JSON.stringify(withOrigins(redactValue(sentPatch).value));
-    if (voided) {
-      const reason = REASON_ZH.voidedTakesNoWorkSummary;
-      const decision = { projectStatus: project.status, reason, cause: "session_voided" } as const;
-      return { refused: refusal(decision, { sessionId: input.sessionId }) };
-    }
     const leavesTags = leavesTagsAsText(input.privateSelection, printed.tags);
     const { blocks } = checked;
     return {
@@ -1673,31 +1660,18 @@ export class SessionRecordService {
     ]);
 
     const asked = { decision, identity: { sessionId: input.sessionId } };
-    type Stored = { voided_at: string | null } | undefined;
-    const readStored = () =>
-      this.db.prepare("SELECT voided_at FROM sessions WHERE id = ?").get(input.sessionId) as Stored;
-    const admit = () => admitting(this.db, asked, readStored);
-    const replay = ({ read }: { read: Stored }) => read && this.repeatedSave(input, fingerprint);
+    const admit = () => admitting(this.db, asked, () => readSessionRevision(this.db, input.sessionId));
+    const replay = ({ read }: { read: string | undefined }) =>
+      read === undefined ? undefined : this.repeatedSave(input, fingerprint);
     return runSessionWrite(this.db, input.sessionId, (checked) =>
       writeAdmitted(
         this.db,
         admit,
         replay,
-        checked(({ read: current }): SaveSessionEditsResult => {
-          if (!current) return { outcome: "not_found", sessionId: input.sessionId };
-          if (current.voided_at) {
-            return refusal(
-              {
-                projectStatus: project.status,
-                reason: REASON_ZH.voidedTakesNoEdits,
-                cause: "session_voided",
-              },
-              { sessionId: input.sessionId },
-            );
-          }
+        checked(({ read: revision }): SaveSessionEditsResult => {
+          if (revision === undefined) return { outcome: "not_found", sessionId: input.sessionId };
           // Every save is made against the Session its editor showed, with or without a selection: what the editor
           // holds of a Session written since then is older text, and saving it would put that text back.
-          const revision = readSessionRevision(this.db, input.sessionId)!;
           if (input.baseVersion !== revision) {
             return {
               outcome: "session_edits_stale",
@@ -1913,6 +1887,7 @@ export class SessionRecordService {
         session,
         redactions: reasonResult.redactions,
         ...conventions,
+        ...(input.voided ? { outstandingItems: sessionVoidItems(this.db, input.sessionId) } : {}),
       };
     });
   }

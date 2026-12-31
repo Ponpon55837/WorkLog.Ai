@@ -1094,6 +1094,8 @@ export type LinkSessionsResult =
       relation?: SessionLinkDirection;
       /** The first page of the Session's links, with how many all its pages hold. */
       links: Page<SessionLinkRecord> & { total: number };
+      /** `sessionId` is voided: the link is stored, and no list shows it. */
+      voided?: true;
     }
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_link"; sessionId: string; code: InvalidLinkCode; reason: string }
@@ -1163,12 +1165,22 @@ export interface SetEvidenceVoidInput {
   reason?: string;
 }
 
+/** What voiding a Session leaves of the pending items it touched: nothing of it is written with the void. */
+export interface SessionVoidItems {
+  /** Its own items still to do: they leave the pending list with it, and come back when it is restored. */
+  pending: number;
+  /** Items of other Sessions it was the last to close, closed still: voiding it does not open them again. */
+  closed: number;
+}
+
 export type SetSessionVoidResult =
   | (SessionSideEffects & {
       outcome: "session_void_updated";
       duplicate: boolean;
       session: WorkSessionRecord;
       redactions?: RedactionSummary;
+      /** Where the call asked for a void, also one sent again. */
+      outstandingItems?: SessionVoidItems;
     })
   | { outcome: "not_found"; sessionId: string }
   | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });
@@ -1209,6 +1221,7 @@ export type SessionVoidImpactResult =
       pages: { items: VoidImpactPage[]; total: number };
       reports: { items: VoidImpactReport[]; count: number };
       knowledge: SourcedKnowledge;
+      outstandingItems: SessionVoidItems;
     }
   | SetSessionVoidResult;
 
@@ -2779,7 +2792,7 @@ export interface GrantedProject {
 
 /**
  * The `cause` of a skipped answer: why a folder that could name a tracked project does not, or `session_voided`, a
- * voided Session whose text takes no change until it is restored (its project is recorded).
+ * voided Session that takes no attachment until it is restored (its project is recorded).
  */
 export const REFUSAL_CAUSES = [
   "ambiguous_checkout",

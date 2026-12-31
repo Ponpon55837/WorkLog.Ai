@@ -1631,7 +1631,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_update_session_title", {
     title: "Correct a finalized session title",
     description:
-      "Correct the title of an existing finalized Session when the user asks or confirms the new wording. The previous title is kept as a note event on the Session; nothing else changes. Setting the same title again is a no-op (duplicate: true). It takes no privateSelection, so a <private> block in a title is stored as text: never send private content in one. Voided Sessions are skipped (cause session_voided); restore them in the Web UI first. Sensitive values are masked; results report counts by type only. The receipt shows the replaced title, and the stored one when masked, both cut at 200 characters (...Truncated); work_get_session has them whole. Non-tracked projects are skipped quietly." +
+      "Correct the title of an existing finalized Session when the user asks or confirms the new wording. The previous title is kept as a note event on the Session; nothing else changes. Setting the same title again is a no-op (duplicate: true). It takes no privateSelection, so a <private> block in a title is stored as text: never send private content in one. Sensitive values are masked; results report counts by type only. The receipt shows the replaced title, and the stored one when masked, both cut at 200 characters (...Truncated); work_get_session has them whole. Non-tracked projects are skipped quietly." +
       WRITE_NOTES_CONTRACT,
     inputShape: updateSessionTitleInputSchema.shape,
     schema: updateSessionTitleInputSchema,
@@ -1670,7 +1670,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_void_session", {
     title: "Void or restore a work session",
     description:
-      "Void a Session that was recorded by mistake or as a test (voided: true, with a reason), or restore it (voided: false). This is reversible and audited: the Session stays readable with work_get_session, but leaves Session lists, reports, the graph, context, and recall. Sensitive values in reasons are masked. The receipt has session.voidedAt while void; duplicate: nothing written. Only void when the user asks or confirms; never void to hide real but unwanted work. Non-tracked projects are skipped quietly." +
+      "Void a Session that was recorded by mistake or as a test (voided: true, with a reason), or restore it (voided: false). This is reversible and audited: the Session stays readable with work_get_session, but leaves Session lists, reports, the graph, context, and recall. Its own pending items leave the pending list with it (outstandingItems.pending); those of other work that it closed stay closed (outstandingItems.closed). Sensitive values in reasons are masked. The receipt has session.voidedAt while void; duplicate: nothing written. Only void when the user asks or confirms; never void to hide real but unwanted work. Non-tracked projects are skipped quietly." +
       NOTES_CONTRACT,
     inputShape: setSessionVoidInputSchemaBase.shape,
     schema: setSessionVoidInputSchema,
@@ -1685,7 +1685,7 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_link_sessions", {
     title: "Link related work sessions",
     description:
-      "Link two tracked Sessions so finding one leads to the other: relation continues means sessionId continues relatedSessionId's work (e.g. the implementation of a planning Session), related is a plain association. A pair has one link; a relation you send replaces it, linked: false removes it. A relation the user set: do not change it unless the user asks. Omit relation to keep the pair's link as it is, in either direction; only a pair with no link then becomes related. The receipt gives the relation now stored, seen from sessionId (continued_by: relatedSessionId continues it), and counts all its links; read them with work_get_session or the graph. Finalize takes parentSessionId or relatedSessionIds instead. Link only when the user or the records confirm it.",
+      "Link two tracked Sessions so finding one leads to the other: relation continues means sessionId continues relatedSessionId's work (e.g. the implementation of a planning Session), related is a plain association. A pair has one link; a relation you send replaces it, linked: false removes it. A relation the user set: do not change it unless the user asks. Omit relation to keep the pair's link as it is, in either direction; only a pair with no link then becomes related. The receipt gives the relation now stored, seen from sessionId (continued_by: relatedSessionId continues it), and counts all its links; read them with work_get_session or the graph. notes: what to tell the user. Finalize takes parentSessionId or relatedSessionIds instead. Link only when the user or the records confirm it.",
     inputShape: linkSessionsInputSchema.shape,
     schema: linkSessionsInputSchema,
     annotations: OVERWRITE_IDEMPOTENT,

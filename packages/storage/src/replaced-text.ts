@@ -72,13 +72,13 @@ export function verificationChange(
     : [{ field: VERIFICATION, previous, next, noted: true }];
 }
 
-interface HistoryEvent {
+type HistoryEvent = {
   field: unknown;
   source: unknown;
   /** The text the write stored, where its note says it (a title's). */
   next: unknown;
   origin: unknown;
-}
+};
 
 const authorOf = ({ origin, source }: HistoryEvent): Author =>
   origin === "server" && (source === "agent" || source === "web") ? source : "unknown";
@@ -106,7 +106,7 @@ function authorsOf(db: DatabaseSync, sessionId: string): (change: TextChange) =>
               json_extract(e.details_json, '$.next') AS next, e.origin
        FROM work_events e WHERE e.session_id = ? AND ${HISTORY_EVENT_SQL} ORDER BY e.rowid`,
     )
-    .all(sessionId) as unknown as HistoryEvent[];
+    .all(sessionId) as HistoryEvent[];
   const last = new Map(events.map((event) => [event.field, event]));
   const checked = db
     .prepare("SELECT source FROM session_verification_updates WHERE session_id = ? ORDER BY rowid DESC LIMIT 1")

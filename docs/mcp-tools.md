@@ -148,6 +148,7 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 
 - `replaced.items` 是被換掉、而且不是 Agent 自己寫的欄位：`title`、`summary`、`workSummary.<段落>`、`verification`。`author: "unknown"` 表示看不出是誰寫的（1.8 之前更新過，或從另一台電腦匯入）。原本的文字留在 Session 的歷史，用 `work_get_session` 讀取：文字在 `events` 裡 `details.previous`，驗證在 `verificationHistory`。搜尋找不到被換掉的文字。
 - `notes.items` 每項有 `code` 與 `say`，`say` 是可以直接照做的一句話。`text_replaced`：換掉了使用者寫的字（可能也有作者不明的欄位）；`text_replaced_unknown`：換掉的字全都作者不明；`held`：從 `nextSteps` 拿掉的項目仍待處理，因為是使用者加的，或正在整理待審。
+- `voided`：這筆 Session 已作廢，寫入有保存，但不會出現在任何清單。標題、摘要、工作摘要、metadata、關聯與重送的 finalize 都照常寫入並附這一句；證據、圖表、Knowledge 與未結項結案仍要先還原。
 - `convention_withdrawn`：這次寫入讓使用者設的專案慣例被取消（回報 `contradictedKnowledgeIds`、把完成時間改到較晚，或還原一筆含反駁的 Session）；`convention_stays_withdrawn`：這次收回了反駁（改報 `appliedKnowledgeIds`，或作廢那筆 Session），但慣例不會自己回來。兩者都帶 `knowledgeIds`（最多 3 筆，其餘在 `more`），只有使用者能在網頁重新設定。重送同一個 finalize 時，使用者已重新設定的不再說。
 - 放不下時先留 `notes`，依上面的順序；`notes.omitted`、`replaced.omitted` 是沒列出的數量。
 - 判斷只看「換手」：Agent 改自己寫的字、或寫入的內容與原本相同，都不出現。用同一個 `idempotencyKey` 重送時，`replaced` 與第一次相同。
@@ -542,7 +543,7 @@ Server instructions 只放路由規則；56 項 operation 的長說明與 schema
 - 摘要：`masked: true` 表示保存的文字與送出的不同（例如遮蔽後）。
 - 工作摘要：`masked` 是「段落 → 位置」，例如 `{ "outcomes": [1] }` 表示送出的第 2 項不是照原文保存；`nextStepsWarnings` 是「類別 → 位置」；`decisionsUnsaid` 是還沒交代做了沒的使用者決定的位置，說的是這次更新之後的狀態，意思同 `work_finalize_session`；`originUnsaid` 與 `placesAllChanged` 是對這次送的決定的問題，格式也相同，這裡一定放得下。
 - 標題：`previousTitle` 是被取代的標題；保存的標題與送出的不同時另有 `title`。兩者最多顯示 200 字元，截短時帶 `previousTitleTruncated`／`titleTruncated`。
-- 沒有寫入的結果：`skipped`（`projectStatus`，可帶 `cause`；`session_voided` 表示 Session 已作廢，要先還原）、`not_found`（附 `idRule`）、摘要與工作摘要的 idempotency conflict（`outcome` 以 `summary_update_idempotency_conflict` 結尾；`cause`：`content_differs` 是 key 已用於其他內容，`unconfirmed` 是舊版留下的 key 無法確認；兩者都改用新的 key）、`private_selection_rejected`（`reason` 與 `currentVersion`）。
+- 沒有寫入的結果：`skipped`（`projectStatus`，可帶 `cause`）、`not_found`（附 `idRule`）、摘要與工作摘要的 idempotency conflict（`outcome` 以 `summary_update_idempotency_conflict` 結尾；`cause`：`content_differs` 是 key 已用於其他內容，`unconfirmed` 是舊版留下的 key 無法確認；兩者都改用新的 key）、`private_selection_rejected`（`reason` 與 `currentVersion`）。
 - 重送帶 key 的同一個請求得到相同的回條，只有 `duplicate` 不同；`work_update_session_metadata` 沒有 key 也沒有 `duplicate`，重送會再寫一次，`redactions` 只在第一次出現。工作摘要的 `outstandingItems` 與 `nextStepsWarnings` 只在第一次寫入時出現。標題沒有 key，重送時 `previousTitle` 就是目前的標題。
 
 ## `work_update_session_metadata`
@@ -606,7 +607,7 @@ Server instructions 只放路由規則；56 項 operation 的長說明與 schema
 
 - 原標題記成 Session 上的一筆 `note` 事件，其他欄位都不變；搜尋索引與 `updatedAt` 隨之更新。
 - 送出與目前相同的標題不會改動任何資料，回傳 `duplicate: true`；因此不需要 `idempotencyKey`。
-- 已作廢的 Session 回傳 `skipped` 與 `cause: "session_voided"`，要先在 Web UI 還原。非 tracked 專案安靜略過；標題中的敏感值會先遮蔽，回應只回報各類數量。
+- 已作廢的 Session 也會改，回條的 `notes` 附 `voided`。非 tracked 專案安靜略過；標題中的敏感值會先遮蔽，回應只回報各類數量。
 
 ```json
 { "sessionId": "session-id-from-existing-session", "title": "修正知識頁儲存按鈕文案並同步三種語系" }
@@ -677,10 +678,10 @@ finalize 之後，讓 Agent 把「這次工作直接驗證過」的未結項結�
 
 作廢誤記錄或測試用的 Session（`sessionId`、`voided`、`reason`），或把錯誤的 Evidence 標示為錯誤（`evidenceId`、`voided`、`reason`）。`voided` 預設 `true`，作廢時必須提供 `reason`；傳 `voided: false` 則還原。兩者都是可還原的 soft-delete，每次變更都寫入作廢紀錄（Session 詳情的 `voidHistory`）。只在使用者要求或確認時作廢，不能用來隱藏真實但不想要的工作。
 
-- 作廢的 Session 不會出現在 Session 列表（`work_list_sessions` 可用 `voided: "include"`／`"only"` 找回）、Dashboard、報告、圖譜、metadata 缺口、`work_get_context` 與 `work_recall`／`work_search`；`work_get_session` 仍可讀取，並帶 `session.voided`（時間與原因）。
+- 作廢的 Session 不會出現在 Session 列表（`work_list_sessions` 可用 `voided: "include"`／`"only"` 找回）、Dashboard、報告、圖譜、metadata 缺口、`work_get_context` 與 `work_recall`／`work_search`；`work_get_session` 仍可讀取，並帶 `session.voided`（時間與原因）。它自己待處理的未結項也會離開清單，還原後回來；由它結案的其他工作的項目維持結案，要由使用者在網頁重新開啟。
 - 標示錯誤的 Evidence 保留在 Session 詳情並附原因，但不再出現在報告與圖譜。要更正同一個 reference，用 `work_attach_evidence` 帶 `correctsVoidedAt`。
 - `work_void_evidence` 的回條只有 `evidence`（`id`、`capturedAt`，標示錯誤時另有 `voidedAt`）、`duplicate` 與遮蔽數量；參考、摘要與原因用 `work_get_session` 讀。`id` 太寬與不合格式的時間，標記方式同下一項。
-- `work_void_session` 的回條不回顯紀錄與原因：`session` 是固定欄位（`id`、時間、`writeRevision`、`verificationStatus`、`changedFilesCount`，作廢中另有 `voidedAt`），有遮蔽時附 `redactions` 的各類數量；專案慣例因此被取消或沒有回來時附 `notes`（見 `work_finalize_session` 一節）；`duplicate: true` 表示早已是這個狀態、沒有寫入。原因與作廢紀錄用 `work_get_session` 讀 `session.voided` 與 `voidHistory`。`id` 超過 64 字元時改為 `idOmitted: "too_wide"`；存下的時間若不是標準格式顯示為 `other`。
+- `work_void_session` 的回條不回顯紀錄與原因：`session` 是固定欄位（`id`、時間、`writeRevision`、`verificationStatus`、`changedFilesCount`，作廢中另有 `voidedAt`），有遮蔽時附 `redactions` 的各類數量；作廢時附 `outstandingItems`：`pending` 是它自己待處理的筆數，`closed` 是由它結案、現在仍結案的其他工作項目筆數（之後被重新開啟或由別人結案的不算），`closed` 不是 0 時 `notes` 有 `closed_items_stay`；專案慣例因此被取消或沒有回來時也附 `notes`（見 `work_finalize_session` 一節）；`duplicate: true` 表示早已是這個狀態、沒有寫入。原因與作廢紀錄用 `work_get_session` 讀 `session.voided` 與 `voidHistory`。`id` 超過 64 字元時改為 `idOmitted: "too_wide"`；存下的時間若不是標準格式顯示為 `other`。
 - MCP 沒有永久刪除 Session 的工具。已作廢的 Session 只能由使用者在 Web 的「歷程」永久刪除（`DELETE /api/sessions/:id`，會先備份）；Agent 不應建議或代為操作。
 
 ```json

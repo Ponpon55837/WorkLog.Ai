@@ -716,7 +716,7 @@ const BACKFILL_SHAPES = {
     changedFileChangesFollowUp: oneUpdate([FOLLOW_UP]),
     // The one text field an update of a batch writes.
     replaced: oneUpdate(["verification"]),
-    notes: notesLeaf(["text_replaced", "text_replaced_unknown", "convention_withdrawn"]),
+    notes: notesLeaf(["text_replaced", "text_replaced_unknown", "convention_withdrawn", "voided"]),
     redactions: REDACTIONS,
     request: BACKFILL_REQUEST_AFTER,
     remaining: COUNT,
@@ -817,6 +817,7 @@ export function toBackfillApplyReceipt(
     replaced: result.notices.flatMap((notice) => notice.replaced ?? []),
     // A moved completion can bring back a contradiction (one Knowledge is withdrawn once).
     conventionsWithdrawn: result.notices.flatMap((notice) => notice.conventionsWithdrawn ?? []),
+    voided: result.updated.some((session) => session.voided),
   });
   putRedactions(receipt, totalRedactions(result.notices));
   if (result.request) putRequestAfter(receipt, result.request);
