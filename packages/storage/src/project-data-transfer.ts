@@ -2304,7 +2304,10 @@ class ImportPlanner {
   private settleLists(): void {
     this.sameWords.settle(this.rows.sessions);
     for (const { row, disposition } of this.rows.sessions) {
-      if (!this.sameWords.isOpen("sessions", String(row.id))) continue;
+      if (!this.sameWords.isOpen("sessions", String(row.id))) {
+        if (this.sameWords.isRemade(String(row.id))) row.vv = this.countedHere(String(row.vv));
+        continue;
+      }
       this.joinedVersions.sessions.delete(String(row.id));
       if (disposition === "update") row.vv = this.countable(this.stored("sessions", row)!).vv;
     }
