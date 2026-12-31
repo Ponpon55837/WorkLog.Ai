@@ -252,7 +252,7 @@ MCP client 的 stdio 設定可使用：
 
 `recentDecisions` 不取 note／closing 事件，因為那些多半是 commit、工作區狀態等流程記錄。metadata 缺口指 verification 尚未回報／明確 `not_run`，或 changed-files metadata 缺漏的已完成 Session；Agent 應以 preview 取得明細、檢查對應 worktree、diff 或 handoff，再用 metadata tool 回填已確認的內容，系統不會自行猜測檔案變更。
 
-指定專案且該專案有使用者確認的專案慣例時，回應帶 `conventions: { readWith: "work_get_knowledge_history (view current)", items: [{ id, title }] }`（最多 5 筆，標題最多 60 字元，整塊最多 700 字元，依確認時間舊到新）。只有使用者能在 Web 把 active 且沒有 needsReview 的 Knowledge 設為慣例；封存、被取代或被指出矛盾時，旗標自動撤回，要使用者重新確認；慣例是使用者確認過的內容，Agent 不能就地改它的標題或內文（見「使用者確認過的 Knowledge」）。`conventions` 是不可裁切的固定段，不受 `omitted` 預算裁切影響；沒有慣例或未指定 `projectRoot` 時省略此鍵。慣例不會再列在 `recentKnowledge`；Agent 用 `readWith` 讀全文並引用 knowledgeId。MCP 沒有寫入慣例的工具。
+指定專案且該專案有使用者確認的專案慣例時，回應帶 `conventions: { readWith: "work_get_knowledge_history (view current)", items: [{ id, title }] }`（最多 5 筆，標題最多 60 字元，整塊最多 700 字元，依確認時間舊到新）。只有使用者能在 Web 把 active 且沒有 needsReview 的 Knowledge 設為慣例；封存、被取代或被指出矛盾時，旗標自動撤回。使用者恢復 Agent 封存或取代的那一筆，或撤銷那次審查時，標題與內文沒變、不需複查且還有名額就一起恢復；其他情形要使用者重新設定；慣例是使用者確認過的內容，Agent 不能就地改它的標題或內文（見「使用者確認過的 Knowledge」）。`conventions` 是不可裁切的固定段，不受 `omitted` 預算裁切影響；沒有慣例或未指定 `projectRoot` 時省略此鍵。慣例不會再列在 `recentKnowledge`；Agent 用 `readWith` 讀全文並引用 knowledgeId。MCP 沒有寫入慣例的工具。
 
 `pendingRequests.reportSynthesis`／`pendingRequests.metadataBackfill` 列出 pending 或 processing、等待 Agent 處理的請求（新到舊，各最多 5 筆）。指定專案時也包含「全部專案」範圍的請求。
 
@@ -782,7 +782,7 @@ Knowledge 會出現在「知識」頁的「條目」分頁，也會由 `work_get
 - **來源狀態**（1.8.0 起）：Knowledge 的來源 Session（`sessionId`）有異常時，每個列出 Knowledge 本身的讀取結果都帶 `sourceState`（圖與圖路徑的節點放在 `metadata`；時間軸列的是新增、使用、被取代這些事件，不帶）：`voided`（來源已作廢）或 `verification_failed`（來源的驗證是 `failed`）；兩者都成立時是 `voided`。來源正常、沒有來源、來源已永久刪除時不帶這個欄位。它在讀取時計算，不存進資料庫，也不改 Knowledge 的狀態；還原來源後自己消失。
   - 使用中、來源已作廢、沒有任何有效的確認、也不是專案慣例的 Knowledge 會列入待確認：完整記錄帶 `review: { reason: "source_voided", sessionId, at }`（`sessionId` 是來源，`at` 是作廢時間），精簡形狀帶 `needsReview: true`。它當初取代了另一筆、而那一筆還封存著時，`review` 另帶 `replaced: { id, title }`；不會自動恢復，要恢復時先封存新的，再恢復舊的（使用者在 Web 決定）。有效的確認是別的未作廢 Session 用過且沒有衝突，或使用者的手動確認，不限作廢之後；來源自己與其他已作廢 Session 的回報不算。
   - 同時被反駁時，`review` 只寫反駁（`contradicted`），`sourceState` 照帶，筆數只算一次。`verification_failed` 只是標示，不列入待確認。
-  - 匯入空的資料庫後，兩台的 `sourceState`、`needsReview` 與待確認總數相同。匯入已經有這筆 Knowledge 的電腦時，`sourceState` 相同，`needsReview` 只可能因為專案慣例而不同：慣例是各台自己的設定，匯入不會改。
+  - 匯入空的資料庫後，兩台的 `sourceState`、`needsReview` 與待確認總數相同。匯入已經有這筆 Knowledge 的電腦時，`sourceState` 相同，`needsReview` 只可能因為專案慣例而不同：匯入不會取消這台的慣例，也不會帶入使用者在這台取消過的慣例，所以兩台可以不同。
   - Agent 看到 `sourceState` 時，先用現在的程式碼或其他 Session 核對再引用，並告訴使用者來源有問題。
 - **證據強度**：每次 `appliedKnowledgeIds`、`contradictedKnowledgeIds` 與手動確認（`work_update_knowledge` 的 `confirm: true`）都另存一筆回饋。Knowledge 讀取結果帶 `evidence`（`confirmed`、`contradicted` 與各自最近的時間），`work_recall` 的 Knowledge hit 帶 `evidence: { confirmed, contradicted }`。排序時每次確認加 4%（最多 5 次），知識點待複查時分數乘 0.7。升級到 schema 17 時，只從 Knowledge audit 回填能確定的紀錄（Session 確認、Session 推翻與手動確認），其他變更不回填。撤回的確認（例如使用者推翻 Agent 的「仍成立」）保留為已撤回，不計入 `evidence` 與排序，匯入另一台電腦仍有的同一筆確認也不會讓它恢復。
 
