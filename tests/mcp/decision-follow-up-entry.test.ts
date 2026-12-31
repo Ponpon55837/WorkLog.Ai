@@ -59,6 +59,37 @@ describe("what is left of a user's decision", () => {
     expect(after).toMatchObject({ total: 2, followUpCounts: { open: 1, unknown: 1, rule: 0 } });
   });
 
+  it("asks who made a decision sent as text, then whether files the work changed are every place, then nothing", async () => {
+    const c = await entryComputer();
+    const text = "Show the true total.";
+    const saved = await c.agent("work_finalize_session", {
+      projectRoot: c.root,
+      idempotencyKey: "save",
+      title: "Totals",
+      summary: "Fictional work.",
+      changedFiles: ["src/web-list.ts"],
+      verification: { status: "passed" },
+      ...workSummary({ decisions: [text], nextSteps: [] }),
+    });
+    const items = [{ index: 0, text }];
+    expect(saved.originUnsaid).toEqual({ question: expect.stringMatching(/^Did the user ask for it\?/), items });
+    expect(saved).not.toHaveProperty("placesAllChanged");
+    const patch = (idempotencyKey: string, decisions: unknown[]) =>
+      c.agent("work_update_session_work_summary", {
+        sessionId: saved.session.id,
+        idempotencyKey,
+        mode: "patch",
+        workSummary: { decisions },
+      });
+    const told = [user(text, { places: [{ place: "src/web-list.ts" }] })];
+    const first = await patch("told", told);
+    expect(first.placesAllChanged).toEqual({ question: expect.stringMatching(/^Every place you listed/), items });
+    expect(first).not.toHaveProperty("originUnsaid");
+    const second = await patch("searched", told);
+    expect(second.outcome).toBe("work_summary_updated");
+    for (const key of ["originUnsaid", "placesAllChanged", "decisionsUnsaid"]) expect(second).not.toHaveProperty(key);
+  });
+
   it("gives a person the same states and counts", async () => {
     const c = await entryComputer();
     await c.finalize(

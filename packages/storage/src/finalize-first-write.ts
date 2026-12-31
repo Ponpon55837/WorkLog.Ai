@@ -259,6 +259,8 @@ const ANSWER: {
   changedFileChangesFollowUp: "now",
   workSummaryFollowUp: "now",
   decisionsUnsaid: "now",
+  originUnsaid: "now",
+  placesAllChanged: "now",
   nextStepsWarnings: "now",
   verificationGapsHint: "now",
   unreportedKnowledge: "now",

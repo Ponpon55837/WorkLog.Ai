@@ -349,7 +349,7 @@ import { holdSessionContent } from "./session-content-time.js";
 import { createPageInfo } from "./pagination.js";
 import { GraphBuilder } from "./graph-builder.js";
 import { KnowledgeRepository } from "./knowledge-repository.js";
-import { decisionsUnsaidEntry, storeDecisionsLeft } from "./decision-left.js";
+import { decisionQuestions, storeDecisionsLeft } from "./decision-left.js";
 import { deletionsUnderKey } from "./deletion-record.js";
 import { keyQuestionAnswer, meaningOfKey, recordToWrite, sessionsUnderKey } from "./session-key.js";
 import { registerListSearchFunctions } from "./list-search-scan.js";
@@ -2906,7 +2906,7 @@ export class AgentStore {
     if ("reason" in text.selection) {
       return { answer: privateSelectionRejected("", input.idempotencyKey, text.selection.reason, "") };
     }
-    const fingerprint = this.fingerprintOf(input, text, text.selection.blocks);
+    const fingerprint = this.fingerprintOf(input, text);
     const capturedHandoff = this.captureHandoff(standing.root, input);
     // The call is one of three operations: it makes a new record, it completes a start record in place, or it repeats
     // a call already made. Only the first two store Git facts, and resolving a commit prefix asks the repository, whose
@@ -3464,7 +3464,11 @@ export class AgentStore {
         changedFilesFollowUp: input.changedFiles === undefined ? getChangedFilesFollowUp(session) : undefined,
         ...changedFileChangesFollowUpEntry(session),
         workSummaryFollowUp: getWorkSummaryFollowUp(session),
-        ...decisionsUnsaidEntry(this.db, sessionId),
+        ...decisionQuestions(this.db, sessionId, {
+          entries: input.workSummary?.decisions,
+          words: session.workSummary?.decisions,
+          changedFiles: session.changedFiles,
+        }),
       };
     });
     if (result.outcome === "finalized") {
@@ -3971,8 +3975,7 @@ export class AgentStore {
     stored: { fingerprint: string; verification?: { status?: unknown } },
   ) {
     const text = this.finalizeText(input);
-    if ("reason" in text.selection) throw new Error("A handoff request selects no private text.");
-    return this.callVerdict(this.fingerprintOf(input, text, text.selection.blocks), stored);
+    return this.callVerdict(this.fingerprintOf(input, text), stored);
   }
 
   /**
@@ -4028,7 +4031,11 @@ export class AgentStore {
         : { changedFilesFollowUp: getChangedFilesFollowUp(existing) }),
       ...changedFileChangesFollowUpEntry(existing),
       workSummaryFollowUp: getWorkSummaryFollowUp(existing),
-      ...decisionsUnsaidEntry(this.db, existing.id),
+      ...decisionQuestions(this.db, existing.id, {
+        entries: input.workSummary?.decisions,
+        words: (this.maskedAsSent(input, text).workSummary.value as Partial<WorkSummarySections>).decisions,
+        changedFiles: existing.changedFiles,
+      }),
     };
   }
 
@@ -4054,9 +4061,15 @@ export class AgentStore {
     return "differs";
   }
 
-  /** The print of the request, its text masked as the request itself names: by its selection, or as new text. */
-  private fingerprintOf(input: FinalizeSessionInput, text: FinalizeText, selected: SelectedByField): string {
-    const masked = this.maskSessionText(input, text, input.privateSelection ? { selected } : "new");
+  /** The text of the request masked as the request itself names: by its selection, or as new text. */
+  private maskedAsSent(input: FinalizeSessionInput, text: FinalizeText) {
+    if ("reason" in text.selection) throw new Error("A refused selection says nothing of what is masked.");
+    return this.maskSessionText(input, text, input.privateSelection ? { selected: text.selection.blocks } : "new");
+  }
+
+  /** The print of the request, its text as `maskedAsSent` gives it. */
+  private fingerprintOf(input: FinalizeSessionInput, text: FinalizeText): string {
+    const masked = this.maskedAsSent(input, text);
     return finalizeFingerprint(input, {
       title: masked.title.value,
       summary: masked.summary.value,

@@ -2851,7 +2851,17 @@ export interface PrivateTagWarnings {
   message: string;
 }
 
-export interface FinalizedSessionResult {
+/** What a save asks about the decisions it sent, as they stand: 0-based places, each decision under one question. */
+export interface DecisionQuestions {
+  /** The user's decisions that no write said what is left of, or not all of it. */
+  decisionsUnsaid?: number[];
+  /** Sent as plain text, and nobody recorded who made them. */
+  originUnsaid?: number[];
+  /** The user's, with nothing left, where every place named is a file the work changed: others may be overlooked. */
+  placesAllChanged?: number[];
+}
+
+export interface FinalizedSessionResult extends DecisionQuestions {
   outcome: "finalized";
   duplicate: boolean;
   session: WorkSessionRecord;
@@ -2872,8 +2882,6 @@ export interface FinalizedSessionResult {
   changedFileChangesSource?: { serverObservedGit: number };
   baselineChangedFiles?: { excluded: number; reattributed: number };
   workSummaryFollowUp?: WorkSummaryFollowUp;
-  /** 0-based places of the user's decisions that no write said what is left of, or not all of it. */
-  decisionsUnsaid?: number[];
   referenceWarnings?: FinalizeReferenceReason[];
   knowledgeFeedback?: KnowledgeFeedbackCounts;
   unreportedKnowledge?: UnreportedKnowledge;
@@ -3610,7 +3618,7 @@ export interface OutstandingItemSyncSummary {
   closed: number;
 }
 
-export interface UpdatedSessionWorkSummaryResult {
+export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions {
   outcome: "work_summary_updated";
   duplicate: boolean;
   session: WorkSessionRecord;
@@ -3623,8 +3631,6 @@ export interface UpdatedSessionWorkSummaryResult {
   redactions?: RedactionSummary;
   privateTagWarnings?: PrivateTagWarnings;
   outstandingItems?: OutstandingItemSyncSummary;
-  /** 0-based places of the user's decisions that no write said what is left of, or not all of it. */
-  decisionsUnsaid?: number[];
   nextStepsWarnings?: NextStepsWarnings;
 }
 

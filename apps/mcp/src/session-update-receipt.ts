@@ -8,6 +8,7 @@ import {
 } from "@work-intelligence/core";
 import type { AgentStore } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
+import { ASKED_DECISION, DECISION_QUESTIONS, DECISION_QUESTION_KEYS, askedDecisions } from "./decision-question.js";
 import {
   COMMIT_ACTION,
   GIT_OMITTED_CODES,
@@ -309,6 +310,11 @@ const SECTIONS = everyCode<WorkSummarySectionName>({
 const MASKED_ITEMS = groupsOf(SECTIONS, POSITION, SECTIONS.length * MAX_SECTION_ITEMS);
 const NEXT_STEPS_WARNINGS = groupsOf([...NEXT_STEP_CATEGORIES, UNKNOWN_CODE], POSITION, MAX_SECTION_ITEMS);
 
+const askedOf = (question: string) => ({
+  question: oneOf(question),
+  items: listOf(ASKED_DECISION, MAX_SECTION_ITEMS),
+});
+
 const WORK_SUMMARY_SHAPES = {
   work_summary_updated: {
     outcome: oneOf("work_summary_updated"),
@@ -317,6 +323,8 @@ const WORK_SUMMARY_SHAPES = {
     outstandingItems: { created: COUNT, retained: COUNT, reworded: COUNT, closed: COUNT },
     nextStepsWarnings: NEXT_STEPS_WARNINGS,
     decisionsUnsaid: listOf(POSITION, MAX_SECTION_ITEMS),
+    originUnsaid: askedOf(DECISION_QUESTIONS.originUnsaid),
+    placesAllChanged: askedOf(DECISION_QUESTIONS.placesAllChanged),
     ...UPDATED,
   },
   work_summary_update_idempotency_conflict: conflictShape("work_summary_update_idempotency_conflict"),
@@ -354,6 +362,11 @@ export function toSessionWorkSummaryReceipt(
   const flagged = (result.nextStepsWarnings?.items ?? []).map((item) => [item.category, count(item.index)] as const);
   receipt.put("nextStepsWarnings", groupBy(NEXT_STEPS_WARNINGS, flagged));
   receipt.put("decisionsUnsaid", result.decisionsUnsaid);
+  for (const key of DECISION_QUESTION_KEYS) {
+    if (!result[key]) continue;
+    receipt.put(`${key}.question`, DECISION_QUESTIONS[key]);
+    receipt.put(`${key}.items`, askedDecisions(result, key));
+  }
   putUpdated(receipt, result);
   putServer(receipt, around.server);
   return receipt.value;

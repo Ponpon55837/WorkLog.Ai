@@ -134,7 +134,7 @@ import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
 import type { OutstandingItemSync } from "./outstanding-item-service.js";
-import { decisionsUnsaidEntry, originAndLeft, storeDecisionsLeft } from "./decision-left.js";
+import { decisionQuestions, originAndLeft, storeDecisionsLeft, toldDecisions } from "./decision-left.js";
 import { hideSessionCopies } from "./database-redaction.js";
 import { keptCopy, runSessionWrite } from "./stored-value-limits.js";
 import {
@@ -1330,6 +1330,7 @@ export class SessionRecordService {
       createdAt,
       asSent.nextSteps,
     );
+    const toldBefore = toldDecisions(this.db, sessionId);
     storeDecisionsLeft(this.db, sessionId, gained, decisionInputs);
     this.touchSession(sessionId, createdAt);
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, projectId);
@@ -1344,6 +1345,7 @@ export class SessionRecordService {
         appliedResult.tags.filter((tag) => Object.hasOwn(sentPatch, tag.path)),
       ),
       outstandingSummary,
+      toldBefore,
     };
   }
 
@@ -1391,7 +1393,11 @@ export class SessionRecordService {
       maskedRequest: printed.value,
       redactions: logged?.redactions ?? printed.redactions,
       ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
-      ...decisionsUnsaidEntry(this.db, input.sessionId),
+      ...decisionQuestions(this.db, input.sessionId, {
+        entries: input.workSummary.decisions,
+        words: printed.value.decisions,
+        changedFiles: session.changedFiles,
+      }),
     };
   }
 
@@ -1516,7 +1522,12 @@ export class SessionRecordService {
             ...(outstandingSummary.reworded + outstandingSummary.created + outstandingSummary.closed > 0
               ? { outstandingItems: outstandingSummary }
               : {}),
-            ...decisionsUnsaidEntry(this.db, input.sessionId),
+            ...decisionQuestions(this.db, input.sessionId, {
+              entries: input.workSummary.decisions,
+              words: applied.appliedWorkSummary.decisions,
+              changedFiles: session.changedFiles,
+              toldBefore: applied.toldBefore,
+            }),
           };
         }),
       ),

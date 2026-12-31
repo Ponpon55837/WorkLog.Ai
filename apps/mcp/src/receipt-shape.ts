@@ -74,7 +74,7 @@ export const groupsOf = (codes: readonly string[], element: Leaf | Shape, max: n
 /**
  * An array of at most `max` elements, each at most `element` wide: 2 + max · (b(element) + 1) − 1.
  */
-export const listOf = (element: Leaf, max: number): Leaf => ({ width: 1 + max * (element.width + 1) });
+export const listOf = (element: Leaf | Shape, max: number): Leaf => ({ width: 1 + max * (boundOf(element) + 1) });
 
 /** A place in a list the request sent, from 0: every list answered by place holds at most 100. */
 export const POSITION: Leaf = { width: 2 };
@@ -138,7 +138,13 @@ export class Receipt<S extends Shape> {
    */
   put(
     path: PathOf<S>,
-    value: string | number | boolean | readonly (string | number)[] | Groups<string | number> | undefined,
+    value:
+      | string
+      | number
+      | boolean
+      | readonly (string | number | Readonly<Record<string, string | number>>)[]
+      | Groups<string | number>
+      | undefined,
   ): void {
     if (value === undefined) return;
     const keys = path.split(".");

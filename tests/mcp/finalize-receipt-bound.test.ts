@@ -84,6 +84,7 @@ function session(overrides: Record<string, unknown> = {}) {
     startedAt: "2026-08-31T23:00:00.000Z",
     title: WIDE,
     summary: WIDE,
+    workSummary: { decisions: Array(20).fill(WIDE) },
     changedFiles: ["a.ts", "b.ts"],
     verification: { status: "in_progress", summary: WIDE },
     commitSha: "a".repeat(64),
@@ -178,6 +179,9 @@ function everything(overrides: Record<string, unknown> = {}): Result {
       message: WIDE,
     },
     verificationGapsHint: WIDE,
+    decisionsUnsaid: [18],
+    originUnsaid: Array.from({ length: 10 }, (_, index) => index),
+    placesAllChanged: Array.from({ length: 8 }, (_, index) => 10 + index),
     ...overrides,
   } as unknown as Result;
 }
@@ -191,9 +195,9 @@ const SERVER = {
 
 describe("the finalize receipt is within its limit for every value (max(T, S) â‰¤ 2,000)", () => {
   it("(1) the shape table: the fixed part of every outcome, and the extras of structuredContent, fit", () => {
-    const { fixed, structuredExtra, item } = FINALIZE_RECEIPT_BOUNDS;
+    const { fixed, structuredExtra, questions, item } = FINALIZE_RECEIPT_BOUNDS;
     // The numbers are the formula's, read off the table the exit writes through; pinned so a wider table is seen.
-    expect({ fixed, structuredExtra, item }).toMatchInlineSnapshot(`
+    expect({ fixed, structuredExtra, questions, item }).toMatchInlineSnapshot(`
       {
         "fixed": {
           "finalized": 1711,
@@ -207,11 +211,14 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
           "continued": 208,
           "knowledgeToReview": 73,
           "nextStepsFlags": 50,
+          "originUnsaid": 92,
+          "placesAllChanged": 92,
           "related": 208,
           "timestampWarnings": 34,
           "unreportedKnowledge": 73,
           "unresolved": 301,
         },
+        "questions": 64,
         "structuredExtra": 177,
       }
     `);
@@ -223,6 +230,8 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     // The user's floor: the fixed part of a finalized receipt plus what structuredContent adds stays within 1,900, so
     // the worst receipt keeps at least 100 characters for a pointer or the frame of a list.
     expect(fixed.finalized + structuredExtra).toBeLessThanOrEqual(1_900);
+    // The two questions say that they were left out from those 100, so the widest receipt says it too.
+    expect(fixed.finalized + structuredExtra + questions).toBeLessThanOrEqual(FINALIZE_RECEIPT_BUDGET);
   });
 
   it("(2) a finalized result with every part present and every value 2,000,000 escapes wide", () => {
@@ -256,6 +265,8 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect(total(text.unreportedKnowledge)).toBe(500);
     expect(total(text.nextStepsFlags)).toBe(50);
     expect(total(text.timestampWarnings)).toBe(5);
+    expect(total(text.originUnsaid)).toBe(10);
+    expect(total(text.placesAllChanged)).toBe(8);
     expect(measured.max).toBeGreaterThan(FINALIZE_RECEIPT_BOUNDS.fixed.finalized - 200);
   });
 
@@ -289,6 +300,50 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect(text.related).toEqual({ omitted: 12, partial: true });
     // Filled to the limit, not to a guess below it: less than one more pointer of room is left.
     expect(measured.max).toBeGreaterThan(FINALIZE_RECEIPT_BUDGET - FINALIZE_RECEIPT_BOUNDS.item.unresolved - 1);
+  });
+
+  it("(2) the questions about decisions come before the pointers, each whole with a decision or as a count", () => {
+    const texts = Array.from({ length: 20 }, (_, index) => `Decision ${index}: ${"words ".repeat(20)}`);
+    const asked = (count: number, more: Record<string, unknown> = {}) =>
+      holds(
+        `finalized, ${count} decisions under each question`,
+        toFinalizeReceipt({ changedFiles: ["a.ts", "b.ts"] }, {
+          outcome: "finalized",
+          duplicate: false,
+          session: session({
+            verification: { status: "passed" },
+            voided: undefined,
+            workSummary: { decisions: texts },
+          }),
+          originUnsaid: Array.from({ length: count }, (_, index) => index),
+          placesAllChanged: Array.from({ length: count }, (_, index) => 10 + index),
+          relatedOutstandingItems: related(5, 100),
+          ...more,
+        } as unknown as Result),
+      ).text as Record<string, { question?: string; items?: Array<{ index: number; text: string }>; omitted?: number }>;
+    const one = asked(1);
+    expect(one.originUnsaid).toEqual({
+      question:
+        "Did the user ask for it? Then send it again as {text, origin:'user_requested', places}: work_update_session_work_summary { sessionId, mode: patch, decisions, nextSteps }.",
+      items: [{ index: 0, text: expect.stringMatching(/^Decision 0: words .+â€¦$/) }],
+    });
+    expect(one.placesAllChanged).toEqual({
+      question:
+        "Every place you listed is a file this work changed. Search the project for other places the decision covers and read them. If one still does otherwise, add it as a nextStep: work_update_session_work_summary { sessionId, mode: patch, decisions, nextSteps }. If none does, nothing more is needed.",
+      items: [{ index: 10, text: expect.stringMatching(/^Decision 10: /) }],
+    });
+    expect(one.related!.items!.length).toBeGreaterThan(0);
+    for (let count = 1; count <= 10; count += 1) {
+      const text = asked(count);
+      for (const key of ["originUnsaid", "placesAllChanged"]) {
+        const { question, items = [], omitted = 0 } = text[key]!;
+        expect(items.length + omitted, `${key} of ${count}`).toBe(count);
+        expect(question !== undefined, `${key} of ${count}`).toBe(items.length > 0);
+        for (const item of items) expect(JSON.stringify(item.text).length).toBeLessThanOrEqual(72);
+      }
+    }
+    expect(asked(10).placesAllChanged).toEqual({ omitted: 10 });
+    expect(asked(10).originUnsaid!.items!.length).toBeGreaterThan(1);
   });
 
   it("(2) the related and continued pointers keep the store's order, flags and index 0", () => {

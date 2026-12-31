@@ -12,7 +12,7 @@ import {
   toSessionVoidReceipt,
   toSessionWorkSummaryReceipt,
 } from "../../apps/mcp/src/session-update-receipt.js";
-import { AGENT_ANSWER_CHARACTERS, SENSITIVE_DATA_KINDS } from "../../packages/core/src/index.js";
+import { AGENT_ANSWER_CHARACTERS, SENSITIVE_DATA_KINDS, clipToJsonWidth } from "../../packages/core/src/index.js";
 import { openWorld, times, wide, type Answer, type World } from "./write-receipt-bounds/harness.js";
 
 // The receipts of the operations on one stored Session:
@@ -518,11 +518,14 @@ describe("work_update_session_work_summary", () => {
       ]),
     );
 
-  it("writes every leaf at its widest, and no text", () => {
+  it("writes every leaf at its widest, and no text but the first words of a decision it asks about", () => {
+    const decision = "words ".repeat(5_000);
+    const ASKED = RANK.map((index) => ({ index, text: clipToJsonWidth(decision, 72).text }));
     const result = {
       outcome: "work_summary_updated",
       duplicate: false,
       ...widestUpdate,
+      session: { ...WIDEST_SESSION, workSummary: { decisions: RANK.map(() => decision) } },
       maskedRequest: {},
       outstandingItems: { created: 9_999_999, retained: 9_999_999, reworded: 9_999_999, closed: 9_999_999 },
       nextStepsWarnings: {
@@ -530,6 +533,8 @@ describe("work_update_session_work_summary", () => {
         message: IMPORTED,
       },
       decisionsUnsaid: RANK,
+      originUnsaid: RANK,
+      placesAllChanged: RANK,
     };
     const input = { workSummary: sections(() => IMPORTED) };
     const receipt = made("work_update_session_work_summary", toSessionWorkSummaryReceipt(input, result as any, AROUND));
@@ -540,6 +545,8 @@ describe("work_update_session_work_summary", () => {
       outstandingItems: result.outstandingItems,
       nextStepsWarnings: { unverified_platform: RANK.filter((index) => index !== 3), other: [3] },
       decisionsUnsaid: RANK,
+      originUnsaid: { question: expect.stringContaining("Did the user ask for it?"), items: ASKED },
+      placesAllChanged: { question: expect.stringContaining("Every place you listed"), items: ASKED },
       ...WIDEST_UPDATE_RECEIPT,
     });
     const started = toSessionWorkSummaryReceipt(input, { ...result, session: STARTED } as any, AROUND);
