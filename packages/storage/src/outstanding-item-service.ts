@@ -891,6 +891,17 @@ export class OutstandingItemService {
     );
   }
 
+  /** An Agent's compatibility-array edit must not close obligations awaiting human cleanup review. */
+  private underCleanupReview(sessionId: string, projectId: string): Set<string> {
+    const rows = this.db
+      .prepare(
+        `SELECT ci.item_id FROM ${OPEN_CLEANUP_SNAPSHOTS}
+                   WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = ? AND ci.source_session_id = ?`,
+      )
+      .all(projectId, sessionId) as Array<{ item_id: string }>;
+    return new Set(rows.map((row) => row.item_id));
+  }
+
   /** Call inside the caller's transaction. */
   public syncForSessionInTransaction(
     sessionId: string,
@@ -913,19 +924,9 @@ export class OutstandingItemService {
                 created_at AS createdAt
          FROM outstanding_items WHERE source_session_id = ? ORDER BY position, id`,
     ).all(sessionId) as unknown as Array<MemberRow & { updatedAt: string; createdAt: string }>;
-    // An Agent's compatibility-array edit must not close obligations awaiting human cleanup review.
     const heldIds =
       source === "agent" && existing.some((row) => row.status === "pending")
-        ? new Set(
-            (
-              this.db
-                .prepare(
-                  `SELECT ci.item_id FROM ${OPEN_CLEANUP_SNAPSHOTS}
-                   WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = ? AND ci.source_session_id = ?`,
-                )
-                .all(projectId, sessionId) as Array<{ item_id: string }>
-            ).map((row) => row.item_id),
-          )
+        ? this.underCleanupReview(sessionId, projectId)
         : new Set<string>();
     const words = listItems(asSent);
     const stored = listItems(nextSteps);
