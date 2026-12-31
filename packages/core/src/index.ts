@@ -202,6 +202,12 @@ export interface MatchingProject {
   status: "tracked" | "paused";
 }
 
+/** The first few registered projects a folder may have meant, of `total`. */
+export interface MatchingProjects {
+  items: MatchingProject[];
+  total: number;
+}
+
 /**
  * https with a host and no embedded credentials: a token in `https://token@host/...` would be stored and shown in plain
  * text.

@@ -150,29 +150,30 @@ describe("a refusal of an unregistered folder", () => {
     ["work_write_idempotent", "work_request_agent_review"],
   ])("stays within B with five matching projects of the widest names and roots: %s", async (tool, operation) => {
     const { world: w, client } = await world("Synthetic", STATUSES.launcher);
-    vi.spyOn(w.store, "matchingProjects").mockReturnValue(matching(wide(120), wide(1_000)));
+    vi.spyOn(w.store, "matchingProjects").mockReturnValue({ items: matching(wide(120), wide(1_000)), total: 9 });
     const { json, size } = await call(client, tool, operation, { projectRoot: w.folder() });
     expect(json).toMatchObject({ projectStatus: "unregistered" });
     expect(size).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
     // A bounded receipt counts them; work_get_project_status lists them.
     if (operation === "work_request_agent_review") {
-      expect(json.matchingProjects).toBe(5);
+      expect(json.matchingProjects).toBe(9);
       return;
     }
     const shown = json.matchingProjects as Array<{ name: string; truncated?: true }>;
     expect(shown).toHaveLength(5);
+    expect(json.matchingProjectsOmitted).toBe(4);
     expect(shown.every((project) => project.truncated === true && project.name.endsWith("…"))).toBe(true);
   });
 
   it("shows ordinary names and roots whole, and says nothing of a cut", () => {
     const projects = matching("Synthetic \u{1F333}", `/work/${plain(180)}`);
     const answer = { projectStatus: "unregistered", reason: "Not registered." };
-    const shown = withMatchingProjects(answer, "/work", () => projects) as Json;
+    const shown = withMatchingProjects(answer, "/work", () => ({ items: projects, total: 5 })) as Json;
     expect(shown.matchingProjects).toEqual(projects);
     expect(shown).not.toHaveProperty("matchingProjectsOmitted");
   });
 
-  it("counts the projects that do not fit beside the refusal and the server status", () => {
+  it.each([5, 8])("counts the projects that do not fit beside the refusal and the server status, of %i", (total) => {
     const projects = times(5, (index) => ({
       name: `Synthetic ${index}`,
       rootPath: `/work/${index}`,
@@ -180,12 +181,12 @@ describe("a refusal of an unregistered folder", () => {
     }));
     for (const taken of times(120, (index) => 23_400 + index * 6)) {
       const answer = { projectStatus: "unregistered", echo: plain(taken) };
-      const shown = withMatchingProjects(answer, "/work", () => projects, STATUSES.update) as Json;
+      const shown = withMatchingProjects(answer, "/work", () => ({ items: projects, total }), STATUSES.update) as Json;
       const listed = (shown.matchingProjects ?? []) as unknown[];
       const omitted = (shown.matchingProjectsOmitted ?? 0) as number;
       expect(listed).toEqual(projects.slice(0, listed.length));
-      expect(listed.length + omitted).toBe(5);
-      const bare = JSON.stringify({ ...answer, matchingProjectsOmitted: 5, server: STATUSES.update }).length;
+      expect(listed.length + omitted).toBe(total);
+      const bare = JSON.stringify({ ...answer, matchingProjectsOmitted: total, server: STATUSES.update }).length;
       if (bare <= AGENT_ANSWER_CHARACTERS) {
         expect(JSON.stringify({ ...shown, server: STATUSES.update }).length).toBeLessThanOrEqual(
           AGENT_ANSWER_CHARACTERS,

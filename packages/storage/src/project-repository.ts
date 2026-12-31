@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   GrantedProject,
   MatchingProject,
+  MatchingProjects,
   ProjectGrant,
   ProjectRecord,
   ProjectStatus,
@@ -145,24 +146,27 @@ export class ProjectRepository {
   }
 
   /**
-   * The registered roots a path may fall under: one pass over the project rows, which the match reads whole anyway.
+   * The registered roots a path may fall under, with `first` (the projects of the same repository as the path) ahead, each
+   * counted once: one pass over the project rows, which the match reads whole anyway.
    * Through a status index it cost two seeks and a row lookup per project, 41 VM steps for two projects against 22,
    * and the statistics chose between the two (docs/architecture.md, "資料庫沒有規劃器統計").
    */
-  public matching(projectRoot: string): MatchingProject[] {
+  public matching(projectRoot: string, first: readonly MatchingProject[]): MatchingProjects {
+    const roots = new Set(first.map((project) => project.rootPath));
     const rows = this.db
       .prepare(
         "SELECT p.name, p.root_path AS rootPath, p.status FROM projects p NOT INDEXED WHERE p.status IN ('tracked', 'paused')",
       )
       .all() as unknown as MatchingProject[];
-    return matchRegisteredRoots(canonicalizeProjectRoot(projectRoot), rows, MATCHING_PROJECT_LIMIT);
-  }
-
-  /** `matching`, with `first` (the projects of the same repository as the path) ahead, within the same limit. */
-  public matchingAfter(projectRoot: string, first: readonly MatchingProject[]): MatchingProject[] {
-    const roots = new Set(first.map((project) => project.rootPath));
-    const rest = this.matching(projectRoot).filter((project) => !roots.has(project.rootPath));
-    return [...first, ...rest].slice(0, MATCHING_PROJECT_LIMIT);
+    const rest = matchRegisteredRoots(
+      canonicalizeProjectRoot(projectRoot),
+      rows.filter(({ rootPath }) => !roots.has(rootPath)),
+      MATCHING_PROJECT_LIMIT,
+    );
+    return {
+      items: [...first, ...rest.items].slice(0, MATCHING_PROJECT_LIMIT),
+      total: first.length + rest.total,
+    };
   }
 
   public count(): number {

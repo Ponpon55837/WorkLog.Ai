@@ -20,7 +20,7 @@ import type {
   AdjacentSessionsResult,
   CompactKnowledgeItem,
   ScanCompleteness,
-  MatchingProject,
+  MatchingProjects,
   ReportPresentation,
   ReportPresentationExport,
   ReportPresentationHistoryResult,
@@ -1309,14 +1309,14 @@ export class AgentStore {
     return this.projects.getById(projectId);
   }
 
-  public matchingProjects(projectRoot: string): MatchingProject[] {
+  public matchingProjects(projectRoot: string): MatchingProjects {
     const { same, projects } = this.readRepositoryProjects(canonicalizeProjectRoot(projectRoot));
     const repository = [...same, ...projects].flatMap(({ project }) =>
       project.status === "tracked" || project.status === "paused"
         ? [{ name: project.name, rootPath: project.rootPath, status: project.status }]
         : [],
     );
-    return this.projects.matchingAfter(projectRoot, repository);
+    return this.projects.matching(projectRoot, repository);
   }
 
   public recordAgentRead(input: RecordAgentReadInput): void {

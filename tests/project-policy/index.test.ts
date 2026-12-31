@@ -232,7 +232,10 @@ describe("matchRegisteredRoots", () => {
     const named = candidate("Atlas-App", "/elsewhere/web");
     const unrelated = candidate("Other", "/old/disk/other");
 
-    expect(matchRegisteredRoots("/new/disk/ATLAS-APP", [unrelated, named, moved], 5)).toEqual([moved, named]);
+    expect(matchRegisteredRoots("/new/disk/ATLAS-APP", [unrelated, named, moved], 5)).toEqual({
+      items: [moved, named],
+      total: 2,
+    });
   });
 
   it("ranks a root containing the path first, nearest root before a farther one", () => {
@@ -240,37 +243,36 @@ describe("matchRegisteredRoots", () => {
     const inner = candidate("Mono web", "/work/mono/apps/web");
     const sameName = candidate("Src", "/other/src");
 
-    expect(matchRegisteredRoots("/work/mono/apps/web/src", [sameName, outer, inner], 5)).toEqual([
-      inner,
-      outer,
-      sameName,
-    ]);
+    expect(matchRegisteredRoots("/work/mono/apps/web/src", [sameName, outer, inner], 5)).toEqual({
+      items: [inner, outer, sameName],
+      total: 3,
+    });
   });
 
   it("matches roots inside a parent folder last, shallowest first", () => {
     const deep = candidate("Deep", "/work/clients/a/deep");
     const shallow = candidate("Shallow", "/work/clients/shallow");
 
-    expect(matchRegisteredRoots("/work/clients", [deep, shallow], 5)).toEqual([shallow, deep]);
+    expect(matchRegisteredRoots("/work/clients", [deep, shallow], 5)).toEqual({ items: [shallow, deep], total: 2 });
   });
 
   it("treats a trailing separator, backslashes and case alike", () => {
     const windows = candidate("Billing", "c:\\users\\me\\billing");
 
-    expect(matchRegisteredRoots("C:\\Users\\Me\\Billing\\api\\", [windows], 5)).toEqual([windows]);
-    expect(matchRegisteredRoots("/home/me/Billing/", [windows], 5)).toEqual([windows]);
+    expect(matchRegisteredRoots("C:\\Users\\Me\\Billing\\api\\", [windows], 5)).toEqual({ items: [windows], total: 1 });
+    expect(matchRegisteredRoots("/home/me/Billing/", [windows], 5)).toEqual({ items: [windows], total: 1 });
   });
 
   it("does not match a shared prefix, a similar name, or anything from a filesystem root", () => {
     const candidates = [candidate("Atlas", "/work/atlas"), candidate("Root", "/")];
 
-    expect(matchRegisteredRoots("/work/atlas-v2", candidates, 5)).toEqual([]);
-    expect(matchRegisteredRoots("/work/atla", candidates, 5)).toEqual([]);
-    expect(matchRegisteredRoots("/", candidates, 5)).toEqual([]);
-    expect(matchRegisteredRoots("c:\\", [candidate("Drive", "c:\\work\\drive")], 5)).toEqual([]);
+    expect(matchRegisteredRoots("/work/atlas-v2", candidates, 5)).toEqual({ items: [], total: 0 });
+    expect(matchRegisteredRoots("/work/atla", candidates, 5)).toEqual({ items: [], total: 0 });
+    expect(matchRegisteredRoots("/", candidates, 5)).toEqual({ items: [], total: 0 });
+    expect(matchRegisteredRoots("c:\\", [candidate("Drive", "c:\\work\\drive")], 5)).toEqual({ items: [], total: 0 });
   });
 
-  it("orders ties by name and root, and returns at most the limit", () => {
+  it("orders ties by name and root, returns at most the limit, and counts them all", () => {
     const candidates = [
       candidate("Beta", "/b/app"),
       candidate("Alpha", "/c/app"),
@@ -278,7 +280,10 @@ describe("matchRegisteredRoots", () => {
       candidate("Gamma", "/d/app"),
     ];
 
-    expect(matchRegisteredRoots("/new/app", candidates, 3)).toEqual([candidates[2], candidates[1], candidates[0]]);
+    expect(matchRegisteredRoots("/new/app", candidates, 3)).toEqual({
+      items: [candidates[2], candidates[1], candidates[0]],
+      total: 4,
+    });
   });
 });
 
