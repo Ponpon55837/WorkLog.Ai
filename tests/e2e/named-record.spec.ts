@@ -149,7 +149,7 @@ test("a decision beyond the ones the list reads is said to be not loaded, never 
     await route.fulfill({ response, json: { ...body, items, pendingCount: 201 } });
   });
   await page.goto(`/knowledge/decisions?project=${project.id}&decision=${NO_SUCH_ID}`);
-  const reason = tt("knowledge.decisionNotLoaded", { count: 200 });
+  const reason = tt("knowledge.decisionNotLoaded", { shown: 200, count: 201 });
   await expect(page.locator(".ui-empty", { hasText: reason })).toBeVisible();
   await expect(page.getByTestId("agent-decision-reader")).toHaveCount(0);
 });
