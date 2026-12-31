@@ -24,7 +24,7 @@ const NOTES = {
   convention_withdrawn: `This write withdrew the user's project convention on this Knowledge. ${SET_AGAIN}`,
   convention_stays_withdrawn: `The user's project convention on this Knowledge stays withdrawn: taking the contradiction back does not restore it. ${SET_AGAIN}`,
   closed_items_stay:
-    "Items of other work that this Session closed stay closed (outstandingItems.closed). Tell the user: only they can open them again, in the Web UI.",
+    "Other items closed by or because of this Session stay closed (outstandingItems.closed). Tell the user: only they can reopen them, in the Web UI.",
   voided:
     "This Session is voided: what you wrote is stored, but no list shows it. Tell the user; do not restore it unless they ask.",
   held_by_user:

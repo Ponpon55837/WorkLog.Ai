@@ -693,7 +693,7 @@ finalize 之後，讓 Agent 把「這次工作直接驗證過」的未結項結�
 - 作廢的 Session 不會出現在 Session 列表（`work_list_sessions` 可用 `voided: "include"`／`"only"` 找回）、Dashboard、報告、圖譜、metadata 缺口、`work_get_context` 與 `work_recall`／`work_search`；`work_get_session` 仍可讀取，並帶 `session.voided`（時間與原因）。它自己待處理的未結項也會離開清單，還原後回來；由它結案的其他工作的項目維持結案，要由使用者在網頁重新開啟。
 - 標示錯誤的 Evidence 保留在 Session 詳情並附原因，但不再出現在報告與圖譜。要更正同一個 reference，用 `work_attach_evidence` 帶 `correctsVoidedAt`。
 - `work_void_evidence` 的回條只有 `evidence`（`id`、`capturedAt`，標示錯誤時另有 `voidedAt`）、`duplicate` 與遮蔽數量；參考、摘要與原因用 `work_get_session` 讀。`id` 太寬與不合格式的時間，標記方式同下一項。
-- `work_void_session` 的回條不回顯紀錄與原因：`session` 是固定欄位（`id`、時間、`writeRevision`、`verificationStatus`、`changedFilesCount`，作廢中另有 `voidedAt`），有遮蔽時附 `redactions` 的各類數量；作廢時附 `outstandingItems`：`pending` 是它自己待處理的筆數，`closed` 是由它結案、現在仍結案的其他工作項目筆數（之後被重新開啟或由別人結案的不算），`closed` 不是 0 時 `notes` 有 `closed_items_stay`；專案慣例因此被取消或沒有回來時也附 `notes`（見 `work_finalize_session` 一節）；`duplicate: true` 表示早已是這個狀態、沒有寫入。原因與作廢紀錄用 `work_get_session` 讀 `session.voided` 與 `voidHistory`。`id` 超過 64 字元時改為 `idOmitted: "too_wide"`；存下的時間若不是標準格式顯示為 `other`。
+- `work_void_session` 的回條不回顯紀錄與原因：`session` 是固定欄位（`id`、時間、`writeRevision`、`verificationStatus`、`changedFilesCount`，作廢中另有 `voidedAt`），有遮蔽時附 `redactions` 的各類數量；作廢時附 `outstandingItems`：`pending` 是它自己待處理的筆數，`closed` 是由它結案、或整理審查以它為證據結案，現在仍結案的其他工作項目筆數（之後被重新開啟或由別人結案的不算），`closed` 不是 0 時 `notes` 有 `closed_items_stay`；專案慣例因此被取消或沒有回來時也附 `notes`（見 `work_finalize_session` 一節）；`duplicate: true` 表示早已是這個狀態、沒有寫入。原因與作廢紀錄用 `work_get_session` 讀 `session.voided` 與 `voidHistory`。`id` 超過 64 字元時改為 `idOmitted: "too_wide"`；存下的時間若不是標準格式顯示為 `other`。
 - MCP 沒有永久刪除 Session 的工具。已作廢的 Session 只能由使用者在 Web 的「歷程」永久刪除（`DELETE /api/sessions/:id`，會先備份）；Agent 不應建議或代為操作。
 
 ```json
@@ -813,7 +813,7 @@ Knowledge 會出現在「知識」頁的「條目」分頁，也會由 `work_get
 
 每筆 verdict 都需要項目的 `seen` 與 1–2,000 字、以證據為依據的 `reason`。要裁決的欄位（決策的 `text`；候選與 Knowledge 的 `title`、`body`、`tags`、`references`、`appliesTo`）整段送出；長到一頁放不下才截短，這時沒有 `seen`，Agent 不能裁決，留給使用者。`seen` 是送出那一刻的內容與狀態（Knowledge 是它的版本，任何寫入都會改變；決策與候選是快照指紋），不需要另外保存讀取紀錄。使用者推翻過的項目不再是 `open`；已有結果的項目再次提交不會改寫它。決策可 `confirm`、`reject` 或 `promote`（建立 Knowledge，必須附 `knowledge` 草稿，其他 verdict 不得附）；候選可 `accept`（可附 `edits`）或 `reject`；Knowledge 可 `confirm`（仍成立，記錄一次確認）、`archive`（已不成立）或 `supersede`（改寫：必須附 `knowledge` 草稿，`title` 與 `body` 必填，省略的 `kind`、`tags`、`references`、`appliesTo` 沿用舊值，舊 Knowledge 經 `supersedesId` 封存）。Agent 要實際讀過目前的程式碼或項目的 `laterSessions` 才下判斷，證據不足就不提交，不可只因相關檔案有變動就 `archive`。沒有證據支持的項目不提交 verdict，留給使用者處理，不可猜測；`state` 為 `stale` 或 `reviewed` 的項目不給 verdict。每個項目在同一次提交只能出現一次，沒有 verdict 時必須設 `complete: true`。
 
-回條最長 7,149 字元，不重複項目 id，用判定在請求裡的位置（0 起算）指出是哪一筆：`results`、`knowledgeOutcome`、`knowledgeReason`、`warnings` 都是代碼對位置，`knowledgeIds` 是位置對新建的 Knowledge id。例如 `{ "results": { "applied": [0, 2], "skipped_stale": [1] }, "knowledgeIds": { "2": "…" } }`。`warnings` 的 `convention_withdrawn` 表示那筆 Knowledge 原本是使用者確認的專案慣例，這次變更撤回了它：要告訴使用者，使用者可在 Web 重新確認。
+回條最長 7,281 字元，不重複項目 id，用判定在請求裡的位置（0 起算）指出是哪一筆：`results`、`knowledgeOutcome`、`knowledgeReason`、`warnings` 都是代碼對位置，`knowledgeIds` 是位置對新建的 Knowledge id。例如 `{ "results": { "applied": [0, 2], "skipped_stale": [1] }, "knowledgeIds": { "2": "…" } }`。`warnings` 的 `convention_withdrawn` 表示那筆 Knowledge 原本是使用者確認的專案慣例，這次變更撤回了它：要告訴使用者，使用者可在 Web 重新確認。
 
 別的程序剛存進 Session 時，會先補上索引再試，最後一次在 5 秒內開始。磁碟滿或資料庫唯讀而補不了索引時不再試，直接回 `DATABASE_DISK_FULL` 或 `DATABASE_READ_ONLY`；已經存過的同一批內容照樣回原結果。紀錄的索引仍沒追上、無法判斷 Knowledge 是否變動時，整批回 `outcome: "rejected"`、`reason: "index_behind"` 與 `completeness`（`pending` 與原因）：什麼都沒寫入，稍後用同一個 `idempotencyKey` 與相同內容重送。
 
