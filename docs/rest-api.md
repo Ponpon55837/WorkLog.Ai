@@ -524,6 +524,7 @@ Knowledge 的提醒 `reason` 是 `review`、原因是來源 Session 已作廢（
 - 沒帶 `basedOn` 時不核對，照寫；知識頁的 `baseVersion` 也是這樣。
 - `operationId`：這一次操作的 UUID。沒收到回答時用同一個值重送，已寫入過就回第一次的結果並帶 `duplicate: true`，不會多一次確認。必須和 `basedOn` 一起帶，否則回 400。同一個值用在另一個操作上回 200 `{ outcome: "idempotency_conflict", reason }`，不寫入。
 - `operationId` 說的是「是不是同一次操作」，`basedOn` 說的是「看的是哪一版」，兩者各自核對：先認出重送，再比內容。
+- 專案的 `repositoryUrl` 與 tracking status，以及 Session、Evidence、圖表的作廢與還原，沒有 `operationId`，重送會再套用一次：中間若有人改掉，會蓋過他的決定（`expectedRepositoryUrl` 擋得住網址已不同，分不出改了又改回）。沒收到回答時，先讀目前狀態，再決定要不要重送。
 
 ### 相關工作提示
 

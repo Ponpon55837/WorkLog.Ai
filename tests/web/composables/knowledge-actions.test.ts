@@ -241,6 +241,30 @@ describe("useKnowledgeActions editor", () => {
     expect(actions.knowledgeEditorCreating.value).toBe(false);
   });
 
+  it.each([
+    ["agent", "knowledge.decisionPromotedByAgent"],
+    ["user", "knowledge.decisionPromotedByUser"],
+  ] as const)(
+    "says the new Knowledge is not linked, and what comes first, when the %s made the decision another one",
+    async (reviewedBy, first) => {
+      const record = vi
+        .spyOn(useKnowledgeStore(), "recordKnowledge")
+        .mockResolvedValue({ outcome: "knowledge_recorded", knowledge: { id: "k-2" } } as never);
+      const opened = { id: "d-1", sessionId: "s-1", text: "Use port 2", reviewStatus: "promoted", reviewedBy };
+      vi.spyOn(useSessionDecisionsStore(), "reviewDecision")
+        .mockResolvedValueOnce({ outcome: "decision_promoted", reason: "POST /api/x", decision: opened } as never)
+        .mockResolvedValue({ outcome: "session_decision_reviewed" } as never);
+      const actions = useKnowledgeActions();
+      actions.openAgentDecisionEditor(opened as never, project);
+      actions.knowledgeEditorForm.value.title = "Port";
+      await actions.saveKnowledge();
+      expect(actions.knowledgeEditorError.value).toBe(t("knowledge.knowledgeCreatedNotLinked", { message: t(first) }));
+      await actions.saveKnowledge();
+      expect(record).toHaveBeenCalledTimes(1);
+      expect(actions.knowledgeEditorCreating.value).toBe(false);
+    },
+  );
+
   it("says why creating failed when the request throws", async () => {
     vi.spyOn(useKnowledgeStore(), "recordKnowledge").mockRejectedValue("offline");
     const actions = useKnowledgeActions();

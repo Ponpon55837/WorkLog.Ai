@@ -140,6 +140,29 @@ describe("useDecisionReview", () => {
     expect(showToast.mock.calls).toEqual([[t("knowledge.decisionNoLongerPending")]]);
   });
 
+  it.each([
+    ["zh-TW", "agent", "撤銷 Agent 的判定"],
+    ["zh-TW", "user", "封存那則 Knowledge"],
+    ["en-US", "agent", "overturn the Agent's verdict"],
+    ["en-US", "user", "archive that Knowledge"],
+  ] as const)(
+    "says in %s what comes first for a decision the %s made Knowledge",
+    async (language, reviewedBy, step) => {
+      await loadCatalog(language);
+      locale.value = language;
+      const promoted = { id: "d1", reviewStatus: "promoted", reviewedBy };
+      harness.setResponder(({ url }) =>
+        url.pathname.endsWith("/review")
+          ? { outcome: "decision_promoted", reason: "POST /api/for-callers", decision: promoted }
+          : { items: [] },
+      );
+
+      await expect(useDecisionReview().review(decision("d1"), "confirmed")).resolves.toBe(false);
+
+      expect(showToast.mock.calls).toEqual([[expect.stringContaining(step), "danger"]]);
+    },
+  );
+
   it("counts one reviewed since as skipped in a batch", async () => {
     harness.setResponder(({ url }) =>
       url.pathname.endsWith("/d1/review")

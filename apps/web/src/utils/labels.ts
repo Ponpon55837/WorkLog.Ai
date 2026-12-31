@@ -8,6 +8,7 @@ import type {
   KnowledgeAuditAction,
   KnowledgeCandidateOverlap,
   OutstandingItemStatus,
+  SessionDecisionRecord,
   SessionDecisionReviewStatus,
   ProjectDataCounts,
   ProjectDataTable,
@@ -348,3 +349,8 @@ export const decisionReviewLabels: Record<SessionDecisionReviewStatus, string> =
   rejected: "status.decisionOverturned",
   promoted: "session.turnedIntoKnowledge",
 });
+
+/** What to do first about a decision whose Knowledge is in force. The `reason` of the API is worded for its callers. */
+export function decisionPromotedText({ reviewedBy }: Pick<SessionDecisionRecord, "reviewedBy">): string {
+  return reviewedBy === "agent" ? t("knowledge.decisionPromotedByAgent") : t("knowledge.decisionPromotedByUser");
+}

@@ -3,6 +3,7 @@ import type { SessionDecisionReviewStatus } from "@work-intelligence/core";
 import { useProjectsStore } from "../stores/projects";
 import { useSessionDecisionsStore } from "../stores/session-decisions";
 import { errorMessage } from "../utils/format";
+import { decisionPromotedText } from "../utils/labels";
 import { confirmAction } from "./useConfirm";
 import { useToast } from "./useToast";
 import { t } from "../i18n";
@@ -74,7 +75,7 @@ export function useDecisionReview() {
         return false;
       }
       if (result.outcome === "decision_promoted") {
-        showToast(result.reason, "danger");
+        showToast(decisionPromotedText(result.decision), "danger");
         return false;
       }
       showToast(

@@ -23,7 +23,7 @@ import {
   type KnowledgeEditorForm,
 } from "../utils/knowledge-form";
 import { appliesToBreadthNotice } from "../utils/knowledge-trust";
-import { decisionReviewLabels } from "../utils/labels";
+import { decisionPromotedText, decisionReviewLabels } from "../utils/labels";
 import { ownEntry } from "../utils/own-entry";
 import { useApi } from "./useApi";
 import { useToast } from "./useToast";
@@ -187,7 +187,9 @@ async function promoteDecision(draft: AgentDecisionDraft, form: KnowledgeEditorF
   }
   if (reviewed.outcome !== "session_decision_reviewed") {
     useKnowledgeEditorStore().knowledgeEditorError =
-      reviewed.outcome === "decision_promoted" ? reviewed.reason : t("knowledge.knowledgeWasCreatedButThe");
+      reviewed.outcome === "decision_promoted"
+        ? t("knowledge.knowledgeCreatedNotLinked", { message: decisionPromotedText(reviewed.decision) })
+        : t("knowledge.knowledgeWasCreatedButThe");
     return;
   }
   useToast().showToast(t("knowledge.knowledgeCreatedAndLinkedTo"));
