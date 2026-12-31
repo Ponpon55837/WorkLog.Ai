@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useKnowledgePagesStore } from "../../../apps/web/src/stores/knowledge-pages.js";
+import { refresh } from "../../../apps/web/src/composables/useAppRefresh.js";
+import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { formatDate } from "../../../apps/web/src/utils/format";
 
@@ -493,4 +495,72 @@ describe("Knowledge pages store: opening a page asked for from outside the list"
     expect(store.sectionTarget).toBeNull();
     expect(mocks.showToast).not.toHaveBeenCalled();
   });
+
+  it("waits for the read that took the place of its own, right after an answer too", async () => {
+    const store = await onPagesTab();
+    const before = harness.count("/api/knowledge-pages");
+    let answer = (): void => undefined;
+    harness.setResponder(async (request) => {
+      if (request.url.pathname !== "/api/knowledge-pages") return responder(request);
+      await new Promise<void>((resolve, reject) => {
+        answer = resolve;
+        request.signal?.addEventListener("abort", () => reject(request.signal!.reason as Error));
+      });
+      return { outcome: "knowledge_pages", items: [] };
+    });
+    store.openFromSearch("page-1", section);
+    store.openPageId = "page-1";
+    await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBe(before + 1));
+    store.reload().catch(() => undefined);
+    await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBe(before + 2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(store.openPageId).toBe("page-1");
+    answer();
+    await vi.waitFor(() => expect(store.openPageId).toBeNull());
+    expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageGone"), "danger");
+  });
+
+  it("answers from a read begun after it was asked, though a write comes during every read", async () => {
+    const store = await onPagesTab();
+    listed = [];
+    writesDuringEveryRead(() => ({ outcome: "knowledge_pages", items: listed }));
+    store.openFromSearch("page-1", section);
+    store.openPageId = "page-1";
+    await vi.waitFor(() => expect(store.openPageId).toBeNull());
+    expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageGone"), "danger");
+  });
+
+  it("stops and says so when no read has ended after 20 seconds, each cancelled for another", async () => {
+    const store = await onPagesTab();
+    harness.setResponder(
+      ({ signal }) =>
+        new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason as Error))),
+    );
+    vi.useFakeTimers();
+    try {
+      store.openFromSearch("page-1", section);
+      store.openPageId = "page-1";
+      for (let second = 0; second < 19; second += 1) {
+        await vi.advanceTimersByTimeAsync(1_000);
+        store.reload().catch(() => undefined);
+      }
+      expect(mocks.showToast).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageUnchecked"), "danger");
+      expect(store.openPageId).toBe("page-1");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** An Agent that goes on writing: the server announces a change while each read of the list is on its way. */
+  function writesDuringEveryRead(answer: () => unknown): void {
+    harness.setResponder(async (request) => {
+      if (request.url.pathname !== "/api/knowledge-pages") return responder(request);
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      void refresh({ key: queryKeys.knowledge.pages });
+      await new Promise((resolve) => setTimeout(resolve, 1));
+      return answer();
+    });
+  }
 });

@@ -242,6 +242,7 @@
     "knowledgePageSectionMoved": "頁面在搜尋後更新過，找不到剛才的段落，已從頁首開啟。",
     "knowledgePageGone": "這個知識頁已刪除，或專案已不再追蹤。",
     "knowledgePageNotListed": "目前的清單裡沒有這個知識頁。它可能已刪除、專案已不再追蹤，或不在目前的專案篩選內。",
+    "knowledgePageUnchecked": "知識頁清單一直沒有讀完，還不能確認這一頁在不在。請稍後再開一次。",
     "defaultKnowledgePagesCannotBeDeleted": "預設知識頁無法刪除。",
     "gitSourceNotCheckout": "選擇的位置不是可辨識的 Git checkout。",
     "gitSourceNotContaining": "專案資料夾不在選擇的 Git checkout 之內。",

@@ -242,6 +242,7 @@
     "knowledgePageSectionMoved": "The page changed after your search and the section could not be found. It opened at the top.",
     "knowledgePageGone": "This Knowledge page was deleted, or its project is no longer being recorded.",
     "knowledgePageNotListed": "This Knowledge page is not in the current list. It may be deleted, in a project that is no longer being recorded, or outside the current project filter.",
+    "knowledgePageUnchecked": "The list of Knowledge pages has not finished loading, so this page could not be checked. Open it again in a moment.",
     "defaultKnowledgePagesCannotBeDeleted": "Default Knowledge pages cannot be deleted.",
     "gitSourceNotCheckout": "The chosen folder is not a Git checkout that can be read.",
     "gitSourceNotContaining": "The project folder is not inside the chosen Git checkout.",

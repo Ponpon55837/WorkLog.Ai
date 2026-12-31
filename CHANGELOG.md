@@ -276,6 +276,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A link or a search result that opens a Knowledge page no longer freezes the page for up to 5 seconds when the list is refreshed at that moment, and no longer waits without end while an Agent keeps writing (#747; Web). It judges the page on the first list read since; when none has ended after 20 seconds it says so.
+  從連結或搜尋開啟知識頁時，如果清單剛好在重新整理，畫面不再停住最多 5 秒；Agent 一直寫入時也不再一直等下去（#747；Web）。現在用開啟後讀完的第一份清單判斷；20 秒還沒有一份讀完，就會說明。
 - A path that leaves the project is refused where a rule is stored or a context is asked for (#747; Web, REST, MCP): an `appliesTo` entry, or a path of `work_get_context`, that starts with a slash, has a `..` segment or holds U+0000. Such an entry was stored and then never matched a file. The message names the entry and says how to write it. Entries stored earlier or imported stay as they are, and `work_recall` still takes an absolute path.
   指到專案外的路徑，在存規則或查上下文時就會被拒絕（#747；Web、REST、MCP）：`appliesTo` 的項目或 `work_get_context` 的 `paths`，開頭是斜線、含 `..` 這一層或 U+0000 的都不收。以前會存下來，卻永遠對不到檔案。訊息會說是哪一項、該怎麼寫。以前存下或匯入的照原樣保留，`work_recall` 仍然可以用絕對路徑。
 - Import and hand-over file import say why something was not imported in the language of the page, not in the one the API wrote (#747; Web, REST). Restoring a version that replaces a project convention now says that the replaced one is no longer a convention.
