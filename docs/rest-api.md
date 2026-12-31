@@ -77,7 +77,7 @@ API 預設綁定 `127.0.0.1:3210`，只給本機 Web UI 與本機 client 使用�
 | `knowledge_page_default` | 409 | 預設知識頁（`architecture`、`in-progress`、`pitfalls`）不能刪除。 |
 | `knowledge_page_changed` | 409 | 知識頁刪除時，這一頁的版本數已不是確認時的 `expectedVersionCount`（確認之後又存了新版本）；沒有刪除任何內容。重新讀 `version-count` 並再次確認。 |
 | `convention_limit_reached` | 409 | 這個專案已有 5 筆專案慣例；先取消一筆再設定。 |
-| `project_repository_url_changed` | 409 | 專案的 repository 網址已不是請求帶的 `expectedRepositoryUrl`，也不是這次要存的網址；沒有寫入。`details.repositoryUrl` 是目前的網址，沒有時為 `null`。 |
+| `project_repository_url_changed` | 409 | 專案的 repository 網址已不是請求帶的 `expectedRepositoryUrl`，即使目前的正好是這次要存的；沒有寫入。`details.repositoryUrl` 是目前的網址，沒有時為 `null`。 |
 | `knowledge_fork_changed` | 409 | 「都保留」送來的清單和目前有效的規則不同（例如其中一條剛改版，或只剩一條），或其中一條的內容和送來的 `seenRules` 不同；沒有寫入。`details.ruleIds` 是目前的清單，重新讀取後再決定。 |
 | `usage_timeout` | 504 | Agent 用量掃描超過 60 秒；縮小時間範圍或專案後再試。 |
 | `usage_cancelled` | 499 | Agent 用量掃描已取消（客戶端中斷，或被較新的掃描取代）。 |

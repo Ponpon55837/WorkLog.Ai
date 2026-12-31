@@ -122,16 +122,30 @@ describe("a write that succeeded is reported as succeeded when the reload after 
     expect(store.projects).toEqual([{ ...project, gitSource: followed }]);
   });
 
-  it("says which repository URL was stored since, and replaces it only when asked again", async () => {
-    const theirs = "https://example.invalid/theirs";
+  /** Answers every save with the URL somebody stored since. */
+  const storedSince = (repositoryUrl: string) =>
     harness.setResponder((request) =>
       request.method === "PATCH"
-        ? jsonResponse(
-            { error: "changed", code: "project_repository_url_changed", details: { repositoryUrl: theirs } },
-            409,
-          )
+        ? jsonResponse({ error: "changed", code: "project_repository_url_changed", details: { repositoryUrl } }, 409)
         : respond(request),
     );
+
+  it("takes a repository URL refused because it is there already for saved", async () => {
+    storedSince("https://example.invalid/mine");
+    const onChanged = vi.fn();
+    const store = useProjectsStore();
+    await store.loadProjects();
+
+    expect(await store.updateProjectRepository(project, " https://example.invalid/mine ", null, onChanged)).toBeNull();
+
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(tones()).toEqual(["success"]);
+    expect(harness.count("/api/projects")).toBeGreaterThan(1);
+  });
+
+  it("says which repository URL was stored since, and replaces it only when asked again", async () => {
+    const theirs = "https://example.invalid/theirs";
+    storedSince(theirs);
     const onChanged = vi.fn();
     const store = useProjectsStore();
     await store.loadProjects();

@@ -73,10 +73,8 @@ function repositoryUrlAfter(existing: ProjectRecord, update: ProjectUpdate): str
   const next = update.repositoryUrl?.trim() || undefined;
   const { expectedRepositoryUrl } = update;
   const seen = expectedRepositoryUrl === undefined || (expectedRepositoryUrl ?? undefined) === existing.repositoryUrl;
-  // The one asked for is there already when the answer of this very write was lost.
-  if (!seen && next !== existing.repositoryUrl) {
-    throw new RepositoryUrlChangedError(existing.repositoryUrl ?? null);
-  }
+  // Also when it is the one asked for already: answered as done, a second sending could put it back over a later one.
+  if (!seen) throw new RepositoryUrlChangedError(existing.repositoryUrl ?? null);
   return next;
 }
 

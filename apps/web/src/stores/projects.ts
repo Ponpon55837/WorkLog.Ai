@@ -339,30 +339,33 @@ export const useProjectsStore = defineStore("projects", () => {
     onChanged: (current: string | null) => void,
   ): Promise<string | null> {
     const { showToast } = useToast();
+    const asked = repositoryUrl.trim() || null;
     try {
       await updateProjectRepositoryMutation.mutateAsync({
         projectId: project.id,
-        repositoryUrl: repositoryUrl.trim() || null,
+        repositoryUrl: asked,
         expectedRepositoryUrl: shown,
       });
-      showToast(
-        repositoryUrl.trim()
-          ? t("projects.setTheRepositoryUrlOf", { name: project.name })
-          : t("projects.removedTheRepositoryUrlOf", { name: project.name }),
-        "success",
-      );
-      return null;
     } catch (error) {
-      if (error instanceof ApiError && error.code === "project_repository_url_changed") {
-        const { repositoryUrl: current } = error.details as { repositoryUrl: string | null };
+      if (!(error instanceof ApiError) || error.code !== "project_repository_url_changed")
+        return errorMessage(error, t("projects.couldNotUpdateTheRepository"));
+      const { repositoryUrl: current } = error.details as { repositoryUrl: string | null };
+      reloadAfterSave(PROJECT_LIST);
+      // The one asked for is stored: by a save whose answer was lost, or by somebody else.
+      if (current !== asked) {
         onChanged(current);
-        reloadAfterSave(PROJECT_LIST);
         return current
           ? t("projects.repositoryUrlChangedTo", { url: current })
           : t("projects.repositoryUrlRemovedSince");
       }
-      return errorMessage(error, t("projects.couldNotUpdateTheRepository"));
     }
+    showToast(
+      asked
+        ? t("projects.setTheRepositoryUrlOf", { name: project.name })
+        : t("projects.removedTheRepositoryUrlOf", { name: project.name }),
+      "success",
+    );
+    return null;
   }
 
   async function updateProjectLocation(project: ProjectRecord): Promise<void> {

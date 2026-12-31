@@ -225,9 +225,16 @@ describe("naming a project's repository", () => {
     expect(name(MINE, FIRST)?.repositoryUrl).toBe(MINE);
   });
 
-  it("is answered as done when its answer was lost", () => {
+  it("sent again after its answer was lost, says what is stored and writes nothing", () => {
     name(MINE, null);
-    expect(name(MINE, null)?.repositoryUrl).toBe(MINE);
+    const { untouched } = leaves(() => expect(() => name(MINE, null)).toThrow(/project_repository_url_changed/));
+    expect(untouched).toBe(true);
+  });
+
+  it("is not answered as done for one somebody else stored, which a second sending would put back later", () => {
+    name(FIRST);
+    name(MINE);
+    expect(() => name(MINE, FIRST)).toThrow(/project_repository_url_changed/);
   });
 
   it("compares nothing for a caller that says nothing of the URL, or changes something else", () => {
