@@ -12,8 +12,8 @@ else
     part=$(awk -v h="^### $i" '$0~h{x=1;next} /^### /{x=0} x' <<< "$sec")
     [ -n "$part" ] || { no "缺第 $i 問（### $i $q）"; continue; }
     grep -qE '反例：.{6,}' <<< "$part" || no "第 $i 問（$q）沒有最小反例"
-    grep -qE '證據：|^```|`[^`]+`' <<< "$part" || no "第 $i 問（$q）沒有證據"; done
+    grep -qE '證據(（[^）]*）)?：|^```|`[^`]+`' <<< "$part" || no "第 $i 問（$q）沒有證據"; done
   need() { local part; part=$(awk -v h="^### $1" '$0~h{x=1;next} /^### /{x=0} x' <<< "$sec"); shift; for w in "$@"; do grep -qE "$w" <<< "$part" || no "沒有談到「$w」"; done; }
-  need 1 子查詢 排序 回表 JSON 迴圈; need 3 同時 重送 '晚完成|舊工作' '終止|重啟'; need 4 空 '未查詢|沒查' '追平|落後' 部分 失敗
+  need 1 子查詢 排序 回表 JSON 迴圈; need 3 同時 重送 '晚完成|晚到|舊工作' '終止|重啟'; need 4 空 '未查詢|沒查' '追平|落後' 部分 失敗
 fi
 exit $fail
