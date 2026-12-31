@@ -3,9 +3,11 @@
  * check and for the resend key, so both are asked of every write.
  */
 import {
-  knowledgeContentOf,
+  KNOWLEDGE_WRITE_BASIS,
+  knowledgeSeenOf,
   type KnowledgePersonWrite,
   type KnowledgeRecord,
+  type KnowledgeSeen,
   type SetKnowledgeConventionResult,
   type UpdateKnowledgeInput,
   type UpdateKnowledgeByPersonResult,
@@ -18,6 +20,8 @@ type Answer = UpdateKnowledgeByPersonResult | SetKnowledgeConventionResult;
 
 export interface PersonWrite {
   name: string;
+  /** What has to be as the screen showed it. */
+  basis: ReadonlyArray<keyof KnowledgeSeen>;
   /** What stands before the person looks. */
   given?: (world: World, id: string) => void;
   send(
@@ -49,29 +53,63 @@ const mark =
   (store, target, says) =>
     store.setKnowledgeConvention({ ...target, confirmed, ...says });
 
-/** What the editor sends: the whole form, of which the person changed the title. */
-export const FORM: Sent = {
+/** An edit of every field but the status. */
+export const FORM = {
   kind: "gotcha",
   title: "Rule, renamed",
   body: "Fictional rule kept.",
   tags: ["fiction"],
   references: [],
   appliesTo: ["src/kept.ts"],
-};
+} satisfies Sent;
 
 export const PERSON_WRITES: readonly PersonWrite[] = [
-  { name: "save the form", send: update(FORM), other: update({ ...FORM, title: "Another title" }) },
-  { name: "confirm", send: update({ confirm: true, seenContradictions: [] }), other: update({ status: "archived" }) },
-  { name: "archive", send: update({ status: "archived" }), other: update({ confirm: true }) },
+  {
+    name: "edit every field",
+    basis: Object.keys(FORM) as Array<keyof typeof FORM>,
+    send: update(FORM),
+    other: update({ ...FORM, title: "Another title" }),
+  },
+  {
+    name: "edit the title",
+    basis: ["title"],
+    send: update({ title: "Rule, renamed" }),
+    other: update({ title: "Another title" }),
+  },
+  {
+    name: "edit the tags",
+    basis: ["tags"],
+    send: update({ tags: ["mine"] }),
+    other: update({ tags: ["others"] }),
+  },
+  {
+    name: "confirm",
+    basis: KNOWLEDGE_WRITE_BASIS.confirm,
+    send: update({ confirm: true, seenContradictions: [] }),
+    other: update({ status: "archived" }),
+  },
+  {
+    name: "archive",
+    basis: KNOWLEDGE_WRITE_BASIS.status,
+    send: update({ status: "archived" }),
+    other: update({ confirm: true }),
+  },
   {
     name: "restore",
+    basis: KNOWLEDGE_WRITE_BASIS.status,
     given: (world, id) => void elsewhere(world, id, { status: "archived" }),
     send: update({ status: "active" }),
     other: update({ status: "active", confirm: true }),
   },
-  { name: "mark as a convention", send: mark(true), other: mark(false) },
+  {
+    name: "mark as a convention",
+    basis: KNOWLEDGE_WRITE_BASIS.convention,
+    send: mark(true),
+    other: mark(false),
+  },
   {
     name: "unmark a convention",
+    basis: KNOWLEDGE_WRITE_BASIS.convention,
     given: (world, id) => void mark(true)(world.store, { projectRoot: world.root, knowledgeId: id }, {}),
     send: mark(false),
     other: mark(true),
@@ -122,4 +160,4 @@ export function shown(world: World, knowledgeId: string): KnowledgeRecord {
   ).knowledge;
 }
 
-export const seen = (world: World, knowledgeId: string) => knowledgeContentOf(shown(world, knowledgeId));
+export const seen = (world: World, knowledgeId: string) => knowledgeSeenOf(shown(world, knowledgeId));

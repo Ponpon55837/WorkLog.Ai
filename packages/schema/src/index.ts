@@ -96,6 +96,7 @@ import {
   VERSION_COLUMN,
   type ProjectDataCarriedTable,
   type ProjectDataFileScope,
+  type KnowledgePersonWrite,
   type ProjectDataTable,
   type StoredTimeFinding,
   jsonTextExceedsDepth,
@@ -1510,6 +1511,11 @@ export const storedKnowledgeReviewSchema = z.object({
   sessionId: sessionReferenceSchema.optional(),
   at: storedTimeSchema,
 });
+const storedConventionWithdrawalSchema = z.object({
+  at: storedTimeSchema,
+  by: z.enum(KNOWLEDGE_CONVENTION_ACTORS),
+  reason: z.enum(KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS),
+});
 /** `agent_review_requests.completion_pages_json` as stored: each page's title is a copy of the page's own. */
 export const storedAgentReviewPagesSchema = z.array(
   z.object({
@@ -1548,13 +1554,7 @@ export const storedKnowledgeSnapshotSchema = z.object({
   supersedesId: storedRecordIdSchema.optional(),
   review: storedKnowledgeReviewSchema.optional(),
   conventionConfirmedAt: storedTimeSchema.optional(),
-  conventionWithdrawal: z
-    .object({
-      at: storedTimeSchema,
-      by: z.enum(KNOWLEDGE_CONVENTION_ACTORS),
-      reason: z.enum(KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS),
-    })
-    .optional(),
+  conventionWithdrawal: storedConventionWithdrawalSchema.optional(),
   /** On the record a user decided to keep every replacement of: the direct replacements the decision covers. */
   keptSuccessorIds: z.array(storedRecordIdSchema).optional(),
 });
@@ -1921,9 +1921,23 @@ const knowledgeContentSchema = z.object({
 });
 
 const knowledgePersonWriteFields = {
-  basedOn: knowledgeContentSchema.optional(),
+  basedOn: knowledgeContentSchema
+    .extend({
+      conventionConfirmedAt: storedTimeSchema.optional(),
+      conventionWithdrawal: storedConventionWithdrawalSchema.optional(),
+    })
+    .optional(),
   operationId: z.uuid().optional(),
 };
+
+/**
+ * A write that found nothing to change leaves no trace of its operation, so only what it rested on tells its second
+ * sending from a new one.
+ */
+function refineOperation(value: KnowledgePersonWrite, context: z.RefinementCtx): void {
+  if (value.operationId === undefined || value.basedOn) return;
+  context.addIssue({ code: "custom", path: ["basedOn"], message: "operationId needs basedOn." });
+}
 
 /** A person's update: it also says which contradictions their screen showed. An Agent says it with `review.seen`. */
 export const updateKnowledgeByPersonInputSchema = updateKnowledgeInputSchemaBase
@@ -1931,14 +1945,17 @@ export const updateKnowledgeByPersonInputSchema = updateKnowledgeInputSchemaBase
     ...knowledgePersonWriteFields,
     seenContradictions: z.array(z.string().trim().min(1).max(200)).max(KNOWLEDGE_REVIEW_SESSIONS_MAX).optional(),
   })
-  .superRefine(refineKnowledgeUpdate);
+  .superRefine(refineKnowledgeUpdate)
+  .superRefine(refineOperation);
 
-export const setKnowledgeConventionInputSchema = z.object({
-  projectRoot: z.string().trim().min(1).max(1_000),
-  knowledgeId: storedRecordIdSchema,
-  confirmed: z.boolean(),
-  ...knowledgePersonWriteFields,
-});
+export const setKnowledgeConventionInputSchema = z
+  .object({
+    projectRoot: z.string().trim().min(1).max(1_000),
+    knowledgeId: storedRecordIdSchema,
+    confirmed: z.boolean(),
+    ...knowledgePersonWriteFields,
+  })
+  .superRefine(refineOperation);
 
 export const knowledgeForkQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),

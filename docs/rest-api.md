@@ -175,7 +175,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 | POST     | `/api/knowledge/candidate-requests/:requestId/cancel` | JSON `{}`；停止 pending、processing 或 failed 的整理請求（`knowledge_candidate_request_cancelled`，重複取消帶 `duplicate: true`），它的 Session 不再算已涵蓋；已完成或在另一台電腦進行中（`elsewhere`）回 `request_not_open`，`reason` 寫明是哪一種；不存在回 `not_found` |
 | POST     | `/api/knowledge/candidates/:id/decision`         | 接受（`decision: "accept"`，可帶 `edits`）或拒絕候選；接受時才寫成 Knowledge。接受時來源 Session 已作廢或已不在這個專案，回 200 `{ outcome: "skipped_source_voided", candidate, reason }`，不寫入、候選仍待審             |
 | GET      | `/api/knowledge`                                 | 搜尋 tracked projects 的 explicit Knowledge；`q` 的每個詞須出現在標題、內文、tags、references 或 `appliesTo` 路徑（1.6.16 起含 `appliesTo`）。MCP 專用的寬鬆備援與其他狀態計數不在 REST 回應中；REST 保留 `page`／`pageSize` 與 `pageInfo`，MCP `work_search_knowledge` 只用游標，總數只在第一頁；`q` 的上限與 `warnings` 同 `/api/sessions`。`possiblyStale=true` 只列待注意清單中的知識（待審查，或之後的工作改到它的適用路徑；只會是使用中的知識），不能完整判斷哪些知識可能過時時另帶 `completeness`（`pending`、`projection`、`reason`，這時可能有知識沒有列出）；每筆的 `possiblyStale` 是最近一次改動，`sessionCount`、`directSessions`、`areaSessions` 與 `broadChangesSince` 只在 `/api/knowledge/:id/history` 的 `knowledge` 出現；`unreported=true` 只列使用中、且沒有任何有效使用回報或確認（沒有 `evidence`）的知識。兩者可與 `kind`、`projectId`、`status`、`q`、`convention` 併用，值只接受 `true`，其他值回 400（MCP `work_search_knowledge` 沒有這兩個參數） |
-| POST     | `/api/knowledge`                                 | 保存 Knowledge；經 REST／Web 的記錄與更新（含本列與 `PATCH /api/knowledge/:id`）算使用者本人的寫入，不套用 MCP 對使用者確認內容的限制；`sessionId` 指向已作廢的 Session 時回 `skipped` 與 `cause: "session_voided"`，不寫入；有 `warnings` 時另帶 `warningCodes`（同順序的代碼：`supersedes_not_found`、`convention_withdrawn`、`applies_to_broad`、`breadth_unchecked`、`contradictions_not_named`）。`PATCH` 帶 `confirm: true` 時可帶 `seenContradictions`（最多 20 個 Session id，取自畫面上那筆的 `review.sessionIds`，沒有這個欄位時是 `review.sessionId`，沒有反駁時是空陣列）：只結清列出的反駁，讀取後才來的仍待確認，回應的 `knowledge.review` 會帶出來；不帶時結清當下所有反駁，並回 `contradictions_not_named` |
+| POST     | `/api/knowledge`                                 | 保存 Knowledge；經 REST／Web 的記錄與更新（含本列與 `PATCH /api/knowledge/:id`）算使用者本人的寫入，不套用 MCP 對使用者確認內容的限制；`sessionId` 指向已作廢的 Session 時回 `skipped` 與 `cause: "session_voided"`，不寫入；有 `warnings` 時另帶 `warningCodes`（同順序的代碼：`supersedes_not_found`、`convention_withdrawn`、`applies_to_broad`、`breadth_unchecked`、`contradictions_not_named`）。`PATCH` 帶 `confirm: true` 時可帶 `seenContradictions`（最多 20 個 Session id，取自畫面上那筆的 `review.sessionIds`，沒有這個欄位時是 `review.sessionId`，沒有反駁時是空陣列）：只結清列出的反駁，讀取後才來的仍待確認，回應的 `knowledge.review` 會帶出來；不帶時一筆都不結（MCP 的 `update_knowledge` 不帶時仍結清當下所有反駁，並回 `contradictions_not_named`） |
 | PATCH    | `/api/knowledge/:id`                             | 在 project policy 通過後更新或封存 Knowledge；恢復的 Knowledge 只要取代鏈上任何一層後繼仍是 active，回 200 `{ outcome: "rejected", reason: "superseded_by_active", knowledgeId, successorId }` 且不寫入（`successorId` 是最近的 active 後繼）；恢復成功時同時封存它仍是 active 的前代；改了 `appliesTo` 時回應帶 `appliesToBreadth` 與 `warnings`；有 `warnings` 時另帶 `warningCodes`（代碼同上一列）。可帶 `basedOn` 與 `operationId`（見「[依據舊畫面的寫入](#依據舊畫面的寫入)」） |
 | PUT      | `/api/knowledge/:id/convention`                  | body `{ projectRoot, confirmed }`：把 Knowledge 設為或取消專案慣例（只有 Web／REST 能做，MCP 沒有對應工具）。可帶 `basedOn` 與 `operationId`（見「[依據舊畫面的寫入](#依據舊畫面的寫入)」）。只有 active 且沒有 needsReview 的項目可設；每個專案最多 5 筆，超過回 409 `convention_limit_reached`，其他不符資格回 409 `conflict`（`details.reason`：`not_active`、`needs_review`）。不改 `updatedAt`；稽核為 `updated`，`changedFields` 含 `convention`。回傳 `{ outcome: "knowledge_updated", knowledge, conventionCount }`；找不到回 200 `not_found`，專案未追蹤回 200 `skipped`。封存、被取代或被指出矛盾時自動撤回（Agent 不能就地改它的標題或內文）（`conventionWithdrawal`：`at`、`by`、`reason`）；來源 Session 作廢不會撤回 |
 | GET      | `/api/knowledge/:id/fork?projectRoot=...`        | 一筆 Knowledge 被不只一條規則取代時，供使用者裁決的內容（詳見「規則分岔」）；`:id` 是被取代的那一筆 |
@@ -507,11 +507,21 @@ Knowledge 的提醒 `reason` 是 `review`、原因是來源 Session 已作廢（
 
 人在網頁上送出的編輯、確認、封存、恢復與專案慣例，可以說明它依據哪一份內容。Server 在寫入的同一個交易裡核對，內容不同就不寫。
 
-- `basedOn`：畫面顯示的內容，欄位是 `kind`、`title`、`body`、`tags`、`references`、`status`、`appliesTo`，全部必填。確認、封存、恢復與專案慣例核對全部欄位；只改內容時核對這次送來要覆寫的欄位。
+- `basedOn`：畫面顯示的內容。`kind`、`title`、`body`、`tags`、`references`、`status`、`appliesTo` 必填；畫面上有慣例標記或撤回紀錄時，另帶 `conventionConfirmedAt`、`conventionWithdrawal`（和讀到的相同，含時間）。每種操作只核對自己依據的欄位，同時做兩種時兩邊都核對：
+
+| 操作 | 代號 | 核對的欄位 |
+| --- | --- | --- |
+| 編輯 | `edit` | 這次送來要覆寫的欄位 |
+| 確認 | `confirm` | `title`、`body`、`appliesTo` |
+| 封存、恢復 | `status` | `title`、`body`、`status` |
+| 設為、取消專案慣例 | `convention` | `title`、`body`、`appliesTo`、`conventionConfirmedAt`、`conventionWithdrawal` |
+
 - 不同時回 200 `{ outcome: "version_conflict", reason, knowledge }`，`knowledge` 是目前的內容，不寫入。讓人看過後，用新內容當 `basedOn` 再送。
-- 被引用、被另一個分頁確認、來源作廢這些不改內容的變動，不算不同。
+- 「已經是要求的狀態」也要依據相同才回成功：別人先做了同一件事時回 `version_conflict`，不當成這次做的。
+- 被引用、被另一個分頁確認、來源作廢這些不改核對欄位的變動，不算不同。
+- 確認時讀到後才新增的矛盾回報不會被結掉，也不擋下確認；`seenContradictions` 沒帶時一筆都不結。
 - 沒帶 `basedOn` 時不核對，照寫；知識頁的 `baseVersion` 也是這樣。
-- `operationId`：這一次操作的 UUID。沒收到回答時用同一個值重送，已寫入過就回第一次的結果並帶 `duplicate: true`，不會多一次確認。同一個值用在另一個操作上回 200 `{ outcome: "idempotency_conflict", reason }`，不寫入。
+- `operationId`：這一次操作的 UUID。沒收到回答時用同一個值重送，已寫入過就回第一次的結果並帶 `duplicate: true`，不會多一次確認。必須和 `basedOn` 一起帶，否則回 400。同一個值用在另一個操作上回 200 `{ outcome: "idempotency_conflict", reason }`，不寫入。
 - `operationId` 說的是「是不是同一次操作」，`basedOn` 說的是「看的是哪一版」，兩者各自核對：先認出重送，再比內容。
 
 ### 相關工作提示

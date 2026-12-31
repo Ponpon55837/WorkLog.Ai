@@ -2,10 +2,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
 import {
   KNOWLEDGE_CONTENT_FIELDS,
-  type KnowledgeContent,
-  type KnowledgeContentField,
+  KNOWLEDGE_WRITE_BASIS,
   type KnowledgePersonWrite,
   type KnowledgeRecord,
+  type KnowledgeSeen,
   type KnowledgeVersionConflictResult,
   type ReplayConflictResult,
   type UpdateKnowledgeInput,
@@ -20,32 +20,35 @@ export interface StoredOperation {
   changedFields: readonly string[];
 }
 
-/**
- * What an update rests on. A confirmation or a change of status judges the record, so everything a person reads of it
- * counts; an edit rests on the fields it writes over.
- */
-export function basisOf(input: UpdateKnowledgeInput): readonly KnowledgeContentField[] {
-  if (input.confirm || input.status !== undefined) return KNOWLEDGE_CONTENT_FIELDS;
-  return KNOWLEDGE_CONTENT_FIELDS.filter((field) => input[field] !== undefined);
+type SeenField = keyof KnowledgeSeen;
+
+/** What an update rests on: the fields it writes over, and what the judgements it carries rest on. */
+export function basisOf(input: UpdateKnowledgeInput): readonly SeenField[] {
+  return [
+    ...KNOWLEDGE_CONTENT_FIELDS.filter((field) => input[field] !== undefined),
+    ...(input.confirm ? KNOWLEDGE_WRITE_BASIS.confirm : []),
+    ...(input.status === undefined ? [] : KNOWLEDGE_WRITE_BASIS.status),
+  ];
 }
 
 export function sameContent(
-  one: KnowledgeContent,
-  other: KnowledgeContent,
-  fields: readonly KnowledgeContentField[] = KNOWLEDGE_CONTENT_FIELDS,
+  one: KnowledgeSeen,
+  other: KnowledgeSeen,
+  fields: readonly SeenField[] = KNOWLEDGE_CONTENT_FIELDS,
 ): boolean {
   return fields.every((field) => isDeepStrictEqual(one[field], other[field]));
 }
 
 /**
- * In the caller's write transaction: why a person's write is not to be stored, or `undefined` when it is. The content
- * is compared and not `change_seq`, which also moves for a report, a mark or a source voided: a person who read the
- * same words would be refused.
+ * In the caller's write transaction: why a person's write is not to be stored, or `undefined` when it is. The fields
+ * are compared and not `change_seq`, which also moves for a report or a source voided: a person who read the same words
+ * would be refused. Asked before a write is answered as already done: such an answer leaves no trace of the operation,
+ * so a second sending would undo what somebody else decided after it.
  */
 export function staleWrite(
   current: KnowledgeRecord,
   { basedOn }: KnowledgePersonWrite,
-  fields?: readonly KnowledgeContentField[],
+  fields: readonly SeenField[],
 ): KnowledgeVersionConflictResult | undefined {
   if (!basedOn || sameContent(basedOn, current, fields)) return undefined;
   return { outcome: "version_conflict", reason: REASON_ZH.knowledgeChangedSinceRead, knowledge: current };

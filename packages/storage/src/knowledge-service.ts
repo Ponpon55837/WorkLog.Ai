@@ -5,6 +5,7 @@ import {
   combineCompleteness,
   contradictionsShown,
   KNOWLEDGE_CONTENT_FIELDS,
+  KNOWLEDGE_WRITE_BASIS,
   KNOWLEDGE_CONVENTION_LIMIT,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
@@ -1352,7 +1353,8 @@ export class KnowledgeService {
   /** A person's update, which also says what their screen showed and which operation it is. */
   public updateKnowledgeByPerson(input: UpdateKnowledgeByPersonInput): UpdateKnowledgeByPersonResult {
     return this.storeUpdate(
-      input,
+      // A report they do not say they read still stands.
+      { ...input, seenContradictions: input.seenContradictions ?? [] },
       "user",
       input.operationId,
       (current) => this.personsUnwritten(current, input) ?? this.restoreRefused(current, input),
@@ -1508,7 +1510,8 @@ export class KnowledgeService {
       ({ after, changedFields }) =>
         changedFields.includes("convention") && Boolean(after.conventionConfirmedAt) === input.confirmed,
     );
-    const stale = sent === "stored" ? undefined : (sent ?? staleWrite(current, input));
+    const stale =
+      sent === "stored" ? undefined : (sent ?? staleWrite(current, input, KNOWLEDGE_WRITE_BASIS.convention));
     if (stale) return stale;
     if (sent || input.confirmed === Boolean(current.conventionConfirmedAt)) {
       return this.trustedOnceCommitted({
@@ -1664,7 +1667,7 @@ export class KnowledgeService {
     return ids.every((id) => {
       const rule = seen.get(id);
       const row = knowledgeRowById(this.db, id);
-      return Boolean(rule && row && sameContent(rule, toKnowledge(row)));
+      return Boolean(rule && row && sameContent(rule, toKnowledge(row), KNOWLEDGE_WRITE_BASIS.confirm));
     });
   }
 

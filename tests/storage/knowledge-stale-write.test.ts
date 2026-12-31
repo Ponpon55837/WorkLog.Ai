@@ -1,14 +1,19 @@
 /*
- * A person's write of a Knowledge record is stored <=> the record still holds what their screen showed: everything a
- * person reads of it for a judgement, the fields written over for an edit. The key says whether it is the same
- * operation, the content whether it is the version seen; both are asked of every write.
+ * A person's write of a Knowledge record is stored <=> every field it rests on (`KNOWLEDGE_WRITE_BASIS`, and the
+ * fields an edit writes over) is as their screen showed it. The key says whether it is the same operation, the fields
+ * whether it is what was seen; both are asked of every write.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import type { KnowledgeContent, UpdateKnowledgeByPersonInput } from "../../packages/core/src/index.js";
+import {
+  KNOWLEDGE_WRITE_BASIS,
+  type KnowledgeContent,
+  type KnowledgeSeen,
+  type UpdateKnowledgeByPersonInput,
+} from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { fingerprintConnection } from "../helpers/database-fingerprint.js";
@@ -21,7 +26,7 @@ import {
   UNRELATED,
   type PersonWrite,
 } from "../helpers/stale-write-cases.js";
-import { expectOutcome, rule, type World } from "../helpers/write-retry-flows.js";
+import { expectOutcome, rule, session, type World } from "../helpers/write-retry-flows.js";
 
 let world: World;
 let knowledgeId: string;
@@ -74,28 +79,40 @@ const confirmations = () =>
 const audits = () => count("SELECT COUNT(*) AS n FROM knowledge_audit WHERE knowledge_id = ?");
 
 /** The record as the write finds it, and what the person saw of it. */
-function open({ given }: PersonWrite): KnowledgeContent {
+function open({ given }: PersonWrite): KnowledgeSeen {
   given?.(world, knowledgeId);
   return seen(world, knowledgeId);
 }
 
-/** One change of each thing a person reads, none of them part of another. */
-const CHANGES: ReadonlyArray<[string, Partial<KnowledgeContent>]> = [
-  ["kind", { kind: "pattern" }],
-  ["title", { title: "Rewritten elsewhere" }],
-  ["body", { body: "Rewritten elsewhere." }],
-  ["tags", { tags: ["fiction", "new"] }],
-  ["references", { references: ["docs/fiction.md"] }],
-  ["appliesTo", { appliesTo: ["src/elsewhere.ts"] }],
-];
+/** One change of each thing a person reads, none of them part of another. The status has tests of its own. */
+const CHANGES = {
+  kind: { kind: "pattern" },
+  title: { title: "Rewritten elsewhere" },
+  body: { body: "Rewritten elsewhere." },
+  tags: { tags: ["fiction", "new"] },
+  references: { references: ["docs/fiction.md"] },
+  appliesTo: { appliesTo: ["src/elsewhere.ts"] },
+} satisfies { [Field in Exclude<keyof KnowledgeContent, "status">]: Pick<KnowledgeContent, Field> };
+
+it("rests on what the table of the REST document says", () => {
+  const document = readFileSync(new URL("../../docs/rest-api.md", import.meta.url), "utf8");
+  const documented = [...document.matchAll(/^\| [^|]+ \| `(confirm|status|convention)` \| ([^|]+) \|$/gm)].map(
+    ([, judgement, fields]) => [judgement, [...fields!.matchAll(/`(\w+)`/g)].map(([, field]) => field)],
+  );
+  expect(Object.fromEntries(documented)).toEqual(KNOWLEDGE_WRITE_BASIS);
+});
 
 describe.each(PERSON_WRITES)("$name", (write) => {
+  const changes = Object.entries(CHANGES);
+  const related = changes.filter(([field]) => (write.basis as readonly string[]).includes(field));
+  const beside = changes.filter((change) => !related.includes(change));
+
   it("is stored while the record is as it was shown", () => {
     const basedOn = open(write);
     expect(write.send(world.store, target(), { basedOn })).toMatchObject({ outcome: "knowledge_updated" });
   });
 
-  it.each(CHANGES)("is not stored once another tab changed the %s, and answers the record as it is", (_, change) => {
+  it.each(related)("is not stored once another tab changed the %s, and answers the record as it is", (_, change) => {
     const basedOn = open(write);
     elsewhere(world, knowledgeId, change);
     const before = database();
@@ -106,6 +123,14 @@ describe.each(PERSON_WRITES)("$name", (write) => {
       outcome: "knowledge_updated",
     });
   });
+
+  if (beside.length)
+    it.each(beside)("is stored after another tab changed the %s, which it does not rest on", (_, change) => {
+      const basedOn = open(write);
+      elsewhere(world, knowledgeId, change);
+      expect(write.send(world.store, target(), { basedOn })).toMatchObject({ outcome: "knowledge_updated" });
+      expect(shown(world, knowledgeId)).toMatchObject(change);
+    });
 
   it.each(UNRELATED)("is stored after what the person read stayed the same: $name", ({ change }) => {
     const basedOn = open(write);
@@ -173,10 +198,94 @@ describe("a confirmation", () => {
     expect(confirmations()).toBe(0);
   });
 
-  it("is not stored for a record archived meanwhile", () => {
+  it("stands behind the words of a record archived meanwhile, which stays archived", () => {
     const basedOn = seen(world, knowledgeId);
     elsewhere(world, knowledgeId, { status: "archived" });
-    expect(confirm({ basedOn })).toMatchObject({ outcome: "version_conflict", knowledge: { status: "archived" } });
+    expect(confirm({ basedOn })).toMatchObject({ outcome: "knowledge_updated", knowledge: { status: "archived" } });
+  });
+
+  it.each([
+    { says: "the reports it read", seenContradictions: [] as string[] },
+    { says: "nothing of any report", seenContradictions: undefined },
+  ])("that says $says settles none that arrived after it was read", ({ seenContradictions }) => {
+    const basedOn = seen(world, knowledgeId);
+    session(world, `against ${knowledgeId}`, 2, { contradictedKnowledgeIds: [knowledgeId] });
+    expect(confirm({ basedOn, seenContradictions })).toMatchObject({
+      outcome: "knowledge_updated",
+      knowledge: { review: { reason: "contradicted" } },
+    });
+    expect(shown(world, knowledgeId).review).toMatchObject({ reason: "contradicted" });
+  });
+});
+
+describe.each([
+  { asks: "archive", from: "active", to: "archived" },
+  { asks: "restore", from: "archived", to: "active" },
+] as const)("to $asks a record somebody else has just dealt with", ({ from, to }) => {
+  const change = (says: object) => world.store.updateKnowledgeByPerson({ ...target(), status: to, ...says });
+
+  it("changes nothing when it is sent again after they changed their mind", () => {
+    if (from === "archived") elsewhere(world, knowledgeId, { status: from });
+    const says = { basedOn: seen(world, knowledgeId), operationId: randomUUID() };
+    elsewhere(world, knowledgeId, { status: to });
+    expect(change(says)).toMatchObject({ outcome: "version_conflict", knowledge: { status: to } });
+    elsewhere(world, knowledgeId, { status: from });
+    const landed = change(says);
+    elsewhere(world, knowledgeId, { status: from });
+    const before = database();
+    expect([landed.outcome, change(says)]).toMatchObject(["knowledge_updated", { duplicate: true }]);
+    expect(database()).toEqual(before);
+  });
+});
+
+/** No write of one's own says the same as an answer that wrote nothing, so no key tells its second sending. */
+describe.each([
+  { asks: "set", confirmed: true },
+  { asks: "take away", confirmed: false },
+])("to $asks a mark that somebody else has just dealt with", ({ confirmed }) => {
+  const mark = (to: boolean, says: object = {}) =>
+    world.store.setKnowledgeConvention({ ...target(), confirmed: to, ...says });
+  const marked = () => Boolean(shown(world, knowledgeId).conventionConfirmedAt);
+
+  beforeEach(() => {
+    if (!confirmed) mark(true);
+  });
+
+  it("changes nothing when it is sent again after they changed their mind", () => {
+    const says = { basedOn: seen(world, knowledgeId), operationId: randomUUID() };
+    mark(confirmed);
+    const first = mark(confirmed, says);
+    mark(!confirmed);
+    const before = database();
+    const again = mark(confirmed, says);
+    expect(database()).toEqual(before);
+    expect(marked()).toBe(!confirmed);
+    expect([first.outcome, again.outcome]).toEqual(["version_conflict", "version_conflict"]);
+  });
+
+  it("is refused after they did it and undid it, though the record looks as it did", () => {
+    const basedOn = seen(world, knowledgeId);
+    mark(confirmed);
+    mark(!confirmed);
+    expect(mark(confirmed, { basedOn, operationId: randomUUID() })).toMatchObject({ outcome: "version_conflict" });
+    expect(marked()).toBe(!confirmed);
+  });
+
+  it("changes nothing when it asks for what the screen already showed, however often it is sent", () => {
+    mark(confirmed);
+    const says = { basedOn: seen(world, knowledgeId), operationId: randomUUID() };
+    expect(mark(confirmed, says)).toMatchObject({ outcome: "knowledge_updated" });
+    mark(!confirmed);
+    expect(mark(confirmed, says)).toMatchObject({ outcome: "version_conflict" });
+    expect(marked()).toBe(!confirmed);
+  });
+
+  it("is stored for somebody who read the record again", () => {
+    mark(confirmed);
+    mark(!confirmed);
+    const says = { basedOn: seen(world, knowledgeId), operationId: randomUUID() };
+    expect(mark(confirmed, says)).toMatchObject({ outcome: "knowledge_updated" });
+    expect(marked()).toBe(confirmed);
   });
 });
 
@@ -202,7 +311,7 @@ describe("an edit", () => {
     expect(edit(FORM)).toMatchObject({ outcome: "knowledge_updated", knowledge: { status: "archived" } });
   });
 
-  it("that also archives judges the whole record", () => {
+  it("that also archives rests on the words it archives", () => {
     elsewhere(world, knowledgeId, { body: "Rewritten elsewhere." });
     expect(edit({ title: "Rule, renamed", status: "archived" })).toMatchObject({ outcome: "version_conflict" });
   });

@@ -1484,10 +1484,35 @@ export function knowledgeContentOf(record: KnowledgeContent): KnowledgeContent {
   return { kind, title, body, tags, references, status, appliesTo };
 }
 
+/**
+ * What a person's screen shows of a record: its content, and whether it is a convention with the time of that mark or
+ * of its withdrawal, so a mark set and taken away again is told from one nobody touched.
+ */
+export type KnowledgeSeen = KnowledgeContent & Pick<KnowledgeRecord, "conventionConfirmedAt" | "conventionWithdrawal">;
+
+export function knowledgeSeenOf(record: KnowledgeSeen): KnowledgeSeen {
+  const { conventionConfirmedAt, conventionWithdrawal } = record;
+  return {
+    ...knowledgeContentOf(record),
+    ...(conventionConfirmedAt ? { conventionConfirmedAt } : {}),
+    ...(conventionWithdrawal ? { conventionWithdrawal } : {}),
+  };
+}
+
+/**
+ * What each judgement of a person rests on: it is stored only while these are as their screen showed them. An edit
+ * rests on the fields it writes over. The table in docs/rest-api.md is this one.
+ */
+export const KNOWLEDGE_WRITE_BASIS = {
+  confirm: ["title", "body", "appliesTo"],
+  status: ["title", "body", "status"],
+  convention: ["title", "body", "appliesTo", "conventionConfirmedAt", "conventionWithdrawal"],
+} as const satisfies Record<string, ReadonlyArray<keyof KnowledgeSeen>>;
+
 /** What a person's write of a Knowledge record says of itself. */
 export interface KnowledgePersonWrite {
-  /** The content their screen showed. Without it nothing is compared. */
-  basedOn?: KnowledgeContent;
+  /** The record as their screen showed it. Without it nothing is compared. */
+  basedOn?: KnowledgeSeen;
   /** A UUID of this one operation, sent again when its answer was lost. It becomes the id of its audit row. */
   operationId?: string;
 }
