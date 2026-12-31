@@ -25,8 +25,6 @@ interface Item {
   by: "person" | "list" | "session";
   closer?: string | undefined;
   at: number;
-  /** Every change this copy knows of, by its time. */
-  changes: number[];
 }
 interface Session {
   computer: string;
@@ -54,8 +52,7 @@ class Model {
 
   /** An item is its first Session's; `closer` is told anew with every status. */
   private change(id: string, { closer, ...to }: Partial<Item>, at: number): void {
-    const item = this.items.get(id);
-    this.items.set(id, { ...item, ...to, closer, at, changes: [...(item?.changes ?? []), at] } as Item);
+    this.items.set(id, { ...this.items.get(id), ...to, closer, at } as Item);
   }
 
   private write({ computer, session, decisions, nextSteps, closes, reworded }: WriteStep, at: number): void {
@@ -82,20 +79,11 @@ class Model {
     this.sessions.set(session, { computer, at, nextSteps, decisions: said, voided: false });
   }
 
-  /**
-   * A Session comes whole by its own time, an item's status by the item's. Where neither copy of an item knows of the
-   * other's change, a person is asked: a copy closed by leaving its list is closed by them once they choose it.
-   */
+  /** A Session comes whole by its own time, an item's status by the item's. */
   public import(other: Model): void {
-    for (const [id, session] of other.sessions)
-      if ((this.sessions.get(id)?.at ?? 0) < session.at) this.sessions.set(id, structuredClone(session));
-    for (const [id, theirs] of other.items) {
-      const mine = this.items.get(id) ?? theirs;
-      const stays = mine.at < theirs.at ? theirs : mine;
-      const chosen = !mine.changes.includes(theirs.at) && !theirs.changes.includes(mine.at) && stays.by === "list";
-      const changes = [...new Set([...mine.changes, ...theirs.changes])];
-      this.items.set(id, { ...stays, changes, ...(chosen ? { by: "person", closer: undefined } : {}) });
-    }
+    for (const table of ["sessions", "items"] as const)
+      for (const [id, theirs] of other[table])
+        if ((this[table].get(id)?.at ?? 0) < theirs.at) this[table].set(id, structuredClone(theirs) as never);
   }
 
   private stateOf(id: string | null): (typeof ORDER)[number] {

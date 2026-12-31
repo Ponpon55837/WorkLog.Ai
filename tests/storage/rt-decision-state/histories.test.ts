@@ -1,6 +1,5 @@
 // Red team of #747: random histories told to real databases, and judged by what was told (`judge.ts`). More of them:
 //   RT_ONE=5000 RT_TWO=1000 RT_THREE=1000 RT_SEED=1 pnpm --filter @work-intelligence/storage test rt-decision-state/histories
-// RT_STRICT=1 also asks for the right answer where a finding of the report gives a wrong one: M2.
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +10,6 @@ import { History, type Pc } from "./judge.js";
 
 const numberOf = (name: string, fallback: number) => Number(process.env[name] ?? fallback);
 const SEED = numberOf("RT_SEED", 1);
-const allowKnown = process.env.RT_STRICT !== "1";
 const directory = mkdtempSync(join(tmpdir(), "rt-decision-state-"));
 const template = join(directory, "template.sqlite");
 new WorkIntelligenceStore(template).close();
@@ -59,7 +57,7 @@ function projectOn(stores: readonly WorkIntelligenceStore[], seed: number): Pc[]
 const TAKES = ["newer", "newer", "file", "local", "undecided"] as const;
 
 function play(pcs: readonly Pc[], seed: number, reached: Set<string>): number {
-  const history = new History(pcs, { seed, allowKnown, tick });
+  const history = new History(pcs, { seed, tick });
   const draw = (count: number) => history.draw(count);
   const all = pcs.map((_, at) => at);
   const turns = 6 + (seed % 9);

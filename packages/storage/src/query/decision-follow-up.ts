@@ -36,18 +36,20 @@ const partsOf = (d: string) => `json_each(COALESCE(${d}.left_json, ${NEVER_SAID}
 
 /** The Session that closed an item no longer stands. */
 const CLOSER_GONE = "e.actor_session_id IS NOT NULL AND (a.id IS NULL OR a.voided_at IS NOT NULL)";
-/** A person closed it, or a cleanup review; an edit in the App also names the Session the item is of. */
+/** A person closed it, or a cleanup review. */
 const REVIEWED = "(e.source = 'web' OR e.cleanup_proposal_id IS NOT NULL)";
-
-/** Leaving its list is all that closed it (`closedByLeaving`), whoever edited the list: nobody said what became of it. */
-const LEFT_LIST = "i.retired_at IS i.updated_at";
+/**
+ * They closed the item itself. An event that names a Session is that Session's work, also where a person edited its list
+ * in the App: leaving a list tells nobody what became of the item.
+ */
+const DISMISSED = `(${REVIEWED} AND e.actor_session_id IS NULL)`;
 
 const levelOf = (d: string) => `CASE
   WHEN i.status = 'pending' THEN ${LEVEL.open}
   WHEN e.id IS NULL OR (${CLOSER_GONE}) THEN ${LEVEL.unknown}
   WHEN i.status = 'completed' THEN
     CASE WHEN ${REVIEWED} OR e.actor_session_id <> ${d}.session_id THEN ${LEVEL.closed} ELSE ${LEVEL.said} END
-  WHEN ${REVIEWED} AND NOT (${LEFT_LIST}) THEN ${LEVEL.notNeeded}
+  WHEN ${DISMISSED} THEN ${LEVEL.notNeeded}
   ELSE ${LEVEL.unknown} END`;
 
 /** Why a part at `LEVEL.unknown` is there. */
@@ -55,8 +57,8 @@ const reasonOf = (d: string) => `CASE
   WHEN part.value IS NULL THEN 'unsaid'
   WHEN i.id IS NULL THEN 'missing'
   WHEN ${CLOSER_GONE} THEN 'voided'
-  WHEN ${LEFT_LIST} OR e.actor_session_id = ${d}.session_id THEN 'dropped'
-  ELSE 'replaced' END`;
+  WHEN e.actor_session_id <> ${d}.session_id THEN 'replaced'
+  ELSE 'dropped' END`;
 
 /** The level of the decision whose parts' largest is `largest`. */
 const answerOf = (d: string, largest: string) =>

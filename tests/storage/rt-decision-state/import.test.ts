@@ -180,7 +180,7 @@ describe("one step two computers wrote by themselves", () => {
 });
 
 describe("M: an item that only left its list, on two computers", () => {
-  it.fails("does not read as one nobody needs after an import wrote it again", () => {
+  it("does not read as one nobody needs after an import wrote it again", () => {
     const [a, b] = pair();
     save(a, { decisions: [user(leaves(0))], nextSteps: [WEB, SORT] });
     take(b, fileOf(a));

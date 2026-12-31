@@ -57,10 +57,6 @@ const withoutLeft = (bundle: ProjectDataExport): ProjectDataExport =>
 
 export interface Options {
   seed: number;
-  /**
-   * Whether a finding of the report may show: an item that only left its list read as not needed after an import (M2).
-   */
-  allowKnown: boolean;
   tick: () => number;
 }
 
@@ -518,8 +514,7 @@ export class History {
       if (row.status === "pending") return "open";
       const change = this.changes.get(`${row.id} ${row.changed}`);
       // Only an import writes at a time nobody wrote here: one side closed the item by taking it off its list.
-      if (!change && row.status === "not_needed")
-        return this.options.allowKnown ? ["unknown", "not_needed"] : "unknown";
+      if (!change && row.status === "not_needed") return "unknown";
       if (!change) throw new Error(`Nobody told of ${text} as ${row.status} at ${row.changed}`);
       if (change.actor !== undefined && standing.get(change.actor) !== false) return "unknown";
       if (row.status === "completed") return "done";
