@@ -240,6 +240,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A piece of a text pasted into a search finds that text (#659; Web, REST, MCP). Upper and lower case of any script are the same in every text search: work records, decisions, open items, Knowledge, threads, report evidence, the export's project filter and the command palette, and the web app marks the same words. Before, only A to Z were compared so in the lists: a Russian word with a capital letter was not found by its own spelling, and a piece of a Greek word cut right after a capital sigma was missed. A quote mark that has no partner, or stands inside a word, no longer hides a match. Searches of threads and of report evidence now read each word by itself, as the lists do; put a phrase in quotes to keep it whole.
+  從原文複製一段去搜尋，一定找得到那筆（#659；Web、REST、MCP）。工作記錄、決策、未結項、Knowledge、脈絡、報告證據、匯出的專案篩選與指令面板的搜尋，任何文字都不分大小寫，網頁標示的字也一致。以前清單只有英文字母不分大小寫：含大寫的俄文字用原本的寫法找不到，希臘文字剛好剪在大寫 Σ 後面也找不到。沒有成對、或在字詞中間的引號，不會再讓結果消失。脈絡與報告證據的搜尋改成和清單一樣逐個字詞比對，要找整個片語就加雙引號。
 - On Today, the place in the reader counts reminders the list has not loaded yet and every one of a merged row, from the same total as the foot of the list; it used to count only the loaded rows (56 of 70 and 6 finished). "Next" loads the rest before it goes on to the work finished today.
   「今天」閱讀區的「第幾筆，共幾筆」改用清單底部的同一個總數，還沒載入的提醒與合併列裡的每一筆都算進去；以前只算已載入的。「下一筆」會先載入其餘的提醒，再接到今天完成的工作。
 - The dates under the usage chart no longer overlap on a phone.

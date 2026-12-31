@@ -239,7 +239,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 
 `GET /api/sessions`（頁碼與游標兩種模式）與 `/api/sessions/:sessionId/adjacent` 的 `openItems=only` 只列至少有一件未結項還是 `pending` 的 Session，和 `GET /api/outstanding-items` 預設列出的項目是同一個條件：項目全部完成、不需要或由後續工作取代之後，Session 就不再列出；重新打開一件就回來。MCP `work_list_sessions` 用同一個參數。可以和其他篩選、頁碼、`total`、游標一起用。已作廢的 Session 沒有未結項，所以 `voided=include` 不會多列，`voided=only` 是空的。不帶時沒有這個條件；其他值回 400，空字串視為沒有條件。
 
-`GET /api/sessions` 與 `GET /api/knowledge` 的 `q` 以空白分隔成詞（`"引號片語"` 保持完整），每個詞都必須出現在某個文字欄位。1.6.27 起最多採用前 8 個詞，每個詞最多比對前 200 個字元；詞比對改用 `instr()`（結果與先前的 `LIKE '%詞%'` 相同，但不再從每個儲存位置重試整個詞）。每一筆都讀來比對，不論多長，沒有總量上限，成本隨筆數線性成長；`GET /api/sessions` 的頁碼與游標兩種模式、`adjacent` 都一樣。截短的詞與被略過的詞寫在回應的 `warnings: string[]`，HTTP 狀態仍是 200；一般查詢不會出現這個欄位。只有 Agent 的搜尋（MCP）略過超過單筆上限的記錄（Knowledge 256 KiB、Session 4 MiB，都高於寫入上限允許的最大列），並在回應說明略過幾筆，見 [mcp-tools.md](mcp-tools.md)。
+`GET /api/sessions` 與 `GET /api/knowledge` 的 `q` 以空白分隔成詞（`"引號片語"` 保持完整），每個詞都必須出現在某個文字欄位。比對不分大小寫，任何文字都一樣（`foldForSearch`）；沒有成對的引號只去掉字詞頭尾的，字詞中間的照原樣比對，所以照原文貼上一段一定找得到。1.6.27 起最多採用前 8 個詞，每個詞最多比對前 200 個字元；詞比對改用 `instr()`（結果與先前的 `LIKE '%詞%'` 相同，但不再從每個儲存位置重試整個詞）。每一筆都讀來比對，不論多長，沒有總量上限，成本隨筆數線性成長；`GET /api/sessions` 的頁碼與游標兩種模式、`adjacent` 都一樣。截短的詞與被略過的詞寫在回應的 `warnings: string[]`，HTTP 狀態仍是 200；一般查詢不會出現這個欄位。只有 Agent 的搜尋（MCP）略過超過單筆上限的記錄（Knowledge 256 KiB、Session 4 MiB，都高於寫入上限允許的最大列），並在回應說明略過幾筆，見 [mcp-tools.md](mcp-tools.md)。
 
 ## 敏感資料遮蔽
 
@@ -267,7 +267,7 @@ Web `ApiClient` 會把 HTTP 代碼與狀態放在 `ApiError` 上，並依 `code`
 
 - **上游與起點**：一筆的上游是它建立的有效接續關聯中、這台電腦最早收到的那一條所指的 Session（只看追蹤中專案的 Session）；反覆取上游直到沒有為止就是起點。遇到走過的 Session（環）就停止，從任何成員打開都是同一條脈絡。其他上游列在該列的 `alsoContinues`。最新一筆的驗證缺口多到「還欠什麼」第一頁裝不下時，該列另有 `gapCount`（缺口總數）。
 - **成員**：起點相同的 Session。已作廢的照樣穿過，不顯示，另計在 `voidedCount`。顯示中的成員少於兩筆就不是脈絡。`startSessionId` 是完成時間最早的顯示成員，`latestSessionId` 是最新一筆；脈絡屬於最新一筆的專案。
-- **清單**（`threads_page`）：依最新一筆的完成時間由新到舊。`projectId` 依最新一筆的專案篩選；`q` 以不分大小寫的子字串比對起點與最新一筆的標題。每列有 `startSessionId`、`startTitle`、`latestSessionId`、`latestTitle`、`latestAt`、`latestVerificationStatus`（最新一筆在畫面上的驗證狀態，值同下面的 `verification` 篩選：通過但列出未驗證範圍是 `partial`）、`projectId`、`projectName`、`sessionCount`、`voidedCount`、`owedCount`。每一頁都帶 `total`：同一組篩選下全部脈絡的筆數，和這一頁的列讀自同一個快照。
+- **清單**（`threads_page`）：依最新一筆的完成時間由新到舊。`projectId` 依最新一筆的專案篩選；`q` 只留下每個字詞都出現在起點或最新一筆標題裡的脈絡，拆詞規則與 `GET /api/sessions` 的 `q` 相同（見[列表搜尋上限](#列表搜尋上限)）。每列有 `startSessionId`、`startTitle`、`latestSessionId`、`latestTitle`、`latestAt`、`latestVerificationStatus`（最新一筆在畫面上的驗證狀態，值同下面的 `verification` 篩選：通過但列出未驗證範圍是 `partial`）、`projectId`、`projectName`、`sessionCount`、`voidedCount`、`owedCount`。每一頁都帶 `total`：同一組篩選下全部脈絡的筆數，和這一頁的列讀自同一個快照。
 - **列**（`thread.rows`，依完成時間由舊到新，最多 23 列）：23 筆以內全部展開；超過時展開起點、最新一筆，以及依 `layer`、完成時間新到舊選出的 10 筆。`layer`：0 起點與最新；1 還欠事情（驗證 `failed`、`not_run`、`in_progress`，有待確認的決定，或有開著的未結項）；2 有被推翻的決定；3 有兩筆以上接在後面；4 留下使用中的知識；9 其他（不展開）。沒有提供驗證狀態不算還欠。每個成員的 `verificationStatus` 同樣是畫面上的六種值（含 `partial`）；`partial` 不算還欠。
 - **收起的段**（`kind: "fold"`）：兩個展開列之間的兩筆以上（只隔一筆時直接列出）。`count`、`owedCount`（其中幾筆還有事）、`setbackCount`（驗證失敗或有被推翻決定的筆數）、`lastAt`、`allSmooth`（全部是第 9 層）。
 - **工作資料夾**（`workspace`）：`{ kind: "main" }`、`{ kind: "worktree", name }`、`{ kind: "unrecorded" }`；不回路徑。
@@ -341,7 +341,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 `GET /api/reports` 的每個數字都對整個期間計算，不受列出幾筆影響。清單只帶前幾筆與總數，其餘用游標往下讀，期間有多少 Session 都可以讀到最後一筆。
 
 - `lists` 對 `sessions`、`startedEarlier`、`continuedLater`、`updatedInPeriod`、`inProgress` 各給 `{ total, nextCursor? }`；沒有 `nextCursor` 就是已經列完。`sessions` 前幾筆在頂層，跨期三張在 `spanning`，進行中在 `inProgress.sessions`。
-- 其餘清單不在報告裡，直接讀 `GET /api/reports/lists/:list`：`unverified`（改了檔案但沒有完整驗證的 Session）、`pendingDecisions`（等待確認的 Agent 自主決策）、`decidedDecisions`（其他決策）、`evidence`（有來源證據的 Session，各附它的證據）。`evidenceKind` 與 `evidenceQuery` 只篩選 `evidence` 這張清單。
+- 其餘清單不在報告裡，直接讀 `GET /api/reports/lists/:list`：`unverified`（改了檔案但沒有完整驗證的 Session）、`pendingDecisions`（等待確認的 Agent 自主決策）、`decidedDecisions`（其他決策）、`evidence`（有來源證據的 Session，各附它的證據）。`evidenceKind` 與 `evidenceQuery` 只篩選 `evidence` 這張清單；`evidenceQuery` 的每個字詞都要出現在證據本身、來源工作標題或專案名稱裡，拆詞規則與 `GET /api/sessions` 的 `q` 相同（見[列表搜尋上限](#列表搜尋上限)）。
 - 每一頁是 `{ outcome: "report_list", list, items, total?, completeness }`。`total` 只在第一頁（沒帶 `cursor`）出現；`evidence` 的 `total` 是證據筆數，不是 Session 數。`completeness.nextCursor` 讀下一頁，篩選很少命中時一頁可以是空的而仍有下一頁。
 - 游標記著它讀到的資料：期間、專案或篩選不同時回 `{ outcome: "invalid_cursor", reason: "other_query" }`，資料在兩頁之間變了回 `reason: "data_changed"`，兩者都從第一頁重讀。Web 遇到後者會連報告一起重讀，並讀回原本顯示的筆數。
 - 決策只在這兩張清單，報告頁的回應沒有 `decisions`；`notes` 是期間內最新 8 筆 Agent 寫的結語與備註。
