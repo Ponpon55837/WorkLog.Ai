@@ -34,10 +34,11 @@ describe("a row of the history of a Knowledge item that cannot be read", () => {
     expect(fieldsOf(await update(c, knowledge.id, { body: "Gates stick.", tags: ["gate", "rust"] }))).toEqual([]);
     return { c, id: String(knowledge.id) };
   };
-  const damage = (c: EntryComputer, column: string, value: string) =>
+  const damage = (c: EntryComputer, column: string, value: string, rows = 1) =>
     run(
       c,
-      `UPDATE knowledge_audit SET ${column} = ? WHERE sequence = (SELECT MAX(sequence) FROM knowledge_audit)`,
+      `UPDATE knowledge_audit SET ${column} = ?
+       WHERE sequence IN (SELECT sequence FROM knowledge_audit ORDER BY sequence DESC LIMIT ${rows})`,
       value,
     );
   const DAMAGED = [
@@ -73,10 +74,13 @@ describe("a row of the history of a Knowledge item that cannot be read", () => {
     "is not passed over for an older row that says an Agent wrote it: %s = %s",
     async (column, value) => {
       const { c, id } = await agents();
-      tick();
-      const restored = { projectRoot: c.root, body: "Gates are shut." };
-      expect((await c.person("PATCH", `/knowledge/${id}`, restored)).outcome).toBe("knowledge_updated");
-      damage(c, column, value);
+      // The user takes the Agent's text away and writes it again: the text is the user's, as only these two rows say.
+      for (const body of ["Theirs.", "Gates stick."]) {
+        tick();
+        const written = await c.person("PATCH", `/knowledge/${id}`, { projectRoot: c.root, body });
+        expect(written.outcome).toBe("knowledge_updated");
+      }
+      damage(c, column, value, 2);
       expect(fieldsOf(await update(c, id, { body: "Gates are open." }))).toEqual(["body"]);
     },
   );
