@@ -24,6 +24,7 @@ import {
   type CompactKnowledgeItem,
   type Completeness,
   type CountedSources,
+  foldForSearch,
   lowercaseSpans,
   type KnowledgeListFrame,
   type KnowledgeRecord,
@@ -726,9 +727,9 @@ function compactSearchExcerpt(
   maxLength: number,
 ): { text: string; truncated: boolean } {
   if (value.length <= maxLength) return { text: value, truncated: false };
-  const lower = value.toLowerCase();
+  const folded = foldForSearch(value);
   const found = terms.reduce((best, term) => {
-    const found = lower.indexOf(term);
+    const found = folded.indexOf(term);
     return found >= 0 && (best < 0 || found < best) ? found : best;
   }, -1);
   const position = found < 0 ? found : lowercaseSpans(value)(found, found).start;
@@ -1519,9 +1520,9 @@ export function createWorkIntelligenceMcpServer(
     run: (input) => {
       const result = store.searchForAgent(input.q, input.projectRoot, { from: input.from, to: input.to });
       if (result.outcome !== "search") return result;
-      const queryTerms = input.q.toLocaleLowerCase().match(/[\p{L}\p{M}\p{N}_-]+/gu) ?? [];
+      const queryTerms = foldForSearch(input.q).match(/[\p{L}\p{M}\p{N}_-]+/gu) ?? [];
       const hits = result.hits.map(({ session, matchedIn, matchedVia, section, excerpt }) => {
-        const summary = session.summary.toLocaleLowerCase();
+        const summary = foldForSearch(session.summary);
         const excerptSource =
           matchedIn === "title" && queryTerms.some((term) => summary.includes(term)) ? session.summary : excerpt;
         const compactExcerpt = compactSearchExcerpt(excerptSource, queryTerms, 110);
