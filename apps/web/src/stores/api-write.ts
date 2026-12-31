@@ -15,15 +15,22 @@ const everywhere: Shown[] = [
   { key: queryKeys.views.graph },
   { key: queryKeys.views.reports },
 ];
-/** Exact, because the other keys under it are scans and previews that no record is read from. */
+/** Exact, because each of the other keys under it is named by the kinds it is read from. */
 const projectList: Shown = { key: queryKeys.projects.list, exact: true };
 
-/** The queries that show a record of each kind, lists and details alike. */
+/**
+ * The queries whose answer is read from a record of each kind: those that list or open it, and those that count it or
+ * work something out from it, as the decision list does whether a decision is done from the open items it left.
+ */
 const SHOWN_BY = {
   session: [
     ...everywhere,
+    projectList,
     { key: queryKeys.agentReads.all },
+    { key: queryKeys.agentReview.root },
     { key: queryKeys.knowledge.candidates },
+    { key: queryKeys.knowledge.conventions },
+    { key: queryKeys.knowledge.fork },
     { key: queryKeys.knowledge.history },
     { key: queryKeys.knowledge.list },
     { key: queryKeys.knowledge.pages },
@@ -31,7 +38,10 @@ const SHOWN_BY = {
     { key: queryKeys.outstandingCleanup.requests },
     { key: queryKeys.outstandingItems.list },
     { key: queryKeys.outstandingItems.pendingByProject },
+    { key: queryKeys.projects.dataExport },
+    { key: queryKeys.projects.metadataBackfillPreview },
     { key: queryKeys.projects.metadataBackfillView },
+    { key: queryKeys.reportPresentation },
     { key: queryKeys.sessionDecisions.list },
     { key: queryKeys.sessions.agents },
     { key: queryKeys.sessions.detail },
@@ -42,24 +52,36 @@ const SHOWN_BY = {
   ],
   knowledge: [
     ...everywhere,
+    projectList,
     { key: queryKeys.agentReview.root },
     { key: queryKeys.knowledge.candidates },
     { key: queryKeys.knowledge.conventions },
     { key: queryKeys.knowledge.fork },
     { key: queryKeys.knowledge.history },
     { key: queryKeys.knowledge.list },
+    { key: queryKeys.projects.dataExport },
     { key: queryKeys.sessions.detail },
+    { key: queryKeys.sessions.linkCandidates },
     { key: queryKeys.sessions.list },
+    { key: queryKeys.sessions.voidImpact },
   ],
   candidate: [
     { key: queryKeys.agentReview.root },
     { key: queryKeys.attention.list },
     { key: queryKeys.knowledge.candidates },
   ],
-  page: [...everywhere, { key: queryKeys.knowledge.pages }, { key: queryKeys.knowledge.pageVersions }],
+  page: [
+    ...everywhere,
+    { key: queryKeys.agentReview.root },
+    { key: queryKeys.knowledge.pageVersions },
+    { key: queryKeys.knowledge.pages },
+    { key: queryKeys.projects.dataExport },
+    { key: queryKeys.sessions.voidImpact },
+  ],
   decision: [
     ...everywhere,
     { key: queryKeys.agentReview.root },
+    { key: queryKeys.knowledge.candidates },
     { key: queryKeys.sessionDecisions.list },
     { key: queryKeys.sessions.detail },
   ],
@@ -68,6 +90,7 @@ const SHOWN_BY = {
     { key: queryKeys.outstandingCleanup.proposals },
     { key: queryKeys.outstandingItems.list },
     { key: queryKeys.outstandingItems.pendingByProject },
+    { key: queryKeys.sessionDecisions.list },
     { key: queryKeys.sessions.detail },
     { key: queryKeys.sessions.list },
   ],
@@ -76,6 +99,7 @@ const SHOWN_BY = {
     projectList,
     { key: queryKeys.outstandingItems.list },
     { key: queryKeys.outstandingItems.pendingByProject },
+    { key: queryKeys.projects.dataExport },
     { key: queryKeys.sessions.detail },
     { key: queryKeys.sessions.list },
     { key: queryKeys.usage.projects },
@@ -85,11 +109,7 @@ const SHOWN_BY = {
   projectFolder: [{ key: queryKeys.projects.handoffImportPreview }],
   projectDeletion: [{ key: queryKeys.projects.deletionAudits }],
   /** What an import adds beside the records themselves. */
-  importedData: [
-    { key: queryKeys.projects.dataExport },
-    { key: queryKeys.projects.importHistory },
-    { key: queryKeys.projects.metadataBackfillPreview },
-  ],
+  importAudit: [{ key: queryKeys.projects.importHistory }],
   backup: [{ key: queryKeys.projects.backups }, { key: queryKeys.views.systemStatus }],
   reminder: [{ key: queryKeys.attention.list }],
   reviewRequest: [{ key: queryKeys.agentReview.root }, { key: queryKeys.attention.list }],
@@ -107,7 +127,9 @@ const SHOWN_BY = {
   synthesis: [
     { key: queryKeys.attention.detail },
     { key: queryKeys.attention.list },
+    { key: queryKeys.reportPresentation },
     { key: queryKeys.reports.synthesis },
+    { key: queryKeys.sessions.voidImpact },
   ],
   reportPresentation: [{ key: queryKeys.reportPresentation }],
 } as const satisfies Record<string, readonly Shown[]>;
@@ -118,7 +140,7 @@ const projectRecords = [
   ...(["project", "session", "knowledge", "candidate", "page"] as const),
   ...(["decision", "outstandingItem", "synthesis", "projectFolder"] as const),
 ];
-const imported = [...projectRecords, "importedData", "backup"] as const;
+const imported = [...projectRecords, "importAudit", "backup"] as const;
 
 /**
  * The records each request of the API that is no read may change. An empty list says it changes none.
@@ -142,7 +164,8 @@ export const WRITES = {
   deleteKnowledgePage: ["page"],
   deleteProject: [...projectRecords, "projectDeletion", "backup"],
   deleteReportSummary: ["synthesis"],
-  deleteSession: ["session", "backup"],
+  // An import of handoffs passes over what was deleted.
+  deleteSession: ["session", "projectFolder", "backup"],
   discardStagedProjectDataImport: [],
   importHandoffs: ["session", "project", "projectFolder"],
   importProjectData: imported,
@@ -175,10 +198,10 @@ export const WRITES = {
   updateKnowledge: ["knowledge"],
   updateKnowledgePage: ["page"],
   updateOutstandingItemStatus: ["outstandingItem"],
-  // What a project holds is listed only while it is tracked.
+  // What a project holds is listed only while it is tracked, and by the folder it is in.
   updateProject: projectRecords,
   updateProjectGitSource: ["projectGitSource"],
-  updateProjectLocation: ["project", "projectFolder"],
+  updateProjectLocation: projectRecords,
   updateReportPresentation: ["reportPresentation"],
   updateSessionSummary: ["session"],
   updateSessionTitle: ["session"],

@@ -54,6 +54,33 @@ describe("what is read again after a write", () => {
     const keys = shownAfter(write).map(({ key }) => key);
     expect(keys).toEqual(expect.arrayContaining([queryKeys.attention.list, queryKeys.attention.detail]));
   });
+
+  // What is worked out from a record of another kind than the one the query lists.
+  it.each([
+    ["updateOutstandingItemStatus", "whether a decision is done", queryKeys.sessionDecisions.list],
+    ["updateSessionTitle", "when each project was last updated", queryKeys.projects.list],
+    ["updateSessionTitle", "what waits for an Agent review", queryKeys.agentReview.root],
+    ["updateSessionTitle", "whether a convention is in doubt", queryKeys.knowledge.conventions],
+    ["updateSessionTitle", "whether a rule of a fork is in doubt", queryKeys.knowledge.fork],
+    ["updateSessionTitle", "what a project's export holds", queryKeys.projects.dataExport],
+    ["updateSessionTitle", "which work lacks details", queryKeys.projects.metadataBackfillPreview],
+    ["updateSessionTitle", "whether a report still stands on its work", queryKeys.reportPresentation],
+    ["updateKnowledge", "when each project was last updated", queryKeys.projects.list],
+    ["updateKnowledge", "what a project's export holds", queryKeys.projects.dataExport],
+    ["updateKnowledge", "what voiding a work touches", queryKeys.sessions.voidImpact],
+    ["updateKnowledge", "which work to link has Knowledge", queryKeys.sessions.linkCandidates],
+    ["updateKnowledgePage", "the pages themselves, which work is counted on too", queryKeys.knowledge.pages],
+    ["updateKnowledgePage", "what waits for an Agent review", queryKeys.agentReview.root],
+    ["updateKnowledgePage", "what a project's export holds", queryKeys.projects.dataExport],
+    ["updateKnowledgePage", "what voiding a work touches", queryKeys.sessions.voidImpact],
+    ["createProject", "what a project's export holds", queryKeys.projects.dataExport],
+    ["deleteReportSummary", "how the report is shown", queryKeys.reportPresentation],
+    ["deleteReportSummary", "what voiding a work touches", queryKeys.sessions.voidImpact],
+    ["updateProjectLocation", "the Knowledge of the folder it is in", queryKeys.knowledge.list],
+    ["deleteSession", "which handoffs an import passes over", queryKeys.projects.handoffImportPreview],
+  ] as const)("%s reads again %s", (write, _what, key) => {
+    expect(shownAfter(write).map((shown) => shown.key)).toContain(key);
+  });
 });
 
 describe("the one exit of a write", () => {
