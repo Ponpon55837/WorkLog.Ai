@@ -40,6 +40,8 @@ export interface FirstWrite {
   superseded?: readonly RefusedItem[];
   supersededNow?: readonly number[];
   notNeeded?: readonly string[];
+  /** How many items the list left out that stayed pending. */
+  held?: number;
 }
 
 export function refusedLink(position: number, refusal: FinalizeLinkRefusal): RefusedLink {

@@ -21,6 +21,7 @@ import type { KnowledgeFeedbackResult, NamedKnowledge } from "./knowledge-servic
 import {
   finalizeItemWarnings,
   nextStepsRewrite,
+  saysClosed,
   type FinalizeItemRefusals,
   type NotNeededItems,
 } from "./outstanding-item-service.js";
@@ -107,12 +108,14 @@ export interface ListOutcomes {
   readonly links: readonly RefusedLink[];
   readonly items: FinalizeItemRefusals;
   readonly notNeeded: NotNeededItems;
+  readonly held: number | undefined;
   readonly knowledge: KnowledgeFeedbackResult["warningItems"];
   readonly pages: readonly string[];
 }
 
 /** The outcomes as they are kept: every id the request named as its position. */
-export function listFacts(request: Request, { links, items, notNeeded, knowledge, pages }: ListOutcomes): FirstWrite {
+export function listFacts(request: Request, outcomes: ListOutcomes): FirstWrite {
+  const { links, items, notNeeded, held, knowledge, pages } = outcomes;
   const refused = (code: KnowledgeFeedbackResult["warningItems"][number]["code"]) =>
     knowledge.filter((item) => item.code === code).map((item) => item.id);
   const reports = (outcome: "not_found" | "already_corrected"): ReportPlaces | undefined => {
@@ -129,6 +132,7 @@ export function listFacts(request: Request, { links, items, notNeeded, knowledge
     superseded: refusedItems(request, "supersededOutstandingItemIds", unsuperseded, items.reasons),
     supersededNow: positionsOf(request.supersededOutstandingItemIds, notNeeded.supersededIds),
     notNeeded: notNeeded.rewrittenIds,
+    held,
     knowledge: reports("not_found"),
     corrected: reports("already_corrected"),
     pages: positionsOf(request.maintainedKnowledgePages, pages),
@@ -201,7 +205,7 @@ function asKept(request: Request, first: FirstWrite | undefined, record: WorkSes
 /**
  * The items of one list still to be told, each with what stands in its way now:
  *
- *   told   = { x ∈ refused | ¬(now(x) = not_pending ∧ first(x) ≠ not_pending) }   closed since the call: not told
+ *   told   = { x ∈ refused | ¬(closed(now(x)) ∧ ¬closed(first(x))) }   closed since the call: not told
  *   reason = now(x) ?? (superseded ∧ ¬hasNextSteps → no_next_steps) ?? (first(x) → not_saved)
  *
  * An item refused for no reason the store can name is never said to be free.
@@ -209,7 +213,7 @@ function asKept(request: Request, first: FirstWrite | undefined, record: WorkSes
 function stillLeftOut(list: OutstandingItemList, refused: ReturnType<typeof refusedReasons>, now: LeftOutNow) {
   const first = new Map(refused.reasons.map(({ id, code }) => [id, code]));
   const current = new Map(now.items.filter((reason) => reason.list === list).map((reason) => [reason.id, reason]));
-  const ids = refused.ids.filter((id) => current.get(id)?.code !== "not_pending" || first.get(id) === "not_pending");
+  const ids = refused.ids.filter((id) => !saysClosed(current.get(id)?.code) || saysClosed(first.get(id)));
   const unblocked = list === "supersededOutstandingItemIds" && !now.hasNextSteps ? "no_next_steps" : undefined;
   const reasons = ids.flatMap((id): FinalizeItemReason[] => {
     const standing = current.get(id);
@@ -315,6 +319,7 @@ const ANSWER: {
       reasons: [...resolved.reasons, ...superseded.reasons],
     });
   },
+  heldItems: (_request, { first }) => first?.held,
   nextStepsRewrite: (_request, { first }) => (first?.notNeeded ? nextStepsRewrite([...first.notNeeded]) : undefined),
 };
 

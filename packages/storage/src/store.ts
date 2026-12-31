@@ -3325,7 +3325,7 @@ export class AgentStore {
         ? (sanitizedWorkSummary.value as typeof normalizedWorkSummary).nextSteps
         : [];
       const items = this.outstandingItems.transitionForFinalize(input, project.id, sessionId, completedAt);
-      const { gained } = this.outstandingItems.syncForSessionInTransaction(
+      const { gained, summary: listed } = this.outstandingItems.syncForSessionInTransaction(
         sessionId,
         project.id,
         sanitizedNextSteps,
@@ -3443,6 +3443,7 @@ export class AgentStore {
             links,
             items,
             notNeeded,
+            held: listed.held,
             knowledge: knowledgeFeedback.warningItems,
             pages: knowledgePagesAcknowledged,
           }),

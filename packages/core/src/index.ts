@@ -571,7 +571,10 @@ export type BatchUpdateOutstandingItemStatusResult =
 export type OutstandingItemRejectionCode =
   | "not_found"
   | "other_project"
-  | "not_pending"
+  | "already_completed"
+  | "already_not_needed"
+  /** The Session closed it before and a person opened it again: it stays open until another Session or a person closes it. */
+  | "reopened"
   | "source_voided"
   | "held_by_cleanup"
   | "not_earlier"
@@ -2908,6 +2911,8 @@ export interface FinalizedSessionResult extends DecisionQuestions {
     notNeededIds: string[];
     message: string;
   };
+  /** How many of this Session's items the write took off nextSteps and left pending. */
+  heldItems?: number;
   privateTagWarnings?: PrivateTagWarnings;
   nextStepsWarnings?: NextStepsWarnings;
   verificationGapsHint?: string;
@@ -3616,6 +3621,8 @@ export interface OutstandingItemSyncSummary {
   retained: number;
   reworded: number;
   closed: number;
+  /** Left out of the list by this write and still pending; absent when there is none. */
+  held?: number;
 }
 
 export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions {

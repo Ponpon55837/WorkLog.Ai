@@ -133,7 +133,7 @@ import {
 import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
-import type { OutstandingItemSync } from "./outstanding-item-service.js";
+import { changedItems, type OutstandingItemSync } from "./outstanding-item-service.js";
 import { decisionQuestions, originAndLeft, storeDecisionsLeft, toldDecisions } from "./decision-left.js";
 import { hideSessionCopies } from "./database-redaction.js";
 import { keptCopy, runSessionWrite } from "./stored-value-limits.js";
@@ -1519,9 +1519,7 @@ export class SessionRecordService {
             maskedRequest: printed.value,
             redactions: applied.redactions,
             ...(privateTagWarnings ? { privateTagWarnings } : {}),
-            ...(outstandingSummary.reworded + outstandingSummary.created + outstandingSummary.closed > 0
-              ? { outstandingItems: outstandingSummary }
-              : {}),
+            ...(changedItems(outstandingSummary) ? { outstandingItems: outstandingSummary } : {}),
             ...decisionQuestions(this.db, input.sessionId, {
               entries: input.workSummary.decisions,
               words: applied.appliedWorkSummary.decisions,

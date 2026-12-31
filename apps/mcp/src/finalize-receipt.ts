@@ -104,6 +104,7 @@ const WIDEST_NEXT = NEXT_CODES.filter((code) => code !== "gaps_without_next_step
 const COUNT_MEANINGS = {
   redacted: "values masked",
   notNeeded: "pending items closed as not_needed",
+  held: "items off your nextSteps left pending",
   changeStatusMissing: "changed files without a status",
   serverObservedChanges: "statuses added from Git",
   baselineExcluded: "baseline paths left out",
@@ -198,7 +199,9 @@ const NOTHING_TO_DO = "nothing to do";
 const ITEM_ACTIONS = {
   not_found: "see work_list_outstanding_items",
   other_project: NOTHING_TO_DO,
-  not_pending: NOTHING_TO_DO,
+  already_completed: NOTHING_TO_DO,
+  already_not_needed: "closed as not needed: if this work did it, tell the user",
+  reopened: "you closed it, the user opened it again: ask them before closing it",
   source_voided: NOTHING_TO_DO,
   held_by_cleanup:
     "answer its request (requestId) via work_submit_outstanding_cleanup_proposals or ask the user to cancel it",
@@ -252,8 +255,10 @@ const NAMED_BY_PLACE: ReadonlySet<string> = new Set([
   "related_not_tracked",
 ] satisfies Array<BlockedCode<LeftOutList>>);
 
-/** The keys every list may hold beside its items. */
-const LIST = { omitted: COUNT, partial: TRUE } as const satisfies Shape;
+/** The key every list may hold beside its items. */
+const LIST = { omitted: COUNT } as const satisfies Shape;
+/** A list whose search may have stopped before the end says that too. */
+const SEARCHED_LIST = { ...LIST, partial: TRUE } as const satisfies Shape;
 
 /** The kind of a stored `SessionCheckout`, or that none is stored. */
 type CheckoutKind = "main" | "linked" | "unknown";
@@ -304,9 +309,9 @@ const FINALIZED = {
   unresolved: LIST,
   timestampWarnings: LIST,
   nextStepsFlags: LIST,
-  continued: LIST,
-  related: LIST,
-  knowledgeToReview: LIST,
+  continued: SEARCHED_LIST,
+  related: SEARCHED_LIST,
+  knowledgeToReview: SEARCHED_LIST,
   unreportedKnowledge: LIST,
 } as const satisfies Shape;
 
@@ -385,7 +390,7 @@ const ITEMS = {
 type ListKey = keyof typeof ITEMS;
 
 /** The room a list takes before its items: `,"key":{"items":[],"omitted":N,"partial":true}` at its widest. */
-const LIST_FRAME = `{"items":[],}`.length + boundOf(LIST);
+const LIST_FRAME = `{"items":[],}`.length + boundOf(SEARCHED_LIST);
 /** A question may come without its items, so its frame is what says that they were left out: `,"key":{"omitted":N}`. */
 const QUESTION_FRAME = `{"omitted":${MAX_SECTION_ITEMS}}`.length;
 const frameOf = (key: ListKey, frame: number) => JSON.stringify(key).length + 2 + frame;
@@ -653,6 +658,7 @@ function finalizedReceipt(
   const counts: Record<CountKey, unknown> = {
     redacted: result.redactions?.total,
     notNeeded: result.nextStepsRewrite?.notNeededIds.length,
+    held: result.heldItems,
     changeStatusMissing: result.changedFileChangesFollowUp?.missingCount,
     serverObservedChanges: result.changedFileChangesSource?.serverObservedGit,
     baselineExcluded: result.baselineChangedFiles?.excluded,

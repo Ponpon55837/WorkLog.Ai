@@ -200,8 +200,8 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect({ fixed, structuredExtra, questions, item }).toMatchInlineSnapshot(`
       {
         "fixed": {
-          "finalized": 1711,
-          "idempotency_conflict": 464,
+          "finalized": 1666,
+          "idempotency_conflict": 449,
           "private_selection_rejected": 365,
           "rejected": 261,
           "skipped": 253,
@@ -512,7 +512,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
             message: "m",
             reasons: [
               refused("not_found", UNKNOWN_ID, "resolvedOutstandingItemIds"),
-              refused("not_pending", UUID(5), "resolvedOutstandingItemIds"),
+              refused("already_completed", UUID(5), "resolvedOutstandingItemIds"),
               refused("other_project", "other", "supersededOutstandingItemIds"),
             ],
           },
@@ -525,7 +525,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       items: [
         { list: "resolvedOutstandingItemIds", code: "not_found", index: 1 },
         { list: "supersededOutstandingItemIds", code: "other_project", index: 1 },
-        { id: UUID(5), list: "resolvedOutstandingItemIds", code: "not_pending" },
+        { id: UUID(5), list: "resolvedOutstandingItemIds", code: "already_completed" },
       ],
     });
   });

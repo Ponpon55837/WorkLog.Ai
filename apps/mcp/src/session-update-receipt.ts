@@ -320,7 +320,7 @@ const WORK_SUMMARY_SHAPES = {
     outcome: oneOf("work_summary_updated"),
     duplicate: BOOL,
     masked: MASKED_ITEMS,
-    outstandingItems: { created: COUNT, retained: COUNT, reworded: COUNT, notNeeded: COUNT },
+    outstandingItems: { created: COUNT, retained: COUNT, reworded: COUNT, notNeeded: COUNT, held: COUNT },
     nextStepsWarnings: NEXT_STEPS_WARNINGS,
     decisionsUnsaid: listOf(POSITION, MAX_SECTION_ITEMS),
     originUnsaid: askedOf(DECISION_QUESTIONS.originUnsaid),
@@ -362,8 +362,10 @@ export function toSessionWorkSummaryReceipt(
     ["retained", "retained"],
     ["reworded", "reworded"],
     ["notNeeded", "closed"],
+    ["held", "held"],
   ] as const) {
-    if (result.outstandingItems) receipt.put(`outstandingItems.${key}`, count(result.outstandingItems[counted]));
+    const items = result.outstandingItems?.[counted];
+    if (items !== undefined) receipt.put(`outstandingItems.${key}`, count(items));
   }
   const flagged = (result.nextStepsWarnings?.items ?? []).map((item) => [item.category, count(item.index)] as const);
   receipt.put("nextStepsWarnings", groupBy(NEXT_STEPS_WARNINGS, flagged));

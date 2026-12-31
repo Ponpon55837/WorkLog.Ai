@@ -159,7 +159,7 @@ describe("static bounds", () => {
       }
     }
     // docs/mcp-tools.md and CHANGELOG.md name these.
-    expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_577);
+    expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_665);
     expect(BATCH_RECEIPT_BOUNDS[CLEANUP].rejected).toBe(7_778);
     expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_149);
     expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_822);
@@ -238,7 +238,9 @@ describe(RESOLVE, () => {
     const codes = [
       "not_found",
       "other_project",
-      "not_pending",
+      "already_completed",
+      "already_not_needed",
+      "reopened",
       "source_voided",
       "held_by_cleanup",
       "not_earlier",
@@ -250,9 +252,9 @@ describe(RESOLVE, () => {
       ids.map((id, index) => ({
         id,
         list,
-        // The last code of nine is one this version does not know.
-        code: codes[index % 9] ?? IMPORTED,
-        ...(index % 9 === 4 ? { requestId: `${FULL_ID.slice(1)}${Math.floor(index / 9) % 3}` } : {}),
+        // The last code of eleven is one this version does not know.
+        code: codes[index % 11] ?? IMPORTED,
+        ...(index % 11 === 6 ? { requestId: `${FULL_ID.slice(1)}${Math.floor(index / 11) % 3}` } : {}),
       })),
     );
     const receipt = made(
@@ -267,14 +269,14 @@ describe(RESOLVE, () => {
       expect(Object.keys(receipt.unchanged[list]).sort()).toEqual([...codes, "other"].sort());
       expect(positionsOf(receipt.unchanged[list])).toEqual(range(200));
     }
-    expect(receipt.unchanged.resolvedOutstandingItemIds.held_by_cleanup).toContain(4);
+    expect(receipt.unchanged.resolvedOutstandingItemIds.held_by_cleanup).toContain(6);
     expect(receipt.cleanupRequestIds).toHaveLength(3);
     expect(receipt).toMatchObject({ idRule: ID_RULE, server: SERVER });
     // What the bound holds beside: seven-digit counts, `true` for `false`, one more key, and one comma a code and the
     // narrower of the 200 positions.
     const spare = BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved - sizeOf(receipt);
     const narrower = 10 * 2 + 90;
-    expect(spare).toBe(3 * 6 + `,"cleanupRequestIdsOmitted":9999999`.length + 2 * (narrower + 9));
+    expect(spare).toBe(3 * 6 + `,"cleanupRequestIdsOmitted":9999999`.length + 2 * (narrower + 11));
   });
 
   it("names the holding requests once, and counts those too wide or past three", () => {

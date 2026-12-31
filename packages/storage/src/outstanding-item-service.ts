@@ -162,6 +162,7 @@ type RejectionRow = {
   id: string;
   project_id: string;
   status: OutstandingItemStatus;
+  reopened: 0 | 1;
   source_session_id: string;
   source_voided_at: string | null;
   source_earlier: 0 | 1 | null;
@@ -191,6 +192,33 @@ const CLOSED_BY_SQL = `CASE WHEN i.status = 'pending' THEN NULL ELSE (
   FROM outstanding_item_events e
   WHERE e.item_id = i.id AND e.to_status = i.status
   ORDER BY e.created_at DESC, e.id DESC LIMIT 1) END`;
+
+/**
+ * reopened(S, i) ⟺ S closed the pending item i ∧ the last event of i is a person's. An item's events stand in the order
+ * in which they were written (`moveItem`). Binds the id of S.
+ */
+const REOPENED_SQL = `(EXISTS (
+    SELECT 1 FROM outstanding_item_events closing
+    WHERE closing.item_id = i.id AND closing.actor_session_id = ? AND closing.source = 'agent'
+      AND closing.from_status = 'pending')
+  AND 'web' = (
+    SELECT latest.source FROM outstanding_item_events latest
+    WHERE latest.item_id = i.id ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1))`;
+
+const CLOSED_CODES = { completed: "already_completed", not_needed: "already_not_needed" } as const satisfies Record<
+  Exclude<OutstandingItemStatus, "pending">,
+  OutstandingItemRejectionCode
+>;
+
+/** Whether the code says the item was closed already; `not_pending` is what an earlier version kept of one. */
+export function saysClosed(code: string | null | undefined): boolean {
+  return code === "not_pending" || Object.values<string | null | undefined>(CLOSED_CODES).includes(code);
+}
+
+/** Whether a write of the list did anything to an item but keep it. */
+export function changedItems({ retained: _retained, ...changed }: OutstandingItemSyncSummary): boolean {
+  return Object.values(changed).some((items) => items > 0);
+}
 
 export function nextStepsRewrite(notNeededIds: string[]): { notNeededIds: string[]; message: string } {
   return { notNeededIds, message: NEXT_STEPS_REWRITE_MESSAGE };
@@ -947,13 +975,16 @@ export class OutstandingItemService {
     });
     /** Close what left the list on this write, and reopen what leaving had closed and the list holds again. */
     const turned: Array<{ id: string; to: OutstandingItemStatus }> = [];
+    let held = 0;
     for (const row of existing) {
       const placement = place.get(row.id)!;
       // A row behind the list keeps the words it is stored with.
       const next = placement.retiredAt === null ? placement : { ...placement, text: row.text };
       place.set(row.id, next);
       const [was, is] = [row.retiredAt === null, next.retiredAt === null];
-      const closes = was && !is && row.status === "pending" && !heldIds.has(row.id);
+      const leaves = was && !is && row.status === "pending";
+      const closes = leaves && !heldIds.has(row.id);
+      held += Number(leaves && !closes);
       if (!closes && !(!was && is && closedByLeaving(row))) continue;
       const to = closes ? "not_needed" : "pending";
       const at = moveItem(this.db, { id: row.id, projectId, from: row.status }, to, {
@@ -987,6 +1018,7 @@ export class OutstandingItemService {
         retained: words.length - create.length - adopted.size,
         reworded: adopted.size,
         closed: turned.filter(({ to }) => to === "not_needed").length,
+        ...(held > 0 ? { held } : {}),
       },
       gained: gainsOpenWork(
         known.filter((row) => row.retiredAt === null && row.status === "pending").map(({ text }) => text),
@@ -1026,7 +1058,7 @@ export class OutstandingItemService {
     if (ids.length === 0) return [];
     const rows = this.db
       .prepare(
-        `SELECT i.id, i.project_id, i.status, i.source_session_id,
+        `SELECT i.id, i.project_id, i.status, i.source_session_id, ${REOPENED_SQL} AS reopened,
                 s.voided_at AS source_voided_at, ${EARLIER_THAN_ACTOR_SQL} AS source_earlier,
                 (
                   SELECT r.id FROM ${OPEN_CLEANUP_SNAPSHOTS}
@@ -1036,7 +1068,7 @@ export class OutstandingItemService {
          LEFT JOIN sessions s ON s.id = i.source_session_id
          WHERE i.id IN (${ids.map(() => "?").join(", ")})`,
       )
-      .all(rejected.actorSessionId, ...ids) as RejectionRow[];
+      .all(rejected.actorSessionId, rejected.actorSessionId, ...ids) as RejectionRow[];
     const byId = new Map(rows.map((row) => [row.id, row]));
     const codeFor = (id: string, list: OutstandingItemList): OutstandingItemRejectionCode | undefined => {
       if (rejected.ambiguous.has(id)) return "both_lists";
@@ -1044,7 +1076,8 @@ export class OutstandingItemService {
       const row = byId.get(id);
       if (!row) return "not_found";
       if (row.project_id !== projectId) return "other_project";
-      if (row.status !== "pending") return "not_pending";
+      if (row.status !== "pending") return CLOSED_CODES[row.status];
+      if (row.reopened) return "reopened";
       if (row.source_voided_at) return "source_voided";
       if (row.held_request_id) return "held_by_cleanup";
       const own = row.source_session_id === rejected.actorSessionId;
@@ -1090,9 +1123,9 @@ export class OutstandingItemService {
     const supersededRequested = input.supersededOutstandingItemIds ?? [];
     const supersededSet = new Set(supersededRequested);
     const ambiguous = new Set(resolvedRequested.filter((id) => supersededSet.has(id)));
-    // What this Session already moved is reported as applied, not as a warning.
-    const completedBefore = new Set(this.transitionedByActorSession(sessionId, "completed"));
-    const notNeededBefore = new Set(this.transitionedByActorSession(sessionId, "not_needed"));
+    // applied ⟺ this Session gave the item the status ∧ the item has it now: reported as applied, not as a warning.
+    const completedBefore = new Set(this.closedByActorSession(sessionId, "completed"));
+    const notNeededBefore = new Set(this.closedByActorSession(sessionId, "not_needed"));
     const appliedResolved = resolvedRequested.filter((id) => !ambiguous.has(id) && completedBefore.has(id));
     const appliedSuperseded = supersededRequested.filter((id) => !ambiguous.has(id) && notNeededBefore.has(id));
     const already = { completedBefore, notNeededBefore, appliedResolved, appliedSuperseded };
@@ -1179,12 +1212,15 @@ export class OutstandingItemService {
     });
   }
 
-  public transitionedByActorSession(actorSessionId: string, status: "completed" | "not_needed"): string[] {
+  /** The items the Session gave the status and that have it now. */
+  private closedByActorSession(actorSessionId: string, status: "completed" | "not_needed"): string[] {
     return (
       this.db
         .prepare(
           `SELECT e.item_id FROM ${throughIndex("idx_outstanding_item_events_actor", "e")}
+      CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = e.item_id
       WHERE e.actor_session_id = ? AND e.source = 'agent' AND e.from_status = 'pending' AND e.to_status = ?
+        AND i.status = e.to_status
       ORDER BY e.created_at, e.id`,
         )
         .all(actorSessionId, status) as Array<{ item_id: string }>
@@ -1203,6 +1239,7 @@ export class OutstandingItemService {
            WHERE e.actor_session_id = ? AND e.source = 'agent' AND e.from_status = 'pending' AND e.to_status = 'not_needed'
          ) moved
          CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = moved.item_id
+         WHERE i.status = 'not_needed'
          ORDER BY i.position, i.id`,
     ).all(sessionId) as Array<{ id: string; source_session_id: string }>;
     return {
@@ -1255,8 +1292,9 @@ export class OutstandingItemService {
              WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = i.project_id AND ci.item_id = i.id
            )
            AND ${laterSql}
+           AND NOT ${REOPENED_SQL}
            AND i.id IN (${placeholders})`,
-    ).all(projectId, ...actor, ...requestedIds) as Array<{ id: string }>;
+    ).all(projectId, ...actor, actorSessionId, ...requestedIds) as Array<{ id: string }>;
     for (const { id } of pending) {
       moveItem(this.db, { id, projectId, from: "pending" }, status, { source: "agent", actorSessionId, at: updatedAt });
     }

@@ -114,7 +114,9 @@ const TOO_WIDE = oneOf("too_wide");
 const REJECTION_CODES = everyCode<OutstandingItemRejectionCode>({
   not_found: true,
   other_project: true,
-  not_pending: true,
+  already_completed: true,
+  already_not_needed: true,
+  reopened: true,
   source_voided: true,
   held_by_cleanup: true,
   not_earlier: true,
