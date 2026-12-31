@@ -190,6 +190,18 @@ function askedClauses({ origin, followUp }: DecisionFilter): { clauses: string[]
   };
 }
 
+/** Whether a list is of every waiting decision of its scope: no condition of it leaves one out. */
+function listsEveryPending(input: ListSessionDecisionsInput): boolean {
+  const { status, followUp, q, from, to, retired, origin } = input;
+  return (
+    (status ?? "pending") === "pending" &&
+    parseListSearchTerms(q ?? "").terms.length === 0 &&
+    !(from || to || followUp) &&
+    (retired ?? "exclude") === "exclude" &&
+    (origin ?? "agent_autonomous") === "agent_autonomous"
+  );
+}
+
 export class SessionDecisionList {
   public constructor(
     private readonly db: DatabaseSync,
@@ -201,7 +213,9 @@ export class SessionDecisionList {
     return runReadTransaction(this.db, () => {
       const page = this.page(input);
       if (page.outcome !== "session_decisions") return page;
-      return { ...page, pendingCount: this.dependencies.countPending(page.project?.id) };
+      // The first page of every waiting decision has already counted them, as its total.
+      const counted = listsEveryPending(input) ? page.total : undefined;
+      return { ...page, pendingCount: counted ?? this.dependencies.countPending(page.project?.id) };
     });
   }
 
