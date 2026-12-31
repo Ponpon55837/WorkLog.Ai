@@ -1182,8 +1182,11 @@ export class OutstandingCleanupService {
         requestId: row.request_id,
         itemId: snapshot?.item_id ?? "",
         sourceSessionId: snapshot?.source_session_id ?? "",
-        itemText: snapshot?.text ?? "",
-        itemVersion: snapshot ? itemVersion({ text: snapshot.text, updatedAt: snapshot.current_updated_at }) : "",
+        // The item as it is now, not as the Agent was given it: a person opens it again from these words.
+        itemText: snapshot?.current_text ?? "",
+        itemVersion: snapshot
+          ? itemVersion({ text: snapshot.current_text, updatedAt: snapshot.current_updated_at })
+          : "",
         status: row.target_status,
         kind: row.kind,
         reason: row.reason,

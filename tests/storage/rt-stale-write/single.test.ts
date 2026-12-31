@@ -53,10 +53,12 @@ describe("an item an Agent's cleanup closed", () => {
     );
     return { itemId: itemIds[0]!, requestId: request.id };
   }
-  /** What the cleanup panel does with the row it shows now. */
-  function reopen(requestId: string) {
+  function shown(requestId: string) {
     const listed = world.store.listOutstandingCleanupProposals({ requestId, pageSize: 20 });
-    const proposal = expectOutcome(listed, "outstanding_cleanup_proposals").proposals[0]!;
+    return expectOutcome(listed, "outstanding_cleanup_proposals").proposals[0]!;
+  }
+  /** What the cleanup panel does with a row it shows: the one it reads now, unless an earlier one is given. */
+  function reopen(requestId: string, proposal = shown(requestId)) {
     return world.store.batchUpdateOutstandingItemStatus({
       itemIds: [proposal.itemId],
       status: "pending",
@@ -72,17 +74,18 @@ describe("an item an Agent's cleanup closed", () => {
   // Only masking rewrites the words of an item, by its whole list, where the copy of the request is masked alone.
   const reworded = () => {
     const { itemId, requestId } = closedByCleanup();
+    const before = shown(requestId);
     world.store.databaseHandle.prepare("UPDATE outstanding_items SET text = ? WHERE id = ?").run("[REDACTED]", itemId);
-    return requestId;
+    return { requestId, before };
   };
 
   it("is not opened again by a panel that shows other words than it has now", () => {
-    expect(reopen(reworded())).toMatchObject({ outcome: "rejected", reason: "status_conflict" });
+    const { requestId, before } = reworded();
+    expect(reopen(requestId, before)).toMatchObject({ outcome: "rejected", reason: "status_conflict" });
   });
 
-  // L: the panel only ever shows the words of the request, so nothing done in it can open the item.
-  it.fails("shows its words of now in the panel, which can then open it again", () => {
-    const requestId = reworded();
+  it("shows its words of now in the panel, which can then open it again", () => {
+    const { requestId } = reworded();
     const listed = world.store.listOutstandingCleanupProposals({ requestId, pageSize: 20 });
     expect(listed).toMatchObject({ proposals: [{ itemText: "[REDACTED]" }] });
     expect(reopen(requestId)).toMatchObject({ outcome: "outstanding_items_updated" });
