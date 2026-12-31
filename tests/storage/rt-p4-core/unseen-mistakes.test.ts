@@ -28,7 +28,7 @@ it("the same review made on two computers is written as known, though nothing el
 it("another question of a page travels", () => {
   const a = first();
   const b = twin(a, "B");
-  a.store.requestKnowledgePageUpdate({ projectRoot: a.root, slug: "valves", question: "Why?" });
+  a.store.requestKnowledgePageUpdate({ projectRoot: a.root, slug: "valves", question: "Why?" }, "web");
   expect(conflicts(bring(b, fileOf(a)))).toEqual([]);
   expect(row(b, "knowledge_pages").question).toBe("Why?");
 });

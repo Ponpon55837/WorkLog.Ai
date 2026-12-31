@@ -124,7 +124,10 @@ describe("a page asked for again under another title", () => {
     const a = first("A");
     save(a, "One");
     const b = twin(a, "B");
-    a.store.requestKnowledgePageUpdate({ projectRoot: a.root, slug: "valves", title: "Valves", question: "Which?" });
+    a.store.requestKnowledgePageUpdate(
+      { projectRoot: a.root, slug: "valves", title: "Valves", question: "Which?" },
+      "web",
+    );
     const { title } = row(a, "knowledge_pages");
     expect(title).toBe("Valves");
     expect(
