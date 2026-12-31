@@ -18,6 +18,7 @@ import { useAgentReviewStore } from "../../stores/agent-review";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { knowledgePageTitle } from "../../utils/knowledge-page-words";
 import { agentReviewPageStateVisual, agentReviewRequestVisual } from "../../utils/status";
+import { useProjectsStore } from "../../stores/projects";
 import { t } from "../../i18n";
 
 const props = defineProps<{ projects: readonly ProjectRecord[] }>();
@@ -40,6 +41,8 @@ const {
 } = storeToRefs(reviewStore);
 const { pages } = storeToRefs(useKnowledgePagesStore());
 const { requestReview, cancelRequest } = useAgentReviewActions();
+const projectsStore = useProjectsStore();
+const nameOf = (id: string, name: string | undefined): string => projectsStore.displayName(id, name ?? "");
 
 const creatingProjectId = ref("");
 
@@ -155,7 +158,12 @@ function totalsText(request: AgentReviewRequest): string {
           :disabled="Boolean(disabledReason)"
           :disabled-reason="disabledReason"
           @click="ask(selectedProject.id)"
-          >{{ t("knowledge.agentReviewAskProject", { project: selectedProject.name, count: selectedCount }) }}</UiButton
+          >{{
+            t("knowledge.agentReviewAskProject", {
+              project: nameOf(selectedProject.id, selectedProject.name),
+              count: selectedCount,
+            })
+          }}</UiButton
         >
         <p v-if="selectedPending" class="agent-review-request__meta">{{ pendingCounts(selectedPending) }}</p>
         <p v-if="disabledReason" class="agent-review-request__meta">{{ disabledReason }}</p>
@@ -171,7 +179,10 @@ function totalsText(request: AgentReviewRequest): string {
           :loading="creatingProjectId === onlyProject.projectId"
           @click="ask(onlyProject.projectId)"
           >{{
-            t("knowledge.agentReviewAskProject", { project: onlyProject.projectName, count: itemTotal(onlyProject) })
+            t("knowledge.agentReviewAskProject", {
+              project: nameOf(onlyProject.projectId, onlyProject.projectName),
+              count: itemTotal(onlyProject),
+            })
           }}</UiButton
         >
         <p class="agent-review-request__meta">{{ pendingCounts(onlyProject) }}</p>
@@ -187,13 +198,15 @@ function totalsText(request: AgentReviewRequest): string {
           class="agent-review-request__project"
           data-testid="agent-review-project"
         >
-          <span class="agent-review-request__project-name">{{ project.projectName }}</span>
+          <span class="agent-review-request__project-name">{{ nameOf(project.projectId, project.projectName) }}</span>
           <span class="agent-review-request__meta">{{ pendingCounts(project) }}</span>
           <UiButton
             size="sm"
             variant="primary"
             :loading="creatingProjectId === project.projectId"
-            :aria-label="t('knowledge.agentReviewAskProjectLabel', { project: project.projectName })"
+            :aria-label="
+              t('knowledge.agentReviewAskProjectLabel', { project: nameOf(project.projectId, project.projectName) })
+            "
             @click="ask(project.projectId)"
             >{{ t("knowledge.askAgentToReview") }}</UiButton
           >
@@ -240,7 +253,7 @@ function totalsText(request: AgentReviewRequest): string {
             class="agent-review-request__project"
             data-testid="agent-review-open-request"
           >
-            <span class="agent-review-request__project-name">{{ request.projectName }}</span>
+            <span class="agent-review-request__project-name">{{ nameOf(request.projectId, request.projectName) }}</span>
             <StatusLabel :status="agentReviewRequestVisual[request.status]" />
             <span class="agent-review-request__meta">{{ snapshotText(request) }}</span>
             <p v-if="request.status === 'failed' && request.failureReason" class="agent-review-request__failure">
@@ -249,7 +262,9 @@ function totalsText(request: AgentReviewRequest): string {
             <UiButton
               class="agent-review-request__cancel"
               size="sm"
-              :aria-label="t('knowledge.agentReviewCancelLabel', { project: request.projectName ?? '' })"
+              :aria-label="
+                t('knowledge.agentReviewCancelLabel', { project: nameOf(request.projectId, request.projectName) })
+              "
               @click="cancelRequest(request.id)"
               >{{ t("knowledge.agentReviewCancelConfirm") }}</UiButton
             >

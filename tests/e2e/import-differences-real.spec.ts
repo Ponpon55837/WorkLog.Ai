@@ -4,7 +4,7 @@ import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import type { ProjectDataExport } from "../../packages/core/dist/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
-import { textIn, tt } from "./helpers/i18n.js";
+import { textIn, tt, type Locale } from "./helpers/i18n.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
 
 /** Two computers with the API of the first: what the page shows and imports is what the core planned and wrote. */
@@ -99,10 +99,21 @@ function review(store: WorkIntelligenceStore, reviewStatus: "confirmed" | "rejec
   if (reviewed.outcome !== "session_decision_reviewed") throw new Error(`Expected a review, got ${reviewed.outcome}`);
 }
 
+const literal = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** `message` with `{name}` read as the record's name and the time the page puts behind every name. */
+function naming(message: string, title: string): RegExp {
+  const [before, after] = message.split("|").map(literal);
+  return new RegExp(`${before}${literal(title)} ?[（(][^（()）]+[）)]${after}`);
+}
+
+const chooseFor = (page: Page, locale: Locale, title: string) =>
+  page.getByRole("radiogroup", {
+    name: naming(textIn(locale, "importDifferences.chooseFor", { name: "|" }), title),
+  });
+
 const side = (page: Page, name: string, value: "local" | "file") =>
-  page
-    .getByRole("radiogroup", { name: tt("importDifferences.chooseFor", { name }) })
-    .getByRole("radio", { name: tt(`importDifferences.${value}`), exact: true });
+  chooseFor(page, "zh-TW", name).getByRole("radio", { name: tt(`importDifferences.${value}`), exact: true });
 
 async function importNow(page: Page): Promise<void> {
   await page.getByRole("button", { name: tt("projects.confirmAndImport") }).click();
@@ -119,10 +130,10 @@ test("writes the sides chosen on the page, and the other computer is not asked a
   await side(page, TITLES[1], "local").click();
   await box
     .getByRole("button", {
-      name: tt("importDifferences.differenceActionOf", {
-        action: tt("importDifferences.showDifference"),
-        name: TITLES[0],
-      }),
+      name: naming(
+        tt("importDifferences.differenceActionOf", { action: tt("importDifferences.showDifference"), name: "|" }),
+        TITLES[0],
+      ),
     })
     .click();
   await expect(box.getByTestId("import-difference-field").first()).toContainText("Theirs");
@@ -174,10 +185,11 @@ for (const [width, locale] of [
         .getByLabel(textIn(locale, "projects.importStrategy"))
         .selectOption({ label: textIn(locale, "projects.importStrategyMerge") });
       const row = page.getByTestId("import-difference").filter({ hasText: "Round each yield" });
-      await expect(row).toContainText(textIn(locale, "importDifferences.why.session", { name: TITLES[0] }));
+      await expect(row).toContainText(
+        naming(textIn(locale, "importDifferences.why.session", { name: "|" }), TITLES[0]),
+      );
       const choose = (name: string) =>
-        page
-          .getByRole("radiogroup", { name: textIn(locale, "importDifferences.chooseFor", { name }) })
+        chooseFor(page, locale, name)
           .getByRole("radio", { name: textIn(locale, "importDifferences.file"), exact: true })
           .click();
       await choose("Round each yield to whole crates.");
@@ -186,7 +198,9 @@ for (const [width, locale] of [
       await expect(summary).toHaveText(
         textIn(locale, "importDifferences.willTakeSomeWaiting", { file: 0, local: 0, undecided: 3, waiting: 1 }),
       );
-      await expect(row).toContainText(textIn(locale, "importDifferences.why.session", { name: TITLES[0] }));
+      await expect(row).toContainText(
+        naming(textIn(locale, "importDifferences.why.session", { name: "|" }), TITLES[0]),
+      );
       expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(
         0,
       );

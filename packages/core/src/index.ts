@@ -6237,6 +6237,7 @@ export type ImportTake = "newer" | "undecided" | ImportSide;
 
 export type ImportDifferenceField =
   | "title"
+  | "direction"
   | "question"
   | "summary"
   | "outcomes"
@@ -6288,7 +6289,33 @@ export type ImportDifferenceRecord = Pick<ImportDifferenceRow, "projectId" | "ta
 /** The `waiting` rows stay undecided until each row of `on` takes a side; `name` is as the rows are named. */
 export interface ImportDifferenceTie {
   waiting: ImportDifferenceRecord[];
-  on: Array<ImportDifferenceRecord & Pick<ImportDifferenceRow, "name">>;
+  on: Array<ImportDifferenceRecord & Pick<ImportDifferenceRow, "name" | "mark">>;
+}
+
+/** The fewest characters of an id shown to tell namesakes apart; fewer do not read as an id. */
+export const SHORT_ID_MINIMUM = 4;
+
+/**
+ * What tells a record from another of its name: when its work was done or it was made, and the start of its id where
+ * another of the differences has that name at that minute too.
+ */
+export interface ImportRecordMark {
+  time: string | null;
+  shortId?: string;
+}
+
+/** A Session a link goes between, as it stands on this computer. */
+export interface ImportLinkEnd extends ImportRecordMark {
+  id: string;
+  title: string;
+}
+
+/** One copy of a link: `from` continues `to`, or the two are related, which has no order. */
+export interface ImportLinkCopy {
+  from: ImportLinkEnd;
+  to: ImportLinkEnd;
+  relation: SessionLinkRelation;
+  removed: boolean;
 }
 
 export interface ImportDifferenceRow extends Omit<ImportDifferenceGroup, "count"> {
@@ -6298,6 +6325,10 @@ export interface ImportDifferenceRow extends Omit<ImportDifferenceGroup, "count"
   fileChangedAt: string | null;
   /** Whole values as text, a list as one item per line; `null` when that copy has none. */
   fields: Array<{ field: ImportDifferenceField; local: string | null; file: string | null }>;
+  /** What tells this record from another of its name; on every row but a `session_links` one. */
+  mark?: ImportRecordMark;
+  /** Present on a `session_links` row. */
+  link?: Record<ImportSide, ImportLinkCopy>;
 }
 
 export interface ImportDifferencesQuery {
@@ -6405,7 +6436,8 @@ export interface ProjectDataImportStagedHeader {
   schemaVersion: number;
   exportedAt: string;
   scope: ProjectDataFileScope;
-  projects: Array<{ id: string; name: string }>;
+  /** Every project of the file, with the folder it had where it was exported. */
+  projects: Array<{ id: string; name: string; rootPath: string }>;
 }
 
 export interface ProjectDataImportStaged {

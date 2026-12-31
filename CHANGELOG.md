@@ -248,6 +248,12 @@ All notable changes to Work Intelligence are documented here. The project follow
   版本（`vv`，#659）讀不到的記錄可以再改了：以前每次修改都會被 `malformed JSON` 擋下，或改完版本仍讀不到。資料庫會換一個新的作者碼，從那一碼的一次重新數起；只改圖表或決策、遮蔽、匯入接在這種版本之後時也一樣，所以舊檔案要蓋掉之後寫的內容前會先詢問。匯出時這種記錄帶一個別台都不認得的版本，資料庫不變；以前另一台會拒絕整份檔案。schema 98 只重建觸發器，升級不改任何記錄。
 - On Today, the place in the reader counts reminders the list has not loaded yet and every one of a merged row, from the same total as the foot of the list; it used to count only the loaded rows and the work finished today. "Next" loads the rest before it goes on to that work, which shows no place: only its newest six are listed.
   「今天」閱讀區的「第幾筆，共幾筆」改用清單底部的同一個總數，還沒載入的提醒與合併列裡的每一筆都算進去；以前只算已載入的，還加上今天完成的工作。「下一筆」會先載入其餘的提醒，再接到今天完成的工作；那裡只列最近 6 筆，所以不寫第幾筆。
+- The import preview tells records of one name apart before a side is chosen (#614; Web, REST). A link that differs on both sides says which work continues which; every row carries the time of its record, and a short ID where name and time read the same too. A `session_links` row of the differences gains `link`, every other row gains `mark`, and the `title` field of a link is now `direction`.
+  匯入預覽在選邊之前就分得出同名的資料（#614；Web、REST）：兩邊內容不同的工作關聯會寫出誰接續誰；每一列都附那筆資料的時間，名稱與時間都一樣才再加短 ID。差異清單的 `session_links` 列多了 `link`，其他列多了 `mark`，關聯原本的 `title` 欄位改為 `direction`。
+- A confirmation that named a record only by its title, or not at all, now gives its time: removing a link, voiding, restoring and permanently deleting a record, rejecting a candidate, deleting a Knowledge page and removing a report version (#614).
+  只寫標題、或完全沒寫是哪一筆的確認視窗，現在會附上時間：移除關聯、作廢、還原與永久刪除記錄、拒絕知識候選、刪除知識頁、移除報告版本（#614）。
+- Projects of one name are told apart wherever one is chosen, by the end of their folder and, where that reads the same, a short ID (#614; Web, REST): the import scope and difference filter, export, permanent deletion and the other project pickers. The header of a staged import gives each project's `rootPath`.
+  同名的專案在每個要挑選的地方都分得出來，用資料夾路徑的最後幾層，仍一樣才加短 ID（#614；Web、REST）：匯入範圍與差異篩選、匯出、永久刪除，以及其他挑專案的地方。暫存匯入的 header 多了每個專案的 `rootPath`。
 - The dates under the usage chart no longer overlap on a phone.
   手機上，用量圖底下的日期不再疊在一起。
 - The chosen result in Work history is labelled "Result", not "Verification", which "Next step still open" is not.

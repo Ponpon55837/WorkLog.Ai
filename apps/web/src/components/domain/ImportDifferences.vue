@@ -20,7 +20,7 @@ import { t } from "../../i18n";
 const scrollAfter = 6;
 
 const transferStore = useProjectDataTransferStore();
-const { importPreview, importProjects, importApplying } = storeToRefs(transferStore);
+const { importPreview, importApplying } = storeToRefs(transferStore);
 const store = useImportDifferencesStore();
 const {
   differences,
@@ -46,7 +46,6 @@ const {
 const opened = reactive(new Set<string>());
 
 const listId = computed(() => JSON.stringify([differences.value?.digest, scope.value]));
-const projectNames = computed(() => new Map(importProjects.value.map(({ id, name }) => [id, name])));
 const origins = computed(() => {
   const counts: Record<ImportDifferenceOrigin, number> = { both_changed: 0, order_unknown: 0 };
   for (const { origin, count } of differences.value?.groups ?? []) counts[origin] += count;
@@ -56,7 +55,7 @@ const projectOptions = computed(() => {
   const ids = [...new Set((differences.value?.groups ?? []).map(({ projectId }) => projectId))];
   return [
     { value: "", label: t("importDifferences.allProjects") },
-    ...ids.map((id) => option(id, projectNames.value.get(id) ?? id, { projectId: id, table: scope.value.table })),
+    ...ids.map((id) => option(id, transferStore.importName(id, id), { projectId: id, table: scope.value.table })),
   ];
 });
 const kindOptions = computed(() => {
@@ -186,7 +185,7 @@ watch(listId, () => opened.clear());
         <template #default="{ item }">
           <ImportDifferenceItem
             :row="item"
-            :project-name="projectNames.get(item.projectId) ?? item.projectId"
+            :project-name="transferStore.importName(item.projectId, item.projectId)"
             :side="chosenSide(differences, choices, item)"
             :waits-for="waits?.get(differenceKey(item))"
             :picked="choices.picks.has(differenceKey(item))"

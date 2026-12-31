@@ -2889,9 +2889,17 @@
     "leftUnsaid": "What is left was not said",
     "leftNothing": "Nothing is left",
     "leftRule": "Also holds for later work",
+    "link": {
+      "continues": "{from} continues {to}",
+      "related": "{from} is related to {to}",
+      "removed": "{said} (removed)",
+      "ofSide": "{side}: {said}",
+      "title": "“{title}”"
+    },
     "willUse": "Will be used",
     "field": {
       "title": "Title",
+      "direction": "Which continues which",
       "question": "Question",
       "summary": "Summary",
       "outcomes": "Outcomes",
@@ -2915,5 +2923,9 @@
       "review": "Review",
       "other": "Other content"
     }
+  },
+  "recordMark": {
+    "at": "{name} ({time})",
+    "atId": "{name} ({time}, {id})"
   }
 }

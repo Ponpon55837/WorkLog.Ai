@@ -69,10 +69,10 @@ async function saveLink(): Promise<void> {
   afterLinkChange(t("session.sessionLinkCreated"));
 }
 
-async function removeLink(sessionId: string, relatedSessionId: string, relatedTitle: string): Promise<void> {
+async function removeLink(sessionId: string, relatedSessionId: string, relatedName: string): Promise<void> {
   const confirmed = await confirmAction({
     title: t("session.removeThisLink"),
-    message: t("session.onlyTheLinkToIs", { relatedTitle }),
+    message: t("session.onlyTheLinkToIs", { relatedTitle: relatedName }),
     confirmLabel: t("common.remove"),
     danger: true,
   });

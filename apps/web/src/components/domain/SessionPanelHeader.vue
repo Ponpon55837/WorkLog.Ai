@@ -17,6 +17,7 @@ import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiStepButtons from "../ui/UiStepButtons.vue";
+import { markedName } from "../../utils/record-mark";
 import { t } from "../../i18n";
 
 const props = defineProps<{
@@ -45,7 +46,7 @@ const sessionTarget = computed<VoidTarget>(() => ({
   type: "session",
   id: session.value.id,
   sessionId: session.value.id,
-  title: session.value.title,
+  title: markedName(session.value.title, { time: session.value.completedAt }),
 }));
 // Rarely used and hard to miss by mistake: voiding sits one click further than the rest of the toolbar.
 const moreItems = computed(() => [

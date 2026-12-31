@@ -5,6 +5,7 @@ import type { SessionDetail } from "@work-intelligence/core";
 import type { VoidTarget } from "../../composables/useRecordVoid";
 import { formatDate, formatReadableSummary } from "../../utils/format";
 import { hasVerificationGaps, sessionVerificationVisual } from "../../utils/status";
+import { markedName } from "../../utils/record-mark";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiLabel from "../ui/UiLabel.vue";
@@ -22,7 +23,7 @@ const sessionTarget = computed<VoidTarget>(() => ({
   type: "session",
   id: session.value.id,
   sessionId: session.value.id,
-  title: session.value.title,
+  title: markedName(session.value.title, { time: session.value.completedAt }),
 }));
 </script>
 

@@ -438,6 +438,10 @@ describe("staged import over HTTP", () => {
       projectIds: staged.body.header.projects.map((project) => project.id).sort(),
     });
     expect(staged.body.header.projects.map((project) => project.name).sort()).toEqual(["Staged alpha", "Staged beta"]);
+    // Each with the folder it had in the file, which tells namesakes apart before one is chosen.
+    expect(staged.body.header.projects.map((project) => project.rootPath).sort()).toEqual(
+      staged.body.preview.selectedProjects.map((project) => project.sourceRootPath).sort(),
+    );
     expect(staged.body.preview).toMatchObject({ outcome: "project_data_import_preview", strategy: "merge" });
     expect(staged.body.preview.additions.sessions).toBe(2);
     expect(stagedDirectories(transferRoot)).toHaveLength(1);

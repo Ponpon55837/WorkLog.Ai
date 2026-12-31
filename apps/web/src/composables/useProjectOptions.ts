@@ -11,12 +11,16 @@ type ProjectOptionsInput = {
 
 /** Project choices from the projects store, so a selected project never narrows what else can be picked. */
 export function useProjectOptions(input: ProjectOptionsInput = {}): ComputedRef<SelectOption<string>[]> {
-  const { projects, trackedProjects } = storeToRefs(useProjectsStore());
+  const projectsStore = useProjectsStore();
+  const { projects, trackedProjects } = storeToRefs(projectsStore);
   return computed(() => {
     const everyProject = input.scope?.() === "all";
     const allLabel = input.allLabel ? input.allLabel() : t("common.allProjects");
     const source = everyProject ? projects.value : trackedProjects.value;
-    const items = source.map((project) => ({ value: project.id, label: project.name }));
+    const items = source.map((project) => ({
+      value: project.id,
+      label: projectsStore.displayName(project.id, project.name),
+    }));
     return allLabel === null ? items : [{ value: "", label: allLabel }, ...items];
   });
 }

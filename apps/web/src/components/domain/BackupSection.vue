@@ -77,6 +77,7 @@ const {
   importNotice,
   importResult,
 } = storeToRefs(projectDataTransferStore);
+const { importName } = projectDataTransferStore;
 const {
   loadImportFile,
   refuseMultipleImportFiles,
@@ -106,7 +107,7 @@ const desktopManaged = computed(() => systemStatus.value?.desktop?.managed === t
 const restoreCommand = t("projects.pnpmDbRestoreExportFile");
 const importProjectOptions = computed(() => [
   { value: "", label: t("common.allProjects") },
-  ...importProjects.value.map((project) => ({ value: project.id, label: project.name })),
+  ...importProjects.value.map((project) => ({ value: project.id, label: importName(project.id, project.name) })),
 ]);
 const previewSummary = computed(() => {
   const preview = importPreview.value;
@@ -495,7 +496,7 @@ onBeforeUnmount(() => {
           <template #default="{ item }">
             <UiBoxRow
               class="transfer-preview__project-row"
-              :title="item.name"
+              :title="importName(item.id, item.name)"
               :meta="`${item.sourceRootPath}${item.rootPath !== item.sourceRootPath ? ` → ${item.rootPath}` : ''} · ${projectResolution(item)}`"
             >
               <template #trailing>
@@ -507,7 +508,7 @@ onBeforeUnmount(() => {
                   size="sm"
                   :disabled="importLoading"
                   @click="chooseImportProjectLocation(item.id)"
-                  >{{ t("projects.chooseANewLocationFor", { name: item.name }) }}</UiButton
+                  >{{ t("projects.chooseANewLocationFor", { name: importName(item.id, item.name) }) }}</UiButton
                 >
               </template>
             </UiBoxRow>

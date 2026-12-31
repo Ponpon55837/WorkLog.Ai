@@ -17,6 +17,7 @@ import type {
 import { useApi } from "../composables/useApi";
 import { refresh } from "../composables/useAppRefresh";
 import { confirmAction } from "../composables/useConfirm";
+import { markedName } from "../utils/record-mark";
 import { useGrowingList } from "../composables/useGrowingList";
 import { useReportLists } from "../composables/useReportLists";
 import { useToast } from "../composables/useToast";
@@ -543,7 +544,7 @@ export const useReportsStore = defineStore("reports", () => {
       !(await confirmAction({
         title: t("common.removeThisVersion"),
         message: t(summary.isCurrent ? "reports.removeCurrentVersionMessage" : "reports.willBeRemovedThisCannot", {
-          title: summary.title,
+          title: markedName(summary.title, { time: summary.createdAt }),
         }),
         confirmLabel: t("reports.removeVersionConfirm"),
         danger: true,

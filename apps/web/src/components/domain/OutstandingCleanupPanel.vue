@@ -63,7 +63,8 @@ const {
   proposalError,
   skipped,
 } = storeToRefs(cleanupStore);
-const { projects } = storeToRefs(useProjectsStore());
+const projectsStore = useProjectsStore();
+const { projects } = storeToRefs(projectsStore);
 const { showToast } = useToast();
 useRouteQuery("cleanupRequest", requestId, stringQuery());
 useRouteQuery("cleanupRequestPage", requestPage, pageQuery());
@@ -78,7 +79,10 @@ const createKey = ref("");
 useRouteQuery("cleanup", panelMode, enumQuery(["", "review"], ""));
 
 const isOpen = computed(() => panelMode.value === "review");
-const projectName = computed(() => projects.value.find((project) => project.id === projectId.value)?.name ?? "");
+const projectName = computed(() => {
+  const name = projects.value.find((project) => project.id === projectId.value)?.name ?? "";
+  return projectsStore.displayName(projectId.value, name);
+});
 const onlyProject = computed(() => (pendingProjects.value.length === 1 ? pendingProjects.value[0] : undefined));
 const closedProposals = computed(() => proposals.value.filter((proposal) => proposal.itemStatus !== "pending"));
 const allSelected = computed({

@@ -113,8 +113,12 @@ const READERS: Readonly<Record<VersionedTable, readonly FieldReader[]>> = {
     text("summary", "summary"),
     state("voided_at", "voided", "void_reason"),
   ],
-  // `title` names the two Sessions in the order the link goes, which `differenceRow` fills in.
-  session_links: [text("title", "ends"), text("kind", "relation"), state("removed_at", "removed")],
+  session_links: [
+    // Which Session the link starts from; the row's `link` says both ends in words.
+    { field: "direction", columns: ["session_id", "related_session_id"], read: (row) => String(row.session_id) },
+    text("kind", "relation"),
+    state("removed_at", "removed"),
+  ],
   knowledge: KNOWLEDGE_TEXT,
   session_decisions: [
     coded("review", "review_status", "reviewed_by", "review_reason"),
@@ -180,7 +184,7 @@ export function differingFields(
 const NAME_COLUMNS: Readonly<Record<VersionedTable, string>> = {
   sessions: "title",
   evidence: "reference",
-  session_links: "ends",
+  session_links: "id",
   knowledge: "title",
   session_decisions: "text",
   knowledge_pages: "title",

@@ -73,13 +73,13 @@ export const useOutstandingCleanupStore = defineStore("outstanding-cleanup", () 
             const { value } = settled;
             counts[index] = {
               projectId: id,
-              projectName: name,
+              projectName: projectsStore.displayName(id, name),
               pendingCount: value.outcome === "outstanding_items" ? value.pageInfo.total : 0,
             };
           } else {
             signal.throwIfAborted();
             failures += 1;
-            counts[index] = { projectId: id, projectName: name };
+            counts[index] = { projectId: id, projectName: projectsStore.displayName(id, name) };
           }
         }
       }

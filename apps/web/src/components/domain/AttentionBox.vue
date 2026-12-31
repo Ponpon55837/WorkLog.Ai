@@ -77,7 +77,8 @@ const {
   moreError,
   openDecisionRequestAt,
 } = storeToRefs(store);
-const { projects } = storeToRefs(useProjectsStore());
+const projectsStore = useProjectsStore();
+const { projects } = storeToRefs(projectsStore);
 
 const box = ref<HTMLElement | null>(null);
 const filtersToggled = ref(false);
@@ -177,9 +178,8 @@ function toggleGroup(group: AttentionItemGroup): void {
 }
 
 function projectName(item: AttentionItem): string {
-  return (
-    item.projectName || projects.value.find((project) => project.id === item.projectId)?.name || t("common.allProjects")
-  );
+  const name = item.projectName || projects.value.find((project) => project.id === item.projectId)?.name;
+  return projectsStore.displayName(item.projectId ?? "", name || t("common.allProjects"));
 }
 
 function itemTitle(item: AttentionItem, only?: OutstandingItem): string {
