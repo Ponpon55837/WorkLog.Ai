@@ -134,7 +134,7 @@ describe("an Agent's report answers", () => {
     noteOnTheOldest(f);
     const page = f.store.getReportPage(JANUARY);
     if (page.outcome !== "report") throw new Error(page.outcome);
-    expect(page.notes[0]).toMatchObject({ sessionId: "s-0", summary: "Said last." });
+    expect(page.notes.items[0]).toMatchObject({ sessionId: "s-0", summary: "Said last." });
     const file = f.store.exportReport({ ...JANUARY, format: "json" });
     if (!("content" in file)) throw new Error(file.outcome);
     const exported = JSON.parse(file.content) as WorkReport;
@@ -142,7 +142,8 @@ describe("an Agent's report answers", () => {
     const { notes } = page;
     expect(report).toMatchObject({ notes });
     expect(synthesisContext(f)).toMatchObject({ report: { notes } });
-    expect(exported.notes).toEqual(notes);
+    expect(exported.notes.total).toBe(notes.total);
+    expect(exported.notes.items.slice(0, notes.items.length)).toEqual(notes.items);
   });
 
   it.each([20, 21, 45])("say how many of %i Sessions each spanning list has when it is cut", (beside) => {

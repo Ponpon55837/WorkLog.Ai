@@ -17,6 +17,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Added
 
+- A report's `notes` are `{ total, items }`, like its `decisions` (#659; `work_get_report`, `work_get_report_context`, `work_export_report`, REST): `items` are the newest 8 and `total` counts every closing and note of the period. Markdown and JSON exports list all of them. For a list with a total, `projection.budgetOmitted` now counts what is missing from that total, not from the part a report lists.
+  報告的 `notes` 改成 `{ total, items }`，和 `decisions` 同形（#659；`work_get_report`、`work_get_report_context`、`work_export_report`、REST）：`items` 是最新 8 筆，`total` 是期間內全部的結語與備註。Markdown 與 JSON 匯出列出全部。有總數的清單，`projection.budgetOmitted` 改成從總數算還缺幾筆，不是從報告列出的那幾筆算。
 - A metadata backfill request says how many gaps it did not take (#659; REST, MCP: `notCollected`). One request holds at most 500 Sessions, and it used to end with “completed, 0 remaining” while others still lacked data. The number is counted anew when a request is created, sent again or completed.
   補資料請求會說出有幾筆沒收進來（#659；REST、MCP：`notCollected`）。一筆請求最多收 500 個 Session，以前做完會說「完成、剩 0 筆」，即使還有其他工作缺資料。建立、重送與完成時都重新計算。
 - Knowledge says when the Session it came from is voided or failed its verification (#659; Web, REST, MCP: `sourceState`). Knowledge of a voided source that nothing else confirms waits in the review list. The dialog that voids a Session says how many Knowledge items came from it, and the one that deletes it names them. Confirming a rule settles only the reports against it that were shown; one that came in meanwhile keeps it waiting. An Agent that uses a rule no longer ends such a report by using it.

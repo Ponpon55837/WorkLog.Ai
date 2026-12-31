@@ -66,7 +66,7 @@ describe("a report's decisions and notes", () => {
   it("has no decision in a period with notes only", () => {
     const { report, markdown } = world([{ notes: ["Handed over."] }]);
     expect(report().decisions).toEqual({ total: 0, items: [] });
-    expect(report().notes).toMatchObject([{ summary: "Handed over.", sessionTitle: "Work 0" }]);
+    expect(report().notes).toMatchObject({ total: 1, items: [{ summary: "Handed over.", sessionTitle: "Work 0" }] });
     expect(markdown()("決策")).toBe("這段期間沒有決策。");
     expect(markdown()("工作結語與備註")).toContain("Handed over.");
   });
@@ -77,7 +77,7 @@ describe("a report's decisions and notes", () => {
     ]);
     const source = { sessionId: sessions[0], sessionTitle: "Work 0", projectId: owner.id };
     const { decisions, notes } = report();
-    expect(notes).toEqual([]);
+    expect(notes).toEqual({ total: 0, items: [] });
     expect(decisions.total).toBe(2);
     expect(decisions.items).toHaveLength(2);
     expect(decisions.items).toEqual(
@@ -108,7 +108,7 @@ describe("a report's decisions and notes", () => {
       { decisions: [chosen("Third.")], notes: ["Note two."] },
     ]);
     expect(texts(report().decisions.items)).toEqual(["Third.", "Second.", "First."]);
-    expect(report().notes.map(({ summary }) => summary)).toEqual(["Note two.", "Note one."]);
+    expect(report().notes.items.map(({ summary }) => summary)).toEqual(["Note two.", "Note one."]);
   });
 
   it("gives the Web's numbers and, beyond one answer, how many there really are", () => {
@@ -157,7 +157,7 @@ describe("a report's decisions and notes", () => {
     });
     const server = db.prepare("SELECT COUNT(*) AS n FROM work_events WHERE origin = 'server'").get() as { n: number };
     expect(server.n).toBeGreaterThan(0);
-    expect(report().notes.map(({ summary }) => summary)).toEqual(["Older note.", "Said by the Agent."]);
+    expect(report().notes.items.map(({ summary }) => summary)).toEqual(["Older note.", "Said by the Agent."]);
   });
 
   it("leaves out what the server says of a handoff it imported", () => {
@@ -173,6 +173,6 @@ describe("a report's decisions and notes", () => {
     });
     expect(batch).toMatchObject({ imported: [expect.anything()], failures: [] });
     expect(report().totals.sessions).toBe(2);
-    expect(report().notes.map(({ summary }) => summary)).toEqual(["Said by the Agent."]);
+    expect(report().notes.items.map(({ summary }) => summary)).toEqual(["Said by the Agent."]);
   });
 });

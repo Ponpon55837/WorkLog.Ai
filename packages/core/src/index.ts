@@ -2068,6 +2068,13 @@ export interface ReportNote {
   occurredAt: string;
 }
 
+/** The notes of the period's finished work, the newest first. */
+export interface ReportNotes {
+  /** How many the period has; more than `items` when a report lists only the newest of them. */
+  total: number;
+  items: ReportNote[];
+}
+
 /** The decisions of the period's finished work, the ones that wait for the user too, newest work first. */
 export interface ReportDecisions {
   /** How many the period has; more than `items` when a report lists only the first of them. */
@@ -2155,8 +2162,7 @@ export interface WorkReport {
   /** Includes up to five "hotspot" risks: files that at least two of the period's Sessions changed. */
   risks: ReportInsight[];
   decisions: ReportDecisions;
-  /** The newest eight of the period. */
-  notes: ReportNote[];
+  notes: ReportNotes;
   agentAutonomousDecisions: {
     total: number;
     pending: number;

@@ -344,7 +344,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 - 其餘清單不在報告裡，直接讀 `GET /api/reports/lists/:list`：`unverified`（改了檔案但沒有完整驗證的 Session）、`pendingDecisions`（等待確認的 Agent 自主決策）、`decidedDecisions`（其他決策）、`evidence`（有來源證據的 Session，各附它的證據）。`evidenceKind` 與 `evidenceQuery` 只篩選 `evidence` 這張清單。
 - 每一頁是 `{ outcome: "report_list", list, items, total?, completeness }`。`total` 只在第一頁（沒帶 `cursor`）出現；`evidence` 的 `total` 是證據筆數，不是 Session 數。`completeness.nextCursor` 讀下一頁，篩選很少命中時一頁可以是空的而仍有下一頁。
 - 游標記著它讀到的資料：期間、專案或篩選不同時回 `{ outcome: "invalid_cursor", reason: "other_query" }`，資料在兩頁之間變了回 `reason: "data_changed"`，兩者都從第一頁重讀。Web 遇到後者會連報告一起重讀，並讀回原本顯示的筆數。
-- 決策只在這兩張清單，報告頁的回應沒有 `decisions`；`notes` 是期間內最新 8 筆 Agent 寫的結語與備註。
+- 決策只在這兩張清單，報告頁的回應沒有 `decisions`；`notes` 是 `{ total, items }`：`items` 是期間內最新 8 筆 Agent 寫的結語與備註，`total` 是全部的筆數。
 - `risks[]` 每筆有 `code`（`failed`、`not_run`、`not_supplied`、`gaps`、`no_handoff`、`no_files`、`hotspot`）、`sourceSessionCount`、`newestSessionId`，不帶 Session id 清單；驗證類風險另有 `withoutFiles`（其中沒有改檔案的 Session 數），熱點另有 `failedCount`。`projects[]` 同樣只有數量。`days` 是期間內有完成工作的日子，各附驗證狀態的數量。
 
 ## 報告匯出
@@ -358,7 +358,7 @@ pending／awaiting_review 整理快照中的項目受 Agent 寫入防護：final
 - markdown 的標題、欄位、狀態、風險與來源證據文字依請求的語言（`?locale=zh-TW|en-US`，沒帶時依語言標頭、記錄的語言、系統語言）；專案名稱、Session 標題與摘要、檔案路徑、來源引用與 Agent 寫入的內容照原文。json 與回應的 `report` 只有 `periodSummary` 依語言，風險與來源證據固定是繁體中文。
 - `GET /api/reports` 的 `risks`（含熱點）的固定文字也依請求的語言；`evidenceQuery` 比對繁體中文原文（使用者寫的內容照原文），所以兩種語言留下相同的列。
 - json 會保留完整的 WorkReport 結構，適合後續自動化或外部保存。`inProgress` 為 `{ total, sessions }`：Verification 為 `in_progress` 的開工記錄不計入 `totals`，改列在這裡；`totals.verification.in_progress` 固定為 0。
-- 匯出列出期間的每一個 Session、證據、跨期與進行中的工作，沒有筆數上限；檔案大小隨期間增加。totals、verification、風險、專案分布、期間比較、`trends` 與 `timeSlots` 以每個 Session 計算，各桶加總等於 `totals`。`decisions` 是 `{ total, items }`，匯出時 `items` 列出期間的每一筆決策，各附來源 Session、`origin` 與 `reviewStatus`。`notes` 是最新 8 筆 Agent 寫的結語與備註，不含伺服器自己寫的註記。`timeSlots` 只在日報（`period` 為 `day`）回傳六個四小時時段，各含 `startHour`（0、4、…、20）、`sessions` 與 `events`，依 Session 完成時間的伺服器本機時間計算；其他期間為空陣列。Markdown 的日報另有「時段分布」表。
+- 匯出列出期間的每一個 Session、證據、跨期與進行中的工作，沒有筆數上限；檔案大小隨期間增加。totals、verification、風險、專案分布、期間比較、`trends` 與 `timeSlots` 以每個 Session 計算，各桶加總等於 `totals`。`decisions` 是 `{ total, items }`，匯出時 `items` 列出期間的每一筆決策，各附來源 Session、`origin` 與 `reviewStatus`。`notes` 也是 `{ total, items }`，匯出時 `items` 列出期間內每一筆 Agent 寫的結語與備註，不含伺服器自己寫的註記。`timeSlots` 只在日報（`period` 為 `day`）回傳六個四小時時段，各含 `startHour`（0、4、…、20）、`sessions` 與 `events`，依 Session 完成時間的伺服器本機時間計算；其他期間為空陣列。Markdown 的日報另有「時段分布」表。
 - 專案範圍仍遵守 tracked-only policy；unregistered、paused、ignored 會安靜回傳 skipped。
 - 可加 `evidenceKind`、`evidenceQuery` 只匯出部分來源證據（期間、專案與 `totals` 不變）。有篩選時 markdown 在「來源證據」下多一行（依 `locale`）註明列出幾筆，json 與回應的 `report` 多一個 `evidenceFilter`（`{ kind?, query? }`）；沒有篩選時兩者都不出現。篩選後的筆數可能多於未篩選：沒有關鍵字時，事件只列每個 Session 的第一筆。
 

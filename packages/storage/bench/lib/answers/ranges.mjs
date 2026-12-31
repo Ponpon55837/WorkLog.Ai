@@ -301,7 +301,7 @@ function decisionFacts(db, [start, end]) {
 }
 
 /**
- * What the newest notes of the period are found through. The newest listed Sessions are read, each from its last event
+ * The notes of the period, which the report counts, and what the newest of them are found through. The newest listed Sessions are read, each from its last event
  * back to the first note that is no newer than the notes already kept, and set the time the rest is sought from.
  * @param {DatabaseSync} db
  * @param {[start: string, end: string]} period
@@ -348,6 +348,13 @@ function noteFacts(db, [start, end]) {
       from,
     );
   return {
+    notes: countOf(
+      db,
+      `SELECT COUNT(*) FROM work_events e
+        WHERE e.type IN ('note', 'closing') AND e.session_id IN (SELECT s.id ${period})`,
+      start,
+      end,
+    ),
     listedSessions: listed.length,
     closingNotes,
     otherEvents,
@@ -387,7 +394,7 @@ function reportFacts(db, { range, previousRange }) {
 const report = (store, question) => ({
   read: () => store.getReport({ language: "zh-TW", ...question }),
   facts: (value) => reportFacts(store.databaseHandle, value),
-  answered: () => ({}),
+  answered: ({ notes }) => ({ notes: notes.total, keptNotes: notes.items.length }),
 });
 
 /**

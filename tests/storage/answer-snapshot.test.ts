@@ -280,7 +280,7 @@ const NOT_INJECTIVE: Record<string, string> = Object.fromEntries(
          .report.agentAutonomousDecisions.total .report.comparison.changedFiles.direction
          .report.comparison.changedFiles.previous .report.comparison.events.direction
          .report.comparison.events.previous .report.comparison.sessions.direction
-         .report.comparison.sessions.previous .report.decisions.items .report.decisions.total .report.notes
+         .report.comparison.sessions.previous .report.decisions.items .report.decisions.total .report.notes.items .report.notes.total
          .report.inProgress.sessions
          .report.inProgress.total 
          .report.spanning.continuedLater .report.spanning.startedEarlier
