@@ -17,6 +17,8 @@ const projectsStore = useProjectsStore();
 const { saving, closeWanted, error, close, save } = useDialogSave(() => emit("close"));
 
 const url = ref("");
+/** The stored URL as this dialog last told of it. */
+let shown: string | null = null;
 
 async function submit(): Promise<void> {
   const project = props.project;
@@ -26,13 +28,14 @@ async function submit(): Promise<void> {
     error.value = t("projects.enterAUrlThatStarts");
     return;
   }
-  await save(() => projectsStore.updateProjectRepository(project, value));
+  await save(() => projectsStore.updateProjectRepository(project, value, shown, (current) => (shown = current)));
 }
 
 watch(
   () => props.project,
   (project) => {
     url.value = project?.repositoryUrl ?? "";
+    shown = project?.repositoryUrl ?? null;
     error.value = "";
   },
 );

@@ -8,6 +8,7 @@ import type { ProjectDataImportStrategy } from "../../packages/core/src/index.js
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { reviewAsEarlier } from "../helpers/earlier-review.js";
 import { importChoosing } from "../helpers/import-choices.js";
 
 const undo: Array<() => void> = [];
@@ -94,7 +95,8 @@ const decision = (m: Machine) =>
 /** Promoted with the item it became, else as the status says. */
 function review(m: Machine, reviewStatus: "rejected" | "confirmed" | "promoted", knowledgeId = ""): void {
   const given = { decisionId: decision(m).id, projectRoot: m.root };
-  const result = m.store.reviewSessionDecision(
+  const result = reviewAsEarlier(
+    m,
     reviewStatus === "promoted" ? { ...given, reviewStatus, knowledgeId } : { ...given, reviewStatus },
   );
   expect(result).toMatchObject({ outcome: "session_decision_reviewed", duplicate: false });

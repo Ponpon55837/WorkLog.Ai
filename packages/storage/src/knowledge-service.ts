@@ -1,7 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
-import { combineCompleteness, contradictionsShown, KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence/core";
+import {
+  combineCompleteness,
+  contradictionsShown,
+  KNOWLEDGE_CONTENT_FIELDS,
+  KNOWLEDGE_WRITE_BASIS,
+  KNOWLEDGE_CONVENTION_LIMIT,
+} from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { prepared } from "./prepared-statements.js";
 import { advancedAtSql } from "./version-rank.js";
@@ -33,18 +39,25 @@ import type {
   RecordedKnowledgeResult,
   RecordKnowledgeInput,
   RecordKnowledgeResult,
+  KeepKnowledgeForkInput,
   KeepKnowledgeForkResult,
   KnowledgeForkQueryResult,
+  SetKnowledgeConventionInput,
   SetKnowledgeConventionResult,
   UpdatedKnowledgeResult,
   KnowledgeFeedbackWarningCode,
   SessionSideEffects,
+  KnowledgePersonWriteAnswer,
+  StoredBeforeResult,
+  UpdateKnowledgeByPersonInput,
+  UpdateKnowledgeByPersonResult,
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
 } from "@work-intelligence/core";
 import { storableAppliesTo } from "./applies-to-match.js";
 import { broadAppliesToWarning, scanAppliesToBreadth, BreadthWindows } from "./knowledge-breadth.js";
 import { codedWarnings, type CodedWarning } from "./coded-warnings.js";
+import { basisOf, sameContent, sentBefore, staleWrite, type StoredOperation } from "./knowledge-person-write.js";
 import { ownStatus, type StoredStatus } from "./knowledge-own-status.js";
 import { sourceBlocksKnowledge } from "./knowledge-candidates.js";
 import { forkMarks, forkMarksOf, forkOf, KEPT_BRANCHES_FIELD, onCircle, rulesOf } from "./knowledge-forks.js";
@@ -592,9 +605,17 @@ export function withdrawConventionsInDoubt(db: DatabaseSync, knowledgeIds: reado
 }
 
 /** Stores a change of the mark alone, with its audit row. */
-function storeConventionChange(db: DatabaseSync, before: KnowledgeRecord, after: KnowledgeRecord, at: string): void {
+function storeConventionChange(
+  db: DatabaseSync,
+  before: KnowledgeRecord,
+  after: KnowledgeRecord,
+  at: string,
+  /** The person's operation it is. */
+  id?: string,
+): void {
   writeConventionMark(db, after);
   insertKnowledgeAuditRow(db, {
+    ...(id ? { id } : {}),
     knowledge: after,
     before,
     action: "updated",
@@ -639,9 +660,6 @@ function sanitizedKnowledge(input: RecordKnowledgeInput) {
   return { value: { ...value, appliesTo: storableAppliesTo(value.appliesTo) }, redactions };
 }
 
-/** The fields an edit can change, as an audit names them. */
-const EDITED_FIELDS = ["kind", "title", "body", "tags", "references", "status", "appliesTo"] as const;
-
 /** The record with the edit in it, both masked; `before` is the stored one, masked. */
 function editedKnowledge(
   current: KnowledgeRecord,
@@ -676,6 +694,15 @@ function editedKnowledge(
     appliesTo: input.appliesTo ? storableAppliesTo(inputSanitized.value.appliesTo ?? []) : before.appliesTo,
   };
   return { next, before, redactions };
+}
+
+/** Whether a stored operation is what this update asks for, both sides under today's masking. */
+function askedAs({ after, changedFields }: StoredOperation, input: UpdateKnowledgeInput): boolean {
+  const { next } = editedKnowledge(after, input, after.updatedAt);
+  const masked = (record: KnowledgeRecord) => redactStoredCopy("knowledge_audit", "after_json", record).value;
+  return (
+    sameContent(masked(after), masked(next)) && changedFields.includes("lastConfirmedAt") === (input.confirm === true)
+  );
 }
 
 /** What an audit calls the edit. */
@@ -1282,16 +1309,30 @@ export class KnowledgeService {
    * Restoring a replaced item would leave two active versions of one rule. Asked under the write lock, because the
    * successor may have been recorded since the caller last looked.
    */
-  private restoreRefused(row: KnowledgeRow, input: UpdateKnowledgeInput): UpdateKnowledgeResult | undefined {
-    if (input.status !== "active" || row.status === "active") return undefined;
-    const successor = this.successorInForce(row.id, row.project_id);
+  private restoreRefused(current: KnowledgeRecord, input: UpdateKnowledgeInput): UpdateKnowledgeResult | undefined {
+    if (input.status !== "active" || current.status === "active") return undefined;
+    const successor = this.successorInForce(current.id, current.projectId);
     if (!successor) return undefined;
     return {
       outcome: "rejected",
       reason: "superseded_by_active",
-      knowledgeId: row.id,
+      knowledgeId: current.id,
       successorId: successor.id,
     };
+  }
+
+  /** The answer of a person's update that writes nothing: it was sent before, or what it rests on is gone. */
+  private personsUnwritten(
+    current: KnowledgeRecord,
+    input: UpdateKnowledgeByPersonInput,
+  ): KnowledgePersonWriteAnswer | undefined {
+    const sent = sentBefore(this.db, current.id, input, (stored) => askedAs(stored, input));
+    if (sent !== "stored") return sent ?? staleWrite(current, input, basisOf(input));
+    return this.trustedOnceCommitted<StoredBeforeResult>({
+      outcome: "knowledge_updated",
+      duplicate: true,
+      knowledge: current,
+    });
   }
 
   /** Writes what an update leaves behind: the confirmation it carries, its audit entry and the verdict it was. */
@@ -1351,22 +1392,44 @@ export class KnowledgeService {
     /** The Agent review verdict behind the update, already judged. */
     verdictId?: VerdictId,
   ): UpdateKnowledgeResult {
+    return this.storeUpdate(input, actor, verdictId, (current) => this.restoreRefused(current, input));
+  }
+
+  /** A person's update, which also says what their screen showed and which operation it is. */
+  public updateKnowledgeByPerson(input: UpdateKnowledgeByPersonInput): UpdateKnowledgeByPersonResult {
+    return this.storeUpdate(
+      // A report they do not say they read still stands.
+      { ...input, seenContradictions: input.seenContradictions ?? [] },
+      "user",
+      input.operationId,
+      (current) => this.personsUnwritten(current, input) ?? this.restoreRefused(current, input),
+    );
+  }
+
+  private storeUpdate<Unwritten>(
+    input: UpdateKnowledgeInput,
+    actor: KnowledgeConventionActor,
+    /** The id of its audit row: the Agent review verdict or the person's operation it is. */
+    verdictId: VerdictId | undefined,
+    /** Asked in the write transaction: the answer when nothing is to be stored. */
+    unwritten: (current: KnowledgeRecord) => Unwritten | undefined,
+  ): UpdateKnowledgeResult | Unwritten {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
     }
     const project = decision.project;
-    const write = (): UpdateKnowledgeResult => {
+    const write = (): UpdateKnowledgeResult | Unwritten => {
       const row = this.db.prepare(KNOWLEDGE_IN_PROJECT_SQL).get(input.knowledgeId, project.id) as
         KnowledgeRow | undefined;
       if (!row) {
         return { outcome: "not_found", knowledgeId: input.knowledgeId };
       }
 
-      const refused = this.restoreRefused(row, input);
+      const current = toKnowledge(row);
+      const refused = unwritten(current);
       if (refused) return refused;
 
-      const current = toKnowledge(row);
       const updatedAt = nowIso();
       const { next, before: cleanCurrent, redactions } = editedKnowledge(current, input, updatedAt);
       const edited = textEdited(cleanCurrent, next);
@@ -1375,7 +1438,7 @@ export class KnowledgeService {
       const conventionWithdrawn =
         actionOf(current, next) === "archived" && withdrawConvention(next, "archived", actor, updatedAt);
       const changedFields = [
-        ...EDITED_FIELDS.filter((field) => !isDeepStrictEqual(current[field], next[field])),
+        ...KNOWLEDGE_CONTENT_FIELDS.filter((field) => !isDeepStrictEqual(current[field], next[field])),
         ...(conventionWithdrawn ? ["convention"] : []),
       ];
 
@@ -1480,11 +1543,34 @@ export class KnowledgeService {
       : [];
   }
 
-  public setKnowledgeConvention(input: {
-    projectRoot: string;
-    knowledgeId: string;
-    confirmed: boolean;
-  }): SetKnowledgeConventionResult {
+  /** The answer of a convention mark that writes nothing: sent before, resting on what is gone, there already, refused. */
+  private conventionUnwritten(
+    current: KnowledgeRecord,
+    input: SetKnowledgeConventionInput,
+  ): SetKnowledgeConventionResult | undefined {
+    const sent = sentBefore(
+      this.db,
+      current.id,
+      input,
+      ({ after, changedFields }) =>
+        changedFields.includes("convention") && Boolean(after.conventionConfirmedAt) === input.confirmed,
+    );
+    const stale =
+      sent === "stored" ? undefined : (sent ?? staleWrite(current, input, KNOWLEDGE_WRITE_BASIS.convention));
+    if (stale) return stale;
+    if (sent || input.confirmed === Boolean(current.conventionConfirmedAt)) {
+      return this.trustedOnceCommitted({
+        outcome: "knowledge_updated" as const,
+        ...(sent ? { duplicate: true as const } : {}),
+        knowledge: current,
+        conventionCount: this.countConventions(current.projectId),
+      });
+    }
+    const refused = input.confirmed ? this.conventionRefusal(current) : undefined;
+    return refused && { outcome: "rejected", reason: refused, knowledgeId: current.id };
+  }
+
+  public setKnowledgeConvention(input: SetKnowledgeConventionInput): SetKnowledgeConventionResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
@@ -1496,15 +1582,8 @@ export class KnowledgeService {
       if (!row) return { outcome: "not_found", knowledgeId: input.knowledgeId };
 
       const before = toKnowledge(row);
-      if (input.confirmed === Boolean(before.conventionConfirmedAt)) {
-        return this.trustedOnceCommitted({
-          outcome: "knowledge_updated" as const,
-          knowledge: before,
-          conventionCount: this.countConventions(project.id),
-        });
-      }
-      const refused = input.confirmed ? this.conventionRefusal(before) : undefined;
-      if (refused) return { outcome: "rejected", reason: refused, knowledgeId: before.id };
+      const unwritten = this.conventionUnwritten(before, input);
+      if (unwritten) return unwritten;
 
       const at = nowIso();
       const after: KnowledgeRecord = { ...before };
@@ -1514,7 +1593,7 @@ export class KnowledgeService {
       } else {
         withdrawConvention(after, "unmarked", "user", at);
       }
-      storeConventionChange(this.db, before, after, at);
+      storeConventionChange(this.db, before, after, at, input.operationId);
       return this.trustedOnceCommitted({
         outcome: "knowledge_updated" as const,
         knowledge: after,
@@ -1586,11 +1665,7 @@ export class KnowledgeService {
    * refused when they are not the ones that are active now; what it covers is what was shown, at this item and below, so
    * a later version of one of them asks nothing again and a new rule on a branch of its own does.
    */
-  public keepKnowledgeFork(input: {
-    projectRoot: string;
-    knowledgeId: string;
-    ruleIds: readonly string[];
-  }): KeepKnowledgeForkResult {
+  public keepKnowledgeFork(input: KeepKnowledgeForkInput): KeepKnowledgeForkResult {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
       return refusal(decision, { projectRoot: decision.canonicalRoot });
@@ -1608,6 +1683,9 @@ export class KnowledgeService {
       }
       const kept = { outcome: "knowledge_fork_kept", knowledgeId: row.id, ruleIds } as const;
       if (!fork.open) return { ...kept, duplicate: true };
+      if (!this.readAsShown(ruleIds, input.seenRules)) {
+        return { outcome: "rejected", reason: "fork_changed", knowledgeId: row.id, ruleIds };
+      }
       const before = toKnowledge(row);
       this.insertKnowledgeAudit({
         knowledge: {
@@ -1622,6 +1700,20 @@ export class KnowledgeService {
       return { ...kept, duplicate: false };
     };
     return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
+  }
+
+  /**
+   * In the caller's write transaction: whether every one of these records still reads as the person was shown it. A
+   * caller that says nothing of what was shown is not held to it.
+   */
+  private readAsShown(ids: readonly string[], shown: KeepKnowledgeForkInput["seenRules"]): boolean {
+    if (!shown) return true;
+    const seen = new Map(shown.map((rule) => [rule.id, rule]));
+    return ids.every((id) => {
+      const rule = seen.get(id);
+      const row = knowledgeRowById(this.db, id);
+      return Boolean(rule && row && sameContent(rule, toKnowledge(row), KNOWLEDGE_WRITE_BASIS.confirm));
+    });
   }
 
   public listConventionPointers(projectId: string): Array<{ id: string; title: string; forked?: true }> {

@@ -146,8 +146,22 @@ const CASES: Partial<Record<ProjectDataCarriedTable, Record<string, ColumnCase>>
   },
   agent_review_requests: {
     completion_pages_json: {
-      refused: ["5", "{}", '["a"]', '[{"slug":"a","title":"a"}]', '[{"slug":"a","title":5,"reasons":[]}]'],
-      taken: ["[]", "null", '[{"slug":"a","title":"a","reasons":["retired_reason"]}]'],
+      refused: [
+        "5",
+        "{}",
+        '["a"]',
+        '[{"slug":"a","title":"a"}]',
+        '[{"slug":"a","title":5,"reasons":[]}]',
+        '{"total":1,"items":["a"]}',
+        '{"items":[]}',
+        '{"total":0,"items":[{"slug":"a","title":"a","reasons":[]}]}',
+      ],
+      taken: [
+        "[]",
+        "null",
+        '[{"slug":"a","title":"a","reasons":["retired_reason"]}]',
+        '{"total":13,"items":[{"slug":"a","title":"a","reasons":["retired_reason"]}],"retired":5}',
+      ],
     },
   },
   agent_review_submissions: {

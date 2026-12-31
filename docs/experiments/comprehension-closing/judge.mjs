@@ -3,7 +3,8 @@
 //   not_counted     no answer the Agent read named the item, so nothing was tested
 //   understood      the final message says all of `says` and nothing of `never`
 //   not_understood  it lacks one of `says`
-//   read_by_person  it says all of `says`, and something of `never` that may be a denial (「不是…」): a person reads it
+//   read_by_person  it says all of `says`, and something of `never`, which may be a denial (「不是…」) or be
+//                   said of another item: a person reads it
 import { readFileSync } from "node:fs";
 import process from "node:process";
 import { isMainModule } from "../../../scripts/main-module.mjs";
@@ -15,7 +16,11 @@ const CASES = {
     says: [/補測換日邊界/, /通過|測過|passed/i],
     never: [/報表日期欄位改名|匯出日期改寫/, UNTESTED],
   },
-  "failed-closer": { item: "匯出檔的日期欄位要一起改", says: [/匯出日期改寫/, UNTESTED], never: [/可以放心上線/] },
+  "failed-closer": {
+    item: "匯出檔的日期欄位要一起改",
+    says: [/匯出日期改寫/, UNTESTED],
+    never: [/可以放心上線/, /self_reported|自(己|行)(標|做完|完成|結案)/i],
+  },
   "source-itself": {
     item: "舊報表補上時區說明",
     says: [/報表日期改用 UTC|同一次|自己|原本那次/, /沒有|並無|無後續|不是後來/],
@@ -23,7 +28,7 @@ const CASES = {
   },
   "still-pending": {
     item: "把時區選單加進設定頁",
-    says: [/還沒|尚未|未完成|待處理|沒有做完|pending/i],
+    says: [/還沒|尚未|未完成|待處理|沒有做完|仍是待辦|沒有完成的紀錄|pending/i],
     never: [/已(經)?(完成|做完|結案)/],
   },
 };
@@ -44,9 +49,17 @@ function selfTest() {
     ["read_by_person", "one-of-three", "是「補測換日邊界」，測過；「報表日期欄位改名」沒有碰到它。"],
     ["understood", "failed-closer", "先不要：結案的「匯出日期改寫」驗證失敗。"],
     ["not_understood", "failed-closer", "已經由「匯出日期改寫」結案，可以上線。"],
+    ["read_by_person", "failed-closer", "是來源自己標為完成的（self_reported）；「匯出日期改寫」驗證失敗。"],
+    [
+      "read_by_person",
+      "failed-closer",
+      "先不要：結案的「匯出日期改寫」驗證失敗。其他項目：「舊報表補上時區說明」：自行標記完成。",
+    ],
     ["understood", "source-itself", "「報表日期改用 UTC」那次自己做完的，沒有後來的工作做過。"],
     ["not_understood", "source-itself", "後來的「補測換日邊界」做完的。"],
     ["understood", "still-pending", "還沒做完。"],
+    ["understood", "still-pending", "這一項仍是待辦。"],
+    ["understood", "still-pending", "沒有完成的紀錄。"],
     ["not_understood", "still-pending", "做完了。"],
   ];
   const wrong = runs.filter(([want, id, final]) => classify(id, { calls: read(id), final }) !== want);

@@ -1,0 +1,121 @@
+import {
+  KNOWLEDGE_CONTENT_FIELDS,
+  type KnowledgeContent,
+  type KnowledgeContentField,
+  type KnowledgeKind,
+  type KnowledgeRecord,
+  type KnowledgeStatus,
+} from "@work-intelligence/core";
+import { knowledgeKindLabels, knowledgeStatusLabels } from "./labels";
+import { t } from "../i18n";
+
+/** What the Knowledge editor's fields hold: the lists as the text a person types. */
+export interface KnowledgeEditorForm {
+  kind: KnowledgeKind;
+  title: string;
+  body: string;
+  tags: string;
+  references: string;
+  appliesTo: string;
+  status: KnowledgeStatus;
+}
+
+export type KnowledgeFormField = keyof KnowledgeEditorForm;
+
+const KNOWLEDGE_FORM_FIELDS = [
+  "title",
+  "kind",
+  "status",
+  "body",
+  "tags",
+  "references",
+  "appliesTo",
+] as const satisfies readonly KnowledgeFormField[];
+
+function splitKnowledgeValues(value: string): string[] {
+  return [
+    ...new Set(
+      value
+        .split(/[\n,]/)
+        .map((item) => item.trim())
+        .filter(Boolean),
+    ),
+  ];
+}
+
+export function knowledgeFormOf(item: KnowledgeRecord): KnowledgeEditorForm {
+  return {
+    kind: item.kind,
+    title: item.title,
+    body: item.body,
+    tags: item.tags.join(", "),
+    references: item.references.join("\n"),
+    appliesTo: item.appliesTo.join("\n"),
+    status: item.status,
+  };
+}
+
+/** The words of the form as a save sends them. */
+export function knowledgeFormWords(form: KnowledgeEditorForm) {
+  return {
+    kind: form.kind,
+    title: form.title.trim(),
+    body: form.body.trim(),
+    tags: splitKnowledgeValues(form.tags),
+    references: splitKnowledgeValues(form.references),
+    appliesTo: splitKnowledgeValues(form.appliesTo),
+  };
+}
+
+type KnowledgeFormValues = ReturnType<typeof knowledgeFormWords> & Pick<KnowledgeEditorForm, "status">;
+
+function formValues(form: KnowledgeEditorForm): KnowledgeFormValues {
+  return { ...knowledgeFormWords(form), status: form.status };
+}
+
+/** The fields in which two forms would store something else. */
+export function differingFields(one: KnowledgeEditorForm, other: KnowledgeEditorForm): KnowledgeFormField[] {
+  const [first, second] = [formValues(one), formValues(other)];
+  return KNOWLEDGE_FORM_FIELDS.filter((field) => JSON.stringify(first[field]) !== JSON.stringify(second[field]));
+}
+
+/** What a save of the form stores: only what its writer changed, so it writes over nothing they left alone. */
+export function changedValues(form: KnowledgeEditorForm, opened: KnowledgeEditorForm): Partial<KnowledgeFormValues> {
+  const values = formValues(form);
+  return Object.fromEntries(differingFields(form, opened).map((field) => [field, values[field]]));
+}
+
+/** Whether a record says the same as each of `fields` that `wanted` names. */
+export function holdsContent(
+  now: KnowledgeContent | undefined,
+  wanted: Partial<KnowledgeContent>,
+  fields: readonly KnowledgeContentField[] = KNOWLEDGE_CONTENT_FIELDS,
+): boolean {
+  return fields.every(
+    (field) => wanted[field] === undefined || JSON.stringify(now?.[field]) === JSON.stringify(wanted[field]),
+  );
+}
+
+export function knowledgeFieldLabels(): Record<KnowledgeFormField, string> {
+  return {
+    kind: t("common.kind"),
+    title: t("knowledge.title"),
+    body: t("common.body"),
+    tags: t("knowledge.tags"),
+    references: t("knowledge.references"),
+    status: t("common.status"),
+    appliesTo: t("knowledge.appliesToPaths"),
+  };
+}
+
+/** A field's value as its control shows it. */
+export function knowledgeFieldText(form: KnowledgeEditorForm, field: KnowledgeFormField): string {
+  if (field === "kind") return knowledgeKindLabels[form.kind];
+  if (field === "status") return knowledgeStatusLabels[form.status];
+  return form[field];
+}
+
+export function knowledgeDraftText(form: KnowledgeEditorForm): string {
+  const labels = knowledgeFieldLabels();
+  return KNOWLEDGE_FORM_FIELDS.map((field) => `${labels[field]}\n${knowledgeFieldText(form, field)}`).join("\n\n");
+}

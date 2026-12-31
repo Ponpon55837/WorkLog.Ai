@@ -1,5 +1,7 @@
 /* The rows of the write retry contract for what hangs on a record: evidence, diagrams, links, pages, reports, rules. */
+import { randomUUID } from "node:crypto";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { seen } from "./stale-write-cases.js";
 import { expectOutcome, recorded, rule, savedPage, session, type Flow, type World } from "./write-retry-flows.js";
 
 const diagram = (sessionId: string) => ({
@@ -76,12 +78,17 @@ const conventionFlow = (name: string, confirmed: boolean): Flow => ({
   name,
   prepare: (world) => {
     const knowledgeId = recorded(world, "custom");
-    const input = { projectRoot: world.root, knowledgeId, confirmed };
-    if (!confirmed) world.store.setKnowledgeConvention({ ...input, confirmed: true });
+    const asked = { projectRoot: world.root, knowledgeId, confirmed };
+    if (!confirmed) world.store.setKnowledgeConvention({ ...asked, confirmed: true });
+    const input = { ...asked, basedOn: seen(world, knowledgeId), operationId: randomUUID() };
     return {
       send: (store) => store.setKnowledgeConvention(input),
       stored: { outcome: "knowledge_updated" },
-      again: { outcome: "knowledge_updated" },
+      again: { outcome: "knowledge_updated", duplicate: true },
+      conflict: {
+        send: (store) => store.setKnowledgeConvention({ ...input, confirmed: !confirmed }),
+        answers: { outcome: "idempotency_conflict" },
+      },
     };
   },
 });
@@ -147,6 +154,30 @@ export const RECORD_FLOWS: readonly Flow[] = [
   },
   linkFlow("link two Sessions", false),
   linkFlow("unlink two Sessions", true),
+  {
+    name: "edit and confirm a rule on the web",
+    keyed: true,
+    prepare: (world) => {
+      const knowledgeId = recorded(world, "kept");
+      const input = {
+        projectRoot: world.root,
+        knowledgeId,
+        body: "Fictional rule, rewritten.",
+        confirm: true as const,
+        basedOn: seen(world, knowledgeId),
+        operationId: randomUUID(),
+      };
+      return {
+        send: (store) => store.updateKnowledgeByPerson(input),
+        stored: { outcome: "knowledge_updated" },
+        again: { outcome: "knowledge_updated", duplicate: true },
+        conflict: {
+          send: (store) => store.updateKnowledgeByPerson({ ...input, body: "Other fictional rule." }),
+          answers: { outcome: "idempotency_conflict" },
+        },
+      };
+    },
+  },
   {
     name: "edit a Knowledge page on the web",
     prepare: (world) => {

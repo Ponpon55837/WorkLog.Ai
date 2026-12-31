@@ -3,6 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
+import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
@@ -35,7 +36,7 @@ const CASES: Record<string, Case> = {
   },
   "M1 a newer version with a column out of shape": {
     edit: (bundle) => {
-      bundle.schemaVersion = 99;
+      bundle.schemaVersion = LATEST_SCHEMA_VERSION + 1;
       bundle.tables.knowledge[0]!.tags_json = "{}";
     },
     refused: "unsupported_schema",

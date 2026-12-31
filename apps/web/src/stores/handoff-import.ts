@@ -1,4 +1,4 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, nextTick, ref } from "vue";
 import type {
@@ -12,6 +12,7 @@ import { useApi } from "../composables/useApi";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
+import { useWrite } from "./api-write";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -29,7 +30,6 @@ export const useHandoffImportStore = defineStore("handoff-import", () => {
   const handoffImportLoading = ref(false);
   const handoffImportApplying = ref(false);
   const handoffImportError = ref("");
-  let importRefreshPromise: Promise<void> = Promise.resolve();
 
   const previewQuery = useQuery({
     key: () =>
@@ -51,28 +51,9 @@ export const useHandoffImportStore = defineStore("handoff-import", () => {
   );
   const selectedHandoffCount = computed(() => handoffImportSelection.value.length);
 
-  async function invalidateImportedHandoffQueries(): Promise<void> {
-    await Promise.allSettled([
-      queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.dashboard.overview, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.metadataBackfillView, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
-      queryCache.invalidateQueries({ key: queryKeys.sessions.linkCandidates }),
-      queryCache.invalidateQueries({ key: queryKeys.commandPalette.search, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.views.reports }),
-      queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-    ]);
-  }
-
-  const applyHandoffImportMutation = useMutation({
-    mutation: (input: HandoffImportApplyInput) => useApi().client.importHandoffs(input),
-    onSuccess: (result) => {
-      if (result.outcome === "imported") {
-        // Start refreshes before returning from the mutation; the dialog closes before they finish.
-        importRefreshPromise = invalidateImportedHandoffQueries();
-      }
-    },
+  const applyHandoffImportMutation = useWrite("importHandoffs", {
+    send: (write, input: HandoffImportApplyInput) => write(input),
+    background: true,
   });
 
   function isHandoffSelected(sourcePath: string): boolean {
@@ -179,7 +160,6 @@ export const useHandoffImportStore = defineStore("handoff-import", () => {
         }),
       );
       closeHandoffImport();
-      await importRefreshPromise;
     } catch (error) {
       handoffImportError.value = errorMessage(error, t("projects.couldNotApplyTheHandoff"));
     } finally {

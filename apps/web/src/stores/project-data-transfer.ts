@@ -1,4 +1,4 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef, watch } from "vue";
 import type {
@@ -19,6 +19,7 @@ import { exportRefusalText } from "../utils/export-refusal";
 import { errorMessage } from "../utils/format";
 import { needsFolder, totalCount } from "../utils/project-data-import";
 import { differencesToConfirm } from "../utils/labels";
+import { useWrite } from "./api-write";
 import { useImportDifferencesStore } from "./import-differences";
 import { queryKeys } from "./query-keys";
 import { useProjectsStore } from "./projects";
@@ -299,39 +300,10 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     }
   }
 
-  async function invalidateImportedProjectDataQueries(): Promise<void> {
-    await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.dashboard.overview, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.metadataBackfillView, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.metadataBackfillPreview, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.handoffImportPreview }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.dataExport }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.importHistory, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
-      queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
-      queryCache.invalidateQueries({ key: queryKeys.sessions.linkCandidates }),
-      queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-      queryCache.invalidateQueries({ key: queryKeys.knowledge.history }),
-      queryCache.invalidateQueries({ key: queryKeys.knowledge.candidates }),
-      queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
-      queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-      queryCache.invalidateQueries({ key: queryKeys.views.reports }),
-      queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-      queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-      queryCache.invalidateQueries({ key: queryKeys.views.systemStatus, exact: true }),
-      // The import wrote a pre-import snapshot, which the backup list shows.
-      queryCache.invalidateQueries({ key: queryKeys.projects.backups, exact: true }),
-    ]);
-  }
-
-  const importProjectDataMutation = useMutation({
-    mutation: (input: { stagingId: string; options: ProjectDataStagedImportOptions }) =>
-      useApi().client.importStagedProjectDataImport(input.stagingId, input.options),
-    onSuccess: () => {
-      void invalidateImportedProjectDataQueries().catch(() => undefined);
-    },
+  const importProjectDataMutation = useWrite("importStagedProjectDataImport", {
+    send: (write, input: { stagingId: string; options: ProjectDataStagedImportOptions }) =>
+      write(input.stagingId, input.options),
+    background: true,
   });
 
   async function applyProjectDataImport(): Promise<void> {

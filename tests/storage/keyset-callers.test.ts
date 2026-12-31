@@ -169,13 +169,13 @@ describe("keyset callers", () => {
         .map((path) => posixRelative(repositoryRoot, path));
     // The Session and Knowledge walks have no route.
     expect(named(serverFiles, /walkSessionIds|KNOWLEDGE_BY_WALK/)).toEqual([]);
-    // The outstanding-item walk reaches the Web only as a set of IDs for select-all.
+    // The outstanding-item walk reaches the Web only as a set of IDs, each with its version, for select-all.
     expect(named(webFiles, /listOutstandingItemIds\(/)).toEqual([
       "apps/web/src/api/outstanding-items.ts",
       "apps/web/src/stores/outstanding-items.ts",
     ]);
     const store = readFileSync(join(repositoryRoot, "apps/web/src/stores/outstanding-items.ts"), "utf8");
-    expect(store).toMatch(/for \(const id of result\.itemIds\) ids\.add\(id\);/);
+    expect(store).toMatch(/for \(const id of result\.itemIds\) found\.set\(id, \{ id, version: /);
   });
 
   it("writes no stamped table with INSERT OR REPLACE, which would give an existing row a new walk_seq", () => {

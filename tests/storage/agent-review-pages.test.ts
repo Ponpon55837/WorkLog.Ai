@@ -5,11 +5,16 @@ import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentReviewRequest, SubmitAgentReviewVerdictsResult } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { KnowledgePageList } from "../../packages/storage/src/knowledge-page-list.js";
 import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/projector/knowledge-page-state.js";
 import { isProjectionCurrent } from "../../packages/storage/src/projector/projector.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { answerPage } from "../helpers/page-request-rows.js";
 import { asRead } from "../helpers/submit-as-read.js";
+
+type Completion = NonNullable<
+  Extract<SubmitAgentReviewVerdictsResult, { outcome: "agent_review_verdicts_submitted" }>["completion"]
+>;
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -147,7 +152,7 @@ describe("Agent review completion pages", () => {
     );
     const expected = [{ slug: "operations", title: expect.any(String), reasons: ["queued_for_update"] }];
     expect(last).toMatchObject({ request: { status: "completed" }, completion: { knowledgePages: expected } });
-    expect(JSON.parse(fixture.stored(request.id) ?? "null")).toEqual(expected);
+    expect(JSON.parse(fixture.stored(request.id) ?? "null")).toEqual({ total: 1, items: expected });
     fixture.save("operations", sessionId, "operations-page");
     expect(fixture.listed()[0]!.knowledgePages).toMatchObject(expected);
   });
@@ -162,7 +167,7 @@ describe("Agent review completion pages", () => {
     const first = fixture.complete(request.id, [{ decisionId }]);
     const expected = [{ slug: "operations", title: expect.any(String), reasons: ["queued_for_update"] }];
     expect(first.completion?.knowledgePages).toEqual(expected);
-    expect(JSON.parse(fixture.stored(request.id)!)).toEqual(expected);
+    expect(JSON.parse(fixture.stored(request.id)!)).toEqual({ total: 1, items: expected });
 
     fixture.save("operations", fixture.finalize("b").sessionId, "operations-page");
     const replay = fixture.complete(request.id, [{ decisionId }]);
@@ -368,5 +373,116 @@ describe("a page of a finished review while the state of the pages cannot be rea
     // Recomputed from what can be read: nothing, which does not mean that no page is affected.
     expect(fixture.latest().knowledgePages).toEqual([]);
     expect(fixture.latest().knowledgePagesCompleteness).toMatchObject({ state: "pending" });
+  });
+});
+
+describe("how many pages a finished review touched", () => {
+  const slugs = (count: number, prefix = "page") =>
+    Array.from({ length: count }, (_, index) => `${prefix}-${String(index).padStart(2, "0")}`);
+  const cut = (total: number) =>
+    total > 12
+      ? {
+          state: "partial",
+          reason: "scan_window",
+          unresumable: { window: "agentReview.completionPages", examined: 12, limit: 12 },
+        }
+      : undefined;
+  /** What the Agent's answer and the Web's list say: how many pages each lists, of how many, and why not all. */
+  const said = (fixture: ReturnType<typeof setup>, completion: Completion) => {
+    const request = fixture.listed()[0]!;
+    return {
+      agent: [completion.knowledgePages.length, completion.total, completion.completeness],
+      rest: [request.knowledgePages?.length, request.knowledgePagesTotal, request.knowledgePagesCompleteness],
+    };
+  };
+  const both = (listed: number, total: number | null, completeness?: object) => ({
+    agent: [listed, total, completeness],
+    rest: [listed, total, completeness],
+  });
+
+  it.each([0, 12, 13, 40])("says %i, on both answers and on a replay after the pages were saved", (count) => {
+    const fixture = setup();
+    const { decisionId, sessionId } = fixture.finalize("a");
+    for (const slug of slugs(count)) fixture.queue(slug);
+    const request = fixture.open();
+    const expected = both(Math.min(count, 12), count, cut(count));
+    expect(said(fixture, fixture.complete(request.id, [{ decisionId }]).completion!)).toEqual(expected);
+    expect(JSON.parse(fixture.stored(request.id)!)).toMatchObject({ total: count });
+
+    for (const slug of slugs(Math.min(count, 2))) fixture.save(slug, sessionId, `${slug}-saved`);
+    fixture.queue("later");
+    expect(said(fixture, fixture.complete(request.id, [{ decisionId }]).completion!)).toEqual(expected);
+  });
+
+  it("counts a page that cites a reviewed Session and waits once, whichever the list leaves out", () => {
+    const fixture = setup();
+    const { decisionId, sessionId } = fixture.finalize("a");
+    for (const slug of slugs(14, "cites")) {
+      fixture.queue(slug);
+      fixture.save(slug, sessionId, slug);
+    }
+    // Three pages do both, one of them past the first twelve that cite.
+    for (const slug of ["cites-00", "cites-05", "cites-13", ...slugs(2, "waits")]) fixture.queue(slug);
+    const { completion } = fixture.complete(fixture.open().id, [{ decisionId }]);
+    expect(said(fixture, completion!)).toEqual(both(12, 16, cut(16)));
+  });
+
+  it("counts the citing pages of a project that is no longer tracked, whose waiting ones are not listed", () => {
+    const fixture = setup();
+    const { sessionId } = fixture.finalize("a");
+    for (const slug of slugs(2, "cites")) {
+      fixture.queue(slug);
+      fixture.save(slug, sessionId, slug);
+      fixture.queue(slug);
+    }
+    fixture.queue("waits");
+    fixture.store.updateProject(fixture.projectId, { status: "paused" });
+    buildProjections(fixture.store);
+    const pages = new KnowledgePageList(fixture.db, false);
+    expect(pages.ofReview(fixture.projectId, new Set([sessionId]), 12)).toMatchObject({ total: 2, pages: [{}, {}] });
+  });
+
+  it.each([12, 3, 0])("does not guess it for a list of %i an earlier version stored without it", (count) => {
+    const fixture = setup();
+    const { decisionId } = fixture.finalize("a");
+    const request = fixture.open();
+    fixture.complete(request.id, [{ decisionId }]);
+    const pages = slugs(count).map((slug) => ({ slug, title: slug, reasons: ["queued_for_update"] }));
+    fixture.db.prepare("UPDATE agent_review_requests SET completion_pages_json = ?").run(JSON.stringify(pages));
+    expect(said(fixture, fixture.complete(request.id, [{ decisionId }]).completion!)).toEqual(both(count, null));
+  });
+
+  it("does not say it while the state of the pages is behind, and says it once it is not", () => {
+    const fixture = setup("behind.sqlite");
+    const { decisionId } = fixture.finalize("a");
+    for (const slug of slugs(13)) fixture.queue(slug);
+    const request = fixture.open();
+    fixture.complete(request.id, [{ decisionId }]);
+    const stored = fixture.stored(request.id);
+    holdRebuilding(fixture.db);
+    // What was counted when the review finished still holds; whether its pages wait now cannot be told.
+    expect(fixture.listed()[0]).toMatchObject({
+      knowledgePagesTotal: 13,
+      knowledgePagesCompleteness: { state: "pending", unresumable: cut(13)!.unresumable },
+    });
+    fixture.db.prepare("UPDATE agent_review_requests SET completion_pages_json = NULL").run();
+    const pending = { state: "pending", reason: "rebuilding", projection: "knowledge_page_state" };
+    expect(said(fixture, fixture.complete(request.id, [{ decisionId }]).completion!)).toEqual(both(12, null, pending));
+    fixture.db.exec("DROP TRIGGER hold_pages");
+    buildProjections(fixture.store);
+    expect(said(fixture, fixture.complete(request.id, [{ decisionId }]).completion!)).toEqual(both(12, 13, cut(13)));
+    expect(JSON.parse(stored!)).toMatchObject({ total: 13 });
+  });
+
+  it("computes the list again when the stored total cannot be that of the stored list", () => {
+    const fixture = setup();
+    const { decisionId } = fixture.finalize("a");
+    const request = fixture.open();
+    fixture.complete(request.id, [{ decisionId }]);
+    const items = [{ slug: "gone", title: "Gone", reasons: [] }];
+    for (const value of [{ items }, { total: 0, items }, { total: 1.5, items }, { total: "1", items }, { total: 1 }]) {
+      fixture.db.prepare("UPDATE agent_review_requests SET completion_pages_json = ?").run(JSON.stringify(value));
+      expect(said(fixture, fixture.complete(request.id, [{ decisionId }]).completion!)).toEqual(both(0, 0));
+    }
   });
 });

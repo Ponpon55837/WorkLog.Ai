@@ -21,10 +21,14 @@ describe("the list of the user's decisions", () => {
   afterEach(() => harness.cleanup());
 
   it("is read again after an open item was closed", async () => {
-    harness.setResponder(() => ({ outcome: "outstanding_items_updated", updatedItemIds: ["item"] }));
+    harness.setResponder(() => ({
+      outcome: "outstanding_items_updated",
+      items: [{ id: "item", version: "2" }],
+      updatedItemIds: ["item"],
+    }));
 
     await useOutstandingItemsStore().batchUpdateStatusInChunks({
-      itemIds: ["item"],
+      items: [{ id: "item", version: "1" }],
       status: "completed",
       expectedStatus: "pending",
     });

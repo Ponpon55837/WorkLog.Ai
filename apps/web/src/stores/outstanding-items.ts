@@ -1,45 +1,59 @@
 import { computed, ref } from "vue";
-import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import {
   MAX_OUTSTANDING_ITEM_BATCH_SIZE,
   OUTSTANDING_ITEM_CLOSED_BY,
-  type BatchUpdateOutstandingItemStatusInput,
   type ListOutstandingItemsInput,
-  type OutstandingItem,
   type OutstandingItemListQueryResult,
   type OutstandingItemStatus,
+  type ShownOutstandingItem,
 } from "@work-intelligence/core";
-import { ApiError } from "../api/client";
+import { ApiError, type ApiClient } from "../api/client";
 import { useApi } from "../composables/useApi";
 import { useGrowingList } from "../composables/useGrowingList";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
+import { useWrite } from "./api-write";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
 export type OutstandingClosedFilter = "all" | "hide_source_session";
 
+/** An item to write, as the screen showed it. */
+export type OutstandingItemTarget = Pick<ShownOutstandingItem, "id" | "version">;
+
+type OutstandingStatusChange = {
+  items: OutstandingItemTarget[];
+  status: OutstandingItemStatus;
+  expectedStatus: OutstandingItemStatus;
+};
+
 type OutstandingChunkedResult = {
-  updatedItemIds: string[];
-  /** Ids the API refused because they were gone or no longer in the expected status. */
+  /** The items written, as they are now: what an undo rests on. */
+  updated: OutstandingItemTarget[];
+  /** Ids the API refused because they were gone or no longer as shown. */
   skippedItemIds: string[];
+  /** Of the refused ones, those somebody changed, as they are now. */
+  changedItems: ShownOutstandingItem[];
+  /** How many of the refused ones are no longer there. */
+  gone: number;
   failure?: Error;
 };
 
 const NON_SOURCE_CLOSERS = OUTSTANDING_ITEM_CLOSED_BY.filter((closedBy) => closedBy !== "source_session");
 
-/** The API names the offending ids when it rejects a whole batch for invalid or conflicting items. */
-function rejectedItemIds(error: unknown): string[] {
-  if (!(error instanceof ApiError) || (error.code !== "conflict" && error.code !== "invalid_input")) return [];
-  const details = error.details;
-  if (typeof details !== "object" || details === null || !("invalidItemIds" in details)) return [];
-  const ids = details.invalidItemIds;
-  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
+/** The API names the offending items when it rejects a whole batch for invalid or changed ones. */
+function rejectedItems(error: unknown): { ids: string[]; changed: ShownOutstandingItem[] } {
+  if (!(error instanceof ApiError) || (error.code !== "conflict" && error.code !== "invalid_input"))
+    return { ids: [], changed: [] };
+  const { invalidItemIds = [], items = [] } = (error.details ?? {}) as {
+    invalidItemIds?: string[];
+    items?: ShownOutstandingItem[];
+  };
+  return { ids: invalidItemIds, changed: items };
 }
 
 export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
-  const queryCache = useQueryCache();
   const listEnabled = ref(false);
   const pendingTotalEnabled = ref(false);
   const projectId = ref("");
@@ -76,7 +90,7 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
     query: ({ signal }) => useApi().client.listOutstandingItems({ status: "pending", page: 1, pageSize: 1 }, signal),
   });
 
-  const items = computed<OutstandingItem[]>(() =>
+  const items = computed<ShownOutstandingItem[]>(() =>
     list.data.value?.outcome === "outstanding_items" ? list.data.value.items : [],
   );
   const pendingTotal = computed(() =>
@@ -112,67 +126,69 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
     await list.reload();
   }
 
+  const statusMutation = useWrite("batchUpdateOutstandingItemStatus", { send: updateStatusInChunks });
+
   /**
-   * The API rejects a whole chunk when one id is stale, so a rejected chunk is retried once without the ids it names.
-   * Each chunk commits on its own, so a failure keeps what earlier chunks already changed.
+   * The API refuses a whole chunk when one item is not as shown, and names those of one reason only: it is sent again
+   * without them until none is named. Each round leaves at least one out, so it ends. A chunk commits on its own, so a
+   * failure keeps what earlier chunks changed.
    */
-  async function batchUpdateStatusInChunks(
-    input: BatchUpdateOutstandingItemStatusInput,
+  async function updateStatusInChunks(
+    write: ApiClient["batchUpdateOutstandingItemStatus"],
+    { items: targets, status: next, expectedStatus }: OutstandingStatusChange,
   ): Promise<OutstandingChunkedResult> {
-    const { client } = useApi();
-    const updatedItemIds: string[] = [];
-    const skippedItemIds: string[] = [];
+    const result: OutstandingChunkedResult = { updated: [], skippedItemIds: [], changedItems: [], gone: 0 };
     try {
-      for (let start = 0; start < input.itemIds.length; start += MAX_OUTSTANDING_ITEM_BATCH_SIZE) {
-        let itemIds = input.itemIds.slice(start, start + MAX_OUTSTANDING_ITEM_BATCH_SIZE);
-        for (let attempt = 0; itemIds.length > 0; attempt += 1) {
+      for (let start = 0; start < targets.length; start += MAX_OUTSTANDING_ITEM_BATCH_SIZE) {
+        let chunk = targets.slice(start, start + MAX_OUTSTANDING_ITEM_BATCH_SIZE);
+        while (chunk.length > 0) {
           try {
-            const result = await client.batchUpdateOutstandingItemStatus({ ...input, itemIds });
-            if (result.outcome !== "outstanding_items_updated")
+            const answer = await write({
+              itemIds: chunk.map(({ id }) => id),
+              status: next,
+              expectedStatus,
+              versions: Object.fromEntries(chunk.map(({ id, version }) => [id, version])),
+            });
+            if (answer.outcome !== "outstanding_items_updated")
               throw new Error(t("outstanding.thisBatchIncludesProjectsWithout"));
-            updatedItemIds.push(...result.updatedItemIds);
+            const written = new Set(answer.updatedItemIds);
+            result.updated.push(...answer.items.filter(({ id }) => written.has(id)));
             break;
           } catch (error) {
-            const rejected = new Set(rejectedItemIds(error));
-            if (attempt > 0 || rejected.size === 0) throw error;
-            skippedItemIds.push(...itemIds.filter((id) => rejected.has(id)));
-            itemIds = itemIds.filter((id) => !rejected.has(id));
+            const rejected = rejectedItems(error);
+            const left = chunk.filter(({ id }) => !rejected.ids.includes(id));
+            if (left.length === chunk.length) throw error;
+            result.skippedItemIds.push(...rejected.ids);
+            result.changedItems.push(...rejected.changed);
+            result.gone += rejected.ids.length - rejected.changed.length;
+            chunk = left;
           }
         }
       }
-      return { updatedItemIds, skippedItemIds };
+      return result;
     } catch (error) {
-      return { updatedItemIds, skippedItemIds, failure: error instanceof Error ? error : new Error(String(error)) };
-    } finally {
-      // One refresh for the whole run; refresh errors belong to the queries and must not fail a committed write.
-      if (updatedItemIds.length > 0 || skippedItemIds.length > 0) {
-        await Promise.allSettled([
-          queryCache.invalidateQueries({ key: queryKeys.outstandingItems.list }),
-          queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }),
-          queryCache.invalidateQueries({ key: queryKeys.sessionDecisions.list }),
-          queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
-          queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
-          queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-          queryCache.invalidateQueries({ key: queryKeys.dashboard.summary }),
-        ]);
-      }
+      return { ...result, failure: error instanceof Error ? error : new Error(String(error)) };
     }
   }
 
+  async function batchUpdateStatusInChunks(change: OutstandingStatusChange): Promise<OutstandingChunkedResult> {
+    return statusMutation.mutateAsync(change);
+  }
+
   /**
-   * Ids of every pending item matching the current filters. The walk follows the server's cursor over the item id, which no
+   * Every pending item matching the current filters. The walk follows the server's cursor over the item id, which no
    * write changes, so an item completed meanwhile cannot move another one past a page boundary.
    */
-  async function listAllPendingIds(signal?: AbortSignal): Promise<string[]> {
+  async function listAllPending(signal?: AbortSignal): Promise<OutstandingItemTarget[]> {
     const filter = { ...listScope(), status: "pending" as const, closedBy: undefined };
-    const ids = new Set<string>();
+    const found = new Map<string, OutstandingItemTarget>();
     let cursor: string | undefined;
     for (;;) {
       const result = await useApi().client.listOutstandingItemIds({ ...filter, cursor }, signal);
       if (result.outcome !== "outstanding_item_ids") throw new Error(t("outstanding.couldNotLoadOpenItems"));
-      for (const id of result.itemIds) ids.add(id);
+      for (const id of result.itemIds) found.set(id, { id, version: result.versions[id]! });
       const { completeness } = result;
-      if (completeness.state === "complete") return [...ids];
+      if (completeness.state === "complete") return [...found.values()];
       // A partial read without a cursor cannot be continued, so the selection would silently be short.
       if (!("nextCursor" in completeness)) throw new Error(t("outstanding.couldNotLoadOpenItems"));
       cursor = completeness.nextCursor;
@@ -202,6 +218,6 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
     reload,
     loadMore: list.loadMore,
     batchUpdateStatusInChunks,
-    listAllPendingIds,
+    listAllPending,
   };
 });

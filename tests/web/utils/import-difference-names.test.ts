@@ -3,7 +3,7 @@ import type { ImportDifferenceRow, ImportLinkCopy, ImportLinkEnd } from "@work-i
 import { VERSIONED_TABLES } from "../../../packages/core/src/index.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 import { formatDate } from "../../../apps/web/src/utils/format.js";
-import { differenceShown } from "../../../apps/web/src/utils/import-difference-names.js";
+import { differenceShown, linkCopiesShown } from "../../../apps/web/src/utils/import-difference-names.js";
 import { differenceRow } from "../../helpers/import-differences-server.js";
 
 const MORNING = "2026-03-02T09:00:00.000Z";
@@ -37,10 +37,7 @@ const x = end("aaaaaaaa-1111", "Fix the valve", MORNING);
 const y = end("bbbbbbbb-2222", "Fix the valve", EVENING);
 
 /** The line of each copy, without the word for its side. */
-const statements = (row: ImportDifferenceRow) => {
-  const [field] = differenceShown(row).fields;
-  return { local: field!.local!, file: field!.file! };
-};
+const statements = (row: ImportDifferenceRow) => differenceShown(row).said!;
 
 const named = (title: string, time: string) =>
   t("recordMark.at", { name: t("importDifferences.link.title", { title }), time: formatDate(time) });
@@ -65,7 +62,6 @@ describe("a link difference in the words of the page", () => {
     );
     expect(forth.names).toHaveLength(2);
     expect(forth.names).not.toEqual(back.names);
-    expect(forth.fields.map(({ field }) => field)).toEqual(["direction"]);
   });
 
   it("gives the time even where the titles differ, arrows included", () => {
@@ -107,6 +103,21 @@ describe("a link difference in the words of the page", () => {
     locale.value = "en-US";
     const { file } = statements(rowOf(copy(x, y, "related"), copy(y, x)));
     expect(file).toContain("continues “Fix the valve”");
+  });
+
+  it.each([
+    ["another relation", copy(x, y, "related"), copy(y, x), ["relation"], [y.id, y.id]],
+    ["another direction", copy(x, y), copy(y, x), ["ends"], [x.id, y.id]],
+    ["one side removed", copy(x, y), copy(x, y, "continues", true), ["removed"], [x.id, x.id]],
+    ["a related link stored the other way", copy(x, y, "related"), copy(y, x, "related"), [], [x.id, x.id]],
+  ])("lists the ends of both cards and says what differs: %s", (_, local, file, differing, first) => {
+    const { copies, differs } = linkCopiesShown({ local, file });
+    expect(
+      Object.entries(differs)
+        .filter(([, is]) => is)
+        .map(([name]) => name),
+    ).toEqual(differing);
+    expect([copies.local.from.id, copies.file.from.id]).toEqual(first);
   });
 
   it.each(VERSIONED_TABLES.filter((table) => table !== "session_links"))(
