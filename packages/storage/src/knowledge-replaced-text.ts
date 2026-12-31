@@ -21,14 +21,15 @@ type TextField = (typeof TEXT_FIELDS)[number];
 function agentsOwn(db: DatabaseSync, now: KnowledgeRecord, fields: readonly TextField[]): Set<TextField> {
   const left = new Set(fields);
   const own = new Set<TextField>();
-  const rows = prepared(
+  // The order is read from the index alone, and a row's snapshots only when the walk comes to it.
+  const newestFirst = prepared(
     db,
-    `SELECT a.after_json, a.changed_fields_json
-       FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")}
+    `SELECT a.rowid AS place FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")}
        WHERE a.knowledge_id = ? ORDER BY a.sequence DESC`,
-  ).all(now.id) as Array<{ after_json: string; changed_fields_json: string }>;
-  for (const row of rows) {
-    if (left.size === 0) break;
+  ).all(now.id) as Array<{ place: number }>;
+  const rowAt = prepared(db, "SELECT after_json, changed_fields_json FROM knowledge_audit WHERE rowid = ?");
+  for (const { place } of newestFirst) {
+    const row = rowAt.get(place) as { after_json: string; changed_fields_json: string };
     const changed = (JSON.parse(row.changed_fields_json) as string[]).filter((field) => left.has(field as TextField));
     if (changed.length === 0) continue;
     const after = JSON.parse(row.after_json) as Partial<KnowledgeSnapshot>;
@@ -36,6 +37,7 @@ function agentsOwn(db: DatabaseSync, now: KnowledgeRecord, fields: readonly Text
       left.delete(field);
       if (after.writer === "agent" && isDeepStrictEqual(after[field], now[field])) own.add(field);
     }
+    if (left.size === 0) break;
   }
   return own;
 }
