@@ -171,3 +171,36 @@ describe("a file with the same page, reviewed further on another machine (#659)"
     expect(here.row()).toMatchObject({ i: next });
   });
 });
+
+describe("a file with newer content of the page, reviewed through the same instant (#659)", () => {
+  /** There writes the page anew without reviewing further; here Sessions arrived that the file does not have. */
+  function writtenAnew(completedAt: string) {
+    const { open, a } = reviewedThrough(GREATEST);
+    const [here, there] = [open(), open()];
+    there.save({
+      reviewToken: there.read().reviewToken,
+      sections: [section("A", [a]), section("B", [GREATEST], "New.")],
+    });
+    const arrived = [here.finalize(["src/z.ts"], completedAt), here.finalize(["src/y.ts"], completedAt)].sort();
+    const file = there.dump();
+    const result = here.load(file);
+    expect(here.row().version).toBe(there.row().version);
+    return { here, file, arrived, passed: result.knowledgePagesConfirmedUnrelated };
+  }
+
+  it("leaves what the file never had waiting", () => {
+    const { here, file, arrived, passed } = writtenAnew(POSITION);
+
+    expect(listed(here)).toEqual(expect.arrayContaining(arrived));
+    expect(passed).toBeUndefined();
+    again(here, file);
+  });
+
+  it("passes work of a moment before and tells how much", () => {
+    const { here, passed } = writtenAnew(new Date(Date.parse(POSITION) - 1).toISOString());
+
+    expect(here.row()).toMatchObject({ c: POSITION, i: GREATEST });
+    expect(here.state()).toBe("fresh/0");
+    expect(passed).toBe(2);
+  });
+});

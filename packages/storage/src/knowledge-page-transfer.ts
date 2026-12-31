@@ -4,6 +4,7 @@
  * further of two positions.
  */
 import {
+  arrivalWaits,
   atOrBefore,
   candidateUnder,
   pageBasis,
@@ -139,7 +140,10 @@ export interface AdoptedProgress {
   unlisted: string[];
 }
 
-/** Formula 3: the progress of a page whose content came from the file, from the start of this machine's Sessions. */
+/**
+ * Formula 3: the progress of a page whose content came from the file, from the start of this machine's Sessions. It stops
+ * at the first one the file does not vouch for that waits at the file's position (`arrivalWaits`).
+ */
 export function adoptedProgress(
   after: OrderedWorld,
   basis: ReviewBasis,
@@ -147,7 +151,7 @@ export function adoptedProgress(
   revision: number,
   vouched: Vouched,
 ): AdoptedProgress {
-  const candidate = candidateUnder(basis);
+  const waits = arrivalWaits(basis, through);
   const cited = new Set(basis.cited);
   const unlisted: string[] = [];
   let count = 0;
@@ -157,7 +161,7 @@ export function adoptedProgress(
     const session = after.byKey[count]!;
     if (!atOrBefore(session, through)) break;
     const known = vouched(session);
-    if (!known && candidate(session.id, session.files)) {
+    if (!known && waits(session, session.files)) {
       stopped = true;
       break;
     }
