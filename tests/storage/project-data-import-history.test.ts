@@ -75,7 +75,12 @@ function sourceBundle(root: string, name = "History alpha"): ProjectDataExport {
 }
 
 function recordedByResult(result: ProjectDataImportResult) {
-  return Object.fromEntries(COUNT_FIELDS.map((field) => [field, result[field]]));
+  return {
+    ...Object.fromEntries(COUNT_FIELDS.map((field) => [field, result[field]])),
+    taken: result.taken ?? null,
+    deletedHere: {},
+    deletedAlone: result.deletedAlone,
+  };
 }
 
 function audit(
@@ -123,6 +128,7 @@ describe("import history", () => {
 
     expect(partial.asked.map(({ id }) => id)).toEqual([kept!.id]);
     expect(partial.additions.sessions).toBe(1);
+    expect(partial.taken).toEqual({ file: 0, local: 0, undecided: 1 });
     expect(repeated.changed).toBe(false);
     const history = destination.listImportHistory();
     expect(history.hasOlder).toBe(false);
@@ -175,7 +181,16 @@ describe("import history", () => {
       details: '{"strategy":"other","changed":"yes","updates":[1],"explicit":[{"projects":1}]}',
     });
 
-    const unrecorded = { updates: null, keptLocal: null, renumbered: null, replacedLocal: null, changed: null };
+    const unrecorded = {
+      updates: null,
+      keptLocal: null,
+      renumbered: null,
+      replacedLocal: null,
+      changed: null,
+      taken: null,
+      deletedHere: null,
+      deletedAlone: null,
+    };
     const plain = { additions: { sessions: 1 }, skipped: {}, conflicts: {}, sameSourceAsPrevious: false };
     expect(store.listImportHistory().items).toStrictEqual([
       { importedAt: "2026-09-05T00:00:00.000Z", ...plain, ...unrecorded, strategy: null },
@@ -190,6 +205,23 @@ describe("import history", () => {
       },
       { importedAt: "2026-09-01T00:00:00.000Z", ...plain, ...unrecorded, strategy: null },
     ]);
+  });
+
+  it.each([
+    ['{"taken":{"file":3,"local":2,"undecided":0},"deletedHere":{"sessions":14},"deletedAlone":{"knowledge":2}}', 0],
+    ['{"taken":null,"deletedHere":null,"deletedAlone":null}', 3],
+    ['{"taken":{"file":3,"local":2},"deletedHere":{"sessions":1.5,"knowledge":2},"deletedAlone":[2]}', 3],
+    ['{"taken":"3","deletedHere":"14","deletedAlone":{"sessions":"2"}}', 3],
+    ['{"taken":{"file":-1,"local":2,"undecided":0},"deletedHere":7,"deletedAlone":{"knowledge":2}}', 2],
+  ])("gives a count that was not recorded or is damaged as null, not as 0: %s", (details, unknown) => {
+    const path = join(tempRoot(), "audits.sqlite");
+    const store = open(path);
+    audit(path, "2026-09-01T00:00:00.000Z", { details });
+    const [item] = store.listImportHistory().items;
+    if (!item || item.unreadable) throw new Error("Expected a readable import");
+    const { taken, deletedHere, deletedAlone } = item;
+    expect([taken, deletedHere, deletedAlone].filter((count) => count === null)).toHaveLength(unknown);
+    expect([{}, 0]).not.toContainEqual(deletedHere);
   });
 
   it("stops at ten, says older ones exist, and compares the tenth with the one before it", () => {

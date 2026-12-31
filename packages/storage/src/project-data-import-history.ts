@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   PROJECT_DATA_IMPORT_STRATEGIES,
   PROJECT_DATA_TABLES,
+  type ImportTakenCounts,
   type ProjectDataCounts,
   type ProjectDataImportHistory,
   type ProjectDataImportHistoryItem,
@@ -26,6 +27,10 @@ function parseJson(text: string): unknown {
   }
 }
 
+function isCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -36,9 +41,20 @@ function countsOf(value: unknown): ProjectDataCounts | null {
   const counts: ProjectDataCounts = {};
   for (const table of PROJECT_DATA_TABLES) {
     const count = value[table];
-    if (typeof count === "number" && Number.isInteger(count) && count >= 0) counts[table] = count;
+    if (isCount(count)) counts[table] = count;
   }
   return counts;
+}
+
+/** `countsOf`, or `null` when one of its counts is damaged: the total of the others would be too small. */
+function wholeCountsOf(value: unknown): ProjectDataCounts | null {
+  return isRecord(value) && Object.values(value).every(isCount) ? countsOf(value) : null;
+}
+
+function takenOf(value: unknown): ImportTakenCounts | null {
+  if (!isRecord(value)) return null;
+  const { file, local, undecided } = value;
+  return isCount(file) && isCount(local) && isCount(undecided) ? { file, local, undecided } : null;
 }
 
 function historyItem(row: ImportAuditRow, previous: ImportAuditRow | undefined): ProjectDataImportHistoryItem {
@@ -63,6 +79,9 @@ function historyItem(row: ImportAuditRow, previous: ImportAuditRow | undefined):
     renumbered: countsOf(recorded.renumbered),
     replacedLocal: countsOf(recorded.replacedLocal),
     changed: typeof recorded.changed === "boolean" ? recorded.changed : null,
+    taken: takenOf(recorded.taken),
+    deletedHere: wholeCountsOf(recorded.deletedHere),
+    deletedAlone: wholeCountsOf(recorded.deletedAlone),
   };
 }
 

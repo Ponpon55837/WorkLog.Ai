@@ -6739,6 +6739,11 @@ export type ProjectDataImportHistoryItem = {
       renumbered: ProjectDataCounts | null;
       replacedLocal: ProjectDataCounts | null;
       changed: boolean | null;
+      /** The differences and whose copy was kept; also `null` when nothing differed. */
+      taken: ImportTakenCounts | null;
+      /** The rows left out with the projects deleted here, all of these together; a project put back is not one. */
+      deletedHere: ProjectDataCounts | null;
+      deletedAlone: ProjectDataCounts | null;
     }
 );
 
