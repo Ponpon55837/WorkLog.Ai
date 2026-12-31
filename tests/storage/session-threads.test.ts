@@ -550,6 +550,9 @@ describe("session threads", () => {
     expect(listAll(f, { q: "title C-00002" })).toHaveLength(1);
     expect(listAll(f, { q: "title c-00000" })).toHaveLength(1);
     expect(listAll(f, { q: "title c-00001" })).toEqual([]);
+    expect(listAll(f, { q: "c-00002 TITLE C-00000" })).toHaveLength(1);
+    expect(listAll(f, { q: "c-00000 c-00001" })).toEqual([]);
+    expect(listAll(f, { q: '"' })).toHaveLength(1);
   });
 
   it("is not found outside tracked projects and refuses a cursor of another query", () => {

@@ -15,6 +15,10 @@
       "types": "./dist/day-boundaries.d.ts",
       "import": "./dist/day-boundaries.js"
     },
+    "./fold-for-search": {
+      "types": "./dist/fold-for-search.d.ts",
+      "import": "./dist/fold-for-search.js"
+    },
     "./instant": {
       "types": "./dist/instant.d.ts",
       "import": "./dist/instant.js"

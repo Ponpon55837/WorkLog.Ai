@@ -15,6 +15,7 @@ const VERSIONS_AT: Readonly<Record<number, Readonly<Record<string, number>>>> = 
   80: { session_paths: 3, search: 2, session_text: 1 },
   84: { session_paths: 4, search: 2, session_text: 1 },
   85: { session_paths: 5, search: 3, session_text: 1, knowledge_page_state: 2 },
+  97: { session_paths: 5, search: 3, session_text: 2, knowledge_page_state: 2 },
 };
 
 describe("projection versions", () => {

@@ -9,6 +9,7 @@ import {
   NAME_LOCK_MARK,
   isOwnStagingDirectory,
 } from "@work-intelligence/shared/database-path";
+import { registerSearchFold } from "./search-fold.js";
 import { databaseUnavailableReason, isDatabaseBusyError } from "./sqlite-errors.js";
 
 export { type DatabaseName, databaseName };
@@ -16,7 +17,7 @@ export { type DatabaseName, databaseName };
 /*
  * How a SQLite file is opened and how a database's name is locked (#659 M-r2): every `new DatabaseSync` of a file in
  * product code is in this module (tests/storage/sqlite-connection-boundary.test.ts). A leaf: node:fs, node:path,
- * node:sqlite, two leaf modules of `shared` and `sqlite-errors.ts`, so the hook that reads the database
+ * node:sqlite, leaf modules of `shared` and `core`, `sqlite-errors.ts` and `search-fold.ts`, so the hook that reads the database
  * (`finalize-reminder.ts`) bundles this and nothing of the backup or migration modules. What an open refuses
  * beforehand (an unfinished change, the version) is `database-connection.ts`'s.
  *
@@ -120,6 +121,7 @@ function connect(path: string, options: DatabaseConnectionOptions): DatabaseSync
     enableForeignKeyConstraints: true,
   });
   try {
+    registerSearchFold(db);
     if (!readOnly) db.prepare(`PRAGMA journal_size_limit = ${WAL_SIZE_LIMIT_BYTES}`).run();
     const cacheSizeKib = options.cacheSizeKib ?? (readOnly ? undefined : DEFAULT_CACHE_SIZE_KIB);
     if (cacheSizeKib !== undefined) db.prepare(`PRAGMA cache_size = -${Math.trunc(cacheSizeKib)}`).run();

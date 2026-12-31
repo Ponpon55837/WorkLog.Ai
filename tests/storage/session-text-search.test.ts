@@ -99,7 +99,8 @@ function work({ db, store }: Opened, query: string) {
   return { statements: [...totals.bySql.keys()], vmSteps: totals.vmSteps!, rows: totals.rows };
 }
 
-const readsTexts = (statements: readonly string[]) => statements.some((sql) => sql.includes("instr(LOWER(s.title)"));
+const readsTexts = (statements: readonly string[]) =>
+  statements.some((sql) => sql.includes("instr(wi_fold_for_search(CAST(s.title"));
 
 describe("what a word finds", () => {
   it("is every place the substring occurs, whatever the characters", () => {

@@ -1,5 +1,5 @@
 // What a text search of Sessions should find and what its index should hold, from the fact tables alone (#659): its own
-// reading of the texts, lowering, word test and trigrams, sharing nothing with the search or the projection.
+// reading of the texts, folding, word test and trigrams, sharing nothing with the search or the projection.
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
@@ -18,9 +18,9 @@ type SessionFacts = {
 
 const ROW_LIMIT = 4 * 1024 * 1024;
 
-/** SQLite's LOWER: the 26 ASCII letters and no other. */
-const lowered = (value: unknown): string =>
-  String(value).replace(/[A-Z]/g, (letter) => String.fromCharCode(letter.charCodeAt(0) + 32));
+/** One character at a time, so that no letter depends on its neighbours; a sigma at the end of a word is no other. */
+const folded = (value: unknown): string =>
+  Array.from(String(value), (character) => ("Σς".includes(character) ? "σ" : character.toLowerCase())).join("");
 
 /** As the tokenizer keeps it: NUL is stored as the separator, and SQLite reads the two noncharacters as U+FFFD. */
 const indexedText = (value: string): string => value.replaceAll("\0", "\x1f").replace(/[\ufffe\uffff]/g, "\ufffd");
@@ -48,7 +48,7 @@ export function searchedValues(db: DatabaseSync, session: SessionFacts): string[
       : []),
     ...(Array.isArray(files) ? files : []),
     ...events.map((event) => event.summary),
-  ].map(lowered);
+  ].map(folded);
 }
 
 export const sessionFacts = (db: DatabaseSync): SessionFacts[] =>

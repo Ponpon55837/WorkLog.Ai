@@ -34,6 +34,21 @@ describe("search highlighting", () => {
     expect(highlightSegments("anything", "")).toEqual([{ text: "anything", match: false }]);
   });
 
+  it.each([
+    ["ΟΔΟΣ ΔΡΟΜΟΣ", "οδος", ["ΟΔΟΣ"]],
+    ["οδος", "ΟΔΟΣΑ οδοσ", ["οδος"]],
+    ["ИСПРАВИТЬ", "исправить", ["ИСПРАВИТЬ"]],
+    ["STRAẞE", "straße", ["STRAẞE"]],
+    ["aİstanbul b", "i\u0307stan b", ["İstan", "b", "b"]],
+    ["İ", "i \u0307", ["İ"]],
+    ['id="Main x', 'd="main', ['d="Main']],
+    ["\u017fet", "set", []],
+  ])("marks in %j, for %j, what the search found there", (text, query, marked) => {
+    const segments = highlightSegments(text, query);
+    expect(segments.filter(({ match }) => match).map((segment) => segment.text)).toEqual(marked);
+    expect(segments.map((segment) => segment.text).join("")).toBe(text);
+  });
+
   it.each([199, 200, 201, 50_000])("marks the first 200 of %i matches and keeps the whole text", (matches) => {
     const text = "word ".repeat(matches);
     const segments = highlightSegments(text, "word");
@@ -64,7 +79,9 @@ describe("search highlighting", () => {
     expect(excerpt.length).toBeLessThan(100);
     expect(excerpt.indexOf("needle")).toBeLessThanOrEqual(11);
     expect(matchExcerpt("short needle\ntext", ["needle"])).toBe("short needle text");
+    expect(matchExcerpt("short two\n words", ["two\n words"])).toBe("short two words");
     expect(matchExcerpt("nothing here", ["needle"])).toBeUndefined();
+    expect(matchExcerpt(`${"İ".repeat(40)} ΟΔΟΣ`, ["οδοσ"], 3, 3)).toBe("…İİ ΟΔΟΣ");
   });
 });
 

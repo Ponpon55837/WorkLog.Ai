@@ -284,8 +284,22 @@ describe("a report's search of a Session's events", () => {
     expect(referencesFor("fifth")).toEqual(["lib/Fifth.ts"]);
     expect(referencesFor("lib/")).toEqual(["lib/two.ts, lib/four.ts, lib/Fifth.ts"]);
     expect(referencesFor("session files")).toEqual([preview]);
-    expect(referencesFor("two.ts, src/")).toEqual([preview]);
+    expect(referencesFor('"two.ts, src/"')).toEqual([preview]);
+    expect(referencesFor("lib/ FIFTH")).toEqual(["lib/Fifth.ts"]);
+    expect(referencesFor("five six")).toEqual([]);
+    expect(referencesFor("fifth six")).toEqual(["lib/Fifth.ts, lib/six.ts"]);
+    expect(referencesFor("files six")).toEqual(["lib/six.ts"]);
     expect(referencesFor("seventh")).toEqual([]);
+  });
+
+  it("tells the events that hold the words the title lacks, and the first where the title holds them all", () => {
+    const { store, root } = setup();
+    record(store, root, "hive", HIVE, { title: "Canary walk" });
+    expect(summaries(events(store, { evidenceQuery: "walk retry" }))).toEqual(["canary matrix retry"]);
+    expect(summaries(events(store, { evidenceQuery: "matrix canary" }))).toEqual(["canary matrix retry"]);
+    expect(summaries(events(store, { evidenceQuery: "walk canary" }))).toEqual(["initial setup marker"]);
+    expect(summaries(events(store, { evidenceQuery: "walk missing" }))).toEqual([]);
+    expect(summaries(events(store, { evidenceQuery: '"' }))).toEqual(["initial setup marker"]);
   });
 
   it("lists the matching events as exactly what the export holds", () => {

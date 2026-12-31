@@ -20,6 +20,7 @@ export * from "./instant.js";
 export * from "./request-statuses.js";
 export * from "./keyset-cursor.js";
 export * from "./knowledge-page-limits.js";
+export * from "./fold-for-search.js";
 export * from "./list-search-terms.js";
 export * from "./missing-project.js";
 export * from "./outstanding-item-matching.js";
