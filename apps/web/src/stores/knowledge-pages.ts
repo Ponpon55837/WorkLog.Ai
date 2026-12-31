@@ -1,4 +1,4 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import type {
@@ -19,6 +19,7 @@ import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage, withRewriteNote } from "../utils/format";
 import { locateKnowledgePageSection, type KnowledgePageSectionTarget } from "../utils/knowledge-page-location";
+import { rereadAfter, useWrite } from "./api-write";
 import { newest, placeAnswer } from "./cached-records";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -149,16 +150,6 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     versionsQuery.error.value ? errorMessage(versionsQuery.error.value, t("knowledge.couldNotLoadKnowledgePage")) : "",
   );
 
-  async function invalidatePages(): Promise<void> {
-    // A superseded background refresh must not report a committed save as failed.
-    await Promise.allSettled([
-      queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-      queryCache.invalidateQueries({ key: queryKeys.knowledge.pages }),
-      queryCache.invalidateQueries({ key: queryKeys.knowledge.pageVersions }),
-      queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-    ]);
-  }
-
   /** A page the list does not hold yet, as one just asked for, comes with the re-read. */
   function placePage(saved: KnowledgePageRecord): void {
     placeAnswer<KnowledgePageListResult>(queryCache, { key: queryKeys.knowledge.pages }, (shown) =>
@@ -173,25 +164,22 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     );
   }
 
-  const requestMutation = useMutation({
-    mutation: (input: RequestKnowledgePageUpdateInput) => useApi().client.requestKnowledgePageUpdate(input),
-    // The request is saved once answered; nothing waits for the lists to be read again.
-    onSuccess: (result) => {
+  const requestMutation = useWrite("requestKnowledgePageUpdate", {
+    send: (write, input: RequestKnowledgePageUpdateInput) => write(input),
+    place: (result) => {
       if (result.outcome === "knowledge_page_update_requested") placePage(result.page);
-      void invalidatePages();
     },
+    background: true,
   });
-  const updateMutation = useMutation({
-    mutation: (input: UpdateKnowledgePageInput) => useApi().client.updateKnowledgePage(input),
-    onSuccess: async (result) => {
+  const updateMutation = useWrite("updateKnowledgePage", {
+    send: (write, input: UpdateKnowledgePageInput) => write(input),
+    place: (result) => {
       if (result.outcome === "knowledge_page_updated") placePage(result.page);
-      await invalidatePages();
     },
   });
-  const deleteMutation = useMutation({
-    mutation: (input: { pageId: string; expectedVersionCount: number }) =>
-      useApi().client.deleteKnowledgePage(input.pageId, input.expectedVersionCount),
-    onSuccess: invalidatePages,
+  const deleteMutation = useWrite("deleteKnowledgePage", {
+    send: (write, input: { pageId: string; expectedVersionCount: number }) =>
+      write(input.pageId, input.expectedVersionCount),
   });
 
   function setListActive(active: boolean, root?: string): void {
@@ -352,7 +340,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     unopened.value = t("format.knowledgePageNotFoundRefresh");
     useToast().showToast(unopened.value, "danger");
     closePage();
-    await invalidatePages();
+    await rereadAfter(queryCache, "deleteKnowledgePage");
   }
 
   // A current version read that is no longer current means the page list is behind: read it again.

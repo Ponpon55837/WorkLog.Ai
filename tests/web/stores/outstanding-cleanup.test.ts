@@ -140,6 +140,7 @@ describe("outstanding cleanup store", () => {
     await expect(store.reopen(["item-1", "item-2"].map(closedProposal))).resolves.toEqual({
       reopened: 2,
       skipped: 0,
+      gone: 0,
       changed: [],
     });
     const batch = harness.calls.filter((call) => call.url.pathname === "/api/outstanding-items/batch");

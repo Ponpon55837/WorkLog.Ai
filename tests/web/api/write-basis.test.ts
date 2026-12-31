@@ -21,6 +21,7 @@ import { useAgentReviewActions } from "../../../apps/web/src/composables/useAgen
 import { useDecisionReview } from "../../../apps/web/src/composables/useDecisionReview.js";
 import { useKnowledgeActions } from "../../../apps/web/src/composables/useKnowledge.js";
 import { useSessionEditor } from "../../../apps/web/src/composables/useSessionEditor.js";
+import { WRITES as CHANGES } from "../../../apps/web/src/stores/api-write.js";
 import { useAttentionStore } from "../../../apps/web/src/stores/attention.js";
 import { useKnowledgeForkStore } from "../../../apps/web/src/stores/knowledge-fork.js";
 import { useKnowledgePagesStore } from "../../../apps/web/src/stores/knowledge-pages.js";
@@ -228,7 +229,7 @@ describe("what a web write rests on", () => {
 
   it("names the writes no screen calls", () => {
     const uncalled = Object.keys(declared).filter(
-      (name) => !callers.some(([, text]) => new RegExp(`\\.${name}\\(`).test(text)),
+      (name) => !callers.some(([, text]) => new RegExp(`\\.${name}\\(|useWrite\\("${name}"`).test(text)),
     );
     expect(uncalled.sort()).toEqual(
       Object.entries(declared)
@@ -236,6 +237,23 @@ describe("what a web write rests on", () => {
         .map(([name]) => name)
         .sort(),
     );
+  });
+
+  it("is declared with the records it changes, so the screens that show them are read again", () => {
+    // The one write of the transport itself: it hands a file to the browser.
+    const { download: _download, ...rest } = declared;
+    expect(Object.keys(CHANGES).sort()).toEqual(Object.keys(rest).sort());
+  });
+
+  it("goes through the one exit that reads them again", () => {
+    const changing = Object.entries(CHANGES).filter(([, kinds]) => kinds.length);
+    const past = callers.flatMap(([file, text]) =>
+      changing.filter(([name]) => text.includes(`client.${name}(`)).map(([name]) => `${file}: ${name}`),
+    );
+    expect(past).toEqual([]);
+    expect(callers.filter(([, text]) => text.includes("useMutation(")).map(([file]) => file)).toEqual([
+      "stores/api-write.ts",
+    ]);
   });
 });
 

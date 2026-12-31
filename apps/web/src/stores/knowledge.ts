@@ -1,4 +1,3 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
 import type {
@@ -30,6 +29,7 @@ import { useApi } from "../composables/useApi";
 import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
 import { useGrowingList } from "../composables/useGrowingList";
 import { useQuery } from "../composables/useStoreQuery";
+import { useWrite } from "./api-write";
 import { readEveryPage } from "./every-page";
 import { queryAnswer } from "./query-answer";
 import { queryKeys } from "./query-keys";
@@ -49,7 +49,6 @@ const STALE_LISTED = 50;
 const CONVENTION_PAGE = 100;
 
 export const useKnowledgeStore = defineStore("knowledge", () => {
-  const queryCache = useQueryCache();
   const sendOnce = createOperationIds();
   const listEnabled = ref(false);
   const conventionsEnabled = ref(false);
@@ -195,84 +194,25 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     failureMessage: () => t("knowledge.couldNotLoadKnowledgeCandidates"),
   });
 
-  const updateKnowledgeMutation = useMutation({
-    mutation: (input: OnScreen<UpdateKnowledgeByPersonInput>) =>
-      sendOnce(input, (operationId) => useApi().client.updateKnowledge(input.knowledgeId, { ...input, operationId })),
-    onSuccess: async (result, input) => {
-      if (result.outcome !== "knowledge_updated" && result.outcome !== "version_conflict") return;
-      // A read refresh must not turn a committed write into an editor failure.
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.agentReview.root }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.conventions }),
-        queryCache.invalidateQueries({ key: [...queryKeys.knowledge.history, input.knowledgeId] }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.fork }),
-        queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-        queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-      ]);
-    },
+  const updateKnowledgeMutation = useWrite("updateKnowledge", {
+    send: (write, input: OnScreen<UpdateKnowledgeByPersonInput>) =>
+      sendOnce(input, (operationId) => write(input.knowledgeId, { ...input, operationId })),
   });
-  const setConventionMutation = useMutation({
-    mutation: ({ knowledgeId, ...input }: OnScreen<SetKnowledgeConventionInput>) =>
-      sendOnce({ knowledgeId, ...input }, (operationId) =>
-        useApi().client.setKnowledgeConvention(knowledgeId, { ...input, operationId }),
-      ),
-    onSettled: async (_result, _error, input) => {
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-        queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.conventions }),
-        queryCache.invalidateQueries({ key: [...queryKeys.knowledge.history, input.knowledgeId] }),
-      ]);
-    },
+  const setConventionMutation = useWrite("setKnowledgeConvention", {
+    send: (write, { knowledgeId, ...input }: OnScreen<SetKnowledgeConventionInput>) =>
+      sendOnce({ knowledgeId, ...input }, (operationId) => write(knowledgeId, { ...input, operationId })),
   });
-  const recordKnowledgeMutation = useMutation({
-    mutation: (input: RecordKnowledgeInput) => useApi().client.recordKnowledge(input),
-    onSuccess: async (result) => {
-      if (result.outcome !== "knowledge_recorded") return;
-      // A read refresh must not turn a committed write into an editor failure.
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-        queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.fork }),
-        queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-        queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-      ]);
-    },
+  const recordKnowledgeMutation = useWrite("recordKnowledge", {
+    send: (write, input: RecordKnowledgeInput) => write(input),
   });
-  const requestKnowledgeCandidatesMutation = useMutation({
-    mutation: (input: KnowledgeCandidateRequestInput) => useApi().client.requestKnowledgeCandidates(input.projectRoot),
-    onSuccess: async (_result, _input) => {
-      await Promise.allSettled([queryCache.invalidateQueries({ key: queryKeys.knowledge.candidates })]);
-    },
+  const requestKnowledgeCandidatesMutation = useWrite("requestKnowledgeCandidates", {
+    send: (write, input: KnowledgeCandidateRequestInput) => write(input.projectRoot),
   });
-  const cancelCandidateRequestMutation = useMutation({
-    mutation: (requestId: string) => useApi().client.cancelKnowledgeCandidateRequest(requestId),
-    onSuccess: async () => {
-      await Promise.allSettled([queryCache.invalidateQueries({ key: queryKeys.knowledge.candidates })]);
-    },
+  const cancelCandidateRequestMutation = useWrite("cancelKnowledgeCandidateRequest", {
+    send: (write, requestId: string) => write(requestId),
   });
-  const decideKnowledgeCandidateMutation = useMutation({
-    mutation: ({ input }: KnowledgeCandidateDecision) => useApi().client.decideKnowledgeCandidate(input),
-    onSuccess: async (result, variables) => {
-      if (result.outcome !== "knowledge_candidate_decided" && result.outcome !== "already_decided") return;
-      const invalidations = [
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.candidates }),
-        queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
-        queryCache.invalidateQueries({ key: queryKeys.agentReview.root }),
-      ];
-      if (variables.input.decision === "accept") {
-        invalidations.push(queryCache.invalidateQueries({ key: queryKeys.knowledge.list }));
-      }
-      if (result.outcome === "knowledge_candidate_decided" && result.knowledge) {
-        invalidations.push(
-          queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-          queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-        );
-      }
-      await Promise.allSettled(invalidations);
-    },
+  const decideKnowledgeCandidateMutation = useWrite("decideKnowledgeCandidate", {
+    send: (write, { input }: KnowledgeCandidateDecision) => write(input),
   });
 
   const knowledgeItems = computed(() => (list.data.value?.outcome === "knowledge" ? list.data.value.items : []));

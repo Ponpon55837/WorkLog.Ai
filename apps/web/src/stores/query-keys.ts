@@ -110,7 +110,6 @@ export const queryKeys = {
     // invalidates `graph`, which refreshes the work-history day summaries too.
     sessionDays: ["view", "graph", "session-days"] as const,
     reports: reportsViewKey,
-    sessions: ["view", "sessions"] as const,
     systemStatus: ["view", "system-status"] as const,
   },
 };

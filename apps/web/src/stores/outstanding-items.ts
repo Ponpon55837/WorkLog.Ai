@@ -1,5 +1,4 @@
 import { computed, ref } from "vue";
-import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import {
   MAX_OUTSTANDING_ITEM_BATCH_SIZE,
@@ -9,11 +8,12 @@ import {
   type OutstandingItemStatus,
   type ShownOutstandingItem,
 } from "@work-intelligence/core";
-import { ApiError } from "../api/client";
+import { ApiError, type ApiClient } from "../api/client";
 import { useApi } from "../composables/useApi";
 import { useGrowingList } from "../composables/useGrowingList";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
+import { useWrite } from "./api-write";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -35,6 +35,8 @@ type OutstandingChunkedResult = {
   skippedItemIds: string[];
   /** Of the refused ones, those somebody changed, as they are now. */
   changedItems: ShownOutstandingItem[];
+  /** How many of the refused ones are no longer there. */
+  gone: number;
   failure?: Error;
 };
 
@@ -52,7 +54,6 @@ function rejectedItems(error: unknown): { ids: string[]; changed: ShownOutstandi
 }
 
 export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
-  const queryCache = useQueryCache();
   const listEnabled = ref(false);
   const projectId = ref("");
   const status = ref<OutstandingItemStatus>("pending");
@@ -118,23 +119,24 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
     await list.reload();
   }
 
+  const statusMutation = useWrite("batchUpdateOutstandingItemStatus", { send: updateStatusInChunks });
+
   /**
-   * The API rejects a whole chunk when one item is no longer as shown, so a rejected chunk is retried once without the
-   * items it names. Each chunk commits on its own, so a failure keeps what earlier chunks already changed.
+   * The API refuses a whole chunk when one item is not as shown, and names those of one reason only: it is sent again
+   * without them until none is named. Each round leaves at least one out, so it ends. A chunk commits on its own, so a
+   * failure keeps what earlier chunks changed.
    */
-  async function batchUpdateStatusInChunks({
-    items: targets,
-    status: next,
-    expectedStatus,
-  }: OutstandingStatusChange): Promise<OutstandingChunkedResult> {
-    const { client } = useApi();
-    const result: OutstandingChunkedResult = { updated: [], skippedItemIds: [], changedItems: [] };
+  async function updateStatusInChunks(
+    write: ApiClient["batchUpdateOutstandingItemStatus"],
+    { items: targets, status: next, expectedStatus }: OutstandingStatusChange,
+  ): Promise<OutstandingChunkedResult> {
+    const result: OutstandingChunkedResult = { updated: [], skippedItemIds: [], changedItems: [], gone: 0 };
     try {
       for (let start = 0; start < targets.length; start += MAX_OUTSTANDING_ITEM_BATCH_SIZE) {
         let chunk = targets.slice(start, start + MAX_OUTSTANDING_ITEM_BATCH_SIZE);
-        for (let attempt = 0; chunk.length > 0; attempt += 1) {
+        while (chunk.length > 0) {
           try {
-            const answer = await client.batchUpdateOutstandingItemStatus({
+            const answer = await write({
               itemIds: chunk.map(({ id }) => id),
               status: next,
               expectedStatus,
@@ -147,29 +149,23 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
             break;
           } catch (error) {
             const rejected = rejectedItems(error);
-            if (attempt > 0 || rejected.ids.length === 0) throw error;
+            const left = chunk.filter(({ id }) => !rejected.ids.includes(id));
+            if (left.length === chunk.length) throw error;
             result.skippedItemIds.push(...rejected.ids);
             result.changedItems.push(...rejected.changed);
-            chunk = chunk.filter(({ id }) => !rejected.ids.includes(id));
+            result.gone += rejected.ids.length - rejected.changed.length;
+            chunk = left;
           }
         }
       }
       return result;
     } catch (error) {
       return { ...result, failure: error instanceof Error ? error : new Error(String(error)) };
-    } finally {
-      // One refresh for the whole run; refresh errors belong to the queries and must not fail a committed write.
-      if (result.updated.length > 0 || result.skippedItemIds.length > 0) {
-        await Promise.allSettled([
-          queryCache.invalidateQueries({ key: queryKeys.outstandingItems.list }),
-          queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }),
-          queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
-          queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
-          queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-          queryCache.invalidateQueries({ key: queryKeys.dashboard.summary }),
-        ]);
-      }
     }
+  }
+
+  async function batchUpdateStatusInChunks(change: OutstandingStatusChange): Promise<OutstandingChunkedResult> {
+    return statusMutation.mutateAsync(change);
   }
 
   /**
