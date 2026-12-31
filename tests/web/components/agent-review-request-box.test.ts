@@ -26,6 +26,9 @@ const skipped = ref(false);
 const requestReview = vi.fn();
 const cancelRequest = vi.fn();
 
+vi.mock("../../../apps/web/src/stores/projects", () => ({
+  useProjectsStore: () => ({ displayName: (_id: string, name: string) => name }),
+}));
 vi.mock("../../../apps/web/src/stores/agent-review", () => ({
   useAgentReviewStore: () =>
     reactive({

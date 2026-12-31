@@ -9,11 +9,11 @@ import type {
   UsageSessionItem,
   UsageTokenSummary,
   UsageTokens,
+  UsageTop,
 } from "@work-intelligence/core";
 import { cacheReadShareOf, formatForAgent, primaryOf, type UsageReport } from "@work-intelligence/shared/agent-usage";
 
-const TOP_SESSIONS = 20;
-const TOP_OTHER_TOOLS = 20;
+const TOP_LISTED = 20;
 const WORK_INTELLIGENCE_TOOL = /^work_/;
 
 function pickTokens(tokens: UsageTokens): UsageTokens {
@@ -28,6 +28,10 @@ function pickTokens(tokens: UsageTokens): UsageTokens {
 function summaryOf(tokens: UsageTokens): UsageTokenSummary {
   const picked = pickTokens(tokens);
   return { ...picked, primary: primaryOf(picked), cacheReadShare: cacheReadShareOf(picked) };
+}
+
+function topOf<Item>(ranked: Item[]): UsageTop<Item> {
+  return { total: ranked.length, items: ranked.slice(0, TOP_LISTED) };
 }
 
 function modelsOf(total: UsageReport["total"]): UsageModelItem[] {
@@ -75,8 +79,7 @@ function otherToolsOf(total: UsageReport["total"]): UsageOtherTool[] {
   return Object.entries(total.toolCallsByName)
     .filter(([name]) => !WORK_INTELLIGENCE_TOOL.test(name))
     .map(([name, calls]) => ({ name, calls }))
-    .sort((a, b) => b.calls - a.calls || (a.name < b.name ? -1 : 1))
-    .slice(0, TOP_OTHER_TOOLS);
+    .sort((a, b) => b.calls - a.calls || (a.name < b.name ? -1 : 1));
 }
 
 function sessionsOf(report: UsageReport): UsageSessionItem[] {
@@ -88,8 +91,7 @@ function sessionsOf(report: UsageReport): UsageSessionItem[] {
       tokens: pickTokens(session.tokens),
       primary: primaryOf(session.tokens),
     }))
-    .sort((a, b) => b.primary - a.primary || (a.label < b.label ? -1 : 1))
-    .slice(0, TOP_SESSIONS);
+    .sort((a, b) => b.primary - a.primary || (a.label < b.label ? -1 : 1));
 }
 
 function allocationOf(report: UsageReport): UsageAllocation {
@@ -143,8 +145,8 @@ export function buildUsageResponse(
     daily: dailyOf(total),
     blocks: blocksOf(report, extra.range.until, extra.now ?? Date.now()),
     operations: operationsOf(total),
-    sessions: sessionsOf(report),
-    otherTools: otherToolsOf(total),
+    sessions: topOf(sessionsOf(report)),
+    otherTools: topOf(otherToolsOf(total)),
     forAgentText: formatForAgent(report, {
       projectNames: extra.projectNames,
       ...(extra.projectNamesById ? { projectNamesById: extra.projectNamesById } : {}),

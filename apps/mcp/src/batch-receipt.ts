@@ -45,8 +45,10 @@ import {
   notFoundReceipt,
   putRedactions,
   putServer,
+  putUnresumable,
   skippedReceipt,
   storedInstant,
+  unresumableOf,
   type ReceiptSurroundings,
 } from "./receipt-blocks.js";
 import {
@@ -66,6 +68,7 @@ import {
   type Leaf,
   type Shape,
 } from "./receipt-shape.js";
+import { notesLeaf, putNotes } from "./write-notes.js";
 
 // The receipts of the writes that take a list. Each is counts and, for what needs a look, code → positions: a position
 // is the 0-based index in the list the request sent, so nothing the request holds is sent back. Only an id the server
@@ -74,6 +77,7 @@ import {
 type ResolveResult = ReturnType<AgentStore["resolveOutstandingItems"]>;
 type CleanupResult = ReturnType<AgentStore["submitOutstandingCleanupProposals"]>;
 type VerdictsResult = ReturnType<AgentStore["submitAgentReviewVerdicts"]>;
+type Completion = NonNullable<Extract<VerdictsResult, { outcome: "agent_review_verdicts_submitted" }>["completion"]>;
 type CandidatesResult = ReturnType<AgentStore["submitKnowledgeCandidates"]>;
 type BackfillApplyResult = ReturnType<AgentStore["applyMetadataBackfill"]>;
 type HandoffImportResult = ReturnType<AgentStore["importHandoffs"]>;
@@ -114,7 +118,9 @@ const TOO_WIDE = oneOf("too_wide");
 const REJECTION_CODES = everyCode<OutstandingItemRejectionCode>({
   not_found: true,
   other_project: true,
-  not_pending: true,
+  already_completed: true,
+  already_not_needed: true,
+  reopened: true,
   source_voided: true,
   held_by_cleanup: true,
   not_earlier: true,
@@ -349,8 +355,14 @@ const VERDICT_SHAPES = {
         SLUG,
         BATCH_LIMITS.completionPages * (AGENT_REVIEW_PAGE_REASONS.length + 1),
       ),
+      // null: not known.
+      total: COUNT,
       morePagesWaiting: COUNT,
-      completeness: { state: oneOf("pending"), reason: oneOf(...PENDING_REASONS) },
+      completeness: {
+        state: oneOf("pending", "partial"),
+        reason: oneOf(...PENDING_REASONS, "scan_window"),
+        unresumable: unresumableOf("agentReview.completionPages"),
+      },
     },
     redactions: REDACTIONS,
     idRule: oneOf(ID_RULE),
@@ -386,6 +398,28 @@ function matchVerdicts(
     verdict,
     result: stored.get(verdictKey(verdict.itemKind, redactText(verdict.itemId).value))?.pop(),
   }));
+}
+
+/** The listed pages and `morePagesWaiting` make up the total; while that is not known, only what was left out here. */
+function putCompletion(
+  receipt: Receipt<typeof VERDICT_SHAPES.agent_review_verdicts_submitted>,
+  { knowledgePages: pages, total, completeness }: Completion,
+): void {
+  const leaf = VERDICT_SHAPES.agent_review_verdicts_submitted.completion.knowledgePages;
+  const listed = pages.filter(({ slug }) => within(slug, SLUG)).slice(0, BATCH_LIMITS.completionPages);
+  const byReason = listed.flatMap(({ slug, reasons }) =>
+    [...new Set(reasons.length > 0 ? reasons.map((reason) => codeOf(leaf, reason)) : [UNKNOWN_CODE])].map(
+      (reason) => [reason, slug] as const,
+    ),
+  );
+  receipt.put("completion.knowledgePages", groupBy(leaf, byReason) ?? {});
+  receipt.put("completion.total", total === null ? null : count(total));
+  const omitted = (total ?? pages.length) - listed.length;
+  if (omitted > 0) receipt.put("completion.morePagesWaiting", count(omitted));
+  if (!completeness || completeness.state === "complete") return;
+  receipt.put("completion.completeness.state", completeness.state);
+  receipt.put("completion.completeness.reason", completeness.reason);
+  if (completeness.unresumable) putUnresumable(receipt, "completion.completeness", completeness.unresumable);
 }
 
 /** Items are read with work_get_agent_review_context, Knowledge and pages with their own reads. */
@@ -454,25 +488,7 @@ export function toAgentReviewVerdictsReceipt(
       positions((entry) => (entry?.conventionWithdrawn ? "convention_withdrawn" : undefined)),
     ),
   );
-  if (result.completion) {
-    const leaf = shape.completion.knowledgePages;
-    const pages = result.completion.knowledgePages;
-    const listed = pages.filter(({ slug }) => within(slug, SLUG)).slice(0, BATCH_LIMITS.completionPages);
-    const byReason = listed.flatMap(({ slug, reasons }) =>
-      [...new Set(reasons.length > 0 ? reasons.map((reason) => codeOf(leaf, reason)) : [UNKNOWN_CODE])].map(
-        (reason) => [reason, slug] as const,
-      ),
-    );
-    receipt.put("completion.knowledgePages", groupBy(leaf, byReason) ?? {});
-    if (pages.length > listed.length) {
-      receipt.put("completion.morePagesWaiting", count(pages.length - listed.length));
-    }
-    const { completeness } = result.completion;
-    if (completeness?.state === "pending") {
-      receipt.put("completion.completeness.state", completeness.state);
-      receipt.put("completion.completeness.reason", completeness.reason);
-    }
-  }
+  if (result.completion) putCompletion(receipt, result.completion);
   // The store counts while it writes and keeps no count, so a replay has none.
   putRedactions(receipt, result.redactions);
   if (outcomes.some(([code]) => isIdMiss(code))) receipt.put("idRule", ID_RULE);
@@ -534,7 +550,7 @@ const CANDIDATE_SHAPES = {
           work_budget: true,
         }),
       ),
-      unresumable: { window: oneOf("candidates.overlap"), examined: COUNT, limit: COUNT },
+      unresumable: unresumableOf("candidates.overlap"),
     },
     redactions: REDACTIONS,
     next: {
@@ -637,11 +653,7 @@ export function toKnowledgeCandidatesReceipt(
     receipt.put("completeness.state", completeness.state);
     if (completeness.state === "partial") {
       receipt.put("completeness.reason", completeness.reason);
-      if (completeness.unresumable) {
-        receipt.put("completeness.unresumable.window", completeness.unresumable.window);
-        receipt.put("completeness.unresumable.examined", count(completeness.unresumable.examined));
-        receipt.put("completeness.unresumable.limit", count(completeness.unresumable.limit));
-      }
+      if (completeness.unresumable) putUnresumable(receipt, "completeness", completeness.unresumable);
     }
   }
   putRedactions(receipt, result.redactions);
@@ -682,9 +694,12 @@ export const NOTICE_KEYS = {
   privateTagWarnings: "written",
   changedFileChangesFollowUp: "written",
   redactions: "written",
+  replaced: "written",
+  conventionsWithdrawn: "written",
   // The sentences of timestampWarningCodes.
   timestampWarnings: "restated",
-  // An update of a batch takes no appliedKnowledgeIds or contradictedKnowledgeIds.
+  // An update of a batch takes no appliedKnowledgeIds or contradictedKnowledgeIds, so it takes back no report.
+  conventionsStillWithdrawn: "unreachable",
   knowledgeWarningItems: "unreachable",
   knowledgeFeedback: "unreachable",
 } as const satisfies Record<keyof MetadataBackfillNotice, "written" | "restated" | "unreachable">;
@@ -708,10 +723,14 @@ const BACKFILL_SHAPES = {
     gitOmitted: oneUpdate([...GIT_OMITTED_CODES, UNKNOWN_CODE]),
     privateTagWarnings: eachUpdate(PRIVATE_TAG_COUNTS),
     changedFileChangesFollowUp: oneUpdate([FOLLOW_UP]),
+    // The one text field an update of a batch writes.
+    replaced: oneUpdate(["verification"]),
+    notes: notesLeaf(["text_replaced", "text_replaced_unknown", "convention_withdrawn", "voided"]),
     redactions: REDACTIONS,
     request: BACKFILL_REQUEST_AFTER,
     remaining: COUNT,
     remainingReadWith: oneOf("work_get_metadata_backfill_context"),
+    notCollected: COUNT,
     server: SERVER,
   },
   metadata_backfill_request_not_ready: {
@@ -777,6 +796,7 @@ export function toBackfillApplyReceipt(
   const git: Position[] = [];
   const tags: Position[] = [];
   const followUps: Position[] = [];
+  const replaced: Position[] = [];
   sessionIds.forEach((sessionId, index) => {
     if (first.get(sessionId) !== index) return void failures.push(["duplicate_session", index]);
     const code = failed.get(sessionId);
@@ -791,6 +811,7 @@ export function toBackfillApplyReceipt(
       if (count(notice.privateTagWarnings?.[kind]) > 0) tags.push([kind, index]);
     }
     if (notice.changedFileChangesFollowUp) followUps.push([FOLLOW_UP, index]);
+    for (const { field } of notice.replaced ?? []) replaced.push([field, index]);
   });
   receipt.put("outcome", result.outcome);
   receipt.put("requested", count(result.requestedCount));
@@ -801,12 +822,20 @@ export function toBackfillApplyReceipt(
   receipt.put("gitOmitted", groupBy(shape.gitOmitted, git));
   receipt.put("privateTagWarnings", groupBy(shape.privateTagWarnings, tags));
   receipt.put("changedFileChangesFollowUp", groupBy(shape.changedFileChangesFollowUp, followUps));
+  receipt.put("replaced", groupBy(shape.replaced, replaced));
+  putNotes(receipt, {
+    replaced: result.notices.flatMap((notice) => notice.replaced ?? []),
+    // A moved completion can bring back a contradiction (one Knowledge is withdrawn once).
+    conventionsWithdrawn: result.notices.flatMap((notice) => notice.conventionsWithdrawn ?? []),
+    voided: result.updated.some((session) => session.voided),
+  });
   putRedactions(receipt, totalRedactions(result.notices));
   if (result.request) putRequestAfter(receipt, result.request);
   if (result.remainingItems) {
     receipt.put("remaining", count(result.remainingItems.length));
     receipt.put("remainingReadWith", "work_get_metadata_backfill_context");
   }
+  if (result.notCollected !== undefined) receipt.put("notCollected", count(result.notCollected));
   putServer(receipt, around.server);
   return receipt.value;
 }

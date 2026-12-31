@@ -69,7 +69,7 @@ describe("write bounds: an old value kept in a new row", () => {
     const sessionId = session(f, root);
     f.db.prepare("UPDATE sessions SET title = ?").run(old);
     f.store.updateSessionTitle({ sessionId, idempotencyKey: "t", title: "Short" } as never);
-    expect(notes(f, "title")).toEqual([{ field: "title", previous: boundedText(old), next: "Short" }]);
+    expect(notes(f, "title")).toEqual([{ field: "title", previous: boundedText(old), next: "Short", source: "agent" }]);
     roundTrip(f);
   });
 
@@ -80,7 +80,7 @@ describe("write bounds: an old value kept in a new row", () => {
     const old = "t".repeat(100_000);
     f.db.prepare("UPDATE sessions SET title = ?").run(old);
     f.store.updateSessionTitle({ sessionId, idempotencyKey: "t", title: "Short" } as never);
-    expect(notes(f, "title")).toEqual([{ field: "title", previous: old, next: "Short" }]);
+    expect(notes(f, "title")).toEqual([{ field: "title", previous: old, next: "Short", source: "agent" }]);
   });
 
   it("corrects or completes a record whose branch is at the limit", () => {

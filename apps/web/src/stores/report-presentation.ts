@@ -1,4 +1,4 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
 import {
@@ -12,6 +12,7 @@ import { useApi } from "../composables/useApi";
 import { nextCursorOf } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
+import { useWrite } from "./api-write";
 import { newest, placeAnswer } from "./cached-records";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -39,14 +40,15 @@ export const useReportPresentationStore = defineStore("report-presentation", () 
         signal,
       ),
   });
-  const mutation = useMutation({
-    mutation: (input: { summaryId: string; expectedRevision: number; state: ReportPresentationState }) =>
-      useApi().client.updateReportPresentation(input),
-    onSuccess: async (saved, input) => {
-      const filters = { key: [...queryKeys.reportPresentation, input.summaryId], exact: true };
-      placeAnswer<ReportPresentation>(cache, filters, (shown) => newest(shown, saved, ({ revision }) => revision));
-      await Promise.allSettled([cache.invalidateQueries(filters)]);
-    },
+  const mutation = useWrite("updateReportPresentation", {
+    send: (write, input: { summaryId: string; expectedRevision: number; state: ReportPresentationState }) =>
+      write(input),
+    place: (saved, input) =>
+      placeAnswer<ReportPresentation>(
+        cache,
+        { key: [...queryKeys.reportPresentation, input.summaryId], exact: true },
+        (shown) => newest(shown, saved, ({ revision }) => revision),
+      ),
   });
   const data = computed(() =>
     !query.error.value && query.data.value?.summaryId === summaryId.value ? query.data.value : null,

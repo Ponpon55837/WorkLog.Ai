@@ -12,6 +12,8 @@ import type {
   OutstandingItemEventSource,
   OutstandingItemIdsResult,
   OutstandingItemListQueryResult,
+  OutstandingItemSeen,
+  OutstandingItemStatusConflict,
   OutstandingItemWalkResult,
   FinalizedSessionResult,
   FinalizeItemReason,
@@ -42,18 +44,20 @@ import { advancedAtSql } from "./version-rank.js";
 import { pairRewordedItems } from "./outstanding-item-matching.js";
 import {
   applyMembership,
-  closedByLeaving,
   listItems,
   membership,
   rankListed,
   type MemberRow,
   readAsStored,
+  turnedByList,
 } from "./outstanding-item-membership.js";
+import { changedItems, itemVersion, shownItem } from "./outstanding-item-version.js";
 import { itemTextFilter, type ItemTextFilter } from "./outstanding-item-text.js";
 import { relatedPendingAnswer, type RelatedPendingAnswer } from "./related-pending.js";
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
 import { gainsOpenWork } from "./decision-left.js";
+import { APPLIED_ITEMS_SQL, CLOSED_BY_SQL, REOPENED_SQL } from "./query/closing-event.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
 import { runKeysetMerged } from "./query/keyset.js";
 import { throughIndex } from "./database-schema.js";
@@ -100,7 +104,7 @@ export interface ContextPendingInput {
 export interface ContextPending {
   related?: RelatedPending;
   /** Absent when the project is not tracked. */
-  newest?: OutstandingItemListResult;
+  newest?: OutstandingItemListResult<OutstandingItem>;
 }
 
 type OutstandingItemRow = {
@@ -118,7 +122,7 @@ type OutstandingItemRow = {
   updated_at: string;
 };
 
-/** A row of the walk: the item's columns (the IDs projection reads only `id`) and its key. */
+/** A row of the walk: the item's columns (the IDs projection reads only what `itemVersion` takes) and its key. */
 type WalkedItemRow = OutstandingItemRow & WalkKeyRow;
 
 type OutstandingWarnings = NonNullable<
@@ -162,6 +166,7 @@ type RejectionRow = {
   id: string;
   project_id: string;
   status: OutstandingItemStatus;
+  reopened: 0 | 1;
   source_session_id: string;
   source_voided_at: string | null;
   source_earlier: 0 | 1 | null;
@@ -180,17 +185,20 @@ interface OutstandingItemDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
 }
 
-/** Web edits record the Session as actor but are a person's decision, so only source = 'agent' counts as the Session. A nextSteps removal by the source Session is always not_needed; its own later completion is a resolve like any other Session's. */
-const CLOSED_BY_SQL = `CASE WHEN i.status = 'pending' THEN NULL ELSE (
-  SELECT CASE
-    WHEN e.cleanup_proposal_id IS NOT NULL THEN 'cleanup_review'
-    WHEN e.source = 'migration' THEN 'migration'
-    WHEN e.source = 'agent' AND e.actor_session_id IS i.source_session_id AND e.to_status = 'not_needed' THEN 'source_session'
-    WHEN e.source = 'agent' THEN 'later_session'
-    ELSE 'user' END
-  FROM outstanding_item_events e
-  WHERE e.item_id = i.id AND e.to_status = i.status
-  ORDER BY e.created_at DESC, e.id DESC LIMIT 1) END`;
+const CLOSED_CODES = { completed: "already_completed", not_needed: "already_not_needed" } as const satisfies Record<
+  Exclude<OutstandingItemStatus, "pending">,
+  OutstandingItemRejectionCode
+>;
+
+/** Whether the code says the item was closed already; `not_pending` is what an earlier version kept of one. */
+export function saysClosed(code: string | null | undefined): boolean {
+  return code === "not_pending" || Object.values<string | null | undefined>(CLOSED_CODES).includes(code);
+}
+
+/** Whether a write of the list did anything to an item but keep it. */
+export function syncChangedItems({ retained: _retained, ...changed }: OutstandingItemSyncSummary): boolean {
+  return Object.values(changed).some((items) => items > 0);
+}
 
 export function nextStepsRewrite(notNeededIds: string[]): { notNeededIds: string[]; message: string } {
   return { notNeededIds, message: NEXT_STEPS_REWRITE_MESSAGE };
@@ -581,11 +589,16 @@ export class OutstandingItemService {
   public list(input: ListOutstandingItemsInput = {}): OutstandingItemListQueryResult {
     const scope = this.resolveScope(input);
     if ("outcome" in scope) return scope;
-    return this.page(scope, input, this.countMatching(scope));
+    const page = this.page(scope, input, this.countMatching(scope));
+    return { ...page, items: page.items.map(shownItem) };
   }
 
   /** One page of the scope's items beside their total, which the caller has. */
-  private page(scope: ItemScope, input: ListOutstandingItemsInput, total: number): OutstandingItemListResult {
+  private page(
+    scope: ItemScope,
+    input: ListOutstandingItemsInput,
+    total: number,
+  ): OutstandingItemListResult<OutstandingItem> {
     const { params } = scope;
     const sessionsParams = sessionsParameters(scope);
     const pageInfo = createPageInfo(input.page, input.pageSize, total, 100);
@@ -673,7 +686,7 @@ export class OutstandingItemService {
       : { sql: PROJECT_NAME_SQL("i"), parameters: [] };
     const columns = items
       ? `${itemColumns(name.sql, (column) => SESSION_COLUMN_SQL("i", column, "source_session_id"))}, i.walk_seq AS walk_seq`
-      : "i.id AS id, i.walk_seq AS walk_seq";
+      : "i.id AS id, i.text AS text, i.updated_at AS updated_at, i.walk_seq AS walk_seq";
     const projects = scope.projectId
       ? [scope.projectId]
       : (this.db.prepare(TRACKED_PROJECT_IDS_SQL).all() as Array<{ id: string }>).map((row) => row.id);
@@ -704,6 +717,9 @@ export class OutstandingItemService {
       return {
         outcome: "outstanding_item_ids",
         itemIds: page.items.map((row) => row.id),
+        versions: Object.fromEntries(
+          page.items.map(({ id, text, updated_at: updatedAt }) => [id, itemVersion({ text, updatedAt })]),
+        ),
         completeness: page.completeness,
         ...timeZone,
         ...scope.text.said,
@@ -801,9 +817,8 @@ export class OutstandingItemService {
       const byId = new Map(rows.map((row) => [row.id, row]));
       const invalidItemIds = itemIds.filter((id) => !byId.has(id));
       if (invalidItemIds.length) return { outcome: "rejected", reason: "invalid_items", invalidItemIds };
-      const conflicts =
-        expectedStatus === undefined ? [] : rows.filter((row) => row.status !== expectedStatus).map((row) => row.id);
-      if (conflicts.length) return { outcome: "rejected", reason: "status_conflict", invalidItemIds: conflicts };
+      const conflict = this.statusConflict(rows, input);
+      if (conflict) return conflict;
       const at = nowIso();
       const updatedItemIds: string[] = [];
       for (const id of itemIds) {
@@ -817,17 +832,28 @@ export class OutstandingItemService {
       const fresh = new Map(this.rowsOfItems(itemIds).map((row) => [row.id, row]));
       return {
         outcome: "outstanding_items_updated",
-        items: itemIds.map((id) => toOutstandingItem(fresh.get(id) ?? byId.get(id)!)),
+        items: itemIds.map((id) => shownItem(toOutstandingItem(fresh.get(id) ?? byId.get(id)!))),
         updatedItemIds,
         duplicate: updatedItemIds.length === 0,
       };
     });
   }
 
+  /** Asked in the write transaction: the answer when an item is no longer as the person's screen showed it. */
+  private statusConflict(
+    rows: readonly OutstandingItemRow[],
+    seen: OutstandingItemSeen,
+  ): OutstandingItemStatusConflict | undefined {
+    const items = changedItems(rows.map(toOutstandingItem), seen);
+    if (!items.length) return undefined;
+    return { outcome: "rejected", reason: "status_conflict", invalidItemIds: items.map(({ id }) => id), items };
+  }
+
   public updateStatus(
     itemId: string,
     status: OutstandingItemStatus,
     source: OutstandingItemEventSource,
+    seen: OutstandingItemSeen = {},
   ): UpdateOutstandingItemStatusResult {
     const projectRow = this.db.prepare("SELECT project_id FROM outstanding_items WHERE id = ?").get(itemId) as
       { project_id: string } | undefined;
@@ -850,6 +876,8 @@ export class OutstandingItemService {
       return "refused" in asked ? asked : { found: row };
     };
     return writeAdmitted(this.db, admit, UNDER_LOCK, (row): UpdateOutstandingItemStatusResult => {
+      const conflict = this.statusConflict(this.rowsOfItems([itemId]), seen);
+      if (conflict) return conflict;
       const duplicate = row.status === status;
       if (!duplicate) {
         const item = { id: itemId, projectId: row.project_id, from: row.status };
@@ -857,7 +885,7 @@ export class OutstandingItemService {
       }
       const updated = this.getRow(itemId);
       return updated
-        ? { outcome: "outstanding_item_updated", item: toOutstandingItem(updated), duplicate }
+        ? { outcome: "outstanding_item_updated", item: shownItem(toOutstandingItem(updated)), duplicate }
         : { outcome: "not_found", itemId };
     });
   }
@@ -891,6 +919,29 @@ export class OutstandingItemService {
     );
   }
 
+  /**
+   * The items of the Session that an Agent's list does not close by leaving them out: `inReview` await a person's
+   * cleanup review, and `byPerson` a person added, so the Agent may never have read them.
+   */
+  private keptOpen(sessionId: string, projectId: string): { inReview: Set<string>; byPerson: Set<string> } {
+    const idsOf = (rows: unknown[]) => new Set((rows as Array<{ id: string }>).map(({ id }) => id));
+    const inReview = this.db
+      .prepare(
+        `SELECT ci.item_id AS id FROM ${OPEN_CLEANUP_SNAPSHOTS}
+                   WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = ? AND ci.source_session_id = ?`,
+      )
+      .all(projectId, sessionId);
+    const byPerson = this.db
+      .prepare(
+        `SELECT i.id FROM outstanding_items i
+         WHERE i.source_session_id = ? AND i.status = 'pending' AND EXISTS (
+           SELECT 1 FROM outstanding_item_events e
+           WHERE e.item_id = i.id AND e.from_status IS NULL AND e.source = 'web')`,
+      )
+      .all(sessionId);
+    return { inReview: idsOf(inReview), byPerson: idsOf(byPerson) };
+  }
+
   /** Call inside the caller's transaction. */
   public syncForSessionInTransaction(
     sessionId: string,
@@ -913,20 +964,10 @@ export class OutstandingItemService {
                 created_at AS createdAt
          FROM outstanding_items WHERE source_session_id = ? ORDER BY position, id`,
     ).all(sessionId) as unknown as Array<MemberRow & { updatedAt: string; createdAt: string }>;
-    // An Agent's compatibility-array edit must not close obligations awaiting human cleanup review.
-    const heldIds =
+    const { inReview, byPerson } =
       source === "agent" && existing.some((row) => row.status === "pending")
-        ? new Set(
-            (
-              this.db
-                .prepare(
-                  `SELECT ci.item_id FROM ${OPEN_CLEANUP_SNAPSHOTS}
-                   WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = ? AND ci.source_session_id = ?`,
-                )
-                .all(projectId, sessionId) as Array<{ item_id: string }>
-            ).map((row) => row.item_id),
-          )
-        : new Set<string>();
+        ? this.keptOpen(sessionId, projectId)
+        : { inReview: new Set<string>(), byPerson: new Set<string>() };
     const words = listItems(asSent);
     const stored = listItems(nextSteps);
     if (words.length !== stored.length) throw new Error("A masked list keeps its length.");
@@ -936,7 +977,7 @@ export class OutstandingItemService {
       // Only an open item still in the list can have been reworded.
       adopt: (open, unused) => {
         const candidates = unused.filter(
-          (row) => row.retiredAt === null && row.status === "pending" && !heldIds.has(row.id),
+          (row) => row.retiredAt === null && row.status === "pending" && !inReview.has(row.id),
         );
         const byId = new Map(candidates.map((row) => [row.id, row]));
         return pairRewordedItems(candidates, open).map((pair) => [pair.index, byId.get(pair.id)!]);
@@ -946,22 +987,25 @@ export class OutstandingItemService {
     });
     /** Close what left the list on this write, and reopen what leaving had closed and the list holds again. */
     const turned: Array<{ id: string; to: OutstandingItemStatus }> = [];
+    let held = 0;
     for (const row of existing) {
       const placement = place.get(row.id)!;
       // A row behind the list keeps the words it is stored with.
       const next = placement.retiredAt === null ? placement : { ...placement, text: row.text };
       place.set(row.id, next);
-      const [was, is] = [row.retiredAt === null, next.retiredAt === null];
-      const closes = was && !is && row.status === "pending" && !heldIds.has(row.id);
-      if (!closes && !(!was && is && closedByLeaving(row))) continue;
-      const to = closes ? "not_needed" : "pending";
+      const to = turnedByList(row, next.retiredAt === null);
+      if (to === undefined) continue;
+      if (to === "not_needed" && (inReview.has(row.id) || byPerson.has(row.id))) {
+        held += 1;
+        continue;
+      }
       const at = moveItem(this.db, { id: row.id, projectId, from: row.status }, to, {
         source,
         actorSessionId,
         at: updatedAt,
       });
       // The row left at the version that closed it: that is how leaving is told from a choice (`closedByLeaving`).
-      if (closes) place.set(row.id, { ...next, retiredAt: at });
+      if (to === "not_needed") place.set(row.id, { ...next, retiredAt: at });
       turned.push({ id: row.id, to });
     }
     applyMembership(this.db, "outstanding_items", existing, place);
@@ -986,6 +1030,7 @@ export class OutstandingItemService {
         retained: words.length - create.length - adopted.size,
         reworded: adopted.size,
         closed: turned.filter(({ to }) => to === "not_needed").length,
+        ...(held > 0 ? { held } : {}),
       },
       gained: gainsOpenWork(
         known.filter((row) => row.retiredAt === null && row.status === "pending").map(({ text }) => text),
@@ -1025,7 +1070,7 @@ export class OutstandingItemService {
     if (ids.length === 0) return [];
     const rows = this.db
       .prepare(
-        `SELECT i.id, i.project_id, i.status, i.source_session_id,
+        `SELECT i.id, i.project_id, i.status, i.source_session_id, ${REOPENED_SQL} AS reopened,
                 s.voided_at AS source_voided_at, ${EARLIER_THAN_ACTOR_SQL} AS source_earlier,
                 (
                   SELECT r.id FROM ${OPEN_CLEANUP_SNAPSHOTS}
@@ -1035,7 +1080,7 @@ export class OutstandingItemService {
          LEFT JOIN sessions s ON s.id = i.source_session_id
          WHERE i.id IN (${ids.map(() => "?").join(", ")})`,
       )
-      .all(rejected.actorSessionId, ...ids) as RejectionRow[];
+      .all(rejected.actorSessionId, rejected.actorSessionId, ...ids) as RejectionRow[];
     const byId = new Map(rows.map((row) => [row.id, row]));
     const codeFor = (id: string, list: OutstandingItemList): OutstandingItemRejectionCode | undefined => {
       if (rejected.ambiguous.has(id)) return "both_lists";
@@ -1043,7 +1088,8 @@ export class OutstandingItemService {
       const row = byId.get(id);
       if (!row) return "not_found";
       if (row.project_id !== projectId) return "other_project";
-      if (row.status !== "pending") return "not_pending";
+      if (row.status !== "pending") return CLOSED_CODES[row.status];
+      if (row.reopened) return "reopened";
       if (row.source_voided_at) return "source_voided";
       if (row.held_request_id) return "held_by_cleanup";
       const own = row.source_session_id === rejected.actorSessionId;
@@ -1089,9 +1135,9 @@ export class OutstandingItemService {
     const supersededRequested = input.supersededOutstandingItemIds ?? [];
     const supersededSet = new Set(supersededRequested);
     const ambiguous = new Set(resolvedRequested.filter((id) => supersededSet.has(id)));
-    // What this Session already moved is reported as applied, not as a warning.
-    const completedBefore = new Set(this.transitionedByActorSession(sessionId, "completed"));
-    const notNeededBefore = new Set(this.transitionedByActorSession(sessionId, "not_needed"));
+    // applied ⟺ this Session gave the item the status ∧ the item has it now: reported as applied, not as a warning.
+    const completedBefore = new Set(this.closedByActorSession(sessionId, "completed"));
+    const notNeededBefore = new Set(this.closedByActorSession(sessionId, "not_needed"));
     const appliedResolved = resolvedRequested.filter((id) => !ambiguous.has(id) && completedBefore.has(id));
     const appliedSuperseded = supersededRequested.filter((id) => !ambiguous.has(id) && notNeededBefore.has(id));
     const already = { completedBefore, notNeededBefore, appliedResolved, appliedSuperseded };
@@ -1178,31 +1224,23 @@ export class OutstandingItemService {
     });
   }
 
-  public transitionedByActorSession(actorSessionId: string, status: "completed" | "not_needed"): string[] {
+  /** The items that have the status now by the Session. */
+  private closedByActorSession(actorSessionId: string, status: "completed" | "not_needed"): string[] {
     return (
-      this.db
-        .prepare(
-          `SELECT e.item_id FROM ${throughIndex("idx_outstanding_item_events_actor", "e")}
-      WHERE e.actor_session_id = ? AND e.source = 'agent' AND e.from_status = 'pending' AND e.to_status = ?
-      ORDER BY e.created_at, e.id`,
-        )
-        .all(actorSessionId, status) as Array<{ item_id: string }>
-    ).map(({ item_id }) => item_id);
+      this.db.prepare(`SELECT i.id FROM ${APPLIED_ITEMS_SQL} AND i.status = ?`).all(actorSessionId, status) as Array<{
+        id: string;
+      }>
+    ).map(({ id }) => id);
   }
 
   /**
-   * Items the Session itself dropped from nextSteps are a rewrite, not a supersession. The Session's
-   * transitions drive the join, so the read is the Session's own items, never a walk of the item list.
+   * Items the Session itself dropped from nextSteps are a rewrite, not a supersession.
    */
   public notNeededByActorSession(sessionId: string): NotNeededItems {
     const rows = prepared(
       this.db,
-      `SELECT i.id, i.source_session_id FROM (
-           SELECT DISTINCT e.item_id FROM ${throughIndex("idx_outstanding_item_events_actor", "e")}
-           WHERE e.actor_session_id = ? AND e.source = 'agent' AND e.from_status = 'pending' AND e.to_status = 'not_needed'
-         ) moved
-         CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = moved.item_id
-         ORDER BY i.position, i.id`,
+      `SELECT DISTINCT i.id, i.source_session_id, i.position FROM ${APPLIED_ITEMS_SQL} AND i.status = 'not_needed'
+       ORDER BY i.position, i.id`,
     ).all(sessionId) as Array<{ id: string; source_session_id: string }>;
     return {
       supersededIds: rows.filter((row) => row.source_session_id !== sessionId).map((row) => row.id),
@@ -1254,8 +1292,9 @@ export class OutstandingItemService {
              WHERE ${OPEN_CLEANUP_REQUEST} AND r.project_id = i.project_id AND ci.item_id = i.id
            )
            AND ${laterSql}
+           AND NOT ${REOPENED_SQL}
            AND i.id IN (${placeholders})`,
-    ).all(projectId, ...actor, ...requestedIds) as Array<{ id: string }>;
+    ).all(projectId, ...actor, actorSessionId, ...requestedIds) as Array<{ id: string }>;
     for (const { id } of pending) {
       moveItem(this.db, { id, projectId, from: "pending" }, status, { source: "agent", actorSessionId, at: updatedAt });
     }

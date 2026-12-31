@@ -29,6 +29,9 @@ const overturn = vi.fn();
 /** SSR cannot click, so the button stub hands each listener to the test under its label. */
 const clicks = vi.hoisted(() => new Map<string, () => void>());
 
+vi.mock("../../../apps/web/src/stores/projects", () => ({
+  useProjectsStore: () => ({ displayName: (_id: string, name: string) => name }),
+}));
 vi.mock("vue-router", async () => {
   const { defineComponent: component, h: render } = await import("vue");
   return {

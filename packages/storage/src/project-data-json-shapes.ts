@@ -189,8 +189,9 @@ export const IMPORTED_JSON_SHAPES: ImportedJsonShapes = {
     completion_pages_json: {
       schema: importedAgentReviewPagesSchema,
       expected: {
-        "zh-TW": "不是有效的知識頁清單：每筆有文字的 slug 和 title，reasons 是清單。",
-        "en-US": "is not a valid list of Knowledge pages: each must have a text slug and title, and reasons as a list.",
+        "zh-TW": "不是有效的知識頁清單：每筆有文字的 slug 和 title，reasons 是清單；有 total 時不可少於列出的筆數。",
+        "en-US":
+          "is not a valid list of Knowledge pages: each must have a text slug and title, and reasons as a list; a total must not be below the pages listed.",
       },
     },
   },

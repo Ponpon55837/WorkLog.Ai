@@ -505,7 +505,15 @@ describe("WorkIntelligenceStore", () => {
         workSummary: { nextSteps: ["已完成後續修正，無待辦。"] },
       },
       rawSnapshots: [expect.objectContaining({ content: "Raw closing handoff must remain available." })],
-      events: [expect.objectContaining({ type: "verification" }), expect.objectContaining({ type: "finalized" })],
+      events: [
+        expect.objectContaining({ type: "verification" }),
+        expect.objectContaining({ type: "finalized" }),
+        // The Agent's next steps, which the Web edit replaced (#747).
+        expect.objectContaining({
+          type: "note",
+          details: { field: "workSummary.nextSteps", previous: ["等待後續修正。"], source: "web" },
+        }),
+      ],
       evidence: [expect.objectContaining({ reference: "pnpm test --filter work-summary-update" })],
     });
 
@@ -883,12 +891,15 @@ describe("WorkIntelligenceStore", () => {
     ]);
     expect(report.periodSummary).toContain("完成 1 個 Session");
     expect(report.completedWork.map((session) => session.id)).toEqual([tracked.session.id]);
-    expect(report.notes).toEqual([
-      expect.objectContaining({
-        sessionId: tracked.session.id,
-        summary: "Keep the report source linked to this session.",
-      }),
-    ]);
+    expect(report.notes).toEqual({
+      total: 1,
+      items: [
+        expect.objectContaining({
+          sessionId: tracked.session.id,
+          summary: "Keep the report source linked to this session.",
+        }),
+      ],
+    });
     expect(report.trends).toEqual([{ date: "2026-09-16", sessions: 1, events: 3 }]);
     expect(report.evidence.map((item) => item.kind)).toEqual(["handoff", "verification", "changed-files", "event"]);
     expect(report.risks).toEqual([]);
@@ -2567,7 +2578,7 @@ Result: PASSED
     });
     expect(
       store.listReportSummaries({ period: "week", date: "2026-09-17", scopeType: "all", currentOnly: false }),
-    ).toEqual({ outcome: "report_summaries", summaries: [] });
+    ).toEqual({ outcome: "report_summaries", summaries: [], completeness: { state: "complete" }, total: 0 });
     expect(store.listReportSynthesisRequests({ period: "week", date: "2026-09-17", scopeType: "all" })).toEqual({
       outcome: "report_synthesis_requests",
       requests: [],

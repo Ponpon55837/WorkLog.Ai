@@ -8,6 +8,7 @@ import UiField from "../ui/UiField.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
 import { t } from "../../i18n";
+import { useProjectsStore } from "../../stores/projects";
 
 const props = defineProps<{
   open: boolean;
@@ -20,6 +21,7 @@ const emit = defineEmits<{
   confirm: [project: ProjectRecord, confirmationName: string];
 }>();
 
+const projectsStore = useProjectsStore();
 const typedName = ref("");
 
 const canDelete = computed(() => !!props.project && typedName.value === props.project.name && !props.busy);
@@ -51,7 +53,7 @@ watch(
   >
     <template v-if="project">
       <UiFlash tone="attention" :title="t('projects.aFullDatabaseBackupIs')">
-        {{ t("projects.deletionHappensOnlyAfterA", { name: project.name }) }}
+        {{ t("projects.deletionHappensOnlyAfterA", { name: projectsStore.displayName(project.id, project.name) }) }}
       </UiFlash>
       <!-- The visible label is the input's name (WCAG 2.5.3); the hint keeps the exact project name in view. -->
       <UiField

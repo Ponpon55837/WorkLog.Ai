@@ -1,18 +1,21 @@
 // The revision an Agent holds (`knownRevision`) is a digest of the whole detail, so a read that names other columns, or
 // counts the characters of a kept handoff in SQL, would tell every Agent that every Session changed.
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { pinClock, seedRandomUuids } from "../../packages/storage/bench/lib/work-baseline.mjs";
 import { SESSION_PART_SQL } from "../../packages/storage/src/query/session-parts.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { fixture } from "../helpers/repro-fixture.js";
 
 const RealDate = Date;
-let restoreIds: () => void;
+let restoreIds = () => {};
 
-beforeEach(() => {
+/** An open database, and the clock and the IDs of what is written to it, whatever its migrations read of both. */
+function opened() {
+  const world = fixture();
   pinClock(undefined, { logical: true });
   restoreIds = seedRandomUuids();
-});
+  return world;
+}
 
 afterEach(() => {
   restoreIds();
@@ -66,19 +69,19 @@ const revisionOf = (store: WorkIntelligenceStore, sessionId: string) => {
   return read.session.revision;
 };
 
-// Recorded at 0c1dee7ef, the last version that read whole rows. A new field of the detail moves them; a change of how
-// the same detail is read must not.
+// Those of 0c1dee7ef, the last version that read whole rows, with the `total` that `links` has since 490ffafb8. A new
+// field of the detail moves them; a change of how the same detail is read must not.
 it("is the one the whole rows gave", () => {
-  const { store, project, finalize } = fixture();
+  const { store, project, finalize } = opened();
   const owner = project("orchard");
   const plain = finalize(owner, "plain", { completedAt: "2026-11-01T00:00:00.000Z", files: [] });
   const full = filled(store, owner.root);
 
-  expect([plain, full].map((id) => revisionOf(store, id))).toEqual(["3BJw88P0wC7di91b", "KGHMNC5osWYgpL5d"]);
+  expect([plain, full].map((id) => revisionOf(store, id))).toEqual(["tW2wRUObk2WaIjTq", "4y4Fy6g3MAixDsWy"]);
 });
 
 it("does not depend on the columns a list of the detail names", () => {
-  const { store, db, project } = fixture();
+  const { store, db, project } = opened();
   const id = filled(store, project("orchard").root);
   const lists = Object.entries(SESSION_PART_SQL).filter(([part]) => part !== "knowledge");
   const known = revisionOf(store, id);

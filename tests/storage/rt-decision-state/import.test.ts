@@ -1,6 +1,6 @@
 // Red team of #747: files told by hand, each with the answer a person would give. `it.fails` are the
 // findings of the report that still stand: each has the right answer, and becomes an ordinary test with the fix.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import type {
   ImportTake,
   ProjectDataExport,
@@ -246,6 +246,85 @@ describe("one item two computers closed", () => {
     expect(stateOf(a)).toBe("done");
     a.store.setSessionVoid({ sessionId: closer, voided: true, reason: "A mistake." });
     expect(stateOf(a)).toBe("done");
+  });
+
+  // Two computers that close it in one instant: the events are alike but for their ids, which no computer chose.
+  it.each([
+    ["the user and a Session since voided", "user", "unknown"],
+    ["two Sessions, one since voided", "session", "unknown"],
+  ])("answers alike whichever event has the larger id: %s", (_, other, state) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2030, 0, 1) });
+    try {
+      const answers = ["as they are", "swapped"].map((order) => {
+        const [a, b] = pair();
+        save(a, { decisions: [user(leaves(0))], nextSteps: [WEB] });
+        const work = (key: string) =>
+          finalize(a, { idempotencyKey: key, title: key, diagrams: [], workSummary: undefined });
+        const [voided, stands] = [work("voided"), work("stands")];
+        take(b, fileOf(a));
+        const c = twin(a, "C");
+        const id = itemOf(a, WEB);
+        const by = (pc: Pc, sessionId: string) =>
+          pc.store.resolveOutstandingItems({ sessionId, resolvedOutstandingItemIds: [id] });
+        vi.setSystemTime(Date.now() + 60_000);
+        by(a, voided);
+        if (other === "user") b.store.updateOutstandingItemStatus(id, "completed", "web");
+        else by(b, stands);
+        const closings = [a, b].map((pc) =>
+          String(
+            pc.db
+              .prepare("SELECT id FROM outstanding_item_events WHERE item_id = ? AND to_status = 'completed'")
+              .get(id)!.id,
+          ),
+        );
+        // The ids by which the files name the two events: the smaller for A's, or for B's.
+        const named = [...closings].sort();
+        if (order === "swapped") named.reverse();
+        const file = (pc: Pc, at: number) =>
+          JSON.parse(JSON.stringify(fileOf(pc)).replaceAll(closings[at]!, named[at]!)) as ProjectDataExport;
+        take(c, file(a, 0), "file");
+        take(c, file(b, 1), "local");
+        const events = c.db
+          .prepare("SELECT id FROM outstanding_item_events WHERE item_id = ? AND to_status = 'completed'")
+          .all(id);
+        expect(events).toHaveLength(2);
+        c.store.setSessionVoid({ sessionId: voided, voided: true, reason: "A mistake." });
+        const total = (state: "done" | "unknown") => {
+          const page = c.store.listSessionDecisions({
+            origin: "user_requested",
+            status: "all",
+            followUp: state,
+          } as never);
+          if (page.outcome !== "session_decisions") throw new Error(page.outcome);
+          return page.items.length;
+        };
+        const closed = c.store.listOutstandingItems({ projectId: c.projectId, status: "completed" });
+        if (closed.outcome !== "outstanding_items") throw new Error(closed.outcome);
+        const page = c.store.listSessionDecisions({ origin: "user_requested", status: "all" });
+        if (page.outcome !== "session_decisions") throw new Error(page.outcome);
+        return {
+          state: stateOf(c),
+          parts: page.items
+            .find(({ text }) => text === TOTALS)!
+            .followUp!.parts.map(({ state: of, reason, text, closedBySession }) => ({
+              state: of,
+              reason,
+              text,
+              closedBySession,
+            })),
+          totals: [total("done"), total("unknown")],
+          closedBy: closed.items.map((item) => item.closedBy ?? null),
+        };
+      });
+      expect(answers[1]).toEqual(answers[0]);
+      expect(answers[0]).toMatchObject({
+        state,
+        parts: [{ state, reason: "voided", text: WEB, closedBySession: undefined }],
+        closedBy: [other === "user" ? null : "later_session"],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

@@ -12,6 +12,7 @@ import UiFlash from "../ui/UiFlash.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
+import { useProjectsStore } from "../../stores/projects";
 import { t } from "../../i18n";
 
 const {
@@ -28,6 +29,7 @@ const {
   saveLink,
 } = useSessionLinks();
 
+const projectsStore = useProjectsStore();
 let timer: number | undefined;
 watch(linkQuery, () => {
   window.clearTimeout(timer);
@@ -67,7 +69,10 @@ onBeforeUnmount(() => window.clearTimeout(timer));
           <input v-model="linkTargetId" type="radio" name="link-target" :value="candidate.id" />
           <span class="session-link__candidate-text">
             <strong>{{ candidate.title }}</strong>
-            <span>{{ candidate.projectName }} · {{ formatRelative(candidate.completedAt) }}</span>
+            <span
+              >{{ projectsStore.displayName(candidate.projectId, candidate.projectName ?? "") }} ·
+              {{ formatRelative(candidate.completedAt) }}</span
+            >
           </span>
         </label>
       </fieldset>

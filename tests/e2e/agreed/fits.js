@@ -15,7 +15,7 @@
   // 導覽的字留在自己那一格裡
   for (const e of document.querySelectorAll(".app-sidebar__item"))
     for (const label of e.querySelectorAll("span"))
-      if (seen(label) && !label.matches(".app-sidebar__counter, .app-sidebar__counter *")) {
+      if (seen(label)) {
         const text = textBox(label),
           own = e.getBoundingClientRect();
         if (text.left < own.left - 0.5 || text.right > own.right + 0.5) say("導覽超出", label);

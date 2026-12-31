@@ -178,6 +178,61 @@ describe("a rule whose source Session is voided", () => {
     expect(told(m, rule)).toEqual(MARKED);
   });
 
+  it("names the archived rule it replaced, which nothing makes active again by itself", () => {
+    const { m, source } = world();
+    const old = m.rule();
+    const rule = m.rule({ sessionId: source, supersedesId: old });
+    m.setVoided(source, true);
+    const replaced = { id: old, title: "Fictional rule" };
+    const { voided } = m.store.getSessionById(source)!;
+    const review = { reason: "source_voided", sessionId: source, at: voided!.at, replaced };
+    expect([m.current(rule).review, m.current(old).status]).toEqual([review, "archived"]);
+    const listed = m.store.searchKnowledge({ possiblyStale: true, pageSize: 50 });
+    expect(listed.outcome === "knowledge" && listed.items.find(({ id }) => id === rule)?.review).toEqual(review);
+    const other = m.copy();
+    expect(other.current(rule).review).toEqual(review);
+
+    // A contradiction goes before the source, and says nothing of what the rule replaced.
+    const against = m.say(rule, "contradicted");
+    expect(m.current(rule).review).toMatchObject({ reason: "contradicted", sessionId: against });
+    expect(m.current(rule).review).not.toHaveProperty("replaced");
+  });
+
+  it("names nothing it replaced once that rule is active again, or while its source stands or only failed", () => {
+    const { m, source } = world("failed");
+    const old = m.rule();
+    const rule = m.rule({ sessionId: source, supersedesId: old });
+    expect(m.current(rule)).toMatchObject({ sourceState: "verification_failed" });
+    expect(m.current(rule)).not.toHaveProperty("review");
+    m.setVoided(source, true);
+    expect(m.current(rule).review?.replaced?.id).toBe(old);
+    m.db.prepare("UPDATE knowledge SET status = 'active' WHERE id = ?").run(old);
+    expect(m.current(rule).review).toMatchObject({ reason: "source_voided" });
+    expect(m.current(rule).review).not.toHaveProperty("replaced");
+  });
+
+  it("tells an Agent review what it replaced, and a new title of that rule leaves the verdict as it was", () => {
+    const { m, source } = world();
+    const old = m.rule();
+    const rule = m.rule({ sessionId: source, supersedesId: old });
+    m.setVoided(source, true);
+    const opened = m.store.requestAgentReview({ projectRoot: m.root, idempotencyKey: "review" });
+    if (opened.outcome !== "agent_review_request") throw new Error(opened.outcome);
+    const item = () => {
+      const context = m.store.getAgentReviewContext({ requestId: opened.request.id });
+      if (context.outcome !== "agent_review_context") throw new Error(context.outcome);
+      return context.items.find(({ id }) => id === rule)!;
+    };
+    const { seen, doubt } = item();
+    expect(doubt?.sourceVoided).toMatchObject({ sessionId: source, replaced: { id: old, title: "Fictional rule" } });
+    m.db.prepare("UPDATE knowledge SET title = 'Renamed rule' WHERE id = ?").run(old);
+    expect(item()).toMatchObject({
+      seen,
+      state: "open",
+      doubt: { sourceVoided: { replaced: { title: "Renamed rule" } } },
+    });
+  });
+
   it("waits whatever the clocks say, when the rule is dated after the void", () => {
     const { m, source } = world();
     tick(1_440);

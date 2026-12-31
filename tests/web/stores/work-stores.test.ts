@@ -220,36 +220,24 @@ describe("work data stores", () => {
     expect(harness.count("/api/sessions/session-1/links", "POST")).toBe(1);
   });
 
-  it("preserves a created Knowledge and its promoted source when SSE supersedes their refreshes", async () => {
-    harness.setResponder(({ url, method }) => {
-      if (url.pathname === "/api/knowledge" && method === "POST")
-        return { outcome: "knowledge_recorded", knowledge: { id: "knowledge-1" } };
-      if (url.pathname === "/api/session-decisions/decision-1/review")
-        return { outcome: "session_decision_reviewed", decision: { reviewStatus: "promoted" } };
-      return {};
-    });
+  it("preserves a decision made Knowledge when SSE supersedes its refresh", async () => {
+    harness.setResponder(({ url }) =>
+      url.pathname === "/api/session-decisions/decision-1/review"
+        ? { outcome: "session_decision_reviewed", decision: { reviewStatus: "promoted" } }
+        : {},
+    );
     const refresh = vi
       .spyOn(useQueryCache(), "invalidateQueries")
       .mockRejectedValue(new DOMException("Superseded by SSE", "AbortError"));
-    await expect(
-      useKnowledgeStore().recordKnowledge({
-        projectRoot: "/fixture",
-        idempotencyKey: "promotion",
-        sessionId: "session-1",
-        kind: "decision",
-        title: "Decision",
-        body: "Confirmed source.",
-      }),
-    ).resolves.toMatchObject({ outcome: "knowledge_recorded" });
     await expect(
       useSessionDecisionsStore().reviewDecision({
         decisionId: "decision-1",
         projectRoot: "/fixture",
         reviewStatus: "promoted",
-        knowledgeId: "knowledge-1",
+        knowledge: { idempotencyKey: "promotion", kind: "decision", title: "Decision", body: "Confirmed source." },
+        expectedStatus: "pending",
       }),
     ).resolves.toMatchObject({ outcome: "session_decision_reviewed" });
-    expect(harness.count("/api/knowledge", "POST")).toBe(1);
     expect(harness.count("/api/session-decisions/decision-1/review", "PATCH")).toBe(1);
     expect(refresh).toHaveBeenCalled();
   });

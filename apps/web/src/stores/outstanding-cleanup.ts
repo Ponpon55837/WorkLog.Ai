@@ -1,18 +1,19 @@
 import { computed, ref } from "vue";
-import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import type {
   CreateOutstandingCleanupRequestInput,
+  OutstandingCleanupProposal,
   OutstandingCleanupProposalListResult,
   OutstandingCleanupRequestListResult,
-  OutstandingItemStatus,
   PageInfo,
+  ShownOutstandingItem,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
 import { ApiError } from "../api/client";
 import { errorMessage } from "../utils/format";
 import { pageSizeToQuery, type ListPageSize } from "../utils/labels";
+import { useWrite } from "./api-write";
 import { useOutstandingItemsStore } from "./outstanding-items";
 import { useProjectsStore } from "./projects";
 import { queryKeys } from "./query-keys";
@@ -39,7 +40,6 @@ const PENDING_COUNT_STALE_MS = 30_000;
 export const useOutstandingCleanupStore = defineStore("outstanding-cleanup", () => {
   const outstandingItemsStore = useOutstandingItemsStore();
   const projectsStore = useProjectsStore();
-  const queryCache = useQueryCache();
   const active = ref(false);
   const requestId = ref("");
   const requestPage = ref(1);
@@ -73,13 +73,13 @@ export const useOutstandingCleanupStore = defineStore("outstanding-cleanup", () 
             const { value } = settled;
             counts[index] = {
               projectId: id,
-              projectName: name,
+              projectName: projectsStore.displayName(id, name),
               pendingCount: value.outcome === "outstanding_items" ? value.pageInfo.total : 0,
             };
           } else {
             signal.throwIfAborted();
             failures += 1;
-            counts[index] = { projectId: id, projectName: name };
+            counts[index] = { projectId: id, projectName: projectsStore.displayName(id, name) };
           }
         }
       }
@@ -201,23 +201,11 @@ export const useOutstandingCleanupStore = defineStore("outstanding-cleanup", () 
     return "";
   });
 
-  const createMutation = useMutation({
-    mutation: (input: CreateOutstandingCleanupRequestInput) => useApi().client.createOutstandingCleanupRequest(input),
-    onSuccess: () =>
-      Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.outstandingCleanup.requests }),
-      ]),
+  const createMutation = useWrite("createOutstandingCleanupRequest", {
+    send: (write, input: CreateOutstandingCleanupRequestInput) => write(input),
   });
-  const cancelMutation = useMutation({
-    mutation: (id: string) => useApi().client.cancelOutstandingCleanupRequest(id),
-    onSuccess: async () => {
-      await Promise.allSettled([
-        queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-        queryCache.invalidateQueries({ key: queryKeys.outstandingCleanup.requests }),
-        queryCache.invalidateQueries({ key: queryKeys.outstandingCleanup.proposals }),
-      ]);
-    },
+  const cancelMutation = useWrite("cancelOutstandingCleanupRequest", {
+    send: (write, id: string) => write(id),
   });
 
   function setActive(value: boolean): void {
@@ -261,25 +249,27 @@ export const useOutstandingCleanupStore = defineStore("outstanding-cleanup", () 
 
   /** Each group names the status the item was closed with, so an item changed elsewhere meanwhile is not overwritten. */
   async function reopen(
-    items: Array<{ itemId: string; status: OutstandingItemStatus }>,
-  ): Promise<{ reopened: number; skipped: number; failure?: Error }> {
+    proposals: OutstandingCleanupProposal[],
+  ): Promise<{ reopened: number; skipped: number; gone: number; changed: ShownOutstandingItem[]; failure?: Error }> {
     let reopened = 0;
     let skipped = 0;
-    try {
-      for (const expectedStatus of new Set(items.map((item) => item.status))) {
-        const result = await outstandingItemsStore.batchUpdateStatusInChunks({
-          itemIds: items.filter((item) => item.status === expectedStatus).map((item) => item.itemId),
-          status: "pending",
-          expectedStatus,
-        });
-        reopened += result.updatedItemIds.length;
-        skipped += result.skippedItemIds.length;
-        if (result.failure) return { reopened, skipped, failure: result.failure };
-      }
-      return { reopened, skipped };
-    } finally {
-      await Promise.allSettled([queryCache.invalidateQueries({ key: queryKeys.outstandingCleanup.proposals })]);
+    let gone = 0;
+    const changed: ShownOutstandingItem[] = [];
+    for (const expectedStatus of new Set(proposals.map((proposal) => proposal.itemStatus))) {
+      const result = await outstandingItemsStore.batchUpdateStatusInChunks({
+        items: proposals
+          .filter((proposal) => proposal.itemStatus === expectedStatus)
+          .map((proposal) => ({ id: proposal.itemId, version: proposal.itemVersion })),
+        status: "pending",
+        expectedStatus,
+      });
+      reopened += result.updated.length;
+      skipped += result.skippedItemIds.length;
+      gone += result.gone;
+      changed.push(...result.changedItems);
+      if (result.failure) return { reopened, skipped, gone, changed, failure: result.failure };
     }
+    return { reopened, skipped, gone, changed };
   }
 
   async function cancelRequest(id: string): Promise<void> {

@@ -5,6 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
+import type { SessionSideEffects } from "../../packages/core/src/index.js";
 import {
   FINALIZE_RECEIPT_BOUNDS,
   FINALIZE_RECEIPT_BUDGET,
@@ -179,12 +180,20 @@ function everything(overrides: Record<string, unknown> = {}): Result {
       message: WIDE,
     },
     verificationGapsHint: WIDE,
+    conventionsWithdrawn: Array.from({ length: 4 }, (_, index) => UUID(30 + index)),
+    conventionsStillWithdrawn: [UUID(40)],
+    replaced: Array.from({ length: 8 }, (_, index) => ({
+      field: "workSummary.verification",
+      ...(index % 2 ? { author: "unknown" } : {}),
+    })),
     decisionsUnsaid: [18],
     originUnsaid: Array.from({ length: 10 }, (_, index) => index),
     placesAllChanged: Array.from({ length: 8 }, (_, index) => 10 + index),
     ...overrides,
   } as unknown as Result;
 }
+
+const NO_NOTES = { replaced: undefined, conventionsWithdrawn: undefined, conventionsStillWithdrawn: undefined };
 
 const SERVER = {
   restartRequired: false,
@@ -200,8 +209,8 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect({ fixed, structuredExtra, questions, item }).toMatchInlineSnapshot(`
       {
         "fixed": {
-          "finalized": 1711,
-          "idempotency_conflict": 464,
+          "finalized": 1713,
+          "idempotency_conflict": 449,
           "private_selection_rejected": 365,
           "rejected": 261,
           "skipped": 253,
@@ -211,9 +220,11 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
           "continued": 208,
           "knowledgeToReview": 73,
           "nextStepsFlags": 50,
+          "notes": 466,
           "originUnsaid": 92,
           "placesAllChanged": 92,
           "related": 208,
+          "replaced": 55,
           "timestampWarnings": 34,
           "unreportedKnowledge": 73,
           "unresolved": 301,
@@ -258,6 +269,8 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       const { items = [], omitted = 0 } = list as { items?: unknown[]; omitted?: number };
       return items.length + omitted;
     };
+    expect(total(text.replaced)).toBe(8);
+    expect(total(text.notes)).toBe(4);
     expect(total(text.unresolved)).toBe(881);
     expect(total(text.continued)).toBe(17);
     expect(total(text.related)).toBe(12);
@@ -287,9 +300,22 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       timestampWarnings: undefined,
       timestampWarningCodes: undefined,
     });
+    const read = { changedFiles: ["a.ts", "b.ts"] };
+    const { replaced = [] } = plain as SessionSideEffects;
+    // What the write replaced is told before anything else: the sentences, then the fields.
+    const told = holds(
+      "finalized, every text replaced",
+      toFinalizeReceipt(read, Object.assign({}, plain, { heldItems: 1 }), {}),
+    );
+    const { items: named, omitted = 0 } = told.text.replaced as { items: unknown[]; omitted?: number };
+    expect(named).toEqual(replaced.slice(0, named.length));
+    expect(named.length + omitted).toBe(8);
+    const notes = told.text.notes as { items: Array<{ code: string }>; omitted: number };
+    expect(notes.items.map(({ code }) => code)).toEqual(["text_replaced", "convention_withdrawn"]);
+    expect(notes.omitted).toBe(2);
     const { text, measured } = holds(
       "finalized, ordinary record, every list full",
-      toFinalizeReceipt({ changedFiles: ["a.ts", "b.ts"] }, plain, {}),
+      toFinalizeReceipt(read, { ...plain, ...NO_NOTES }, {}),
     );
     const unresolved = text.unresolved as { items: Array<{ id: string }>; omitted: number };
     // 681 of the 881 ids left out are too wide to show; the others are shown in the store's order until room ends.
@@ -505,14 +531,15 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       toFinalizeReceipt(
         { resolvedOutstandingItemIds: ["ok-1", UNKNOWN_ID, UUID(5)], supersededOutstandingItemIds: [UUID(6), "other"] },
         everything({
-          session: session({ verification: { status: "passed" } }),
+          session: session({ verification: { status: "passed" }, voided: undefined }),
+          ...NO_NOTES,
           outstandingItemWarnings: {
             unresolvedIds: [UNKNOWN_ID, UUID(5)],
             unsupersededIds: ["other"],
             message: "m",
             reasons: [
               refused("not_found", UNKNOWN_ID, "resolvedOutstandingItemIds"),
-              refused("not_pending", UUID(5), "resolvedOutstandingItemIds"),
+              refused("already_completed", UUID(5), "resolvedOutstandingItemIds"),
               refused("other_project", "other", "supersededOutstandingItemIds"),
             ],
           },
@@ -525,7 +552,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       items: [
         { list: "resolvedOutstandingItemIds", code: "not_found", index: 1 },
         { list: "supersededOutstandingItemIds", code: "other_project", index: 1 },
-        { id: UUID(5), list: "resolvedOutstandingItemIds", code: "not_pending" },
+        { id: UUID(5), list: "resolvedOutstandingItemIds", code: "already_completed" },
       ],
     });
   });

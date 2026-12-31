@@ -6,6 +6,7 @@ import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { viewerTimeZone } from "../../../apps/web/src/utils/time-zone.js";
 import { webSourceText } from "../../helpers/web-source-text.js";
+import { formatDate } from "../../../apps/web/src/utils/format";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn(), confirmAction: vi.fn(async () => true) }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
@@ -65,6 +66,7 @@ const synthesisRequest = () => ({
   sourceSessionIds: ["session-1"],
 });
 
+const MADE = "2030-01-01T00:00:00.000Z";
 function reportResponder({ url, method }: StoreRequest): unknown {
   if (url.pathname === "/api/reports" && method === "GET") {
     const from = url.searchParams.get("from");
@@ -131,8 +133,22 @@ function reportResponder({ url, method }: StoreRequest): unknown {
 
 beforeEach(() => {
   summaryRows = [
-    { id: "current", title: "Current", isCurrent: true, timeZone: viewerTimeZone(), calendarKey: VIEWER_KEY },
-    { id: "old", title: "Older", isCurrent: false, timeZone: viewerTimeZone(), calendarKey: VIEWER_KEY },
+    {
+      id: "current",
+      title: "Current",
+      createdAt: MADE,
+      isCurrent: true,
+      timeZone: viewerTimeZone(),
+      calendarKey: VIEWER_KEY,
+    },
+    {
+      id: "old",
+      title: "Older",
+      createdAt: MADE,
+      isCurrent: false,
+      timeZone: viewerTimeZone(),
+      calendarKey: VIEWER_KEY,
+    },
   ];
   requestRows = () => [synthesisRequest()];
   stateSummary = () => summaryRows.find((row) => row.isCurrent && row.calendarKey === VIEWER_KEY);
@@ -260,7 +276,7 @@ describe("reports store", () => {
     expect(harness.count("/api/reports")).toBe(1);
     await store.loadReportSynthesis();
     await store.refreshReportSynthesis();
-    store.selectReportSynthesisVersion({ id: "old", title: "Older", isCurrent: false } as never);
+    store.selectReportSynthesisVersion({ id: "old", title: "Older", createdAt: MADE, isCurrent: false } as never);
     expect(store.reportSynthesisSummary?.id).toBe("old");
 
     await store.createReportSynthesisRequest();
@@ -275,17 +291,29 @@ describe("reports store", () => {
 
     // Any version can be removed after a confirmation; the current one is named as such.
     mocks.confirmAction.mockResolvedValueOnce(false);
-    await store.deleteReportSynthesisVersion({ id: "current", title: "Current", isCurrent: true } as never);
+    await store.deleteReportSynthesisVersion({
+      id: "current",
+      title: "Current",
+      createdAt: MADE,
+      isCurrent: true,
+    } as never);
     expect(harness.count("/api/reports/summaries/current", "DELETE")).toBe(0);
     expect(mocks.confirmAction).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        message: t("reports.removeCurrentVersionMessage", { title: "Current" }),
+        message: t("reports.removeCurrentVersionMessage", {
+          title: t("recordMark.at", { name: "Current", time: formatDate(MADE) }),
+        }),
         danger: true,
       }),
     );
-    await store.deleteReportSynthesisVersion({ id: "current", title: "Current", isCurrent: true } as never);
+    await store.deleteReportSynthesisVersion({
+      id: "current",
+      title: "Current",
+      createdAt: MADE,
+      isCurrent: true,
+    } as never);
     expect(harness.count("/api/reports/summaries/current", "DELETE")).toBe(1);
-    await store.deleteReportSynthesisVersion({ id: "old", title: "Older", isCurrent: false } as never);
+    await store.deleteReportSynthesisVersion({ id: "old", title: "Older", createdAt: MADE, isCurrent: false } as never);
     expect(harness.count("/api/reports/summaries/old", "DELETE")).toBe(1);
   });
 
@@ -294,7 +322,7 @@ describe("reports store", () => {
     store.loadReport();
     await vi.waitFor(() => expect(store.reportSynthesisHistory).toHaveLength(2));
     summaryRows = summaryRows.filter((row) => row.id !== "old");
-    await store.deleteReportSynthesisVersion({ id: "old", title: "Older", isCurrent: false } as never);
+    await store.deleteReportSynthesisVersion({ id: "old", title: "Older", createdAt: MADE, isCurrent: false } as never);
     expect(store.reportSynthesisError).toBe(t("reports.thisReportVersionCannotBe"));
     await vi.waitFor(() => expect(store.reportSynthesisHistory).toHaveLength(1));
   });

@@ -312,8 +312,8 @@ test.describe("with a database of its own", () => {
       await expect(rowButton(page, 0)).toHaveAttribute("aria-current", "true");
       const reader = page.getByTestId("attention-reader");
       await expect(reader.getByRole("heading", { level: 2 })).toHaveText(await rowButton(page, 0).innerText());
-      // All four of the merged row, though it lists three, and today's one finished work.
-      await expect(reader).toContainText(tt("attention.position", { index: 1, total: 5 }));
+      // All four of the merged row, though it lists three; today's one finished work is no reminder.
+      await expect(reader).toContainText(tt("attention.position", { index: 1, total: 4 }));
 
       // Folding it by hand stays folded.
       await title.click();
@@ -335,8 +335,8 @@ test.describe("with a database of its own", () => {
       const reader = page.getByTestId("attention-reader");
       const foot = page.getByTestId("attention-shown");
       const next = reader.getByRole("button", { name: tt("attention.next") });
-      // Five reminders, as the foot says, and today's one finished work.
-      const at = (index: number) => tt("attention.position", { index, total: 6 });
+      // Five reminders, as the foot says; today's one finished work is no reminder.
+      const at = (index: number) => tt("attention.position", { index, total: 5 });
       await expect(foot).toHaveText(tt("attention.shownOf", { shown: 4, count: 5 }));
       await expect(reader).toContainText(at(1));
       await next.click();
@@ -350,7 +350,8 @@ test.describe("with a database of its own", () => {
 
       await next.click();
       const panel = page.locator(".ui-side-panel");
-      await expect(panel).toContainText(at(6));
+      await expect(panel).toBeVisible();
+      await expect(panel).not.toContainText(ttPattern("attention.position"));
       await page.keyboard.press("k");
       await expect(reader).toContainText(at(5));
     },

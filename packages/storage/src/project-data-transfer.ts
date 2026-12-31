@@ -6,6 +6,7 @@ import {
   countedVersion,
   isVersionedTable,
   joinVersions,
+  parseVersionVector,
   standingOf,
   KNOWLEDGE_CONVENTION_LIMIT,
   MISSING_PROJECT_ROOT,
@@ -84,6 +85,7 @@ import {
   type RowSide,
 } from "./project-data-differences.js";
 import { differenceName } from "./project-data-difference-fields.js";
+import { identifyDifferences, markedTies } from "./project-data-difference-marks.js";
 import { differenceRowsPath, readDifferenceRows, writeDifferenceRows } from "./project-data-difference-rows.js";
 import { linksOfSelection } from "./project-data-import-links.js";
 import { ImportParents, parentIssue } from "./project-data-import-parents.js";
@@ -99,7 +101,7 @@ import {
   type BlockedRow,
 } from "./deletion-record.js";
 import { closedByLeaving, closedCopy, closedOnlyByList, type Placement } from "./outstanding-item-membership.js";
-import { readVersionAuthor } from "./row-versions.js";
+import { newVersionAuthor, readVersionAuthor, writeVersionAuthor } from "./row-versions.js";
 import {
   sameChoices,
   sameStates,
@@ -123,7 +125,7 @@ import { finalizeDiagramKeys } from "./finalize-drawings.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
 import { readDataRevision } from "./change-revisions.js";
 import { importedForm, importedRow, type SessionLists } from "./project-data-stored-lists.js";
-import { hideInTitleHistory, noteReplacedValues, sessionsBeforeImport } from "./project-data-overwritten.js";
+import { hideInTextHistory, noteReplacedValues, sessionsBeforeImport } from "./project-data-overwritten.js";
 import { missingProjectName } from "./missing-parents.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { rebound } from "./prepared-statements.js";
@@ -325,6 +327,7 @@ const EXTRA_PLANNER_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>
   knowledge_feedback: ["reversed_at"],
   // The whole row: it is merged with the row its pair has here.
   session_links: projectDataExportTableColumns.session_links,
+  outstanding_cleanup_proposals: ["evidence_count"],
   // Read and written by the rule that removes a citation of another project's Session, whatever else reads them.
   knowledge: KNOWLEDGE_CITATION_RULE_COLUMNS,
 };
@@ -337,6 +340,8 @@ const REASSIGNED_COLUMNS: Partial<Record<ProjectDataTable, readonly string[]>> =
   knowledge_page_versions: ["version", "read_from_completed_at", "read_from_session_id"],
   knowledge_audit: ["sequence"],
   agent_review_request_items: MERGED_CHILDREN.agent_review_request_items.reassigned,
+  // `takingEvidenceCount` joins it.
+  outstanding_cleanup_proposals: MERGED_CHILDREN.outstanding_cleanup_proposals.reassigned,
 };
 /** A page's body travels with its history; every other page column is maintenance state or the row's identity. */
 const PAGE_BODY_COLUMNS: readonly string[] = ["sections_json", "sourced_through", "last_author"];
@@ -612,6 +617,8 @@ interface TransferPlan {
   pages: PagePlan;
   /** By ID, the joined vectors of rows both sides have alike, where the file's counts say more. */
   joinedVersions: Record<VersionedTable, Map<string, string>>;
+  /** Stored before the first row, so that whatever the import changes besides counts under it too. */
+  newAuthor: string | undefined;
   digest: string;
 }
 
@@ -1594,6 +1601,9 @@ function keepLocalValues(table: ProjectDataTable, current: ProjectDataRow, row: 
     // this far is later than that, so this never changes its version.
     if (laterTimestamp(row.updated_at, current.updated_at)) row.updated_at = current.updated_at!;
   }
+  if (table === "outstanding_cleanup_proposals") {
+    row.evidence_count = Math.max(Number(current.evidence_count), Number(row.evidence_count));
+  }
 }
 
 /** What decides a row that is here beside the row itself. */
@@ -1893,6 +1903,13 @@ function normalizeLegacyCleanupRows(tables: FileRows): void {
   );
 }
 
+/** Counts, as migration 99 does, the evidence of a verdict in a file from before its count, rows left out here included. */
+function countFileEvidence(proposals: ProjectDataRow[], evidence: readonly ProjectDataRow[]): ProjectDataRow[] {
+  const counts = new Map<string, number>();
+  for (const { proposal_id } of evidence) counts.set(String(proposal_id), (counts.get(String(proposal_id)) ?? 0) + 1);
+  return proposals.map((row) => ({ ...row, evidence_count: row.evidence_count ?? counts.get(String(row.id)) ?? 0 }));
+}
+
 /**
  * Whether writing a file's Knowledge row takes a citation away here, given the columns whose citation the rule removed
  * from it (`emptied`, undefined when none): a row added brings one the file had; a row updated takes one only if the
@@ -1942,6 +1959,25 @@ function takingReferences(current: ProjectDataRow | undefined, columns: readonly
     const filled: ProjectDataRow = { ...current, ...(row.vv === undefined ? {} : { vv: row.vv }) };
     for (const column of columns) filled[column] = row[column] ?? null;
     addPlan(table, filled, "update");
+  };
+}
+
+/**
+ * count(verdict) = max(here, file): both copies are of one submission, and one upgraded after a deletion counted fewer.
+ * The row here takes the larger count also where nothing else of the file's copy is written; an update joins it itself.
+ */
+function takingEvidenceCount(
+  table: ProjectDataTable,
+  current: ProjectDataRow | undefined,
+  row: ProjectDataRow,
+  addPlan: AddPlan,
+): AddPlan {
+  if (table !== "outstanding_cleanup_proposals" || !current) return addPlan;
+  if (Number(row.evidence_count) <= Number(current.evidence_count)) return addPlan;
+  return (planned, plannedRow, disposition, reason, category) => {
+    if (disposition === "skip" || disposition === "keep")
+      addPlan(planned, { ...current, evidence_count: row.evidence_count! }, "update");
+    else addPlan(planned, plannedRow, disposition, reason, category);
   };
 }
 
@@ -2011,6 +2047,10 @@ function fileContents(db: DatabaseSync, { input, rewritten }: ValidatedProjectDa
       content_updated_at: null,
     }));
   normalizeLegacyCleanupRows(rows);
+  rows.outstanding_cleanup_proposals = countFileEvidence(
+    rows.outstanding_cleanup_proposals,
+    input.bundle.tables.outstanding_cleanup_proposal_evidence,
+  );
   completeFileRequests(rows);
   // After the completions: an open request whose items are all concluded is a finished one, not work elsewhere.
   projectFileRequests(rows);
@@ -2129,6 +2169,8 @@ class ImportPlanner {
   private released = NO_IDS;
 
   private author: string | undefined;
+  /** The author this database counts under from this import on, where its own may give a count it already gave. */
+  private newAuthor: string | undefined;
   private fileCorrections: ReadonlySet<string> | undefined;
   private sessionProjects: ReadonlyMap<string, string> | undefined;
   private writtenSessions: ReadonlyMap<string, ProjectDataRow> | undefined;
@@ -2148,6 +2190,8 @@ class ImportPlanner {
     const { input } = validated;
     this.strategy = input.strategy ?? "merge";
     this.file = fileContents(db, validated);
+    // The rows of a project put back are as the file has them (`takeBackProjects`).
+    if (this.file.takenBack.projects.size > 0) this.author = this.newAuthor = newVersionAuthor();
     this.existingIds = perTable((table) => getRows(db, table));
     this.existingRowsById = perTable((table) => storedRowsById(db, table, this.file.rows[table]));
     addPairLinks(db, this.file.rows.session_links, this.existingRowsById.session_links);
@@ -2247,10 +2291,10 @@ class ImportPlanner {
     const { row, disposition, taken } = planned;
     const here = this.stored(table, row);
     if (disposition === "add" && taken && hasVersion(row)) row.vv = this.countedHere(row.vv);
-    if (!this.isSettled(table, planned) || !here || !hasVersion(here) || !hasVersion(row)) return;
+    if (!this.isSettled(table, planned) || !here || !isVersionedTable(table) || !hasVersion(row)) return;
     if (taken && table === "outstanding_items")
       this.settleChosenItem(disposition === "update" ? row : here, disposition);
-    const version = this.mergedVersion(table, { here, row, taken, disposition });
+    const version = this.mergedVersion(table, { here: this.countable(here), row, taken, disposition });
     if (disposition === "update") row.vv = version;
     else if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
   }
@@ -2261,7 +2305,7 @@ class ImportPlanner {
     for (const { row, disposition } of this.rows.sessions) {
       if (!this.sameWords.isOpen("sessions", String(row.id))) continue;
       this.joinedVersions.sessions.delete(String(row.id));
-      if (disposition === "update") row.vv = this.stored("sessions", row)!.vv!;
+      if (disposition === "update") row.vv = this.countable(this.stored("sessions", row)!).vv;
     }
   }
 
@@ -2312,6 +2356,17 @@ class ImportPlanner {
 
   private stored(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow | undefined {
     return this.existingRowsById[table].get(String(row.id));
+  }
+
+  /**
+   * A row here with the vector it goes on from: unreadable(vv) => the database takes a new author, and vv = {author: 1}.
+   * The code is made with the plan and stored by the write (`writePlanned`); a row repaired before the plan would make
+   * every preview out of date.
+   */
+  private countable(here: ProjectDataRow): ProjectDataRow & { vv: string } {
+    if (hasVersion(here) && parseVersionVector(here.vv)) return here;
+    this.author = this.newAuthor ??= newVersionAuthor();
+    return { ...here, vv: countedVersion("", this.author) };
   }
 
   private countedHere(version: string): string {
@@ -2436,8 +2491,8 @@ class ImportPlanner {
       this.planRow(this.entryOf(table, row));
     }
     if (table === "sessions") this.settleLists();
-    for (const { id, vv } of this.sameWords.chosenHere(table)) {
-      this.joinedVersions[table].set(String(id), this.countedHere(vv));
+    for (const here of this.sameWords.chosenHere(table)) {
+      this.joinedVersions[table].set(String(here.id), this.countedHere(this.countable(here).vv));
     }
   }
 
@@ -2551,7 +2606,7 @@ class ImportPlanner {
       moved,
       writeOnce,
       dependencyError,
-      plan: takingReferences(current, writeOnce, this.addPlan),
+      plan: takingReferences(current, writeOnce, takingEvidenceCount(table, current, row, this.addPlan)),
     };
   }
 
@@ -2880,6 +2935,7 @@ class ImportPlanner {
       notCarried: countNotCarried(this.validated.input.bundle.tables),
       pages: this.pages,
       joinedVersions: this.joinedVersions,
+      newAuthor: this.newAuthor,
     };
   }
 
@@ -3457,15 +3513,16 @@ export class ProjectDataTransferService {
 
   /** `rowsDirectory`: where the rows of its differences are put for `differences` to page through. */
   public preview(validated: ValidatedProjectDataImport, rowsDirectory?: string): ProjectDataImportPreview {
-    const { revision, plan } = runReadTransaction(this.db, () => ({
-      revision: readDataRevision(this.db),
-      plan: makePlan(this.db, validated),
-    }));
+    const { revision, plan, identities } = runReadTransaction(this.db, () => {
+      const revision = readDataRevision(this.db);
+      const plan = makePlan(this.db, validated);
+      return { revision, plan, identities: identifyDifferences(this.db, plan.differences) };
+    });
     if (rowsDirectory !== undefined && plan.differences.length > 0) {
-      writeDifferenceRows(differenceRowsPath(rowsDirectory, plan.digest, revision), plan.differences);
+      writeDifferenceRows(differenceRowsPath(rowsDirectory, plan.digest, revision), plan.differences, identities);
     }
     const differences = describeDifferences(plan.differences, validated.contentDigest(), plan.strategy);
-    const ties = plan.ties.length > 0 ? { ties: [...plan.ties] } : {};
+    const ties = plan.ties.length > 0 ? { ties: markedTies(plan.ties, plan.differences, identities) } : {};
     return { ...previewFromPlan(plan), ...(differences ? { differences: { ...differences, ...ties } } : {}) };
   }
 
@@ -3511,6 +3568,7 @@ export class ProjectDataTransferService {
         this.db,
         plan.rows.sessions.filter((entry) => entry.disposition === "update").map(({ row }) => String(row.id)),
       );
+      if (plan.newAuthor) writeVersionAuthor(this.db, plan.newAuthor);
       takeBackProjects(this.db, plan.takenBack);
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
       applyDecisionSets(this.db, plan.decisionSets, plan.sameWords);
@@ -3519,7 +3577,7 @@ export class ProjectDataTransferService {
       for (const table of TABLE_ORDER) writeRows(this.db, table, plan.rows[table]);
       const written = (table: ProjectDataTable) =>
         plan.rows[table].filter((entry) => entry.disposition === "add" || entry.disposition === "update");
-      hideInTitleHistory(this.db, [
+      hideInTextHistory(this.db, [
         ...before.keys(),
         ...written("work_events").map(({ row }) => String(row.session_id)),
       ]);

@@ -23,6 +23,8 @@ const projectsStore = useProjectsStore();
 const { projectSessionCount, projectGapCount } = storeToRefs(projectsStore);
 const { updateProjectStatus, updateProjectLocation } = projectsStore;
 
+const shownName = computed(() => projectsStore.displayName(props.project.id, props.project.name));
+
 /** Ignoring is rarer than the three a project moves between, so it is in the menu beside its name. */
 const statusOptions: { value: ProjectStatus; label: string }[] = [
   { value: "tracked", label: t("manage.recordOn") },
@@ -59,10 +61,10 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
 </script>
 
 <template>
-  <ManagePage class="project-detail" :title="project.name" :kicker="t('common.project')" data-testid="project-detail">
+  <ManagePage class="project-detail" :title="shownName" :kicker="t('common.project')" data-testid="project-detail">
     <template v-if="project.status !== 'ignored'" #tools>
       <UiActionMenu
-        :label="t('manage.projectActions', { name: project.name })"
+        :label="t('manage.projectActions', { name: shownName })"
         :items="menuItems"
         :icon="PhDotsThreeVertical"
         icon-only
@@ -81,7 +83,7 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
         <UiButton
           size="sm"
           :icon="PhFolder"
-          :label="t('projects.relocate', { name: project.name })"
+          :label="t('projects.relocate', { name: shownName })"
           @click="updateProjectLocation(project)"
           >{{ t("projects.relocateAction") }}</UiButton
         >
@@ -96,7 +98,7 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
       <UiSegmentedControl
         v-model="status"
         :options="statusOptions"
-        :label="t('projects.updateTheTrackingStatusOf', { name: project.name })"
+        :label="t('projects.updateTheTrackingStatusOf', { name: shownName })"
       />
       <p class="project-detail__sentence">{{ statusSentences[project.status] }}</p>
     </section>
@@ -116,7 +118,7 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
         </div>
         <UiIconButton
           :icon="PhPencilSimple"
-          :label="t('projects.setGitSourceLabel', { name: project.name })"
+          :label="t('projects.setGitSourceLabel', { name: shownName })"
           :data-git-source="project.id"
           @click="emit('gitSource')"
         />
@@ -137,7 +139,7 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
         </div>
         <UiIconButton
           :icon="PhPencilSimple"
-          :label="t('projects.setRepositoryUrlLabel', { name: project.name })"
+          :label="t('projects.setRepositoryUrlLabel', { name: shownName })"
           @click="emit('repository')"
         />
       </div>
@@ -188,7 +190,7 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
       <UiButton
         variant="danger"
         size="lg"
-        :aria-label="t('projects.permanentlyDelete', { name: project.name })"
+        :aria-label="t('projects.permanentlyDelete', { name: shownName })"
         :disabled="deleting"
         @click="emit('delete')"
         >{{ t("manage.permanentDeleteAction") }}</UiButton

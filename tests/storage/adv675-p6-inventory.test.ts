@@ -68,14 +68,16 @@ const EXPECTED: Record<string, Record<string, number>> = {
     redactJsonText: 1,
     redactChangedFilesProvenanceJson: 1,
   },
-  // copies: the value an import replaced, into its note; the stretches its Session's title shows no more authorise the rest
-  "project-data-overwritten.ts": { redactStoredValue: 1, redactStoredText: 1, redactJsonText: 1 },
+  // copies: the value an import replaced, into its note; the stretches its Session's text shows no more authorise the
+  // rest, in the notes and in a section compared with them
+  "project-data-overwritten.ts": { redactStoredValue: 1, redactStoredText: 1, redactJsonText: 2 },
+  "replaced-text.ts": { redactStoredValue: 1 }, // copy: the text a write replaced, into its note
   "report-presentation-service.ts": { redactFields: 1, redactStored: 1 }, // Wn: the presentation state is replaced whole
   "report-synthesis-service.ts": { redactFields: 1 }, // new: a synthesis result
   "session-text-writes.ts": { ruledItems: 1 }, // the content rules alone: a hidden block as its copies hold it
   "session-record-service.ts": {
     redactAppendedText: 1, // append
-    redactUpdatedText: 5,
+    redactUpdatedText: 6, // one of them of a text with nothing selected, only compared (unhidden)
     redactUpdatedValue: 6, // whole-field updates, and the prints of requests; the document with nothing selected (asSent)
     redactStoredText: 1,
     redactStoredValue: 3, // copies: previous values in answers, the title note

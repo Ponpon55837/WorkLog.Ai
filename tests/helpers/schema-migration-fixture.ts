@@ -10,7 +10,14 @@ import {
   SESSION_COLUMN_CLASSES,
   stampedTableSql,
 } from "../../packages/storage/src/schema-migrations.js";
+import { NEXT_VERSION_SQL } from "../../packages/storage/src/row-versions.js";
 import { migrationsAfter } from "./schema-versions.js";
+
+/** What the triggers of migration 96 counted with, which fails on a version that is no JSON. */
+const NEXT_VERSION_SQL_OF_96 = `CASE WHEN json_extract(vv, (SELECT '$."' || author || '"' FROM change_revisions WHERE singleton = 1)) IS NULL
+  THEN (SELECT json_group_object(key, value ORDER BY key)
+    FROM (SELECT key, value FROM json_each(vv) UNION ALL SELECT author, 1 FROM change_revisions WHERE singleton = 1))
+  ELSE json_set(vv, (SELECT '$."' || author || '"' FROM change_revisions WHERE singleton = 1), json_extract(vv, (SELECT '$."' || author || '"' FROM change_revisions WHERE singleton = 1)) + 1) END`;
 
 /** A table whose only stamp was `vv` as it was before it: its counting triggers, and the others without the condition. */
 function dropOnlyStamp(db: DatabaseSync, table: string): void {
@@ -53,6 +60,23 @@ function queueNothing(db: DatabaseSync, version: number, table: string): void {
 
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
+  if (version === 99) {
+    db.exec("ALTER TABLE outstanding_cleanup_proposals DROP COLUMN evidence_count");
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
+  if (version === 98) {
+    const written = db
+      .prepare("SELECT name, sql FROM sqlite_master WHERE type = 'trigger' AND instr(sql, ', author = CASE') > 0")
+      .all() as Array<{ name: string; sql: string }>;
+    for (const { name, sql } of written) {
+      db.exec(`DROP TRIGGER ${name}`);
+      const counted = sql.replace(/, author = CASE[\s\S]*? ELSE author END/, "");
+      db.exec(counted.replace(NEXT_VERSION_SQL, () => NEXT_VERSION_SQL_OF_96));
+    }
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 97) {
     // The stamping triggers compare every column, so those that name this one are made again without it.
     const written = db

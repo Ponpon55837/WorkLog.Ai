@@ -39,11 +39,11 @@ export const REQUEST_DERIVED_FIELDS = {
 /** The same tables, whose requests an import can also settle. */
 export const CARRIED_REQUESTS = Object.keys(REQUEST_DERIVED_FIELDS) as CarriedRequestTable[];
 
-/** The rows of a request that change after they are made, with the request table and the columns an import assigns. */
+/** The rows of a request that change after they are made, with the request table and the columns an import assigns or joins. */
 export const MERGED_CHILDREN = {
   agent_review_request_items: { requests: "agent_review_requests", reassigned: ["decision_sequence"] },
   outstanding_cleanup_request_items: { requests: "outstanding_cleanup_requests", reassigned: [] },
-  outstanding_cleanup_proposals: { requests: "outstanding_cleanup_requests", reassigned: [] },
+  outstanding_cleanup_proposals: { requests: "outstanding_cleanup_requests", reassigned: ["evidence_count"] },
 } as const satisfies Partial<
   Record<ProjectDataTable, { requests: CarriedRequestTable; reassigned: readonly string[] }>
 >;

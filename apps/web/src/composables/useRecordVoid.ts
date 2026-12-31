@@ -89,7 +89,7 @@ async function submitVoid(): Promise<void> {
 async function restoreRecord(target: VoidTarget): Promise<void> {
   const confirmed = await confirmAction({
     title: restoreCopy[target.type].title,
-    message: restoreCopy[target.type].message,
+    message: `${target.title}\n${restoreCopy[target.type].message}`,
     confirmLabel: t("session.restore"),
   });
   if (!confirmed) {

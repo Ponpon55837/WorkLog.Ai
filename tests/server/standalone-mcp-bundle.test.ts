@@ -21,11 +21,14 @@ const NOT_FOR_A_HOOK =
 const HOOK_CEILING_BYTES = 65_000;
 /** Every Agent session starts its own MCP server, and compiling the bundle is most of that start. */
 const MCP_CEILING_BYTES = 4_450_000;
-/** Only the App and the CLI carry projects to and from a file or lay a report out: a server that loads this opened the whole store. */
+/**
+ * Only the App and the CLI carry projects to and from a file, lay a report out, delete, or show reminders and threads: a
+ * server that loads this opened the whole store.
+ */
 const NOT_FOR_THE_MCP_SERVER =
-  /packages\/storage\/src\/(?:project-data-(?:export-preview|item-sets|decision-sets|diagram-sets|completeness|oversize|import-links)|knowledge-page-(?:import|export|transfer)|page-request-import|import-keys|plan-digest|report-(?:presentation-(?:service|export)|works-(?:service|export)))\.ts/;
+  /packages\/storage\/src\/(?:project-data-(?:export-preview|item-sets|decision-sets|diagram-sets|completeness|oversize|import-links)|knowledge-page-(?:import|export|transfer)|page-request-import|import-keys|plan-digest|report-(?:presentation-(?:service|export)|works-(?:service|export))|(?:(?:session|knowledge-page)-deletion|project-(?:location|git-source))-service|attention-(?:service|sources|groups)|session-threads|pre-write-backup)\.ts/;
 /** Sentences no MCP answer says. */
-const TEXT_NOT_FOR_THE_MCP_SERVER = /REASON_EN|COMMAND_STOP/;
+const TEXT_NOT_FOR_THE_MCP_SERVER = /REASON_EN|COMMAND_STOP|\bREPORT_WORKS_TEXT\b/;
 
 interface Loaded {
   modules: string[];

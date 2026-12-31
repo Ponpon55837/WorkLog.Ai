@@ -13,9 +13,11 @@ import { useKnowledgeStore } from "../../../apps/web/src/stores/knowledge.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { useSessionDecisionsStore } from "../../../apps/web/src/stores/session-decisions.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import { decisionReviewLabels } from "../../../apps/web/src/utils/labels.js";
 import enUS from "../../../apps/web/src/i18n/locales/en-US.json";
 import zhTW from "../../../apps/web/src/i18n/locales/zh-TW.json";
 import { createStoreHarness } from "../helpers/store-harness.js";
+import { formatDate } from "../../../apps/web/src/utils/format";
 
 const showToast = vi.hoisted(() => vi.fn());
 const confirmAction = vi.hoisted(() => vi.fn());
@@ -139,9 +141,9 @@ describe("useKnowledgeActions editor", () => {
     const actions = useKnowledgeActions();
     actions.openKnowledgeEditor(item);
     expect(actions.knowledgeEditorForm.value).toMatchObject({ tags: "a, b", references: "r", appliesTo: "x" });
-    Object.assign(actions.knowledgeEditorForm.value, { title: " Port 2 ", tags: "a, b\n a ,", appliesTo: "y\ny" });
+    Object.assign(actions.knowledgeEditorForm.value, { title: " Port 2 ", tags: "a, c\n a ,", appliesTo: "y\ny" });
     await actions.saveKnowledge();
-    expect(write.mock.calls[0]![0]).toMatchObject({ title: "Port 2", tags: ["a", "b"], appliesTo: ["y"] });
+    expect(write.mock.calls[0]![0]).toMatchObject({ title: "Port 2", tags: ["a", "c"], appliesTo: ["y"] });
     expect(actions.knowledgeEditor.value).toBeNull();
     expect(actions.knowledgeEditorSaving.value).toBe(false);
     expect(lastToast()).toEqual([t("knowledge.knowledgeUpdated")]);
@@ -186,37 +188,86 @@ describe("useKnowledgeActions editor", () => {
     expect(actions.knowledgeEditor.value).toBeNull();
   });
 
-  it("records an Agent decision once, then links it, keeping the id when the link fails", async () => {
-    const record = vi
-      .spyOn(useKnowledgeStore(), "recordKnowledge")
-      .mockResolvedValue({ outcome: "knowledge_recorded", knowledge: { id: "k-2" } } as never);
-    const review = vi
-      .spyOn(useSessionDecisionsStore(), "reviewDecision")
-      .mockResolvedValueOnce({ outcome: "not_found" } as never)
-      .mockResolvedValue({ outcome: "session_decision_reviewed" } as never);
+  const decision = { id: "d-1", sessionId: "s-1", text: "Use port 2", reviewStatus: "pending" };
+  const stored = { kind: "decision", title: "Port", body: "Use port 2", tags: [], references: [], appliesTo: [] };
+  function promoting(...answers: unknown[]) {
+    const review = vi.spyOn(useSessionDecisionsStore(), "reviewDecision");
+    for (const answer of answers) review.mockResolvedValueOnce(answer as never);
     const actions = useKnowledgeActions();
-    actions.openAgentDecisionEditor({ id: "d-1", sessionId: "s-1", text: "Use port 2" } as never, project);
+    actions.openAgentDecisionEditor(decision as never, project);
     actions.knowledgeEditorForm.value.title = "Port";
+    return { review, actions };
+  }
+
+  it("sends the Knowledge of an Agent decision with its review, in one request", async () => {
+    const { review, actions } = promoting({ outcome: "session_decision_reviewed", duplicate: false });
     await actions.saveKnowledge();
-    expect(actions.knowledgeEditorError.value).toBe(t("knowledge.knowledgeWasCreatedButThe"));
-    await actions.saveKnowledge();
-    expect(record).toHaveBeenCalledTimes(1);
-    expect(record.mock.calls[0]![0]).toMatchObject({ body: "Use port 2", sessionId: "s-1", projectRoot: "/orchard" });
-    expect(review).toHaveBeenLastCalledWith({
-      decisionId: "d-1",
-      projectRoot: "/orchard",
-      reviewStatus: "promoted",
-      knowledgeId: "k-2",
-    });
+    expect(review.mock.calls).toEqual([
+      [
+        {
+          decisionId: "d-1",
+          projectRoot: "/orchard",
+          reviewStatus: "promoted",
+          knowledge: { ...stored, idempotencyKey: expect.any(String) },
+          expectedStatus: "pending",
+        },
+      ],
+    ]);
     expect(actions.knowledgeEditorCreating.value).toBe(false);
     expect(lastToast()).toEqual([t("knowledge.knowledgeCreatedAndLinkedTo")]);
   });
 
+  it("tells of a review found since, and links the decision over it only when asked again", async () => {
+    const { review, actions } = promoting(
+      { outcome: "version_conflict", decision: { ...decision, reviewStatus: "rejected" } },
+      { outcome: "session_decision_reviewed", duplicate: false },
+    );
+    await actions.saveKnowledge();
+    expect(actions.knowledgeEditorError.value).toContain(decisionReviewLabels.rejected);
+    expect(actions.knowledgeEditorForm.value.title).toBe("Port");
+    await actions.saveKnowledge();
+    expect(review.mock.calls.map(([input]) => input.expectedStatus)).toEqual(["pending", "rejected"]);
+    expect(actions.knowledgeEditorCreating.value).toBe(false);
+  });
+
+  it.each([
+    ["agent", "knowledge.decisionPromotedByAgent"],
+    ["user", "knowledge.decisionPromotedByUser"],
+  ] as const)("says what comes first when the %s made the decision Knowledge", async (reviewedBy, first) => {
+    const { actions } = promoting({
+      outcome: "decision_promoted",
+      reason: "POST /api/x",
+      decision: { ...decision, reviewStatus: "promoted", reviewedBy },
+    });
+    await actions.saveKnowledge();
+    expect(actions.knowledgeEditorError.value).toBe(t(first));
+    expect(actions.knowledgeEditorForm.value.title).toBe("Port");
+  });
+
+  it.each([
+    ["its answer was lost and it still says the draft", {}, true],
+    ["its answer was lost and somebody rewrote it since", { body: "Use port 3" }, false],
+  ])("sent again when %s", async (_when, since, done) => {
+    const recorded = { outcome: "knowledge_recorded", duplicate: true, knowledge: { ...stored, ...since } };
+    const { actions } = promoting({ outcome: "session_decision_reviewed", duplicate: true, recorded });
+    await actions.saveKnowledge();
+    expect(actions.knowledgeEditorCreating.value).toBe(!done);
+    expect(actions.knowledgeEditorError.value).toBe(done ? "" : t("knowledge.decisionKnowledgeDiffers"));
+  });
+
+  it.each([
+    ["idempotency_conflict", "knowledge.decisionKnowledgeDiffers"],
+    ["not_found", "knowledge.theSourceSessionNoLonger"],
+  ] as const)("keeps the draft and says why when the answer is %s", async (outcome, said) => {
+    const { actions } = promoting({ outcome, reason: "From the server." });
+    await actions.saveKnowledge();
+    expect(actions.knowledgeEditorError.value).toBe(t(said));
+    expect(actions.knowledgeEditorCreating.value).toBe(true);
+  });
+
   it("says why creating failed when the request throws", async () => {
-    vi.spyOn(useKnowledgeStore(), "recordKnowledge").mockRejectedValue("offline");
-    const actions = useKnowledgeActions();
-    actions.openAgentDecisionEditor({ id: "d-1", sessionId: "s-1", text: "Body" } as never, project);
-    actions.knowledgeEditorForm.value.title = "Port";
+    const { review, actions } = promoting();
+    review.mockRejectedValue("offline");
     await actions.saveKnowledge();
     expect(actions.knowledgeEditorError.value).toBe(t("knowledge.couldNotCreateKnowledge"));
     expect(actions.knowledgeEditorSaving.value).toBe(false);
@@ -262,6 +313,7 @@ describe("useKnowledgeCandidates", () => {
     body: "Back off",
     tags: ["t"],
     appliesTo: ["p"],
+    createdAt: "2030-01-01T00:00:00.000Z",
   } as KnowledgeCandidate;
   const decide = (outcome: unknown) =>
     vi.spyOn(useKnowledgeStore(), "decideKnowledgeCandidate").mockResolvedValue(outcome as never);
@@ -315,6 +367,8 @@ describe("useKnowledgeCandidates", () => {
     confirmAction.mockResolvedValueOnce(false);
     const { rejectCandidate } = useKnowledgeCandidates();
     expect(await rejectCandidate(candidate)).toBe(false);
+    const named = t("recordMark.at", { name: candidate.title, time: formatDate(candidate.createdAt) });
+    expect(confirmAction.mock.lastCall![0].message).toBe(t("knowledge.willNotBecomeKnowledgeAnd", { title: named }));
     expect(write).not.toHaveBeenCalled();
     expect(await rejectCandidate(candidate, "/orchard")).toBe(true);
     expect(write).toHaveBeenCalledWith({ candidateId: "c-1", decision: "reject", edits: undefined }, "/orchard");

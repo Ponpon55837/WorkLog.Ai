@@ -1,10 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
   COMPLETE,
+  type Completeness,
   type FinalizeLinkRefusal,
   type InvalidLinkCode,
   type LinkSessionsInput,
-  type Page,
+  type CountedPage,
   type SessionLinkDirection,
   type SessionLinkRecord,
   type SessionLinkRelation,
@@ -13,6 +14,7 @@ import {
 import type { CursorValue } from "./query/cursor-codec.js";
 import {
   clampLimit,
+  firstPageTotal,
   keysetScope,
   readKeysetCursor,
   resumeCursor,
@@ -20,7 +22,13 @@ import {
   type KeysetRefusal,
 } from "./query/keyset.js";
 import { SESSION_LINKS_BY_WALK } from "./query/keyset-specs.js";
-import { LINK_CANDIDATE_METER, linkCandidates, readBounded, type LinkCandidate } from "./query/link-candidates.js";
+import {
+  countTrackedLinks,
+  LINK_CANDIDATE_METER,
+  linkCandidates,
+  readBounded,
+  type LinkCandidate,
+} from "./query/link-candidates.js";
 import { isDecidedLink, isLiveLink } from "./query/validity.js";
 import { decidedLink, removedLink, type LinkRow } from "./session-link-merge.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
@@ -99,13 +107,14 @@ export function requestedLink(
  * The page decides at most `max(limit, LINK_CANDIDATE_METER)` links (its work budget), stops once it holds `limit`, and
  * reads one more to tell the end, so it reads at most that many links plus one however many link to this Session,
  * eligible or not. Past that many links to untracked projects it can hold fewer than `limit` links, or none, and
- * carries a `work_budget` cursor: the walk continues from the last link it decided. The page is one read transaction.
+ * carries a `work_budget` cursor: the walk continues from the last link it decided. The first page and its total are of
+ * one read transaction.
  */
 export function readSessionLinks(
   db: DatabaseSync,
   sessionId: string,
   request: { cursor?: string; limit?: number } = {},
-): Page<SessionLinkRecord> | KeysetRefusal {
+): CountedPage<SessionLinkRecord> | KeysetRefusal {
   return runReadTransaction(db, () => {
     const scope = keysetScope(db);
     const filter: KeysetFilter = { sessionId, mode: DETAIL_MODE };
@@ -121,15 +130,16 @@ export function readSessionLinks(
       limit,
       meter: { remaining: Math.max(limit, LINK_CANDIDATE_METER) },
     });
-    if (read.state === "ended") return { items: read.items, completeness: COMPLETE };
     if (read.state === "not_read") throw new Error("A links page was read with no work budget.");
-    return {
-      items: read.items,
-      completeness: {
-        state: "partial",
-        reason: read.items.length === limit ? "page_limit" : "work_budget",
-        nextCursor: resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: read.last.walk_seq }, from, { filter }, scope),
-      },
-    };
+    const completeness: Completeness =
+      read.state === "ended"
+        ? COMPLETE
+        : {
+            state: "partial",
+            reason: read.items.length === limit ? "page_limit" : "work_budget",
+            nextCursor: resumeCursor(SESSION_LINKS_BY_WALK, { walk_seq: read.last.walk_seq }, from, { filter }, scope),
+          };
+    const page = { items: read.items, completeness };
+    return { ...page, ...firstPageTotal(request.cursor, page, () => countTrackedLinks(db, sessionId)) };
   });
 }

@@ -26,8 +26,9 @@ export const isVersionedTable = (table: string): table is VersionedTable =>
   (VERSIONED_TABLES as readonly string[]).includes(table);
 
 /**
- * An author is 64 random bits in base64url; a count stays below 10^15, so adding to one is exact. With "~" before it, a
- * code is no computer's: it is made from the content of a row whose changes were not counted.
+ * An author is random: 64 bits in base64url, or the 44 of 11 hexadecimal digits where SQL makes it. A count stays below
+ * 10^15, so adding to one is exact. With "~" before it, a code is no computer's: it is made from the content of a row
+ * whose changes were not counted.
  */
 const VECTOR_TEXT = /^\{(?:"~?[\w-]{11}":[1-9]\d{0,14}(?:,(?!\})|(?=\})))+\}$/;
 

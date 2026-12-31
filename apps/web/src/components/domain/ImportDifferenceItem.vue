@@ -3,11 +3,14 @@ import { computed, useId } from "vue";
 import type { ImportDifferenceRow, ImportSide } from "@work-intelligence/core";
 import { formatDate } from "../../utils/format";
 import type { DifferenceWait } from "../../utils/import-differences";
+import { differenceShown } from "../../utils/import-difference-names";
+import { markedName } from "../../utils/record-mark";
 import { importDifferenceFieldLabels, projectDataTableLabels } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
 import UiLabel from "../ui/UiLabel.vue";
 import UiSegmentedControl from "../ui/UiSegmentedControl.vue";
 import ImportDifferenceField from "./ImportDifferenceField.vue";
+import ImportLinkCopies from "./ImportLinkCopies.vue";
 import { t } from "../../i18n";
 
 /** One record that differs on each side: what differs, and which copy the import takes. */
@@ -36,12 +39,32 @@ const facts = computed(() => [
     ? t("importDifferences.origin.bothChanged")
     : t("importDifferences.origin.orderUnknown"),
 ]);
-const times = computed(() => [
-  changedAt("local", props.row.localChangedAt),
-  changedAt("file", props.row.fileChangedAt),
-]);
+const shown = computed(() => differenceShown(props.row));
+const name = computed(() => shown.value.names.join(t("common.listSeparator")));
+const changed = computed((): Record<ImportSide, string> => ({
+  local: changedAt(props.row.localChangedAt, "local"),
+  file: changedAt(props.row.fileChangedAt, "file"),
+}));
+const times = computed(() =>
+  (["local", "file"] as const).map((side) =>
+    t("importDifferences.changedAt", { side: t(`importDifferences.${side}`), time: changed.value[side] }),
+  ),
+);
+const linkTimes = computed((): Record<ImportSide, string> => ({
+  local: t("importDifferences.link.changed", { time: changed.value.local }),
+  file: t("importDifferences.link.changed", { time: changed.value.file }),
+}));
+const cardNames = computed((): Record<ImportSide, string> => {
+  const { local, file } = shown.value.said ?? { local: "", file: "" };
+  return {
+    local: t("importDifferences.link.ofSide", { side: t("importDifferences.local"), said: local }),
+    file: t("importDifferences.link.ofSide", { side: t("importDifferences.file"), said: file }),
+  };
+});
 const standing = computed(() => {
-  if (props.waitsFor?.table === "sessions") return t("importDifferences.why.session", { name: props.waitsFor.name });
+  if (props.waitsFor?.table === "sessions") {
+    return t("importDifferences.why.session", { name: markedName(props.waitsFor.name, props.waitsFor.mark) });
+  }
   if (props.waitsFor) return t("importDifferences.why.decisions");
   if (props.side === "undecided") return t("importDifferences.why.undecided");
   return props.picked ? t("importDifferences.why.picked") : "";
@@ -53,10 +76,9 @@ const toggleLabel = computed(() =>
   open.value ? t("importDifferences.hideDifference") : t("importDifferences.showDifference"),
 );
 
-function changedAt(side: ImportSide, at: string | null): string {
+function changedAt(at: string | null, side: ImportSide): string {
   const time = at ? formatDate(at) : t("importDifferences.timeUnknown");
-  const mark = props.row.newer === side ? t("importDifferences.newerMark") : "";
-  return `${t("importDifferences.changedAt", { side: t(`importDifferences.${side}`), time })}${mark}`;
+  return props.row.newer === side ? `${time}${t("importDifferences.newerMark")}` : time;
 }
 </script>
 
@@ -65,36 +87,44 @@ function changedAt(side: ImportSide, at: string | null): string {
     <div class="import-difference__text">
       <div class="import-difference__title">
         <UiLabel>{{ projectDataTableLabels[row.table] }}</UiLabel>
-        <span class="import-difference__name">{{ row.name }}</span>
+        <span v-if="row.link" class="import-difference__meta">{{ facts.join(" · ") }}</span>
+        <span v-else class="import-difference__name">
+          <span v-for="line in shown.names" :key="line">{{ line }}</span>
+        </span>
       </div>
-      <span class="import-difference__meta">{{ facts.join(" · ") }}</span>
-      <span class="import-difference__meta import-difference__times">
-        <span v-for="time in times" :key="time">{{ time }}</span>
-      </span>
-      <span class="import-difference__meta">
-        {{ t("importDifferences.differsIn", { fields: fieldNames }) }}
-        <UiButton
-          variant="link"
-          size="sm"
-          :aria-expanded="open"
-          :aria-controls="open ? panelId : undefined"
-          :aria-label="t('importDifferences.differenceActionOf', { action: toggleLabel, name: row.name })"
-          @click="open = !open"
-          >{{ toggleLabel }}</UiButton
-        >
-      </span>
+      <template v-if="!row.link">
+        <span class="import-difference__meta">{{ facts.join(" · ") }}</span>
+        <span class="import-difference__meta import-difference__times">
+          <span v-for="time in times" :key="time">{{ time }}</span>
+        </span>
+        <span class="import-difference__meta">
+          {{ t("importDifferences.differsIn", { fields: fieldNames }) }}
+          <UiButton
+            variant="link"
+            size="sm"
+            :aria-expanded="open"
+            :aria-controls="open ? panelId : undefined"
+            :aria-label="t('importDifferences.differenceActionOf', { action: toggleLabel, name })"
+            @click="open = !open"
+            >{{ toggleLabel }}</UiButton
+          >
+        </span>
+      </template>
     </div>
     <fieldset class="import-difference__choice" :disabled="disabled">
       <UiSegmentedControl
         size="sm"
         :model-value="side"
         :options="sides"
-        :label="t('importDifferences.chooseFor', { name: row.name })"
+        :label="t('importDifferences.chooseFor', { name })"
         @update:model-value="$event !== 'undecided' && emit('choose', $event)"
       />
       <span class="import-difference__meta import-difference__standing">{{ standing }}</span>
     </fieldset>
-    <div v-if="open" :id="panelId" class="import-difference__fields">
+    <div v-if="row.link && shown.said" class="import-difference__fields">
+      <ImportLinkCopies :link="row.link" :side="waitsFor ? 'undecided' : side" :times="linkTimes" :names="cardNames" />
+    </div>
+    <div v-else-if="open" :id="panelId" class="import-difference__fields">
       <ImportDifferenceField
         v-for="entry in row.fields"
         :key="entry.field"
@@ -133,8 +163,9 @@ function changedAt(side: ImportSide, at: string | null): string {
 }
 
 .import-difference__name {
+  display: grid;
   min-width: 0;
-  font-weight: 500;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 

@@ -275,6 +275,7 @@ describe("Session title update", () => {
       field: "title",
       previous: "Synthetic session-title",
       next: "Corrected synthetic title",
+      source: "agent",
     });
     expect(store.updateSessionTitle({ sessionId, title: "Corrected synthetic title" })).toMatchObject({
       outcome: "title_updated",
@@ -283,7 +284,7 @@ describe("Session title update", () => {
     expect(store.getSessionDetail(sessionId)?.events.filter((event) => event.type === "note")).toHaveLength(1);
   });
 
-  it("masks secrets, skips voided Sessions and untracked projects, and reports missing Sessions", () => {
+  it("masks secrets, writes voided Sessions, skips untracked projects, and reports missing Sessions", () => {
     const store = new WorkIntelligenceStore(":memory:");
     stores.push(store);
     const directory = mkdtempSync(join(tmpdir(), "work-intelligence-session-title-"));
@@ -305,7 +306,10 @@ describe("Session title update", () => {
     });
 
     voidSession(store, sessionId);
-    expect(store.updateSessionTitle({ sessionId, title: "Not applied" })).toMatchObject({ outcome: "skipped" });
+    expect(store.updateSessionTitle({ sessionId, title: "Applied" })).toMatchObject({
+      outcome: "title_updated",
+      session: { title: "Applied", voided: {} },
+    });
 
     store.updateProject(project.id, { status: "paused" });
     expect(store.updateSessionTitle({ sessionId, title: "Not applied" })).toMatchObject({

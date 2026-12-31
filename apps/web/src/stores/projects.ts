@@ -1,4 +1,4 @@
-import { useMutation, useQueryCache, type EntryKey } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type {
@@ -9,16 +9,19 @@ import type {
   ProjectStatus,
 } from "@work-intelligence/core";
 import type { ProjectGitSourceChange } from "../api/projects";
+import { ApiError } from "../api/transport";
 import { errorMessage, withRewriteNote } from "../utils/format";
 import { statusLabels } from "../utils/labels";
 import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
+import { useWrite } from "./api-write";
 import { placeAnswer } from "./cached-records";
 import { queryAnswer } from "./query-answer";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
+import { projectDisplayNames } from "../utils/project-names";
 
 type ProjectInput = { name: string; rootPath: string };
 type ProjectDeletionNotice = { projectName: string } & Pick<
@@ -56,6 +59,11 @@ export const useProjectsStore = defineStore("projects", () => {
     query: ({ signal }) => useApi().client.listProjects(signal),
   });
   const projects = computed(() => projectsQuery.data.value ?? []);
+  const displayNames = computed(() => projectDisplayNames(projects.value));
+  /** The name a project is chosen by; `fallback` for one the list does not hold. */
+  function displayName(id: string, fallback: string): string {
+    return displayNames.value.get(id) ?? fallback;
+  }
   /** The project whose own page is open: its recorded work is counted while it is. */
   const countedProjectId = ref("");
   // Under the Session list prefix, so whatever adds or removes a Session counts again.
@@ -100,14 +108,6 @@ export const useProjectsStore = defineStore("projects", () => {
       : null,
   );
 
-  /**
-   * A write is saved once the server answered it, so nothing waits for these reads; one that fails belongs to the views
-   * that show it.
-   */
-  function reloadAfterSave(...filters: { key: EntryKey; exact?: boolean }[]): void {
-    void Promise.allSettled(filters.map((filter) => queryCache.invalidateQueries(filter)));
-  }
-
   /** The answer lacks list-only fields, which stay as last read; a field it leaves out was cleared. */
   function placeProject(updated: ProjectRecord): void {
     placeAnswer<ProjectListRecord[]>(queryCache, PROJECT_LIST, (list) =>
@@ -117,91 +117,46 @@ export const useProjectsStore = defineStore("projects", () => {
     );
   }
 
-  const addProjectMutation = useMutation({
-    mutation: (input: ProjectInput) => useApi().client.createProject(input),
-    onSuccess: () => {
-      reloadAfterSave({ key: queryKeys.attention.list }, PROJECT_LIST, {
-        key: queryKeys.dashboard.summary,
-        exact: true,
-      });
-    },
+  const addProjectMutation = useWrite("createProject", {
+    send: (write, input: ProjectInput) => write(input),
+    background: true,
   });
-  const updateProjectStatusMutation = useMutation({
-    mutation: ({ projectId, status }: { projectId: string; status: ProjectStatus }) =>
-      useApi().client.updateProject(projectId, { status }),
-    onSuccess: (updated) => {
-      placeProject(updated);
-      reloadAfterSave(
-        { key: queryKeys.attention.list },
-        PROJECT_LIST,
-        { key: queryKeys.dashboard.summary, exact: true },
-        { key: queryKeys.dashboard.overview, exact: true },
-        { key: queryKeys.dashboard.activity },
-        { key: queryKeys.views.reports },
-        { key: queryKeys.outstandingItems.pendingTotal, exact: true },
-        { key: queryKeys.outstandingItems.pendingByProject },
-        { key: queryKeys.commandPalette.search },
-      );
-    },
+  const updateProjectStatusMutation = useWrite("updateProject", {
+    send: (write, { projectId, status }: { projectId: string; status: ProjectStatus }) => write(projectId, { status }),
+    place: placeProject,
+    background: true,
   });
-  const updateProjectRepositoryMutation = useMutation({
-    mutation: ({ projectId, repositoryUrl }: { projectId: string; repositoryUrl: string | null }) =>
-      useApi().client.updateProject(projectId, { repositoryUrl }),
-    onSuccess: (updated) => {
-      placeProject(updated);
-      reloadAfterSave({ key: queryKeys.attention.list }, PROJECT_LIST, { key: queryKeys.sessions.detail });
-    },
+  const updateProjectRepositoryMutation = useWrite("updateProject", {
+    send: (
+      write,
+      {
+        projectId,
+        ...change
+      }: { projectId: string; repositoryUrl: string | null; expectedRepositoryUrl: string | null },
+    ) => write(projectId, change),
+    place: placeProject,
+    background: true,
   });
-  const updateProjectLocationMutation = useMutation({
-    mutation: ({
-      projectId,
-      rootPath,
-      confirmedTrackedScope,
-    }: {
-      projectId: string;
-      rootPath: string;
-      confirmedTrackedScope: boolean;
-    }) => useApi().client.updateProjectLocation(projectId, { rootPath, confirmedTrackedScope }),
-    onSuccess: () => {
-      // Not laid over the row: what is known about the old folder would be shown for the new one.
-      reloadAfterSave(
-        { key: queryKeys.attention.list },
-        PROJECT_LIST,
-        { key: queryKeys.dashboard.summary, exact: true },
-        { key: queryKeys.dashboard.overview, exact: true },
-        { key: queryKeys.projects.handoffImportPreview },
-        { key: queryKeys.views.graph },
-      );
-    },
+  // Not laid over the row: what is known about the old folder would be shown for the new one.
+  const updateProjectLocationMutation = useWrite("updateProjectLocation", {
+    send: (
+      write,
+      { projectId, ...location }: { projectId: string; rootPath: string; confirmedTrackedScope: boolean },
+    ) => write(projectId, location),
+    background: true,
   });
-  const updateProjectGitSourceMutation = useMutation({
-    mutation: ({ projectId, change }: { projectId: string; change: ProjectGitSourceChange }) =>
-      useApi().client.updateProjectGitSource(projectId, change),
-    onSuccess: (updated) => {
-      placeProject(updated);
-      reloadAfterSave(PROJECT_LIST);
-    },
+  const updateProjectGitSourceMutation = useWrite("updateProjectGitSource", {
+    send: (write, { projectId, change }: { projectId: string; change: ProjectGitSourceChange }) =>
+      write(projectId, change),
+    place: placeProject,
+    background: true,
   });
-  const deleteProjectMutation = useMutation({
-    mutation: ({ projectId, confirmationName }: { projectId: string; confirmationName: string }) =>
-      useApi().client.deleteProject(projectId, confirmationName),
-    onSuccess: (_result, { projectId }) => {
-      placeAnswer<ProjectListRecord[]>(queryCache, PROJECT_LIST, (list) => list.filter(({ id }) => id !== projectId));
-      reloadAfterSave(
-        { key: queryKeys.attention.list },
-        PROJECT_LIST,
-        { key: queryKeys.projects.deletionAudits, exact: true },
-        { key: queryKeys.projects.backups, exact: true },
-        { key: queryKeys.dashboard.summary, exact: true },
-        { key: queryKeys.dashboard.overview, exact: true },
-        { key: queryKeys.dashboard.activity },
-        { key: queryKeys.views.reports },
-        { key: queryKeys.views.systemStatus, exact: true },
-        { key: queryKeys.outstandingItems.pendingTotal, exact: true },
-        { key: queryKeys.outstandingItems.pendingByProject },
-        { key: queryKeys.commandPalette.search },
-      );
-    },
+  const deleteProjectMutation = useWrite("deleteProject", {
+    send: (write, { projectId, confirmationName }: { projectId: string; confirmationName: string }) =>
+      write(projectId, confirmationName),
+    place: (_result, { projectId }) =>
+      placeAnswer<ProjectListRecord[]>(queryCache, PROJECT_LIST, (list) => list.filter(({ id }) => id !== projectId)),
+    background: true,
   });
 
   const addingProject = computed(() => addProjectMutation.isLoading.value);
@@ -303,7 +258,7 @@ export const useProjectsStore = defineStore("projects", () => {
     if (
       status === "tracked" &&
       !(await confirmAction({
-        title: t("projects.switchToTracked", { name: project.name }),
+        title: t("projects.switchToTracked", { name: displayName(project.id, project.name) }),
         message: t("projects.onceTrackedTheAgentCan"),
         confirmLabel: t("projects.startTracking"),
       }))
@@ -321,24 +276,43 @@ export const useProjectsStore = defineStore("projects", () => {
     }
   }
 
-  /** Answers `null` when saved, otherwise why not, for the dialog to show while it stays open. */
-  async function updateProjectRepository(project: ProjectRecord, repositoryUrl: string): Promise<string | null> {
+  /**
+   * Answers `null` when saved, otherwise why not, for the dialog to show while it stays open. `shown` is the URL it
+   * showed; one stored since goes to `onChanged` and nothing is written.
+   */
+  async function updateProjectRepository(
+    project: ProjectRecord,
+    repositoryUrl: string,
+    shown: string | null,
+    onChanged: (current: string | null) => void,
+  ): Promise<string | null> {
     const { showToast } = useToast();
+    const asked = repositoryUrl.trim() || null;
     try {
       await updateProjectRepositoryMutation.mutateAsync({
         projectId: project.id,
-        repositoryUrl: repositoryUrl.trim() || null,
+        repositoryUrl: asked,
+        expectedRepositoryUrl: shown,
       });
-      showToast(
-        repositoryUrl.trim()
-          ? t("projects.setTheRepositoryUrlOf", { name: project.name })
-          : t("projects.removedTheRepositoryUrlOf", { name: project.name }),
-        "success",
-      );
-      return null;
     } catch (error) {
-      return errorMessage(error, t("projects.couldNotUpdateTheRepository"));
+      if (!(error instanceof ApiError) || error.code !== "project_repository_url_changed")
+        return errorMessage(error, t("projects.couldNotUpdateTheRepository"));
+      const { repositoryUrl: current } = error.details as { repositoryUrl: string | null };
+      // The one asked for is stored: by a save whose answer was lost, or by somebody else.
+      if (current !== asked) {
+        onChanged(current);
+        return current
+          ? t("projects.repositoryUrlChangedTo", { url: current })
+          : t("projects.repositoryUrlRemovedSince");
+      }
     }
+    showToast(
+      asked
+        ? t("projects.setTheRepositoryUrlOf", { name: project.name })
+        : t("projects.removedTheRepositoryUrlOf", { name: project.name }),
+      "success",
+    );
+    return null;
   }
 
   async function updateProjectLocation(project: ProjectRecord): Promise<void> {
@@ -349,7 +323,7 @@ export const useProjectsStore = defineStore("projects", () => {
     const confirmedTrackedScope =
       project.status === "tracked" &&
       (await confirmAction({
-        title: t("projects.relocateConfirm", { name: project.name }),
+        title: t("projects.relocateConfirm", { name: displayName(project.id, project.name) }),
         message: t("projects.thisProjectIsBeingTracked"),
         confirmLabel: t("projects.confirmNewLocation"),
       }));
@@ -392,12 +366,14 @@ export const useProjectsStore = defineStore("projects", () => {
   ): Promise<ProjectDeletionNotice | null> {
     const { showToast } = useToast();
     deletionNotice.value = null;
+    // Read before the deletion, which takes the project out of the list its name is told apart in.
+    const projectName = displayName(project.id, project.name);
     try {
       const result = await deleteProjectMutation.mutateAsync({ projectId: project.id, confirmationName });
       const { backupFileName, fileRewritten, keptByRestore } = result;
       const message = t("projects.projectPermanentlyDeletedPreDeletion", { backupFileName });
       showToast(withRewriteNote(message, fileRewritten), "success", undefined, { persist: !fileRewritten });
-      deletionNotice.value = { projectName: project.name, backupFileName, fileRewritten, keptByRestore };
+      deletionNotice.value = { projectName, backupFileName, fileRewritten, keptByRestore };
       return deletionNotice.value;
     } catch (error) {
       showToast(errorMessage(error, t("projects.theDeletionDidNotFinish")), "danger");
@@ -411,6 +387,7 @@ export const useProjectsStore = defineStore("projects", () => {
     projectGapCount,
     dashboard,
     projects,
+    displayName,
     dashboardLoaded,
     projectsLoaded,
     projectsFailed,

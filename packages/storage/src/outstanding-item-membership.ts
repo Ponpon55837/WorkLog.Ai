@@ -66,6 +66,16 @@ export function closedByLeaving(row: ClosedCopy): boolean {
 }
 
 /**
+ * What a write of the list does to the status of a row, `listed` after it: an open row that leaves is closed, and one that
+ * leaving had closed is open again. Undefined where its status stands.
+ */
+export function turnedByList(row: ClosedCopy, listed: boolean): "pending" | "not_needed" | undefined {
+  if ((row.retiredAt === null) === listed) return undefined;
+  if (listed) return closedByLeaving(row) ? "pending" : undefined;
+  return row.status === "pending" ? "not_needed" : undefined;
+}
+
+/**
  * Whether all that closed this copy is that it left its list, while the other copy says more. That is nobody's
  * conclusion, so where the list that closed it lost, the other copy stands, whatever either has counted.
  */

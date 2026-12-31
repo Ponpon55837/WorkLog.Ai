@@ -29,7 +29,10 @@ export const COMPLETENESS_WINDOW_ACTIONS: Readonly<Record<string, string>> = {
     "Only the newest 200 Sessions of the period are listed; counts still cover the period. Use a shorter period, or work_list_sessions with from, to and a cursor.",
   "page.contextSessions":
     "A Knowledge page read had no room for more Sessions. notListed counts them; its notes say how to read on.",
+  "agentReview.completionPages":
+    "Only the first 12 pages the review touched are named; total counts all. work_get_context names pages that wait, 10 at a time.",
   "knowledgePages.search": "No MCP answer has it; only the web command menu.",
+  "insights.hotspots": "No MCP answer has it; only REST and the web's hotspots.",
 };
 
 export function completenessResource(): string {

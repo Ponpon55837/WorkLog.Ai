@@ -1,0 +1,142 @@
+import type { SessionSideEffects } from "@work-intelligence/core";
+import {
+  COUNT,
+  ID,
+  boundOf,
+  count,
+  listOf,
+  oneOf,
+  within,
+  type Leaf,
+  type Receipt,
+  type Shape,
+} from "./receipt-shape.js";
+
+/**
+ * What a write changed beside what it was asked, where that depends on what the Session held: the Agent cannot know it
+ * before the call, so the receipt says it in a sentence. In the order they are told.
+ */
+const READ_IT = "The Session's history keeps it: read it (work_get_session), put back what still holds, tell the user.";
+const SET_AGAIN = "Tell the user: only they can set it again, in the Web UI.";
+const NOTES = {
+  text_replaced: `This write replaced the user's text in these fields (author unknown: perhaps theirs). ${READ_IT}`,
+  text_replaced_unknown: `This write replaced text in these fields that may be the user's. ${READ_IT}`,
+  convention_withdrawn: `This write withdrew the user's project convention on this Knowledge. ${SET_AGAIN}`,
+  convention_stays_withdrawn: `The user's project convention on this Knowledge stays withdrawn: taking the contradiction back does not restore it. ${SET_AGAIN}`,
+  closed_items_stay:
+    "Items of other work that this Session closed stay closed (outstandingItems.closed). Tell the user: only they can open them again, in the Web UI.",
+  voided:
+    "This Session is voided: what you wrote is stored, but no list shows it. Tell the user; do not restore it unless they ask.",
+  held: "Items you left off nextSteps are still pending: the user added them, or a cleanup request holds them. Do not say they are closed.",
+} as const;
+type NoteCode = keyof typeof NOTES;
+const NOTE_CODES = Object.keys(NOTES) as NoteCode[];
+/** The notes of a write to a Session's record; the other is of voiding one. */
+const RECORD_NOTES = NOTE_CODES.filter((code) => code !== "closed_items_stay");
+
+/** The contract's half of the notes: what every one of these writes does, and where it says what this one did. */
+export const NOTES_CONTRACT = " `notes`: what this write also changed; do what each says.";
+export const WRITE_NOTES_CONTRACT = `${NOTES_CONTRACT} \`replaced\`: fields whose text was not yours.`;
+
+/** Every text field a write can replace (`ReplacedText.field`). */
+const REPLACED_FIELDS = [
+  "title",
+  "summary",
+  "workSummary.outcomes",
+  "workSummary.scope",
+  "workSummary.decisions",
+  "workSummary.verification",
+  "workSummary.nextSteps",
+  "verification",
+] as const;
+
+export const REPLACED_ITEM = {
+  field: oneOf(...REPLACED_FIELDS),
+  author: oneOf("unknown"),
+} as const satisfies Shape;
+/** A note names at most this many Knowledge items and counts the rest. */
+const NAMED_KNOWLEDGE = 3;
+export const NOTE_ITEM = {
+  code: oneOf(...NOTE_CODES),
+  say: oneOf(...Object.values(NOTES)),
+  knowledgeIds: listOf(ID, NAMED_KNOWLEDGE),
+  more: COUNT,
+} as const satisfies Shape;
+
+const noteOf = (code: NoteCode, knowledgeIds: readonly string[] = []) => {
+  const named = knowledgeIds.flatMap((id) => within(id, ID) ?? []).slice(0, NAMED_KNOWLEDGE);
+  const more = count(knowledgeIds.length - named.length);
+  return {
+    code,
+    say: NOTES[code],
+    ...(named.length > 0 ? { knowledgeIds: named } : {}),
+    ...(more > 0 ? { more } : {}),
+  };
+};
+
+/** What a write did beside its request: the results' own fields, and what only some of them have. */
+type Told = SessionSideEffects & {
+  /** How many items it left pending off the list. */
+  held?: number;
+  /** How many items of other Sessions stay as the Session it voided closed them. */
+  closedStay?: number;
+  /** Whether a Session it wrote to is voided. */
+  voided?: boolean;
+};
+
+export const replacedItems = ({ replaced = [] }: Told) =>
+  replaced.map(({ field, author }) => ({ field, ...(author ? { author } : {}) }));
+
+export function notesOf(told: Told) {
+  const {
+    replaced = [],
+    held = 0,
+    conventionsWithdrawn = [],
+    conventionsStillWithdrawn = [],
+    closedStay = 0,
+    voided = false,
+  } = told;
+  const byUser = replaced.some(({ author }) => author === undefined);
+  const holds: Record<NoteCode, boolean> = {
+    text_replaced: byUser,
+    text_replaced_unknown: replaced.length > 0 && !byUser,
+    convention_withdrawn: conventionsWithdrawn.length > 0,
+    convention_stays_withdrawn: conventionsStillWithdrawn.length > 0,
+    closed_items_stay: closedStay > 0,
+    voided,
+    held: held > 0,
+  };
+  const named: Partial<Record<NoteCode, readonly string[]>> = {
+    convention_withdrawn: conventionsWithdrawn,
+    convention_stays_withdrawn: conventionsStillWithdrawn,
+  };
+  return NOTE_CODES.filter((code) => holds[code]).map((code) => noteOf(code, named[code]));
+}
+
+const widthOf = (items: readonly number[]): Leaf => ({ width: 1 + items.reduce((sum, item) => sum + item + 1, 0) });
+const NAMES_KNOWLEDGE: readonly NoteCode[] = ["convention_withdrawn", "convention_stays_withdrawn"];
+/** What one note can hold: only a note about Knowledge names any. */
+const noteShape = (code: NoteCode) => {
+  const said = { code: oneOf(code), say: oneOf(NOTES[code]) };
+  return NAMES_KNOWLEDGE.includes(code) ? { ...NOTE_ITEM, ...said } : said;
+};
+/** The notes in a receipt without the finalize limit: each of `codes` at most once. */
+export const notesLeaf = (codes: readonly NoteCode[]) => ({
+  items: widthOf(codes.map((code) => boundOf(noteShape(code)))),
+});
+/** The two lists in a receipt without the finalize limit: whole, each field and each note at most once. */
+export const WRITE_NOTES = {
+  replaced: { items: widthOf(REPLACED_FIELDS.map(() => boundOf(REPLACED_ITEM))) },
+  notes: notesLeaf(RECORD_NOTES),
+} as const satisfies Shape;
+
+export function putNotes(receipt: Pick<Receipt<{ notes: { items: Leaf } }>, "put">, told: Told): void {
+  const notes = notesOf(told);
+  if (notes.length > 0) receipt.put("notes.items", notes);
+}
+
+export function putReplaced(receipt: Pick<Receipt<typeof WRITE_NOTES>, "put">, told: Told): void {
+  const replaced = replacedItems(told);
+  if (replaced.length > 0) receipt.put("replaced.items", replaced);
+  putNotes(receipt, told);
+}

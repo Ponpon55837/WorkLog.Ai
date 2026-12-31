@@ -470,6 +470,7 @@ export function seedProjectDataWorld(
         created_at: createdAt,
         decided_at: createdAt,
         kind: "resolution",
+        evidence_count: 1,
       }),
     );
     insertRow(

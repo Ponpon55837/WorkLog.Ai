@@ -8,7 +8,7 @@ export const queryKeys = {
   },
   attention: {
     list: ["attention", "list"] as const,
-    /** The unnarrowed first page, for the sidebar count and the list alike. One entry keeps one `enabled`, so only the attention store defines it. */
+    /** The unnarrowed first page, for the overview page and the list alike. One entry keeps one `enabled`, so only the attention store defines it. */
     overview: ["attention", "list", "overview"] as const,
     /** Under the list prefix: what is put away, answered or added to it changes this count. */
     waitingKnowledge: ["attention", "list", "waiting-knowledge"] as const,
@@ -110,7 +110,6 @@ export const queryKeys = {
     // invalidates `graph`, which refreshes the work-history day summaries too.
     sessionDays: ["view", "graph", "session-days"] as const,
     reports: reportsViewKey,
-    sessions: ["view", "sessions"] as const,
     systemStatus: ["view", "system-status"] as const,
   },
 };

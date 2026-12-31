@@ -11,6 +11,7 @@ import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import ReaderBackButton from "../layout/ReaderBackButton.vue";
 import UiButton from "../ui/UiButton.vue";
 import UiStepButtons from "../ui/UiStepButtons.vue";
+import { useProjectsStore } from "../../stores/projects";
 import { t } from "../../i18n";
 
 /** The open item chosen in the list, with what can be done about it. */
@@ -32,6 +33,7 @@ const emit = defineEmits<{
 
 const sourceStore = useSourceSessionStore();
 const wide = useMediaQuery("(min-width: 768px)");
+const projectsStore = useProjectsStore();
 const { session: source } = storeToRefs(sourceStore);
 
 const summary = computed(() => (source.value ? formatReadableSummary(source.value.summary).split("\n")[0] : ""));
@@ -101,7 +103,7 @@ watch(
       <span v-if="closedBy" class="outstanding-reader__muted">{{ closedBy }}</span>
       <h2 class="reader-title outstanding-reader__title">{{ item.text }}</h2>
       <p class="outstanding-reader__muted">
-        {{ item.projectName }} ·
+        {{ projectsStore.displayName(item.projectId, item.projectName) }} ·
         <time :datetime="item.sourceSessionCompletedAt" :title="formatDayTime(item.sourceSessionCompletedAt)">{{
           t("outstanding.leftOn", { date: leftDay })
         }}</time>

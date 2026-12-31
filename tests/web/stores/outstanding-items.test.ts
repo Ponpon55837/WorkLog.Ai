@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   BatchUpdateOutstandingItemStatusInput,
-  OutstandingItem,
   OutstandingItemStatus,
+  ShownOutstandingItem,
 } from "@work-intelligence/core";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useOutstandingItemsStore } from "../../../apps/web/src/stores/outstanding-items.js";
 
-const outstandingItem: OutstandingItem = {
+const outstandingItem: ShownOutstandingItem = {
   id: "item-1",
   sourceSessionId: "session-1",
   projectId: "project-1",
@@ -20,15 +20,16 @@ const outstandingItem: OutstandingItem = {
   status: "pending",
   createdAt: "2026-09-29T00:00:00.000Z",
   updatedAt: "2026-09-29T00:00:00.000Z",
+  version: "v-item-1",
 };
 
-const batchScenarios: Array<{ name: string; input: BatchUpdateOutstandingItemStatusInput }> = [
-  { name: "batch update", input: { itemIds: ["item-1"], status: "completed" } },
-  {
-    name: "batch undo",
-    input: { itemIds: ["item-1"], status: "pending", expectedStatus: "completed" },
-  },
-];
+const targetsOf = (ids: string[]) => ids.map((id) => ({ id, version: `v-${id}` }));
+const idsOf = (items: Array<{ id: string }>) => items.map(({ id }) => id);
+
+const batchScenarios = [
+  { name: "batch update", status: "completed", expectedStatus: "pending" },
+  { name: "batch undo", status: "pending", expectedStatus: "completed" },
+] as const;
 
 let harness: ReturnType<typeof createStoreHarness>;
 
@@ -67,7 +68,7 @@ function responder({ url, method, body }: StoreRequest): unknown {
       outcome: "outstanding_items_updated",
       duplicate: false,
       updatedItemIds: itemIds,
-      items: [{ ...outstandingItem, status }],
+      items: itemIds.map((id) => ({ ...outstandingItem, id, status, version: `${status}-${id}` })),
     };
   }
   return {};
@@ -106,25 +107,39 @@ describe("outstanding items store", () => {
     await vi.waitFor(() => expect(latestListRequest()?.url.searchParams.get("to")).toBe("2026-09-29"));
 
     const listCountBeforeUpdate = harness.count("/api/outstanding-items");
-    const batch = await store.batchUpdateStatusInChunks({ itemIds: ["item-1"], status: "completed" });
-    expect(batch.updatedItemIds).toEqual(["item-1"]);
+    const batch = await store.batchUpdateStatusInChunks({
+      items: [outstandingItem],
+      status: "completed",
+      expectedStatus: "pending",
+    });
+    expect(idsOf(batch.updated)).toEqual(["item-1"]);
     await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listCountBeforeUpdate));
     await store.batchUpdateStatusInChunks({
-      itemIds: batch.updatedItemIds,
+      items: batch.updated,
       status: "pending",
       expectedStatus: "completed",
     });
     const undo = [...harness.calls]
       .reverse()
       .find((request) => request.url.pathname === "/api/outstanding-items/batch");
-    expect(undo?.body).toEqual({ itemIds: ["item-1"], status: "pending", expectedStatus: "completed" });
+    expect(undo?.body).toEqual({
+      itemIds: ["item-1"],
+      status: "pending",
+      expectedStatus: "completed",
+      versions: { "item-1": "completed-item-1" },
+    });
   });
 
   it("searches the list and the ids of select-all by the same words, once the search is applied", async () => {
     harness.cleanup();
     harness = createStoreHarness((request) =>
       request.url.pathname === "/api/outstanding-items/ids"
-        ? { outcome: "outstanding_item_ids", itemIds: ["item-1"], completeness: { state: "complete" } }
+        ? {
+            outcome: "outstanding_item_ids",
+            itemIds: ["item-1"],
+            versions: { "item-1": "v-item-1" },
+            completeness: { state: "complete" },
+          }
         : responder(request),
     );
     const store = useOutstandingItemsStore();
@@ -135,13 +150,13 @@ describe("outstanding items store", () => {
     await vi.waitFor(() => expect(last("/api/outstanding-items")?.url.searchParams.get("pageSize")).toBe("100"));
 
     store.searchTerm = "  mig ration ";
-    await store.listAllPendingIds();
+    await store.listAllPending();
     expect(last("/api/outstanding-items/ids")?.url.searchParams.has("q")).toBe(false);
 
     store.applySearch();
     await vi.waitFor(() => expect(last("/api/outstanding-items")?.url.searchParams.get("q")).toBe("mig ration"));
     expect(last("/api/outstanding-items")?.url.searchParams.get("pageSize")).toBe("50");
-    await store.listAllPendingIds();
+    await store.listAllPending();
     expect(last("/api/outstanding-items/ids")?.url.searchParams.get("q")).toBe("mig ration");
   });
 
@@ -163,70 +178,77 @@ describe("outstanding items store", () => {
     await vi.waitFor(() => expect(latestListRequest()?.url.searchParams.has("closedBy")).toBe(false));
   });
 
-  it.each(batchScenarios)("preserves a successful $name when its list refetch is aborted", async ({ input }) => {
-    let listReadCount = 0;
-    let invalidationReadAborted = false;
-    let notifyInvalidationReadStarted: () => void = () => undefined;
-    const invalidationReadStarted = new Promise<void>((resolve) => {
-      notifyInvalidationReadStarted = resolve;
-    });
+  it.each(batchScenarios)(
+    "preserves a successful $name when its list refetch is aborted",
+    async ({ status, expectedStatus }) => {
+      let listReadCount = 0;
+      let invalidationReadAborted = false;
+      let notifyInvalidationReadStarted: () => void = () => undefined;
+      const invalidationReadStarted = new Promise<void>((resolve) => {
+        notifyInvalidationReadStarted = resolve;
+      });
 
-    harness.setResponder((request) => {
-      if (
-        request.url.pathname === "/api/outstanding-items" &&
-        request.method === "GET" &&
-        !isPendingTotalRead(request)
-      ) {
-        listReadCount += 1;
-        if (listReadCount === 2) {
-          notifyInvalidationReadStarted();
-          return new Promise<never>((_resolve, reject) => {
-            const signal = request.signal;
-            if (!signal) {
-              reject(new Error("The list refetch should receive an abort signal."));
-              return;
-            }
-            const onAbort = () => {
-              invalidationReadAborted = true;
-              reject(new DOMException("Aborted", "AbortError"));
-            };
-            if (signal.aborted) onAbort();
-            else signal.addEventListener("abort", onAbort, { once: true });
-          });
+      harness.setResponder((request) => {
+        if (
+          request.url.pathname === "/api/outstanding-items" &&
+          request.method === "GET" &&
+          !isPendingTotalRead(request)
+        ) {
+          listReadCount += 1;
+          if (listReadCount === 2) {
+            notifyInvalidationReadStarted();
+            return new Promise<never>((_resolve, reject) => {
+              const signal = request.signal;
+              if (!signal) {
+                reject(new Error("The list refetch should receive an abort signal."));
+                return;
+              }
+              const onAbort = () => {
+                invalidationReadAborted = true;
+                reject(new DOMException("Aborted", "AbortError"));
+              };
+              if (signal.aborted) onAbort();
+              else signal.addEventListener("abort", onAbort, { once: true });
+            });
+          }
         }
-      }
 
-      if (request.url.pathname === "/api/outstanding-items/batch" && request.method === "PATCH") {
-        const { itemIds, status } = request.body as BatchUpdateOutstandingItemStatusInput;
-        return {
-          outcome: "outstanding_items_updated",
-          duplicate: false,
-          updatedItemIds: itemIds,
-          items: itemIds.map((id) => ({ ...outstandingItem, id, status })),
-        };
-      }
+        if (request.url.pathname === "/api/outstanding-items/batch" && request.method === "PATCH") {
+          const { itemIds, status } = request.body as BatchUpdateOutstandingItemStatusInput;
+          return {
+            outcome: "outstanding_items_updated",
+            duplicate: false,
+            updatedItemIds: itemIds,
+            items: itemIds.map((id) => ({ ...outstandingItem, id, status })),
+          };
+        }
 
-      return responder(request);
-    });
+        return responder(request);
+      });
 
+      const store = useOutstandingItemsStore();
+      store.setListActive(true);
+      await vi.waitFor(() => expect(listReadCount).toBe(1));
+      await vi.waitFor(() => expect(store.loaded).toBe(true));
+
+      const mutation = store.batchUpdateStatusInChunks({ items: [outstandingItem], status, expectedStatus });
+      await invalidationReadStarted;
+
+      const refresh = store.reload();
+      await expect(mutation).resolves.toMatchObject({ updated: [{ id: "item-1" }], skippedItemIds: [] });
+      await refresh;
+
+      expect(invalidationReadAborted).toBe(true);
+      expect(listReadCount).toBe(3);
+    },
+  );
+
+  it("reads the pending total only while it is shown, without activating the list", async () => {
     const store = useOutstandingItemsStore();
-    store.setListActive(true);
-    await vi.waitFor(() => expect(listReadCount).toBe(1));
-    await vi.waitFor(() => expect(store.loaded).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(harness.calls).toHaveLength(0);
 
-    const mutation = store.batchUpdateStatusInChunks(input);
-    await invalidationReadStarted;
-
-    const refresh = store.reload();
-    await expect(mutation).resolves.toEqual({ updatedItemIds: input.itemIds, skippedItemIds: [] });
-    await refresh;
-
-    expect(invalidationReadAborted).toBe(true);
-    expect(listReadCount).toBe(3);
-  });
-
-  it("reads the pending total without activating the list", async () => {
-    const store = useOutstandingItemsStore();
+    store.setPendingTotalActive(true);
     expect(store.pendingTotal).toBeUndefined();
     await vi.waitFor(() => expect(store.pendingTotal).toBe(1));
     const read = harness.calls.find(isPendingTotalRead);
@@ -238,12 +260,16 @@ describe("outstanding items store", () => {
     const itemIds = Array.from({ length: 250 }, (_, index) => `item-${index}`);
     const store = useOutstandingItemsStore();
 
-    const done = await store.batchUpdateStatusInChunks({ itemIds, status: "completed", expectedStatus: "pending" });
+    const done = await store.batchUpdateStatusInChunks({
+      items: targetsOf(itemIds),
+      status: "completed",
+      expectedStatus: "pending",
+    });
     const sizes = harness.calls
       .filter((call) => call.url.pathname === "/api/outstanding-items/batch")
       .map((call) => (call.body as { itemIds: string[] }).itemIds.length);
     expect(sizes).toEqual([100, 100, 50]);
-    expect(done.updatedItemIds).toEqual(itemIds);
+    expect(idsOf(done.updated)).toEqual(itemIds);
     expect(done.failure).toBeUndefined();
 
     let batchCount = 0;
@@ -254,8 +280,12 @@ describe("outstanding items store", () => {
       }
       return responder(request);
     });
-    const partial = await store.batchUpdateStatusInChunks({ itemIds, status: "not_needed", expectedStatus: "pending" });
-    expect(partial.updatedItemIds).toEqual(itemIds.slice(0, 100));
+    const partial = await store.batchUpdateStatusInChunks({
+      items: targetsOf(itemIds),
+      status: "not_needed",
+      expectedStatus: "pending",
+    });
+    expect(idsOf(partial.updated)).toEqual(itemIds.slice(0, 100));
     expect(partial.failure?.message).toBe("Server error.");
     expect(batchCount).toBe(2);
   });
@@ -268,22 +298,24 @@ describe("outstanding items store", () => {
       const ids = (request.body as { itemIds: string[] }).itemIds;
       const invalidItemIds = ids.filter((id) => stale.has(id));
       if (invalidItemIds.length > 0) {
-        const details = { reason: "status_conflict", invalidItemIds };
+        const items = targetsOf(invalidItemIds);
+        const details = { reason: "status_conflict", invalidItemIds, items };
         return jsonResponse({ error: "Outstanding item status changed.", code: "conflict", details }, 409);
       }
-      return { outcome: "outstanding_items_updated", duplicate: false, updatedItemIds: ids, items: [] };
+      return { outcome: "outstanding_items_updated", duplicate: false, updatedItemIds: ids, items: targetsOf(ids) };
     });
     const store = useOutstandingItemsStore();
 
     const result = await store.batchUpdateStatusInChunks({
-      itemIds,
+      items: targetsOf(itemIds),
       status: "completed",
       expectedStatus: "pending",
     });
 
     expect(result.failure).toBeUndefined();
     expect(result.skippedItemIds).toEqual(["item-3", "item-120"]);
-    expect(result.updatedItemIds).toEqual(itemIds.filter((id) => !stale.has(id)));
+    expect(idsOf(result.changedItems)).toEqual(["item-3", "item-120"]);
+    expect(idsOf(result.updated)).toEqual(itemIds.filter((id) => !stale.has(id)));
     const sizes = harness.calls
       .filter((call) => call.url.pathname === "/api/outstanding-items/batch")
       .map((call) => (call.body as { itemIds: string[] }).itemIds.length);
@@ -298,9 +330,13 @@ describe("outstanding items store", () => {
     });
     const store = useOutstandingItemsStore();
 
-    const result = await store.batchUpdateStatusInChunks({ itemIds: ["item-1", "item-2"], status: "completed" });
+    const result = await store.batchUpdateStatusInChunks({
+      items: targetsOf(["item-1", "item-2"]),
+      status: "completed",
+      expectedStatus: "pending",
+    });
 
-    expect(result.updatedItemIds).toEqual([]);
+    expect(idsOf(result.updated)).toEqual([]);
     expect(result.skippedItemIds).toEqual(["item-1"]);
     expect(result.failure?.message).toBe("Outstanding item status changed.");
   });
@@ -313,7 +349,11 @@ describe("outstanding items store", () => {
     const listReads = () => harness.count("/api/outstanding-items");
     const before = listReads();
 
-    await store.batchUpdateStatusInChunks({ itemIds, status: "completed", expectedStatus: "pending" });
+    await store.batchUpdateStatusInChunks({
+      items: targetsOf(itemIds),
+      status: "completed",
+      expectedStatus: "pending",
+    });
 
     // The list and the pending total are the only two active reads under the list prefix.
     expect(listReads() - before).toBeLessThanOrEqual(2);
@@ -322,9 +362,11 @@ describe("outstanding items store", () => {
   it("walks the ID cursor to list every pending id for the current filters", async () => {
     const pageOf = (cursor: string | null) => {
       const page = cursor === null ? 1 : Number(cursor.replace("c", ""));
+      const itemIds = Array.from({ length: page === 3 ? 20 : 100 }, (_, index) => `item-${page}-${index}`);
       return {
         outcome: "outstanding_item_ids",
-        itemIds: Array.from({ length: page === 3 ? 20 : 100 }, (_, index) => `item-${page}-${index}`),
+        itemIds,
+        versions: Object.fromEntries(targetsOf(itemIds).map(({ id, version }) => [id, version])),
         completeness:
           page === 3 ? { state: "complete" } : { state: "partial", reason: "limit", nextCursor: `c${page + 1}` },
       };
@@ -339,9 +381,10 @@ describe("outstanding items store", () => {
     store.from = "2026-09-01";
 
     const controller = new AbortController();
-    const ids = await store.listAllPendingIds(controller.signal);
+    const found = await store.listAllPending(controller.signal);
 
-    expect(ids).toHaveLength(220);
+    expect(found).toHaveLength(220);
+    expect(found).toEqual(targetsOf(idsOf(found)));
     const reads = harness.calls.filter((call) => call.url.pathname === "/api/outstanding-items/ids");
     expect(reads.map((call) => call.url.searchParams.get("cursor"))).toEqual([null, "c2", "c3"]);
     expect(reads.every((call) => call.signal === controller.signal)).toBe(true);
@@ -354,9 +397,14 @@ describe("outstanding items store", () => {
   it("fails the select-all when the walk ends without being complete", async () => {
     harness.setResponder((request) =>
       request.url.pathname === "/api/outstanding-items/ids"
-        ? { outcome: "outstanding_item_ids", itemIds: ["a"], completeness: { state: "partial", reason: "limit" } }
+        ? {
+            outcome: "outstanding_item_ids",
+            itemIds: ["a"],
+            versions: { a: "v-a" },
+            completeness: { state: "partial", reason: "limit" },
+          }
         : responder(request),
     );
-    await expect(useOutstandingItemsStore().listAllPendingIds()).rejects.toThrow();
+    await expect(useOutstandingItemsStore().listAllPending()).rejects.toThrow();
   });
 });

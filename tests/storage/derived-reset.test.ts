@@ -196,9 +196,10 @@ describe("lifecycle entries and what is derived", () => {
     // 92 only adds indexes; 93 changes the keys of imported Sessions without the triggers, which no derived row reads; 94
     // moves each update request from its page to a row before the new table has triggers, and the page's derived state
     // reads the same time from it; 95 adds a column and changes no fact; 96 counts every row once (`vv`), which no
-    // derived row reads; 97 adds a column to the decisions, which no derived row reads either.
+    // derived row reads; 97 adds a column to the decisions, which no derived row reads either;
+    // 98 only makes triggers again; 99 adds a column to the cleanup verdicts, which no derived row reads.
     expect(SCHEMA_MIGRATION_VERSIONS.filter((version) => version > 76)).toEqual([
-      77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97,
+      77, 78, 79, 80, 81, 82, 83, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99,
     ]);
   });
 

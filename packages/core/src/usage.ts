@@ -185,6 +185,12 @@ export interface UsageForkParents {
   unverifiedForks: number;
 }
 
+/** The first items of a ranking, and how many it has. */
+export interface UsageTop<Item> {
+  total: number;
+  items: Item[];
+}
+
 export interface UsageScanResponse {
   totals: UsageTotals;
   tokens: UsageTokenSummary;
@@ -193,9 +199,9 @@ export interface UsageScanResponse {
   blocks: UsageBlockItem[];
   operations: UsageOperation[];
   /** Top 20 sessions by `primary` (input + output). */
-  sessions: UsageSessionItem[];
+  sessions: UsageTop<UsageSessionItem>;
   /** Top 20 non-Work-Intelligence tools. */
-  otherTools: UsageOtherTool[];
+  otherTools: UsageTop<UsageOtherTool>;
   forAgentText: string;
   cache: UsageCacheCounts;
   allocation: UsageAllocation;

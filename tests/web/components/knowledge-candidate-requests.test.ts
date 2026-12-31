@@ -11,6 +11,9 @@ const candidateBacklog = ref<KnowledgeCandidateBacklog[]>([]);
 const candidatesLoaded = ref(true);
 const candidateRequesting = ref(false);
 
+vi.mock("../../../apps/web/src/stores/projects", () => ({
+  useProjectsStore: () => ({ displayName: (_id: string, name: string) => name }),
+}));
 vi.mock("../../../apps/web/src/stores/knowledge", () => ({
   useKnowledgeStore: () => reactive({ candidatesLoaded, candidateBacklog }),
 }));

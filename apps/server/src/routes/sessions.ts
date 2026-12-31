@@ -231,7 +231,7 @@ export const sessionRoutes: Route[] = [
       updateSessionMetadataInputSchema,
       "Invalid session metadata payload.",
       async ({ request, params }) => ({ ...(await readJsonObject(request)), sessionId: params.sessionId }),
-      ({ store }, data) => store.updateSessionMetadata(data),
+      ({ store }, data) => store.updateSessionMetadata(data, undefined, "web"),
     ),
   },
   { method: "DELETE", pattern: "/api/sessions/:sessionId", handler: deleteSession },
@@ -252,7 +252,7 @@ export const sessionRoutes: Route[] = [
       updateSessionTitleInputSchema,
       "Invalid session title payload.",
       async ({ request, params }) => ({ ...(await readJsonObject(request)), sessionId: params.sessionId }),
-      ({ store }, data) => store.updateSessionTitle(data),
+      ({ store }, data) => store.updateSessionTitle(data, "web"),
     ),
   },
   {
@@ -262,7 +262,7 @@ export const sessionRoutes: Route[] = [
       updateSessionSummaryInputSchema,
       "Invalid session summary payload.",
       async ({ request, params }) => ({ ...(await readJsonObject(request)), sessionId: params.sessionId }),
-      ({ store }, data) => store.updateSessionSummary(data),
+      ({ store }, data) => store.updateSessionSummary(data, "web"),
     ),
   },
   {

@@ -168,7 +168,7 @@ describe("work_get_knowledge_history view: current and changes (#526)", () => {
     expect((await read(args)).value).toEqual({
       outcome: "knowledge_changes",
       knowledgeId: owner.knowledgeId,
-      changes: { items: [] },
+      changes: { items: [], total: 0 },
     });
     expect((await read({ knowledgeId: owner.knowledgeId, view: "current" })).value).toMatchObject({
       outcome: "knowledge_current",

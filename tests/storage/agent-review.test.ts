@@ -752,7 +752,7 @@ describe("Agent review verdicts", () => {
 
     const closing = submitted(fixture, request.id, [], "submit-2", true);
     expect(closing.request).toMatchObject({ status: "completed", appliedCount: 1, openCount: 1, omittedCount: 0 });
-    expect(closing.completion).toEqual({ knowledgePages: [] });
+    expect(closing.completion).toEqual({ knowledgePages: [], total: 0 });
     expect(fixture.store.listSessionDecisions({ projectRoot: fixture.root })).toMatchObject({ pendingCount: 1 });
   });
 
@@ -986,7 +986,7 @@ describe("Overturning Agent verdicts", () => {
     });
   });
 
-  it("asks once whether the source of an accepted candidate is live", () => {
+  it("reads whether the source of an accepted candidate admits it with the candidate, and asks no more", () => {
     const fixture = setup();
     const { sessionId } = finalize(fixture, "a", ["Alpha decision"]);
     const itemId = proposeCandidate(fixture, sessionId, "Cache keys include the lockfile");
@@ -997,7 +997,7 @@ describe("Overturning Agent verdicts", () => {
       ]);
     expect(liveSourceReads(fixture.db, accept)).toMatchObject({
       value: { results: [{ outcome: "applied" }] },
-      reads: 1,
+      reads: 0,
     });
   });
 

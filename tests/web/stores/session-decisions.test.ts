@@ -106,22 +106,22 @@ describe("work knowledge pending store", () => {
     stale: { listed: 1, putAway: [] },
   });
 
-  it("gives the navigation every project's number and the tab the same one until a project is chosen", async () => {
+  it("counts every project until one is chosen, and reads nothing while the page is closed", async () => {
     harness.setResponder(({ url }) =>
       url.searchParams.get("projectId") === "project-1" ? waiting(4, 3) : waiting(13),
     );
     const store = useWorkKnowledgePendingStore();
-    expect(store.pendingTotal).toBeUndefined();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(harness.count(path)).toBe(0);
+
+    store.scope = { projectId: "" };
     expect(store.tabTotal).toBeUndefined();
     expect(store.tabListed).toBeUndefined();
-
-    await vi.waitFor(() => expect(store.pendingTotal).toBe(13));
-    expect(store.tabTotal).toBe(13);
+    await vi.waitFor(() => expect(store.tabTotal).toBe(13));
     expect(harness.count(path)).toBe(1);
 
-    store.tabProjectId = "project-1";
+    store.scope = { projectId: "project-1" };
     await vi.waitFor(() => expect(store.tabTotal).toBe(4));
-    expect(store.pendingTotal).toBe(13);
     expect(store.tabLists?.decisions.putAway).toHaveLength(3);
     // The reader steps through what is put away too: 4 + 2 + 1.
     expect(store.tabListed).toBe(7);
@@ -130,16 +130,18 @@ describe("work knowledge pending store", () => {
   it("shows no number while it cannot be read", async () => {
     harness.setResponder(() => jsonResponse({ error: "boom" }, 500));
     const failed = useWorkKnowledgePendingStore();
+    failed.scope = { projectId: "" };
     await vi.waitFor(() => expect(harness.count(path)).toBeGreaterThan(0));
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(failed.pendingTotal).toBeUndefined();
+    expect(failed.tabTotal).toBeUndefined();
   });
 
   it("knows the lists that are counted while the total is not", async () => {
     harness.setResponder(() => ({ ...waiting(5, 2), total: undefined, stale: undefined }));
     const store = useWorkKnowledgePendingStore();
+    store.scope = { projectId: "" };
     await vi.waitFor(() => expect(store.tabLists?.decisions.putAway).toHaveLength(2));
-    expect(store.pendingTotal).toBeUndefined();
+    expect(store.tabTotal).toBeUndefined();
     expect(store.tabListed).toBeUndefined();
   });
 
@@ -150,7 +152,7 @@ describe("work knowledge pending store", () => {
         : waiting(1),
     );
     const store = useWorkKnowledgePendingStore();
-    store.tabProjectId = "project-2";
+    store.scope = { projectId: "project-2" };
     await vi.waitFor(() => expect(store.tabTotal).toBe(0));
     expect(store.tabLists).toBeUndefined();
   });

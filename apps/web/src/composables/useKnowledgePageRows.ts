@@ -5,6 +5,7 @@ import { useKnowledgePagesStore } from "../stores/knowledge-pages";
 import { knowledgePageQuestion, knowledgePageTitle } from "../utils/knowledge-page-words";
 import { inAddedOrder } from "../utils/project-order";
 import { t } from "../i18n";
+import { useProjectsStore } from "../stores/projects";
 
 export interface PageRow {
   key: string;
@@ -25,6 +26,7 @@ export function useKnowledgePageRows(options: {
   projects: () => readonly ProjectRecord[];
   projectId: Ref<string>;
 }) {
+  const projectsStore = useProjectsStore();
   const statusFilter = ref("all");
   const statusItems = [
     { value: "all", label: t("knowledge.allStatuses") },
@@ -53,7 +55,7 @@ export function useKnowledgePageRows(options: {
     const missing = KNOWLEDGE_PAGE_DEFAULTS.filter((item) => !existing.has(item.slug)).map((item) => ({
       key: `${MISSING_PAGE}${item.slug}`,
       projectId: project.id,
-      projectName: project.name,
+      projectName: projectName(project.id),
       slug: item.slug,
       title: knowledgePageTitle(item.title, item.slug),
       question: knowledgePageQuestion(item.question, item.slug),
@@ -69,30 +71,17 @@ export function useKnowledgePageRows(options: {
       return (row.page?.status ?? "missing") === status;
     }),
   );
-  /** Two projects of the same name are told apart by the end of their folder. */
-  const labelledRows = computed(() => {
-    const names = new Map(filteredRows.value.map((row) => [row.projectId, row.projectName]));
-    const counts = new Map<string, number>();
-    for (const name of names.values()) counts.set(name, (counts.get(name) ?? 0) + 1);
-    return filteredRows.value
-      .map((row) =>
-        (counts.get(row.projectName) ?? 0) > 1
-          ? { ...row, projectName: `${row.projectName} · ${projectHint(row.projectId)}` }
-          : row,
-      )
-      .sort((a, b) => projectOrder.value.indexOf(a.projectId) - projectOrder.value.indexOf(b.projectId));
-  });
+  const orderedRows = computed(() =>
+    [...filteredRows.value].sort(
+      (a, b) => projectOrder.value.indexOf(a.projectId) - projectOrder.value.indexOf(b.projectId),
+    ),
+  );
 
   function projectName(id: string): string {
-    return projectsById.value.get(id)?.name ?? t("knowledge.unknownProject");
+    return projectsStore.displayName(id, projectsById.value.get(id)?.name ?? t("knowledge.unknownProject"));
   }
 
-  function projectHint(id: string): string {
-    const root = projectsById.value.get(id)?.rootPath;
-    return root ? root.split(/[\\/]/).filter(Boolean).slice(-2).join("/") : id.slice(0, 8);
-  }
-
-  return { statusFilter, statusItems, rows, filteredRows, labelledRows, projectsById, projectName };
+  return { statusFilter, statusItems, rows, filteredRows, orderedRows, projectsById, projectName };
 }
 
 /** The row on show: the page the address names, or a not-yet-created one that only this screen remembers. */

@@ -1,3 +1,5 @@
+import type { ServerResponse } from "node:http";
+import type { BatchUpdateOutstandingItemStatusResult } from "@work-intelligence/core";
 import {
   batchUpdateOutstandingItemStatusInputSchema,
   webOutstandingItemIdsQuerySchema,
@@ -7,6 +9,20 @@ import {
 } from "@work-intelligence/schema";
 import { numberParam, readJsonObject, sendError, sendJson, textParam } from "../http.js";
 import { parseRequestInput, validatedRoute, type Route } from "./router.js";
+
+function sendRejected(
+  response: ServerResponse,
+  { outcome: _outcome, ...details }: Extract<BatchUpdateOutstandingItemStatusResult, { outcome: "rejected" }>,
+): void {
+  const conflict = details.reason === "status_conflict";
+  sendError(
+    response,
+    conflict ? 409 : 400,
+    conflict ? "Outstanding item changed." : "Invalid outstanding item batch.",
+    details,
+    conflict ? "conflict" : "invalid_input",
+  );
+}
 
 export const outstandingItemRoutes: Route[] = [
   {
@@ -61,28 +77,24 @@ export const outstandingItemRoutes: Route[] = [
         return;
       }
       const result = store.batchUpdateOutstandingItemStatus(parsed.data);
-      if (result.outcome === "rejected") {
-        const conflict = result.reason === "status_conflict";
-        sendError(
-          response,
-          conflict ? 409 : 400,
-          conflict ? "Outstanding item status changed." : "Invalid outstanding item batch.",
-          { reason: result.reason, invalidItemIds: result.invalidItemIds },
-          conflict ? "conflict" : "invalid_input",
-        );
-        return;
-      }
-      sendJson(response, 200, result);
+      if (result.outcome === "rejected") sendRejected(response, result);
+      else sendJson(response, 200, result);
     },
   },
   {
     method: "PATCH",
     pattern: "/api/outstanding-items/:itemId",
-    handler: validatedRoute(
-      updateOutstandingItemStatusInputSchema,
-      "Invalid outstanding item status.",
-      async ({ request, params }) => ({ ...(await readJsonObject(request)), itemId: params.itemId }),
-      ({ store }, data) => store.updateOutstandingItemStatus(data.itemId, data.status, "web"),
-    ),
+    handler: async ({ request, response, store, params }) => {
+      const input = { ...(await readJsonObject(request)), itemId: params.itemId };
+      const parsed = parseRequestInput(updateOutstandingItemStatusInputSchema, input);
+      if (!parsed.success) {
+        sendError(response, 400, "Invalid outstanding item status.", flattenInputError(parsed.error));
+        return;
+      }
+      const { itemId, status, ...seen } = parsed.data;
+      const result = store.updateOutstandingItemStatus(itemId, status, "web", seen);
+      if (result.outcome === "rejected") sendRejected(response, result);
+      else sendJson(response, 200, result);
+    },
   },
 ];

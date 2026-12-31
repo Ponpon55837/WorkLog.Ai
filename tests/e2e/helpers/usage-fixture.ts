@@ -85,27 +85,33 @@ export function usageScanFixture(now = new Date()): UsageScanResponse {
       { key: "work_write/work_finalize", calls: 18, resultChars: 9_000, avgChars: 500 },
       { key: "work_read/(unknown)", calls: 3, resultChars: 300, avgChars: 100 },
     ],
-    sessions: [
-      {
-        label: "session-1",
-        turns: 80,
-        toolCalls: 400,
-        tokens: { input: 600_000, output: 420_000, cacheRead: 20_000_000, cacheCreation: 1_200_000 },
-        primary: 1_020_000,
-      },
-      {
-        label: "session-2",
-        turns: 40,
-        toolCalls: 210,
-        tokens: { input: 200_000, output: 150_000, cacheRead: 6_000_000, cacheCreation: 500_000 },
-        primary: 350_000,
-      },
-    ],
-    otherTools: [
-      { name: "Bash", calls: 620 },
-      { name: "Read", calls: 340 },
-      { name: "Edit", calls: 120 },
-    ],
+    sessions: {
+      total: 2,
+      items: [
+        {
+          label: "session-1",
+          turns: 80,
+          toolCalls: 400,
+          tokens: { input: 600_000, output: 420_000, cacheRead: 20_000_000, cacheCreation: 1_200_000 },
+          primary: 1_020_000,
+        },
+        {
+          label: "session-2",
+          turns: 40,
+          toolCalls: 210,
+          tokens: { input: 200_000, output: 150_000, cacheRead: 6_000_000, cacheCreation: 500_000 },
+          primary: 350_000,
+        },
+      ],
+    },
+    otherTools: {
+      total: 3,
+      items: [
+        { name: "Bash", calls: 620 },
+        { name: "Read", calls: 340 },
+        { name: "Edit", calls: 120 },
+      ],
+    },
     forAgentText: "Synthetic usage report",
     cache: { reused: 1, appended: 0, parsed: 4, parentProbes: 0 },
     allocation: {

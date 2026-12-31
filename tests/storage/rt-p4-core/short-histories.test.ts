@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import type { ProjectDataExport, ProjectDataRow } from "../../../packages/core/src/index.js";
 import { hideSessionCopies } from "../../../packages/storage/src/database-redaction.js";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
+import { reviewAsEarlier } from "../../helpers/earlier-review.js";
 import { bring, cleanup, conflicts, DIAGRAM, fileOf, first, openPc, row, twin, type Pc } from "./world.js";
 
 afterAll(cleanup);
@@ -30,7 +31,7 @@ const setVoid = (pc: Pc, voided: boolean) =>
 const isVoid = (pc: Pc) => row(pc, "evidence").voided_at !== null;
 const decision = (pc: Pc) => row(pc, "session_decisions");
 const review = (pc: Pc, verdict: { reviewStatus: "confirmed" } | { reviewStatus: "promoted"; knowledgeId: string }) =>
-  pc.store.reviewSessionDecision({ decisionId: String(decision(pc).id), projectRoot: pc.root, ...verdict });
+  reviewAsEarlier(pc, { decisionId: String(decision(pc).id), projectRoot: pc.root, ...verdict });
 
 describe("the shortest histories in which the model says a change went", () => {
   it.each(["the copy taken stays", "a third computer takes it"])(

@@ -1017,7 +1017,8 @@ describe("Work Intelligence REST API", () => {
         verification: { status: "passed" },
         workSummary: { nextSteps: ["補充內容已完成。"] },
       },
-      events: [expect.objectContaining({ type: "verification" }), expect.objectContaining({ type: "finalized" })],
+      // The last one keeps the Agent's text that the Web edit replaced.
+      events: ["verification", "finalized", "note"].map((type) => expect.objectContaining({ type })),
     });
   });
 
@@ -1420,7 +1421,30 @@ describe("Work Intelligence REST API", () => {
       method: "PATCH",
       body: { itemIds: [item.id, secondItem.id], status: "pending", expectedStatus: "pending" },
     });
-    expect(conflict.status).toBe(409);
+    expect(conflict).toMatchObject({
+      status: 409,
+      body: {
+        code: "conflict",
+        details: {
+          reason: "status_conflict",
+          invalidItemIds: [item.id, secondItem.id],
+          items: [{ id: item.id, status: "completed", version: expect.any(String) }, { id: secondItem.id }],
+        },
+      },
+    });
+    const single = (body: object) =>
+      requestJson<{ item: { version: string } }>(baseUrl, `/api/outstanding-items/${item.id}`, {
+        method: "PATCH",
+        body,
+      });
+    const { version } = (await single({ status: "completed" })).body.item;
+    expect(await single({ status: "pending", versions: { [item.id]: "not-this-one" } })).toMatchObject({
+      status: 409,
+      body: { code: "conflict", details: { reason: "status_conflict", items: [{ id: item.id, version }] } },
+    });
+    expect(
+      await single({ status: "completed", expectedStatus: "completed", versions: { [item.id]: version } }),
+    ).toMatchObject({ status: 200, body: { outcome: "outstanding_item_updated", duplicate: true } });
     const invalidItems = await requestJson(baseUrl, "/api/outstanding-items/batch", {
       method: "PATCH",
       body: { itemIds: [item.id, "missing-api-outstanding-item"], status: "pending" },

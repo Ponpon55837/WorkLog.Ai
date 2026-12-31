@@ -79,6 +79,8 @@ for (const width of [1280, 375]) {
     await expect(reader).toContainText(nextText);
     if (width >= 768) await expect(rows).toHaveCount(3);
     await focusKept();
+    // A read still on its way has nothing left to answer.
+    await page.unrouteAll({ behavior: "ignoreErrors" });
   });
 }
 

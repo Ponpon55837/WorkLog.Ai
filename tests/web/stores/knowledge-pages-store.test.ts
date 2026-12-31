@@ -4,6 +4,7 @@ import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useKnowledgePagesStore } from "../../../apps/web/src/stores/knowledge-pages.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import { formatDate } from "../../../apps/web/src/utils/format";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn(), confirmAction: vi.fn(async () => true) }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
@@ -26,6 +27,7 @@ const page = {
 let harness: ReturnType<typeof createStoreHarness>;
 
 let fileRewritten: boolean;
+const named = t("recordMark.at", { name: page.title, time: formatDate(page.createdAt) });
 
 function summary(version: number) {
   return { id: `v${version}`, version, title: `${page.title} ${version}`, author: "web", createdAt: page.createdAt };
@@ -247,7 +249,7 @@ describe("Knowledge pages store", () => {
     expect(mocks.confirmAction).toHaveBeenLastCalledWith(
       expect.objectContaining({
         danger: true,
-        message: t("knowledge.knowledgePageWillBeDeleted", { title: page.title, versionCount: 7 }),
+        message: t("knowledge.knowledgePageWillBeDeleted", { title: named, versionCount: 7 }),
       }),
     );
     // The deletion carries the number the confirmation named; the server checks it in the deletion's transaction.
@@ -342,7 +344,7 @@ describe("Knowledge pages store", () => {
     expect(mocks.confirmAction).toHaveBeenCalledTimes(2);
     expect(mocks.confirmAction).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        message: `${t("knowledge.knowledgePageChangedBeforeDeletion")} ${t("knowledge.knowledgePageWillBeDeleted", { title: page.title, versionCount: 8 })}`,
+        message: `${t("knowledge.knowledgePageChangedBeforeDeletion")} ${t("knowledge.knowledgePageWillBeDeleted", { title: named, versionCount: 8 })}`,
       }),
     );
     expect(

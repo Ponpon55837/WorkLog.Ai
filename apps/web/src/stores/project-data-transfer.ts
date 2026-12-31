@@ -1,4 +1,4 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, shallowRef, watch } from "vue";
 import type {
@@ -19,10 +19,12 @@ import { exportRefusalText } from "../utils/export-refusal";
 import { errorMessage } from "../utils/format";
 import { needsFolder, totalCount } from "../utils/project-data-import";
 import { differencesToConfirm } from "../utils/labels";
+import { useWrite } from "./api-write";
 import { useImportDifferencesStore } from "./import-differences";
 import { queryKeys } from "./query-keys";
 import { useProjectsStore } from "./projects";
 import { t } from "../i18n";
+import { projectDisplayNames } from "../utils/project-names";
 
 const MAX_PROJECT_IMPORT_MIB = 256;
 const MAX_PROJECT_IMPORT_BYTES = MAX_PROJECT_IMPORT_MIB * 1024 * 1024;
@@ -87,6 +89,11 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     return error ? errorMessage(error, t("projects.couldNotLoadImportHistory")) : "";
   });
   const importProjects = computed(() => importHeader.value?.projects ?? []);
+  const importNames = computed(() => projectDisplayNames(importProjects.value));
+  /** The name a project of the file is chosen by. */
+  function importName(id: string, fallback: string): string {
+    return importNames.value.get(id) ?? fallback;
+  }
   const importPreview = computed(() => (importPreviewVisible.value ? previewAnswer.value : null));
   /** From the last answer, so the choice stays on the page while its next preview is computed or has failed. */
   const importProjectsDeletedHere = computed(() =>
@@ -293,39 +300,10 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     }
   }
 
-  async function invalidateImportedProjectDataQueries(): Promise<void> {
-    await Promise.all([
-      queryCache.invalidateQueries({ key: queryKeys.dashboard.summary, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.dashboard.overview, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.list, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.metadataBackfillView, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.metadataBackfillPreview, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.handoffImportPreview }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.dataExport }),
-      queryCache.invalidateQueries({ key: queryKeys.projects.importHistory, exact: true }),
-      queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
-      queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
-      queryCache.invalidateQueries({ key: queryKeys.sessions.linkCandidates }),
-      queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-      queryCache.invalidateQueries({ key: queryKeys.knowledge.history }),
-      queryCache.invalidateQueries({ key: queryKeys.knowledge.candidates }),
-      queryCache.invalidateQueries({ key: queryKeys.attention.waitingKnowledge }),
-      queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-      queryCache.invalidateQueries({ key: queryKeys.views.reports }),
-      queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-      queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-      queryCache.invalidateQueries({ key: queryKeys.views.systemStatus, exact: true }),
-      // The import wrote a pre-import snapshot, which the backup list shows.
-      queryCache.invalidateQueries({ key: queryKeys.projects.backups, exact: true }),
-    ]);
-  }
-
-  const importProjectDataMutation = useMutation({
-    mutation: (input: { stagingId: string; options: ProjectDataStagedImportOptions }) =>
-      useApi().client.importStagedProjectDataImport(input.stagingId, input.options),
-    onSuccess: () => {
-      void invalidateImportedProjectDataQueries().catch(() => undefined);
-    },
+  const importProjectDataMutation = useWrite("importStagedProjectDataImport", {
+    send: (write, input: { stagingId: string; options: ProjectDataStagedImportOptions }) =>
+      write(input.stagingId, input.options),
+    background: true,
   });
 
   async function applyProjectDataImport(): Promise<void> {
@@ -481,6 +459,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     transferError,
     portableExporting,
     importProjects,
+    importName,
     importFileName,
     importUploading,
     importProjectId,

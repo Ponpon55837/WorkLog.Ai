@@ -94,7 +94,10 @@ describe("a write that succeeded is reported as succeeded when the reload after 
   it.each<[string, (store: ReturnType<typeof useProjectsStore>) => Promise<unknown>]>([
     ["add", (store) => store.addProject({ name: "Beta", rootPath: "/work/beta" })],
     ["status", (store) => store.updateProjectStatus(project, "ignored")],
-    ["repository URL", (store) => store.updateProjectRepository(project, "https://example.invalid/alpha")],
+    [
+      "repository URL",
+      (store) => store.updateProjectRepository(project, "https://example.invalid/alpha", null, vi.fn()),
+    ],
     ["location", (store) => store.updateProjectLocation(project)],
     ["Git source", (store) => store.updateProjectGitSource(project, { followWorktrees: true })],
     ["deletion", (store) => store.deleteProject(project, "Alpha")],
@@ -119,6 +122,46 @@ describe("a write that succeeded is reported as succeeded when the reload after 
     expect(store.projects).toEqual([{ ...project, gitSource: followed }]);
   });
 
+  /** Answers every save with the URL somebody stored since. */
+  const storedSince = (repositoryUrl: string) =>
+    harness.setResponder((request) =>
+      request.method === "PATCH"
+        ? jsonResponse({ error: "changed", code: "project_repository_url_changed", details: { repositoryUrl } }, 409)
+        : respond(request),
+    );
+
+  it("takes a repository URL refused because it is there already for saved", async () => {
+    storedSince("https://example.invalid/mine");
+    const onChanged = vi.fn();
+    const store = useProjectsStore();
+    await store.loadProjects();
+
+    expect(await store.updateProjectRepository(project, " https://example.invalid/mine ", null, onChanged)).toBeNull();
+
+    expect(onChanged).not.toHaveBeenCalled();
+    expect(tones()).toEqual(["success"]);
+    expect(harness.count("/api/projects")).toBeGreaterThan(1);
+  });
+
+  it("says which repository URL was stored since, and replaces it only when asked again", async () => {
+    const theirs = "https://example.invalid/theirs";
+    storedSince(theirs);
+    const onChanged = vi.fn();
+    const store = useProjectsStore();
+    await store.loadProjects();
+
+    expect(await store.updateProjectRepository(project, "https://example.invalid/mine", null, onChanged)).toContain(
+      theirs,
+    );
+
+    expect(onChanged.mock.calls).toEqual([[theirs]]);
+    expect(tones()).toEqual([]);
+    expect(harness.calls.find(({ method }) => method === "PATCH")?.body).toEqual({
+      repositoryUrl: "https://example.invalid/mine",
+      expectedRepositoryUrl: null,
+    });
+  });
+
   it("shows a removed repository URL as removed before the list is read again", async () => {
     const linked = { ...project, repositoryUrl: "https://example.invalid/alpha" };
     harness.setResponder((request) =>
@@ -128,7 +171,7 @@ describe("a write that succeeded is reported as succeeded when the reload after 
     await store.loadProjects();
     harness.setResponder((request) => (request.method === "GET" ? new Promise(() => undefined) : respond(request)));
 
-    expect(await store.updateProjectRepository(linked, "")).toBeNull();
+    expect(await store.updateProjectRepository(linked, "", linked.repositoryUrl, vi.fn())).toBeNull();
 
     expect(store.projects).toEqual([project]);
   });
@@ -165,7 +208,13 @@ describe("a write that succeeded is reported as succeeded when the reload after 
     [
       "version removal",
       "completed",
-      (store) => store.deleteReportSynthesisVersion({ id: "old", title: "Older", isCurrent: false } as never),
+      (store) =>
+        store.deleteReportSynthesisVersion({
+          id: "old",
+          title: "Older",
+          isCurrent: false,
+          createdAt: "2030-01-01T00:00:00.000Z",
+        } as never),
     ],
   ])("report synthesis %s", async (_name, status, write) => {
     requestStatus = status;

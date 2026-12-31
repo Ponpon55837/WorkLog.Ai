@@ -17,12 +17,14 @@ import ReaderFullButton from "../layout/ReaderFullButton.vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import UiStepButtons from "../ui/UiStepButtons.vue";
+import { markedName } from "../../utils/record-mark";
 import { t } from "../../i18n";
 
 const props = defineProps<{
   detail: SessionDetail;
-  position: { index: number; total: number };
-  /** Where this record stands in the list it was opened from, in words. */
+  hasPrevious: boolean;
+  hasNext: boolean;
+  /** Where this record stands in the list it was opened from, in words; empty when that list has no total. */
   place: string;
 }>();
 
@@ -44,7 +46,7 @@ const sessionTarget = computed<VoidTarget>(() => ({
   type: "session",
   id: session.value.id,
   sessionId: session.value.id,
-  title: session.value.title,
+  title: markedName(session.value.title, { time: session.value.completedAt }),
 }));
 // Rarely used and hard to miss by mistake: voiding sits one click further than the rest of the toolbar.
 const moreItems = computed(() => [
@@ -80,8 +82,8 @@ const moreItems = computed(() => [
     <UiStepButtons
       :previous-label="t('session.previousK')"
       :next-label="t('session.nextJ')"
-      :has-previous="position.index > 0"
-      :has-next="position.index >= 0 && position.index < position.total - 1"
+      :has-previous="hasPrevious"
+      :has-next="hasNext"
       size="sm"
       @previous="emit('previous')"
       @next="emit('next')"

@@ -3,11 +3,19 @@ import { renderToString } from "vue/server-renderer";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageRecord, ProjectRecord } from "@work-intelligence/core";
 import KnowledgePages from "../../../apps/web/src/components/domain/KnowledgePages.vue";
+import { projectDisplayNames } from "../../../apps/web/src/utils/project-names.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 
 const pages = ref<KnowledgePageRecord[]>([]);
 const pagesLoaded = ref(true);
 
+/** The list the projects store would hold: every project handed to the page under test. */
+let registered: ProjectRecord[] = [];
+vi.mock("../../../apps/web/src/stores/projects", () => ({
+  useProjectsStore: () => ({
+    displayName: (id: string, name: string) => projectDisplayNames(registered).get(id) ?? name,
+  }),
+}));
 vi.mock("../../../apps/web/src/stores/knowledge-pages", () => ({
   useKnowledgePagesStore: () =>
     reactive({
@@ -68,6 +76,7 @@ function page(slug: string, updateRequestedAt?: string, projectId = "project-1")
 }
 
 function render(projects = [project], projectId = "project-1"): Promise<string> {
+  registered = projects;
   return renderToString(createSSRApp({ render: () => h(KnowledgePages, { projects, projectId }) }));
 }
 

@@ -1,4 +1,3 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
 import type {
@@ -6,9 +5,11 @@ import type {
   ReviewSessionDecisionInput,
   SessionDecisionListQueryResult,
 } from "@work-intelligence/core";
+import type { ApiClient } from "../api/client";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
+import { useWrite } from "./api-write";
 import { useAgentReviewStore } from "./agent-review";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
@@ -18,14 +19,13 @@ const DECISION_REVIEW_CONCURRENCY = 4;
 
 type DecisionBatchResult = {
   reviewedIds: string[];
-  /** Ids the API no longer knows or that moved out of tracking. */
+  /** Ids the API no longer knows, that moved out of tracking or that somebody else reviewed first. */
   skippedIds: string[];
   failedIds: string[];
   failure?: Error;
 };
 
 export const useSessionDecisionsStore = defineStore("session-decisions", () => {
-  const queryCache = useQueryCache();
   const agentReviewStore = useAgentReviewStore();
   const listEnabled = ref(false);
   const projectRoot = ref<string | undefined>();
@@ -48,39 +48,10 @@ export const useSessionDecisionsStore = defineStore("session-decisions", () => {
     enabled: listEnabled,
     query: ({ signal }) => useApi().client.listSessionDecisions(listScope(), signal),
   });
-  const reviewMutation = useMutation({
-    mutation: (input: ReviewSessionDecisionInput) => useApi().client.reviewSessionDecision(input),
-    onSuccess: async (result) => {
-      if (result.outcome === "session_decision_reviewed")
-        await refreshAfterReview(result.decision.reviewStatus === "promoted");
-    },
+  const reviewMutation = useWrite("reviewSessionDecision", {
+    send: (write, input: ReviewSessionDecisionInput) => write(input),
   });
-
-  const batchMutation = useMutation({
-    mutation: (inputs: ReviewSessionDecisionInput[]) => runDecisionBatch(inputs),
-    onSuccess: async (result) => {
-      if (result.reviewedIds.length > 0 || result.skippedIds.length > 0) await refreshAfterReview(false);
-    },
-  });
-
-  async function refreshAfterReview(promoted: boolean): Promise<void> {
-    const invalidations = [
-      queryCache.invalidateQueries({ key: queryKeys.attention.list }),
-      queryCache.invalidateQueries({ key: queryKeys.agentReview.root }),
-      queryCache.invalidateQueries({ key: queryKeys.sessionDecisions.list }),
-      queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
-      queryCache.invalidateQueries({ key: queryKeys.reports.report }),
-    ];
-    if (promoted) {
-      invalidations.push(
-        queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
-        queryCache.invalidateQueries({ key: queryKeys.commandPalette.search }),
-        queryCache.invalidateQueries({ key: queryKeys.views.graph }),
-      );
-    }
-    // Refreshes can be superseded by SSE; their errors do not undo the committed review.
-    await Promise.allSettled(invalidations);
-  }
+  const batchMutation = useWrite("reviewSessionDecision", { send: runDecisionBatch });
 
   const decisions = computed(() =>
     listQuery.data.value?.outcome === "session_decisions" ? listQuery.data.value.items : [],
@@ -117,14 +88,16 @@ export const useSessionDecisionsStore = defineStore("session-decisions", () => {
   }
 
   /** Reviews with bounded concurrency, since the API has no batch endpoint; one refresh covers the whole run. */
-  async function runDecisionBatch(inputs: ReviewSessionDecisionInput[]): Promise<DecisionBatchResult> {
-    const { client } = useApi();
+  async function runDecisionBatch(
+    write: ApiClient["reviewSessionDecision"],
+    inputs: ReviewSessionDecisionInput[],
+  ): Promise<DecisionBatchResult> {
     const result: DecisionBatchResult = { reviewedIds: [], skippedIds: [], failedIds: [] };
     let next = 0;
     async function work(): Promise<void> {
       for (let input = inputs[next++]; input && !result.failure; input = inputs[next++]) {
         try {
-          const reviewed = await client.reviewSessionDecision(input);
+          const reviewed = await write(input);
           if (reviewed.outcome === "session_decision_reviewed") result.reviewedIds.push(input.decisionId);
           else result.skippedIds.push(input.decisionId);
         } catch (error) {

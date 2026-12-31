@@ -14,9 +14,7 @@ import { useSessionAddress } from "./composables/useSessionAddress";
 import { useAppStore } from "./stores/app";
 import { useDashboardStore } from "./stores/dashboard";
 import { useDesktopLanguageStore } from "./stores/desktop-language";
-import { useOutstandingItemsStore } from "./stores/outstanding-items";
 import { useProjectsStore } from "./stores/projects";
-import { useWorkKnowledgePendingStore } from "./stores/work-knowledge-pending";
 import { errorMessage as toErrorMessage } from "./utils/format";
 import { locale, t } from "./i18n";
 
@@ -26,8 +24,6 @@ const projectsStore = useProjectsStore();
 const { loadDashboard, loadProjects } = projectsStore;
 const dashboardStore = useDashboardStore();
 const { loadDashboardData } = dashboardStore;
-const { pendingTotal: pendingOutstandingTotal } = storeToRefs(useOutstandingItemsStore());
-const { pendingTotal: pendingKnowledgeTotal } = storeToRefs(useWorkKnowledgePendingStore());
 const appStore = useAppStore();
 const { appHealth, appHealthError } = storeToRefs(appStore);
 const { loadHealth } = appStore;
@@ -46,11 +42,6 @@ const overlaysReady = ref(false);
 
 useHotkeys({ openPalette: () => (paletteOpen.value = true) });
 const stopAppRefreshEvents = startAppRefreshEvents();
-
-const counts = computed(() => ({
-  sessions: pendingOutstandingTotal.value ?? 0,
-  knowledge: pendingKnowledgeTotal.value ?? 0,
-}));
 
 const trouble = computed(() => (isApiOffline.value ? t("app.cannotReachTheWorkIntelligence") : errorMessage.value));
 
@@ -104,13 +95,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <AppShell
-    :refreshing="refreshing"
-    :counts="counts"
-    :trouble="trouble"
-    @refresh="refresh"
-    @search="paletteOpen = true"
-  >
+  <AppShell :refreshing="refreshing" :trouble="trouble" @refresh="refresh" @search="paletteOpen = true">
     <Transition name="fade" mode="out-in">
       <UiFlash v-if="isApiOffline" key="offline" tone="danger" :title="t('app.cannotReachTheWorkIntelligence')">
         {{ t("app.thisPageReloadsItsData") }}

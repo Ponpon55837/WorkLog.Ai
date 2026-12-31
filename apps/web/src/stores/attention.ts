@@ -1,4 +1,4 @@
-import { useMutation, useQueryCache } from "@pinia/colada";
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, shallowRef, watch } from "vue";
 import {
@@ -13,12 +13,12 @@ import {
   type AttentionResult,
   type UpdateAttentionPreference,
 } from "@work-intelligence/core";
-import { expectAnnouncedChange } from "../composables/useAppRefresh";
 import { useApi } from "../composables/useApi";
 import { nextCursorOf } from "../composables/useCursorPages";
 import { useQuery } from "../composables/useStoreQuery";
 import { remindersIn } from "../utils/attention";
 import { errorMessage } from "../utils/format";
+import { useWrite } from "./api-write";
 import { newest, placeAnswer } from "./cached-records";
 import { readAgentReviewRequests } from "./every-page";
 import { queryKeys } from "./query-keys";
@@ -42,7 +42,7 @@ export const useAttentionStore = defineStore("attention", () => {
   /** The list is always read as its first so many rows, so one answer is one state of it. */
   const rows = ref(BATCH);
   const ownRead = computed(() => narrowed.value || rows.value > BATCH);
-  /** The sidebar and the overview page count from this; it is also this list's answer while it is the first batch of all. */
+  /** The overview page counts from this; it is also this list's answer while it is the first batch of all. */
   const overviewWanted = ref(false);
   const overviewQuery = useQuery<AttentionResult>({
     key: queryKeys.attention.overview,
@@ -129,23 +129,14 @@ export const useAttentionStore = defineStore("attention", () => {
     );
   }
 
-  const preferenceMutation = useMutation({
-    onMutate: () => ({ announcedRead: expectAnnouncedChange() }),
-    mutation: async (input: UpdateAttentionPreference) => {
-      const result = await useApi().client.updateAttentionPreference(input);
+  const preferenceMutation = useWrite("updateAttentionPreference", {
+    send: async (write, input: UpdateAttentionPreference) => {
+      const result = await write(input);
       if (result.outcome === "skipped") throw new Error(t("attention.scopeSkipped"));
       return result;
     },
-    onSuccess: async ({ preference }, input, { announcedRead }) => {
-      // A read for the announcement holds the answer already. Without one it is placed before the invalidation, never
-      // after: what is put in the cache counts as freshly read, and would not be read again.
-      if (!(await announcedRead?.())) {
-        placePreference(preference, input);
-        await Promise.allSettled([cache.invalidateQueries({ key: queryKeys.attention.list })]);
-      }
-      // The next choice is made against the list read back.
-      await nextTick();
-    },
+    place: ({ preference }, input) => placePreference(preference, input),
+    announced: true,
   });
   const saving = computed(() => preferenceMutation.isLoading.value);
 
@@ -188,15 +179,15 @@ export const useAttentionStore = defineStore("attention", () => {
   }
   function setActive(value: boolean): void {
     active.value = value;
-    // Read for the sidebar already, so showing the page asks again only for an answer that has grown old.
+    // Read when the App opened, so showing the page asks again only for an answer that has grown old.
     if (value && overviewWanted.value && !ownRead.value) void overviewQuery.refresh();
   }
-  /** Asks for the sidebar count, which every page shows. */
+  /** The App asks for this when it opens, on whatever page. */
   async function loadOverview(): Promise<void> {
     overviewWanted.value = true;
     await overviewQuery.refresh();
   }
-  /** Reads the sidebar count too: this is the only retry on the page. Each query keeps its error for the view. */
+  /** Reads the overview too: this is the only retry on the page. Each query keeps its error for the view. */
   async function reload(): Promise<void> {
     await Promise.allSettled([overviewQuery.refetch(true), ...(ownRead.value ? [listQuery.refetch(true)] : [])]);
   }

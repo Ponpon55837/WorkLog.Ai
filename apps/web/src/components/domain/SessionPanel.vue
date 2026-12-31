@@ -27,7 +27,8 @@ const route = useRoute();
 const dock = useReaderDock();
 const full = useReaderFull();
 const sessionsStore = useSessionsStore();
-const { selectedDetail, position, leftFilter, previewing } = storeToRefs(sessionsStore);
+const { selectedDetail, position, hasPrevious, hasNext, placeKnown, leftFilter, previewing } =
+  storeToRefs(sessionsStore);
 const { closeSessionDetail, openAdjacentSession, commitPreview } = sessionsStore;
 const { openSessionEditor } = useSessionEditor();
 const { openVoidDialog, restoreRecord, deleteVoidedSession } = useRecordVoid();
@@ -41,7 +42,7 @@ const body = ref<HTMLElement | null>(null);
 const session = computed(() => selectedDetail.value?.session);
 const positionText = computed(() => {
   if (leftFilter.value) return t("session.noLongerInTheFilter");
-  return listPosition(position.value.index + 1, position.value.total);
+  return placeKnown.value ? listPosition(position.value.index + 1, position.value.total) : "";
 });
 const files = computed(() => (session.value ? changedPaths(session.value) : []));
 const decisions = computed(() => selectedDetail.value?.decisions.filter((item) => !item.retiredAt) ?? []);
@@ -123,7 +124,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     <template v-if="selectedDetail && session" #header>
       <SessionPanelHeader
         :detail="selectedDetail"
-        :position="position"
+        :has-previous="hasPrevious"
+        :has-next="hasNext"
         :place="positionText"
         @pointerdown="commitPreview"
         @focusin="commitPreview"

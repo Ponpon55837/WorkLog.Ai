@@ -12,6 +12,7 @@ import UiFlash from "../ui/UiFlash.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
 import UiTextarea from "../ui/UiTextarea.vue";
+import { useProjectsStore } from "../../stores/projects";
 import { t } from "../../i18n";
 
 const props = defineProps<{ open: boolean; projects: readonly ProjectRecord[]; defaultProjectId?: string }>();
@@ -19,6 +20,7 @@ const emit = defineEmits<{ close: [] }>();
 
 const slugPattern = /^[a-z0-9][a-z0-9-]{1,39}$/;
 
+const projectsStore = useProjectsStore();
 const pagesStore = useKnowledgePagesStore();
 const { showToast } = useToast();
 const { saving, closeWanted, error, close, save } = useDialogSave(() => emit("close"));
@@ -29,7 +31,7 @@ const projectId = ref("");
 const project = computed(() => props.projects.find((item) => item.id === projectId.value));
 const projectOptions = computed(() => [
   { value: "", label: t("knowledge.chooseProject") },
-  ...props.projects.map((item) => ({ value: item.id, label: item.name })),
+  ...props.projects.map((item) => ({ value: item.id, label: projectsStore.displayName(item.id, item.name) })),
 ]);
 
 function initialProjectId(): string {

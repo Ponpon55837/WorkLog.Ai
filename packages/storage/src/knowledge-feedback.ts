@@ -27,7 +27,7 @@ import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
 import { CONVENTION_MARK_SQL } from "./query/knowledge-index-sql.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
-import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { LIVE_FEEDBACK_SQL, SESSION_STANDS_SQL, SOURCE_STATE_SQL, sessionStands } from "./query/validity.js";
 import { parseStoredObject } from "./stored-json.js";
 
 const DERIVED_KNOWLEDGE_COLUMNS = ["last_confirmed_at", "last_confirmed_session_id", "review_json"] as const;
@@ -43,8 +43,8 @@ export type KnowledgeDoubtRow = {
 
 /** `source_state`: NULL while the source is in order. `unsupported` is 1 ⟺ unsupported(k), which only a voided source causes. */
 type StoredSourceState =
-  | { state: "voided"; unsupported: 0 | 1; sessionId: string; at: string }
-  | { state: "verification_failed"; unsupported: 0; sessionId: string; at: null };
+  | { state: "voided"; unsupported: 0 | 1; sessionId: string; at: string; replaced: KnowledgeReview["replaced"] | null }
+  | { state: "verification_failed"; unsupported: 0; sessionId: string; at: null; replaced: null };
 
 /** The answers as a read returns them: `last_confirmation` and the doubt, or before migration 81 the columns. */
 export type KnowledgeAnswerRow = KnowledgeDoubtRow & {
@@ -110,7 +110,7 @@ export function COUNTED_FEEDBACK_SQL(alias: string): string {
 function VALID_TIME_SQL(alias: string): string {
   return `CASE WHEN ${alias}.session_id IS NULL THEN ${alias}.occurred_at
     ELSE (SELECT finished.completed_at FROM ${throughIndex("sqlite_autoindex_sessions_1", "finished")}
-      WHERE finished.id = ${alias}.session_id AND finished.voided_at IS NULL) END`;
+      WHERE finished.id = ${alias}.session_id AND ${SESSION_STANDS_SQL("finished")}) END`;
 }
 
 /** time(f) of a counted report, NULL for any other: a report whose Session is voided or gone has no valid time. */
@@ -197,7 +197,7 @@ function leansOnSourceSql(knowledge: string): string {
 
 /** `answer` of the voided Session (`source`) that alone supported `knowledge`, else NULL. */
 function ifUnsupported(knowledge: string, answer: string): string {
-  return `(SELECT ${answer} FROM ${sourceOf(knowledge)} AND source.voided_at IS NOT NULL AND ${leansOnSourceSql(knowledge)})`;
+  return `(SELECT ${answer} FROM ${sourceOf(knowledge)} AND NOT ${SESSION_STANDS_SQL("source")} AND ${leansOnSourceSql(knowledge)})`;
 }
 
 /** The Session `knowledge` came from, under `source`. Ends in a WHERE clause. */
@@ -261,16 +261,25 @@ export function KNOWLEDGE_ANSWERS_SQL(knowledge: string): string {
   return `${LAST_CONFIRMATION_SQL(knowledge)}, ${KNOWLEDGE_DOUBT_SQL(knowledge)}`;
 }
 
+/** The rule `knowledge` replaced, as JSON, while that rule stays archived: NULL once it is active again or gone. */
+function replacedSql(knowledge: string): string {
+  return `(SELECT json_object('id', replaced.id, 'title', replaced.title)
+    FROM ${throughIndex("sqlite_autoindex_knowledge_1", "replaced")}
+    WHERE replaced.id = ${knowledge}.supersedes_id AND replaced.project_id = ${knowledge}.project_id
+      AND replaced.status = 'archived')`;
+}
+
 /**
  * What a contradiction and the source say of `knowledge`, for `KnowledgeDoubtRow`: every list and read of Knowledge
  * selects these. One seek of the source answers both its state and the review it causes.
  */
 export function KNOWLEDGE_DOUBT_SQL(knowledge: string): string {
   return `${contradictionReviewSql(knowledge)} AS review_json,
-    (SELECT json_object('state', IIF(source.voided_at IS NULL, 'verification_failed', 'voided'),
-        'unsupported', IIF(source.voided_at IS NOT NULL AND ${leansOnSourceSql(knowledge)}, 1, 0),
-        'sessionId', source.id, 'at', source.voided_at)
-      FROM ${sourceOf(knowledge)} AND (source.voided_at IS NOT NULL OR ${SESSION_VERIFICATION_SQL("source")} = 'failed')
+    (SELECT json_object('state', ${SOURCE_STATE_SQL("source")},
+        'unsupported', IIF(NOT ${SESSION_STANDS_SQL("source")} AND ${leansOnSourceSql(knowledge)}, 1, 0),
+        'sessionId', source.id, 'at', source.voided_at,
+        'replaced', IIF(${SESSION_STANDS_SQL("source")}, NULL, json(${replacedSql(knowledge)})))
+      FROM ${sourceOf(knowledge)} AND ${SOURCE_STATE_SQL("source")} IS NOT NULL
     ) AS source_state`;
 }
 
@@ -279,7 +288,10 @@ function sourceReviewOf(source: StoredSourceState | undefined): KnowledgeReview 
   return { reason: "source_voided", sessionId: source.sessionId, at: source.at };
 }
 
-/** The review with every Session it names, for a fingerprint. A contradiction goes before the source. */
+/**
+ * The review with every Session it names, for a fingerprint: the rule an item replaced is told with its review and is no
+ * part of what a verdict stands on. A contradiction goes before the source.
+ */
 export function reviewJsonOf(row: KnowledgeDoubtRow): string | null {
   if (row.review_json) return row.review_json;
   const review = sourceReviewOf(parseStoredObject<StoredSourceState>(row.source_state));
@@ -293,6 +305,7 @@ export function knowledgeDoubtOf(row: KnowledgeDoubtRow): {
 } {
   const source = parseStoredObject<StoredSourceState>(row.source_state);
   const review = parseStoredObject<KnowledgeReview>(row.review_json) ?? sourceReviewOf(source);
+  if (review?.reason === "source_voided" && source?.replaced) review.replaced = source.replaced;
   if (review?.sessionIds) review.sessionIds = review.sessionIds.slice(0, KNOWLEDGE_REVIEW_SESSIONS_MAX);
   return { ...(review ? { review } : {}), ...(source ? { sourceState: source.state } : {}) };
 }
@@ -330,7 +343,7 @@ export function standsInDoubt(
 ): boolean {
   const valid = reports.flatMap((row) => {
     const session = row.session_id ? sessionOf(String(row.session_id)) : undefined;
-    if (row.reversed_at || (row.session_id && (!session || session.voided_at))) return [];
+    if (row.reversed_at || (row.session_id && !sessionStands(session))) return [];
     return [{ row, at: String(session?.completed_at ?? row.occurred_at) }];
   });
   const kinds = new Map<string, Set<string>>();
@@ -364,6 +377,26 @@ export function markedInDoubtIds(db: DatabaseSync, knowledgeIds: readonly string
          WHERE k.convention_confirmed_at IS NOT NULL AND k.convention_confirmed_at <> '' AND ${IN_DOUBT_SQL("k")}`,
       )
       .all(idListJson(knowledgeIds)) as Array<{ id: string }>
+  ).map(({ id }) => id);
+}
+
+/** Whether the mark of a convention was taken away by a doubt and is not set again. */
+export const CONVENTION_LOST_SQL = (knowledge: string) =>
+  `(COALESCE(${knowledge}.convention_confirmed_at, '') = ''
+    AND CASE WHEN json_valid(${knowledge}.convention_withdrawal_json)
+             THEN json_extract(${knowledge}.convention_withdrawal_json, '$.reason') = 'needs_review' ELSE 0 END)`;
+
+/** The Knowledge that the Session contradicts, whose convention mark a doubt took away: voiding brings none back. */
+export function lostConventionsOf(db: DatabaseSync, sessionId: string): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT k.id FROM ${throughIndex("idx_knowledge_feedback_session_occurred", "f")}
+         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = f.knowledge_id
+         WHERE f.session_id = ? AND f.kind = 'contradicted' AND f.reversed_at IS NULL AND ${CONVENTION_LOST_SQL("k")}
+         ORDER BY f.occurred_at, f.rowid`,
+      )
+      .all(sessionId) as Array<{ id: string }>
   ).map(({ id }) => id);
 }
 

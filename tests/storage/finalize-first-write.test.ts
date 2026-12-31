@@ -530,8 +530,11 @@ describe("a link or a Knowledge id the call left out", () => {
 
 describe("what is said of an item left out, for every first reason and every standing", () => {
   const ID = "00000000-0000-4000-8000-0000000000bb";
-  const CODES = ["not_found", "other_project", "not_pending", "source_voided", "held_by_cleanup"] as const;
-  const FIRST = [null, ...CODES];
+  const CLOSED = ["already_completed", "already_not_needed"] as const;
+  const CODES = ["not_found", "other_project", ...CLOSED, "reopened", "source_voided", "held_by_cleanup"] as const;
+  // A cell written by an earlier version holds one code for both closed states.
+  const FIRST = [null, ...CODES, "not_pending"];
+  const closed = (code: string | null | undefined) => ["not_pending", ...CLOSED].includes(code ?? "");
   const STANDING: ReadonlyArray<OutstandingItemRejectionCode | undefined> = [undefined, ...CODES, "not_earlier"];
   const cases = (["resolvedOutstandingItemIds", "supersededOutstandingItemIds"] as const).flatMap((list) =>
     FIRST.flatMap((first) =>
@@ -545,7 +548,7 @@ describe("what is said of an item left out, for every first reason and every sta
       items: standing ? [{ id: ID, list, code: standing }] : [],
       hasNextSteps,
       links: { done: new Set(), blocked: new Map() },
-      knowledge: { done: new Set(), blocked: new Map() },
+      knowledge: { done: new Set(), blocked: new Map(), conventionLost: new Set() },
     };
     const input = request({ id: "", root: "/fictional" }, { [list]: [ID] });
     const kept = list === "resolvedOutstandingItemIds" ? "resolved" : "superseded";
@@ -554,7 +557,7 @@ describe("what is said of an item left out, for every first reason and every sta
 
     // Written out apart from the code: closed since the call, not told; else what stands, the lack of nextSteps, or
     // that nothing does, which is never said of an item refused for no reason.
-    const closedSince = standing === "not_pending" && first !== "not_pending";
+    const closedSince = closed(standing) && !closed(first);
     const lacking = list === "supersededOutstandingItemIds" && !hasNextSteps ? "no_next_steps" : undefined;
     const reason = standing ?? lacking ?? (first === null ? undefined : "not_saved");
     const told = answer.outstandingItemWarnings?.reasons;

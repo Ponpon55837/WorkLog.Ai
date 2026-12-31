@@ -17,6 +17,7 @@ import UiFlash from "../ui/UiFlash.vue";
 import AttentionPointer from "./AttentionPointer.vue";
 import UiLoadMore from "../ui/UiLoadMore.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
+import { useHeldRow } from "../../composables/useHeldRow";
 import { useAttentionStore } from "../../stores/attention";
 import { useProjectsStore } from "../../stores/projects";
 import {
@@ -76,10 +77,12 @@ const {
   moreError,
   openDecisionRequestAt,
 } = storeToRefs(store);
-const { projects } = storeToRefs(useProjectsStore());
+const projectsStore = useProjectsStore();
+const { projects } = storeToRefs(projectsStore);
 
 const box = ref<HTMLElement | null>(null);
 const filtersToggled = ref(false);
+useHeldRow(box, ".workbench__body");
 
 // The two choices stay folded; what they narrow to is said in words, so a folded filter still shows.
 const filtered = computed(() => kind.value !== "" || view.value !== "visible");
@@ -175,9 +178,8 @@ function toggleGroup(group: AttentionItemGroup): void {
 }
 
 function projectName(item: AttentionItem): string {
-  return (
-    item.projectName || projects.value.find((project) => project.id === item.projectId)?.name || t("common.allProjects")
-  );
+  const name = item.projectName || projects.value.find((project) => project.id === item.projectId)?.name;
+  return projectsStore.displayName(item.projectId ?? "", name || t("common.allProjects"));
 }
 
 function itemTitle(item: AttentionItem, only?: OutstandingItem): string {

@@ -265,8 +265,13 @@ const WITH_REQUEST: Array<{ operation: Operation; result: Any; receipt: Any }> =
   },
   {
     operation: "work_request_metadata_backfill",
-    result: { outcome: "metadata_backfill_request", duplicate: false, request: BACKFILL },
-    receipt: { outcome: "metadata_backfill_request", duplicate: false, request: BACKFILL_WRITTEN },
+    result: { outcome: "metadata_backfill_request", duplicate: false, request: BACKFILL, notCollected: MOST },
+    receipt: {
+      outcome: "metadata_backfill_request",
+      duplicate: false,
+      request: BACKFILL_WRITTEN,
+      notCollected: MOST,
+    },
   },
   {
     operation: "work_cancel_metadata_backfill",
@@ -347,7 +352,7 @@ describe("static bounds", () => {
         skipped: 253,
       },
       work_request_metadata_backfill: {
-        metadata_backfill_request: 994,
+        metadata_backfill_request: 1_017,
         metadata_backfill_not_needed: 210,
         idempotency_conflict: 176,
         skipped: 253,

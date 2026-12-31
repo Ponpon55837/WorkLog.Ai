@@ -104,6 +104,7 @@ describe("Session update receipts", () => {
       },
       redactions: ONE_REDACTION,
       timestampWarnings: ["started_after_completed"],
+      notes: { items: [{ code: "voided", say: expect.stringContaining("no list shows it") }] },
     });
   });
 

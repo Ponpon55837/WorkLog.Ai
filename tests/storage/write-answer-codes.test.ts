@@ -156,22 +156,30 @@ describe("codes beside the sentences of a write's answer", () => {
     expect(plain).not.toHaveProperty("timestampWarningCodes");
   });
 
-  it("a text of a voided Session, and only that", () => {
+  it("what is attached to a voided Session, and no text of it", () => {
     const { store, project, finalize } = setup();
     const sessionId = finalize("voided");
     const key = { sessionId, idempotencyKey: "voided-key" };
-    const baseVersion = store.getSessionById(sessionId)!.writeRevision!;
+    store.setSessionVoid({ sessionId, voided: true, reason: "Test" });
+    const save = () => {
+      const baseVersion = store.getSessionById(sessionId)!.writeRevision!;
+      return store.saveSessionEdits({ sessionId, idempotencyKey: "save-key", title: "Newer", baseVersion }, "web");
+    };
+    const attach = () => store.attachEvidence({ sessionId, kind: "test", reference: "synthetic.log" });
+    expect(attach()).toMatchObject({ outcome: "skipped", projectStatus: "tracked", cause: "session_voided" });
     const texts = [
       () => store.updateSessionTitle({ sessionId, title: "New" }),
       () => store.updateSessionWorkSummary({ ...key, mode: "patch", workSummary: { scope: ["New"] } }, "web"),
-      () => store.saveSessionEdits({ ...key, title: "New", baseVersion }, "web"),
+      save,
     ];
-    store.setSessionVoid({ sessionId, voided: true, reason: "Test" });
-    for (const write of texts) {
-      expect(write()).toMatchObject({ outcome: "skipped", projectStatus: "tracked", cause: "session_voided" });
-    }
+    expect(texts.map((write) => write().outcome)).toEqual([
+      "title_updated",
+      "work_summary_updated",
+      "session_edits_saved",
+    ]);
+    expect(store.getSessionById(sessionId)).toMatchObject({ title: "Newer", workSummary: { scope: ["New"] } });
     store.updateProject(project.id, { status: "paused" });
-    for (const write of texts) {
+    for (const write of [...texts, attach]) {
       const refused = write();
       expect(refused).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
       expect(refused).not.toHaveProperty("cause");

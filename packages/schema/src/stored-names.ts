@@ -22,25 +22,19 @@ const WRAPPERS = new Set(["optional", "nullable", "default", "prefault", "readon
 
 /**
  * The names of a stored JSON field's schema, as data. Enum and literal values, ISO times and the strings registered
- * above are names; every other node (a plain string, a union, a record) is text, so a node this does not know is masked
- * as text.
+ * above are names; every other node (a plain string, a record) is text, so a node this does not know is masked as text.
+ * A union is known when it is of a list and an object, which a reader of the shape tells apart.
  */
 export function storedShapeOf(schema: z.ZodType): StoredJsonShape | undefined {
   const def = schema.def as z.core.$ZodTypeDef & Record<string, unknown>;
   if (WRAPPERS.has(def.type)) return storedShapeOf(def.innerType as z.ZodType);
   if (def.type === "pipe") return storedShapeOf(def.in as z.ZodType);
+  if (def.type === "union") return shapeOfUnion(def.options as z.ZodType[]);
   if (def.type === "array") {
     const item = storedShapeOf(def.element as z.ZodType);
     return item && { item };
   }
-  if (def.type === "object") {
-    const props: Record<string, StoredJsonShape> = {};
-    for (const [key, child] of Object.entries(def.shape as Record<string, z.ZodType>)) {
-      const shape = storedShapeOf(child);
-      if (shape) props[key] = shape;
-    }
-    return Object.keys(props).length > 0 ? { props } : undefined;
-  }
+  if (def.type === "object") return shapeOfObject(def.shape as Record<string, z.ZodType>);
   if (def.type === "enum") return { names: { oneOf: Object.values(def.entries as Record<string, string>) } };
   if (def.type === "literal") {
     return { names: { oneOf: (def.values as unknown[]).filter((value) => typeof value === "string") } };
@@ -52,4 +46,19 @@ export function storedShapeOf(schema: z.ZodType): StoredJsonShape | undefined {
     return { names: { maxLength } };
   }
   return undefined;
+}
+
+function shapeOfObject(fields: Record<string, z.ZodType>): StoredJsonShape | undefined {
+  const props: Record<string, StoredJsonShape> = {};
+  for (const [key, child] of Object.entries(fields)) {
+    const shape = storedShapeOf(child);
+    if (shape) props[key] = shape;
+  }
+  return Object.keys(props).length > 0 ? { props } : undefined;
+}
+
+function shapeOfUnion(options: z.ZodType[]): StoredJsonShape | undefined {
+  const [first, second, ...others] = options.map(storedShapeOf);
+  const [list, object] = first?.item ? [first, second] : [second, first];
+  return others.length === 0 && list?.item && object?.props ? { item: list.item, props: object.props } : undefined;
 }

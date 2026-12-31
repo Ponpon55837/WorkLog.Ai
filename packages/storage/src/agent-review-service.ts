@@ -10,9 +10,11 @@ import {
   answerFrameLength,
   clipToJsonWidth,
   combineCompleteness,
+  COMPLETE,
   itemWeight,
   serializedLength,
   widestCompleteness,
+  type Completeness,
   type ScanCompleteness,
   isWorkableStatus,
   withShownProjectName,
@@ -75,7 +77,7 @@ import {
   WIDEST_KNOWLEDGE_OMITTED,
   toCandidate,
   type CandidateRow,
-  sourceBlocksKnowledge,
+  type SelectedCandidateRow,
 } from "./knowledge-candidates.js";
 import {
   OVERLAP_WINDOW_ID,
@@ -119,8 +121,9 @@ import { uncheckedOf } from "./agent-review-unchecked.js";
 import { IN_DOUBT_COUNTS_SQL, type KnowledgeDoubtReader } from "./knowledge-doubt.js";
 import type { LaterSessions, RecordOrigin, TrustedKnowledge as KnowledgeWithTrust } from "./knowledge-service.js";
 import { flagsTold, stalenessOnce, WIDEST_LATER_CHANGE_PENDING, type StalenessOnce } from "./knowledge-staleness.js";
-import { LIVE_DECISION_SQL } from "./query/validity.js";
+import { LIVE_DECISION_SQL, SOURCE_ADMITS_SQL } from "./query/validity.js";
 import { runKeyset, type KeysetSpec } from "./query/keyset.js";
+import { windowScan } from "./query/scan-window.js";
 import { throughIndex } from "./database-schema.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { byIdList, idListJson, ofProject, perTrackedProjectRow, PROJECT_NAME_SQL } from "./query/single-candidate.js";
@@ -233,16 +236,23 @@ type SiblingDecisionRow = { session_id: string; id: string; text: string };
 
 type SubmissionRow = { id: string; payload_hash: string; results_json: string };
 
-type CompletionPages = NonNullable<
+type Completion = NonNullable<
   Extract<SubmitAgentReviewVerdictsResult, { outcome: "agent_review_verdicts_submitted" }>["completion"]
 >;
+
+/** The first pages a finished review touched, of how many (null: not known), and the state they were read in. */
+interface TouchedPages {
+  items: AgentReviewKnowledgePage[];
+  total: number | null;
+  state: Completeness;
+}
 
 type NormalizedVerdict = AgentReviewVerdict & { reason: string };
 
 type PendingRows = {
   items: Map<string, ItemRow>;
   decisions: Map<string, DecisionRow>;
-  candidates: Map<string, CandidateRow>;
+  candidates: Map<string, SelectedCandidateRow>;
   knowledge: Map<string, TrustedKnowledge>;
   /** What later work changed under each of `knowledge` that is stale. */
   later: Map<string, LaterSessions>;
@@ -382,14 +392,22 @@ function notOverturned(kind: AgentReviewItemKind, alias: string): string {
 /** The bound project's pending Agent decisions, none overturned by a review. */
 const GIVEN_PROJECT_DECISIONS_SQL = `${trackedPendingDecisionsSql(true)} ${notOverturned("decision", "d")}`;
 
-/** One project's proposed Knowledge candidates in creation order, none overturned by a review. */
-function candidatesOf(projectRef: string): string {
+/** A candidate (`c`) that waits for an answer: what the list of pending candidates holds. */
+const PENDING_CANDIDATE_SQL = `c.status = 'proposed' AND ${SOURCE_ADMITS_SQL("c")}`;
+
+/** One project's pending Knowledge candidates in creation order. */
+function pendingCandidatesOf(projectRef: string): string {
   return `FROM ${throughIndex("idx_knowledge_candidates_project_status", "c")}
-    WHERE c.project_id = ${projectRef} AND c.status = 'proposed' ${notOverturned("candidate", "c")}`;
+    WHERE c.project_id = ${projectRef} AND ${PENDING_CANDIDATE_SQL}`;
+}
+
+/** Of those, the ones no review overturned. */
+function candidatesOf(projectRef: string): string {
+  return `${pendingCandidatesOf(projectRef)} ${notOverturned("candidate", "c")}`;
 }
 
 /**
- * How many of one project's (`projectRef`, read twice) pending decisions and proposed candidates no review overturned,
+ * How many of one project's (`projectRef`, read twice) pending decisions and pending candidates no review overturned,
  * by inclusion–exclusion: |pending| − |pending ∩ overturned|. The pending rows are counted with no per-row probe, and
  * the project's overturned items (a person's reversals, few) each seek the row they name, counted once however many
  * requests overturned it. Cost: the pending rows plus the overturned items, where a probe per pending row read the
@@ -399,33 +417,40 @@ function liveCountsOf(projectRef: string): { decisions: string; candidates: stri
   return {
     decisions: `(SELECT COUNT(*) ${projectPendingDecisionsSql(projectRef)})
       - (SELECT COUNT(DISTINCT i.item_id) ${projectOverturnedPendingDecisionsSql(projectRef)})`,
-    candidates: `(SELECT COUNT(*) FROM ${throughIndex("idx_knowledge_candidates_project_status", "c")}
-        WHERE c.project_id = ${projectRef} AND c.status = 'proposed')
+    candidates: `(SELECT COUNT(*) ${pendingCandidatesOf(projectRef)})
       - (SELECT COUNT(DISTINCT i.item_id) FROM ${ofProject(projectRef, "idx_agent_review_items_overturned", "i")}
           AND i.item_kind = 'candidate' AND i.overturned_at IS NOT NULL
         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_candidates_1", "c")}
           ON c.id = i.item_id AND c.project_id = i.project_id
-        WHERE c.status = 'proposed')`,
+        WHERE ${PENDING_CANDIDATE_SQL})`,
   };
 }
 
-function parseStoredPages(json: string | null): AgentReviewKnowledgePage[] | undefined {
+function isStoredPage(page: unknown): page is AgentReviewKnowledgePage {
+  const { slug, title, reasons } = (page ?? {}) as Partial<Record<keyof AgentReviewKnowledgePage, unknown>>;
+  return typeof slug === "string" && typeof title === "string" && Array.isArray(reasons);
+}
+
+/** A version before 1.8.0 stored the list alone: how many pages it was cut from is not known. */
+function parseStoredPages(json: string | null): TouchedPages | undefined {
   if (json === null) return undefined;
   try {
     const parsed: unknown = JSON.parse(json);
-    if (!Array.isArray(parsed)) return undefined;
-    const pages = parsed.filter(
-      (page): page is AgentReviewKnowledgePage =>
-        typeof page === "object" &&
-        page !== null &&
-        typeof page.slug === "string" &&
-        typeof page.title === "string" &&
-        Array.isArray(page.reasons),
-    );
-    return pages.length === parsed.length ? pages.slice(0, MAX_COMPLETION_PAGES) : undefined;
+    const { total, items } = (Array.isArray(parsed) ? { total: null, items: parsed } : parsed) as {
+      total: unknown;
+      items: unknown[];
+    };
+    if (!items.every(isStoredPage)) return undefined;
+    if (total !== null && !(Number.isSafeInteger(total) && (total as number) >= items.length)) return undefined;
+    return { items: items.slice(0, MAX_COMPLETION_PAGES), total: total as number | null, state: COMPLETE };
   } catch {
     return undefined;
   }
+}
+
+/** What an answer says beside the list: why it is not all of them. */
+function completenessOf({ total, state }: TouchedPages): Completeness {
+  return combineCompleteness(state, [windowScan("agentReview.completionPages", total ?? 0, MAX_COMPLETION_PAGES)]);
 }
 
 /**
@@ -505,7 +530,7 @@ function knowledgeFingerprint(row: KnowledgeRow, later: LaterSessions | undefine
 
 /** The review of a record with the title of the Session it names, under what that Session did to the record. */
 function reviewDoubt(
-  { reason, sessionId, at }: KnowledgeReview,
+  { reason, sessionId, at, replaced }: KnowledgeReview,
   sessions: ReadonlyMap<string, SessionRow>,
 ): AgentReviewKnowledgeDoubt {
   const session = sessionId ? sessions.get(sessionId) : undefined;
@@ -514,7 +539,9 @@ function reviewDoubt(
     ...(session ? { sessionTitle: clipToJsonWidth(session.title, SESSION_TITLE_WIDTH).text } : {}),
     at,
   };
-  return reason === "source_voided" ? { sourceVoided: said } : { contradicted: said };
+  if (reason === "contradicted") return { contradicted: said };
+  const title = replaced && clipToJsonWidth(replaced.title, SESSION_TITLE_WIDTH).text;
+  return { sourceVoided: { ...said, ...(replaced && title ? { replaced: { id: replaced.id, title } } : {}) } };
 }
 
 /** Why the rows cannot tell what later work says of them; undefined when they can. */
@@ -527,10 +554,14 @@ function isIndexBehind(answer: SubmitAgentReviewVerdictsResult): boolean {
   return "completeness" in answer && answer.completeness?.reason === "behind";
 }
 
+/** Undefined for an item that is not there to judge: gone, or a candidate its source does not admit for now. */
 function currentOf(item: ItemRow, rows: CurrentRows): { pending: boolean; fingerprint: string } | undefined {
   const current = sourceOf(item, rows);
+  if (!current?.pending) return current;
   // What a person overturned leaves the open requests that hold it too, not only later ones.
-  return current && rows.overturned.has(item.item_id) ? { ...current, pending: false } : current;
+  if (rows.overturned.has(item.item_id)) return { ...current, pending: false };
+  const held = item.item_kind === "candidate" && !rows.candidates.get(item.item_id)!.source_admits;
+  return held ? undefined : current;
 }
 
 function sourceOf(item: ItemRow, rows: SourceRows): { pending: boolean; fingerprint: string } | undefined {
@@ -814,7 +845,7 @@ export class AgentReviewService {
         };
       });
     const answer = writeWhenCurrent(catchUp, write, isIndexBehind);
-    if (!("completion" in answer) || !answer.completion?.completeness) return answer;
+    if (!("completion" in answer) || answer.completion?.completeness?.state !== "pending") return answer;
     // The list of pages is behind the very verdicts that completed the request: only after the commit can it catch up.
     const { completion } = answer;
     const caughtUp = () => {
@@ -1683,9 +1714,6 @@ export class AgentReviewService {
     let knowledgeId: string | null = null;
     let redactions: RedactionSummary | undefined;
     if (verdict.verdict === "accept") {
-      if (sourceBlocksKnowledge(this.db, row.project_id, row.session_id)) {
-        return { outcome: "knowledge_rejected", knowledgeOutcome: "rejected", knowledgeReason: "source_voided" };
-      }
       const edits = verdict.edits ?? {};
       const accepted = {
         projectRoot: rootPath,
@@ -1800,23 +1828,32 @@ export class AgentReviewService {
     };
   }
 
+  private completionOf(row: RequestRow): Completion {
+    const touched = this.touchedPages(row);
+    const completeness = completenessOf(touched);
+    return {
+      knowledgePages: touched.items,
+      total: touched.total,
+      ...(completeness.state === "complete" ? {} : { completeness }),
+    };
+  }
+
   /**
    * A request has no stored list when it was completed before schema 40, or while the state of the pages was behind: it
    * is then computed.
    */
-  private completionOf(row: RequestRow): CompletionPages {
-    const stored = parseStoredPages(row.completion_pages_json);
-    return stored ? { knowledgePages: stored } : this.completionPages(row.id, row.project_id);
+  private touchedPages(row: RequestRow): TouchedPages {
+    return parseStoredPages(row.completion_pages_json) ?? this.completionPages(row.id, row.project_id);
   }
 
   /** The titles are masked page by page; the list is one document of its own. Only a list that misses no page is kept. */
   private storedCompletionPages(request: RequestRow): string | null {
-    const { knowledgePages, completeness } = this.completionPages(request.id, request.project_id);
-    if (completeness) return null;
-    return JSON.stringify(redactStoredCopy("agent_review_requests", "completion_pages_json", knowledgePages).value);
+    const { total, items, state } = this.completionPages(request.id, request.project_id);
+    if (state.state !== "complete") return null;
+    return JSON.stringify(redactStoredCopy("agent_review_requests", "completion_pages_json", { total, items }).value);
   }
 
-  private completionPages(requestId: string, projectId: string): CompletionPages {
+  private completionPages(requestId: string, projectId: string): TouchedPages {
     const applied = new Set(
       (
         this.db
@@ -1827,9 +1864,9 @@ export class AgentReviewService {
           .all(requestId) as Array<{ source_session_id: string }>
       ).map((row) => row.source_session_id),
     );
-    const { pages, state } = this.dependencies.pages.ofReview(projectId, applied, MAX_COMPLETION_PAGES);
+    const { pages, total, state } = this.dependencies.pages.ofReview(projectId, applied, MAX_COMPLETION_PAGES);
     return {
-      knowledgePages: pages.map(({ slug, title, cites, waits }) => ({
+      items: pages.map(({ slug, title, cites, waits }) => ({
         slug,
         title,
         reasons: [
@@ -1837,7 +1874,8 @@ export class AgentReviewService {
           ...(waits ? (["queued_for_update"] as const) : []),
         ],
       })),
-      ...(state.state === "complete" ? {} : { completeness: state }),
+      total: total ?? null,
+      state,
     };
   }
 
@@ -2016,7 +2054,7 @@ export class AgentReviewService {
     const candidates = candidateIds.length
       ? (this.db
           .prepare(`${CANDIDATE_SELECT} WHERE c.project_id = ? AND c.id IN (SELECT value FROM json_each(?))`)
-          .all(projectId, JSON.stringify(candidateIds)) as CandidateRow[])
+          .all(projectId, JSON.stringify(candidateIds)) as SelectedCandidateRow[])
       : [];
     const scans: PendingCompleteness[] = [];
     const knowledge = this.trusted(this.knowledgeRows(projectId, idsOf("knowledge")), scans, staleness);
@@ -2199,15 +2237,9 @@ export class AgentReviewService {
     const completed = rows.filter((row) => row.status === "completed");
     if (completed.length === 0) return requests;
     this.dependencies.pages.catchUp();
-    const pagesById = new Map<string, CompletionPages>();
-    for (const row of completed) {
-      const stored = parseStoredPages(row.completion_pages_json);
-      pagesById.set(row.id, stored ? { knowledgePages: stored } : this.completionPages(row.id, row.project_id));
-    }
+    const pagesById = new Map(completed.map((row) => [row.id, this.touchedPages(row)]));
     const projectIds = [...new Set(completed.map((row) => row.project_id))];
-    const slugs = [
-      ...new Set([...pagesById.values()].flatMap((pages) => pages.knowledgePages.map((page) => page.slug))),
-    ];
+    const slugs = [...new Set([...pagesById.values()].flatMap(({ items }) => items.map((page) => page.slug)))];
     const waiting = new Map(
       projectIds.map((projectId) => [projectId, this.dependencies.pages.waitingOf(projectId, slugs)]),
     );
@@ -2232,12 +2264,18 @@ export class AgentReviewService {
       const pages = pagesById.get(request.id);
       if (!pages) return request;
       const queued = waiting.get(request.projectId)!;
-      const knowledgePages = pages.knowledgePages.map((page): AgentReviewRequestPage => ({
+      const knowledgePages = pages.items.map((page): AgentReviewRequestPage => ({
         ...page,
         state: pageState(page, queued, savedAt.get(`${request.projectId}\u0000${page.slug}`), request.completedAt),
       }));
-      const completeness = pages.completeness ?? (queued.state.state === "complete" ? undefined : queued.state);
-      return { ...request, knowledgePages, ...(completeness ? { knowledgePagesCompleteness: completeness } : {}) };
+      const state = pages.state.state === "complete" ? queued.state : pages.state;
+      const completeness = completenessOf({ ...pages, state });
+      return {
+        ...request,
+        knowledgePages,
+        knowledgePagesTotal: pages.total,
+        ...(completeness.state === "complete" ? {} : { knowledgePagesCompleteness: completeness }),
+      };
     });
   }
 

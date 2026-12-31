@@ -252,7 +252,7 @@ interface VersionWriteOptions {
   seen?: SeenRequests;
 }
 
-/** Sessions that reached this machine after the page's reviewed revision but finished before its cursor, and map to a section. */
+/** Sessions that reached this machine after the page's reviewed revision, finished no later than its cursor and wait for it. */
 interface LateSessions {
   /** Passed Sessions that can matter now and could not under the stored basis, by key; listed before `rows`. */
   returned: ContextSessionRow[];

@@ -36,6 +36,7 @@ import {
   TRACKED_PROJECT_IDS_SQL,
 } from "./query/single-candidate.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { windowScan } from "./query/scan-window.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import type { ProjectionDefinition, ProjectionRead } from "./projector/projector.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
@@ -64,13 +65,15 @@ export interface HotspotOptions {
   q?: string;
   /**
    * False for a reader of the counts and the Session IDs alone (a report's risks): no pass or partial count, no kind of
-   * change, and each Session's status as the path index holds it, which does not tell a pass with gaps from a pass.
+   * change, no total of the ranking or word of its cut, and each Session's status as the path index holds it, which
+   * does not tell a pass with gaps from a pass.
    */
   outcomes?: false;
 }
 
 export interface HotspotAnswer {
   items: Hotspot[];
+  total?: number;
   completeness: Completeness;
 }
 
@@ -104,6 +107,14 @@ interface CountRow {
   /** Read with `outcomes` only. */
   passed_count?: number;
   partial_count?: number;
+  /** The paths of the whole ranking, on each of its rows. */
+  total?: number;
+}
+
+/** The first `limit` paths, and how many the ranking has when the reader asked for `outcomes`. */
+interface Ranking {
+  paths: RankedPath[];
+  total?: number;
 }
 
 /** A ranked path: its counts as the projection holds them, and the rows of its newest Sessions. */
@@ -144,6 +155,8 @@ interface Fact {
   changes: unknown[];
 }
 
+/** The most paths one answer lists; a caller may ask for fewer. */
+export const HOTSPOT_LIST_LIMIT = 100;
 const RECENT_SESSIONS = 5;
 /** A longer stored change list is not read: its files are listed without the kind of change. */
 const CHANGES_BYTES = 65_536;
@@ -171,7 +184,7 @@ const RANK_SQL = "session_count DESC, failed_count DESC, last_changed_at DESC, p
  * The counts of the rows of `touched` per (project, path). A row's `status` is the Session's state with `outcomes`, else
  * the path index's number for it.
  */
-function topSql(outcomes: boolean): string {
+function countsSql(outcomes: boolean): string {
   const count = (state: SessionVerificationFilter, indexed: number) =>
     `COUNT(*) FILTER (WHERE status = ${outcomes ? `'${state}'` : indexed})`;
   const passes = `COUNT(*) FILTER (WHERE status = 'passed') AS passed_count,
@@ -181,6 +194,8 @@ function topSql(outcomes: boolean): string {
     MAX(completed_at) AS last_changed_at
   FROM touched GROUP BY project_id, path_key`;
 }
+/** The first paths of the groups `counted`, each with how many groups there are: kept once, for the count and the rank. */
+const COUNTED_TOP_SQL = `SELECT *, (SELECT COUNT(*) FROM counted) AS total FROM counted ORDER BY ${RANK_SQL} LIMIT ?`;
 const HINT_MIN_SESSIONS = 3;
 const HINT_DAYS = 30;
 const HINT_EXPLICIT_PATHS = 3;
@@ -279,7 +294,7 @@ export class HotspotRepository {
    * rows of the Sessions completed in the range:
    *   files, all time      (a stored count holds the Sessions in progress, so with `finishedOnly` as a range)
    *                        each project's first path and at most `limit` next ones in rank order, then per listed
-   *                        path one seek of `RECENT_SESSIONS` rows;
+   *                        path one seek of `RECENT_SESSIONS` rows; one index entry per path for a total above `limit`;
    *   files, a range       about 60 per R, then the same seek inside the range;
    *   folders, any range   about 120 per R (all of them without a range: a Session counts once per folder, which the
    *                        counts per file cannot give).
@@ -293,13 +308,16 @@ export class HotspotRepository {
     if (!state.readable) return { items: [], completeness: state.completeness };
     const { range, groupBy, finishedOnly, outcomes = true } = options;
     const stored = range?.start === undefined && range?.end === undefined && options.q === undefined && !finishedOnly;
-    let ranked: RankedPath[];
-    if (groupBy === "directory") ranked = this.folders(options);
+    let ranking: Ranking;
+    if (groupBy === "directory") ranking = this.folders(options);
     else {
-      ranked = stored ? this.allTimeFiles(options) : this.rangeFiles(options);
-      this.addNewest(ranked, range, finishedOnly);
+      ranking = stored ? this.allTimeFiles(options) : this.rangeFiles(options);
+      this.addNewest(ranking.paths, range, finishedOnly);
     }
-    return { items: this.listed(ranked, groupBy, known, outcomes), completeness: state.completeness };
+    const items = this.listed(ranking.paths, groupBy, known, outcomes);
+    if (ranking.total === undefined) return { items, completeness: state.completeness };
+    const cut = windowScan("insights.hotspots", ranking.total, options.limit);
+    return { items, total: ranking.total, completeness: combineCompleteness(state.completeness, [cut]) };
   }
 
   /**
@@ -358,7 +376,7 @@ export class HotspotRepository {
    * recursion, read in rank order, starts with each project's first path, and each path taken puts in its project's
    * next. P first paths and at most `limit` next ones, whatever a project holds.
    */
-  private allTimeFiles({ projectId, limit }: HotspotOptions): RankedPath[] {
+  private allTimeFiles({ projectId, limit }: HotspotOptions): Ranking {
     const tracked = `${TRACKED_PROJECT_IDS_SQL}${projectId === undefined ? "" : " AND p.id = ?"}`;
     const ranked = throughIndex("idx_path_stats_rank", "n");
     const columns = "s.path_key, s.session_count, s.failed_count, s.not_run_count, s.last_changed_at, s.project";
@@ -387,27 +405,40 @@ export class HotspotRepository {
          SELECT project_id, path_key, session_count, failed_count, not_run_count, last_changed_at FROM merged`,
       )
       .all(...(projectId === undefined ? [] : [projectId]), limit) as unknown as CountRow[];
-    return rows.map(rankedPath);
+    const paths = rows.map(rankedPath);
+    if (paths.length < limit) return { paths, total: paths.length };
+    const { total } = this.db
+      .prepare(
+        `SELECT COUNT(*) AS total FROM (${tracked}) ids
+           CROSS JOIN ${throughIndex("sqlite_autoindex_projects_1", "p")} ON p.id = ids.id
+           CROSS JOIN ${throughIndex("idx_path_stats_rank", "s")} ON s.project = p.walk_seq`,
+      )
+      .get(...(projectId === undefined ? [] : [projectId])) as { total: number };
+    return { paths, total };
   }
 
   /** The Sessions of the range drive, each through its own rows by their ids. */
-  private rangeFiles(options: HotspotOptions): RankedPath[] {
+  private rangeFiles(options: HotspotOptions): Ranking {
+    const { outcomes = true } = options;
     const source = this.sessionRows(options, "sp.path_key");
+    const counts = countsSql(outcomes);
+    const top = outcomes
+      ? `, counted AS MATERIALIZED (${counts}) ${COUNTED_TOP_SQL}`
+      : ` ${counts} ORDER BY ${RANK_SQL} LIMIT ?`;
     const rows = this.db
-      .prepare(
-        `WITH touched AS NOT MATERIALIZED (${source.sql}) ${topSql(options.outcomes ?? true)} ORDER BY ${RANK_SQL} LIMIT ?`,
-      )
+      .prepare(`WITH touched AS NOT MATERIALIZED (${source.sql})${top}`)
       .all(...source.parameters, options.limit) as unknown as CountRow[];
-    return rows.map(rankedPath);
+    return { paths: rows.map(rankedPath), ...(outcomes ? { total: rows[0]?.total ?? 0 } : {}) };
   }
 
   /** As `rangeFiles`, a Session once per folder, and the newest Sessions of each listed folder from the same rows. */
-  private folders(options: HotspotOptions): RankedPath[] {
+  private folders(options: HotspotOptions): Ranking {
     const source = this.sessionRows(options, DIRECTORY_KEY);
     const rows = this.db
       .prepare(
         `WITH touched AS (${source.sql.replace("SELECT", "SELECT DISTINCT")}),
-         top AS (${topSql(true)} ORDER BY ${RANK_SQL} LIMIT ?),
+         counted AS MATERIALIZED (${countsSql(true)}),
+         top AS (${COUNTED_TOP_SQL}),
          recent AS (
            SELECT t.project_id, t.path_key, t.session_walk_seq,
                   ROW_NUMBER() OVER (PARTITION BY t.project_id, t.path_key
@@ -416,7 +447,7 @@ export class HotspotRepository {
          ),
          latest AS (SELECT * FROM recent WHERE position <= ?)
          SELECT top.project_id, top.path_key, top.session_count, top.passed_count, top.partial_count,
-                top.failed_count, top.not_run_count, top.last_changed_at, latest.session_walk_seq
+                top.failed_count, top.not_run_count, top.last_changed_at, top.total, latest.session_walk_seq
          FROM latest CROSS JOIN top ON +top.path_key = latest.path_key AND +top.project_id = latest.project_id
          ORDER BY top.session_count DESC, top.failed_count DESC, top.last_changed_at DESC, top.path_key ASC,
                   top.project_id ASC, latest.position ASC`,
@@ -433,7 +464,7 @@ export class HotspotRepository {
       }
       current.preview.push({ session_walk_seq: row.session_walk_seq });
     }
-    return ranked;
+    return { paths: ranked, total: rows[0]?.total ?? 0 };
   }
 
   /**

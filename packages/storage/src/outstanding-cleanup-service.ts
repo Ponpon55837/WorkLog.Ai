@@ -72,6 +72,7 @@ import type { CursorValue } from "./query/cursor-codec.js";
 import { redactText } from "./secret-redaction.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { sessionCheckout } from "./session-record-codecs.js";
+import { itemVersion } from "./outstanding-item-version.js";
 import { newerFirst } from "./query/session-order.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { storedSource, withSource, type Sourced } from "./session-source.js";
@@ -909,8 +910,8 @@ export class OutstandingCleanupService {
         )
         .run(submissionId, current.id, current.project_id, input.idempotencyKey, hash, at);
       const insertProposal = this.db.prepare(`INSERT INTO outstanding_cleanup_proposals
-        (id, request_id, project_id, request_item_id, submission_id, target_status, kind, reason, review_status, created_at, decided_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'accepted', ?, ?)`);
+        (id, request_id, project_id, request_item_id, submission_id, target_status, kind, reason, evidence_count, review_status, created_at, decided_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'accepted', ?, ?)`);
       const insertEvidence = this.db.prepare(`INSERT INTO outstanding_cleanup_proposal_evidence
         (id, proposal_id, project_id, session_id, session_updated_at, session_fingerprint, session_completed_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)`);
@@ -936,6 +937,7 @@ export class OutstandingCleanupService {
           targetStatus,
           acknowledged ? "acknowledged" : "resolution",
           redactText(proposal.reason).value,
+          proposal.evidenceSessionIds.length,
           at,
           at,
         );
@@ -1181,7 +1183,11 @@ export class OutstandingCleanupService {
         requestId: row.request_id,
         itemId: snapshot?.item_id ?? "",
         sourceSessionId: snapshot?.source_session_id ?? "",
-        itemText: snapshot?.text ?? "",
+        // The item as it is now, not as the Agent was given it: a person opens it again from these words.
+        itemText: snapshot?.current_text ?? "",
+        itemVersion: snapshot
+          ? itemVersion({ text: snapshot.current_text, updatedAt: snapshot.current_updated_at })
+          : "",
         status: row.target_status,
         kind: row.kind,
         reason: row.reason,

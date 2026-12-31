@@ -159,12 +159,12 @@ describe("static bounds", () => {
       }
     }
     // docs/mcp-tools.md and CHANGELOG.md name these.
-    expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_577);
+    expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_665);
     expect(BATCH_RECEIPT_BOUNDS[CLEANUP].rejected).toBe(7_778);
-    expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_149);
+    expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_255);
     expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_822);
     expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
-      backfill_applied: 4_066,
+      backfill_applied: 5_417,
       metadata_backfill_request_not_ready: 361,
       skipped: 253,
     });
@@ -238,7 +238,9 @@ describe(RESOLVE, () => {
     const codes = [
       "not_found",
       "other_project",
-      "not_pending",
+      "already_completed",
+      "already_not_needed",
+      "reopened",
       "source_voided",
       "held_by_cleanup",
       "not_earlier",
@@ -250,9 +252,9 @@ describe(RESOLVE, () => {
       ids.map((id, index) => ({
         id,
         list,
-        // The last code of nine is one this version does not know.
-        code: codes[index % 9] ?? IMPORTED,
-        ...(index % 9 === 4 ? { requestId: `${FULL_ID.slice(1)}${Math.floor(index / 9) % 3}` } : {}),
+        // The last code of eleven is one this version does not know.
+        code: codes[index % 11] ?? IMPORTED,
+        ...(index % 11 === 6 ? { requestId: `${FULL_ID.slice(1)}${Math.floor(index / 11) % 3}` } : {}),
       })),
     );
     const receipt = made(
@@ -267,14 +269,14 @@ describe(RESOLVE, () => {
       expect(Object.keys(receipt.unchanged[list]).sort()).toEqual([...codes, "other"].sort());
       expect(positionsOf(receipt.unchanged[list])).toEqual(range(200));
     }
-    expect(receipt.unchanged.resolvedOutstandingItemIds.held_by_cleanup).toContain(4);
+    expect(receipt.unchanged.resolvedOutstandingItemIds.held_by_cleanup).toContain(6);
     expect(receipt.cleanupRequestIds).toHaveLength(3);
     expect(receipt).toMatchObject({ idRule: ID_RULE, server: SERVER });
     // What the bound holds beside: seven-digit counts, `true` for `false`, one more key, and one comma a code and the
     // narrower of the 200 positions.
     const spare = BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved - sizeOf(receipt);
     const narrower = 10 * 2 + 90;
-    expect(spare).toBe(3 * 6 + `,"cleanupRequestIdsOmitted":9999999`.length + 2 * (narrower + 9));
+    expect(spare).toBe(3 * 6 + `,"cleanupRequestIdsOmitted":9999999`.length + 2 * (narrower + 11));
   });
 
   it("names the holding requests once, and counts those too wide or past three", () => {
@@ -680,6 +682,8 @@ describe(VERDICTS, () => {
       conventionWithdrawn: true,
     }));
     const slugs = times(12, (index) => `${"p".repeat(38)}${10 + index}`);
+    const unresumable = { window: "agentReview.completionPages", examined: 9_999_999, limit: 9_999_999 };
+    const completeness = { state: "pending", reason: "newer_version", projection: IMPORTED, unresumable };
     const reasons = ["cites_reviewed_session", "queued_for_update", IMPORTED];
     const receipt = made(
       VERDICTS,
@@ -687,7 +691,11 @@ describe(VERDICTS, () => {
         { verdicts: decisions(ids) },
         submitted(results, {
           redactions: EVERY_KIND,
-          completion: { knowledgePages: slugs.map((slug) => ({ slug, title: IMPORTED, reasons })) },
+          completion: {
+            knowledgePages: slugs.map((slug) => ({ slug, title: IMPORTED, reasons })),
+            total: 1e12,
+            completeness,
+          },
         }),
         AROUND,
       ),
@@ -701,6 +709,9 @@ describe(VERDICTS, () => {
     expect(receipt.knowledgeIds[7]).toBe(results[7]!.knowledgeId);
     expect(receipt.completion).toEqual({
       knowledgePages: { cites_reviewed_session: slugs, queued_for_update: slugs, other: slugs },
+      total: 9_999_999,
+      morePagesWaiting: 9_999_999,
+      completeness: { state: "pending", reason: "newer_version", unresumable },
     });
     expect(receipt).toMatchObject({ redactions: EVERY_KIND, idRule: ID_RULE });
   });
@@ -723,6 +734,7 @@ describe(VERDICTS, () => {
                 { slug: "page", reasons: [] },
                 { slug: "twice", reasons: [IMPORTED, "newer", "queued_for_update"] },
               ],
+              total: null,
             },
           },
         ),
@@ -737,6 +749,7 @@ describe(VERDICTS, () => {
       knowledgeIdsOmitted: 1,
       completion: {
         knowledgePages: { other: ["page", "twice"], queued_for_update: ["twice"] },
+        total: null,
         morePagesWaiting: 1,
       },
     });
@@ -1234,7 +1247,7 @@ describe(BACKFILL, () => {
     world.store.setSessionVoid({ sessionId: voided!, voided: true, reason: "Synthetic." });
     // A voided Session is not refused here: a metadata update writes it, so session_voided does not reach a batch.
     const written = await call(world, BACKFILL, { updates: [update(voided!)] });
-    expect(written).toMatchObject({ updated: 1 });
+    expect(written).toMatchObject({ updated: 1, notes: { items: [{ code: "voided" }] } });
     expect(written.skipped).toBeUndefined();
     const observe = world.store.observeMetadataBackfill.bind(world.store);
     const moved = world.folder();

@@ -71,7 +71,10 @@ vi.mock("../../../apps/web/src/stores/outstanding-cleanup", () => ({
 }));
 
 vi.mock("../../../apps/web/src/stores/projects", () => ({
-  useProjectsStore: () => ({ projects: ref([{ id: "project-1", name: "Orchard" }]) }),
+  useProjectsStore: () => ({
+    projects: ref([{ id: "project-1", name: "Orchard" }]),
+    displayName: (_id: string, name: string) => name,
+  }),
 }));
 vi.mock("../../../apps/web/src/components/ui/UiSidePanel.vue", () => ({
   default: {

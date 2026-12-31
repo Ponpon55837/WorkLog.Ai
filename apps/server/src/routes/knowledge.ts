@@ -127,7 +127,7 @@ export const knowledgeRoutes: Route[] = [
       updateKnowledgeByPersonInputSchema,
       "Invalid knowledge update payload.",
       async ({ request, params }) => ({ ...(await readJsonObject(request)), knowledgeId: params.knowledgeId }),
-      ({ store }, data) => store.updateKnowledge(data, "user"),
+      ({ store }, data) => store.updateKnowledgeByPerson(data),
     ),
   },
   {

@@ -34,8 +34,8 @@ const FATES = {
     external_session_id: "none",
     idempotency_key: "fixed",
     title: "import",
-    summary: "none",
-    work_summary_json: "none",
+    summary: "import",
+    work_summary_json: "import",
     status: "fixed",
     execution_status: "fixed",
     completed_at: "import",
@@ -219,6 +219,7 @@ const FATES = {
     created_at: "fixed",
     decided_at: "fixed",
     kind: "fixed",
+    evidence_count: "fixed",
   },
   agent_review_requests: {
     idempotency_key: "fixed",
