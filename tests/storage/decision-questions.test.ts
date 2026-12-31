@@ -45,7 +45,7 @@ function world() {
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%' ORDER BY name")
       .all()
       .map(({ name }) => [name, db.prepare(`SELECT * FROM "${String(name)}"`).all()]);
-  return { store, save, update, rows };
+  return { db, save, update, rows };
 }
 const asked = ({ decisionsUnsaid, originUnsaid, placesAllChanged }: ReturnType<ReturnType<typeof world>["save"]>) => ({
   ...(decisionsUnsaid ? { decisionsUnsaid } : {}),
@@ -88,6 +88,17 @@ describe("what a save asks about its decisions", () => {
 
   it("asks for no other place where the work changed no file", () => {
     expect(asked(world().save([at("list.ts")], { changedFiles: [] }))).toEqual({});
+  });
+
+  it("asks for no other place where the record holds a folder, which has no file name", () => {
+    const { save, update, db } = world();
+    const { id } = save([]).session;
+    db.prepare("UPDATE sessions SET changed_files_json = '[\"generated/\"]' WHERE id = ?").run(id);
+    expect(asked(update("told", { decisions: [at("The report")] }, id) as never)).toEqual({});
+  });
+
+  it("asks of the decision at its stored place where a blank one was sent before it", () => {
+    expect(asked(world().save([" ", at("list.ts")]))).toEqual({ placesAllChanged: [0] });
   });
 
   it("asks once in each step of telling, and the request sent again asks what still stands", () => {
