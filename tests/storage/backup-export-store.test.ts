@@ -351,6 +351,8 @@ describe("BackupExportStore", () => {
     expect(
       [...packages].filter((name) => name === "zod" || (name.startsWith("@work-intelligence/schema") && name !== leaf)),
     ).toEqual([]);
+    // The one table of stored shapes is masked from here, so it stays free of zod with the rest.
+    expect([...files]).toContain(join(storageSource, "stored-cells.ts"));
     const excluded = "diagram-source-redaction.ts";
     expect(notIn([excluded], pathsUnder(storageSource))).toEqual([]);
     expect([...files].map((file) => file.slice(storageSource.length + 1).replaceAll("\\", "/"))).not.toContain(

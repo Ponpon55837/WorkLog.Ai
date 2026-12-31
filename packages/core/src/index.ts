@@ -37,6 +37,7 @@ export * from "./report-works.js";
 export * from "./report-works-text.js";
 export * from "./report-works-reading.js";
 export * from "./safe-text.js";
+export * from "./stored-cell.js";
 export * from "./stored-json-shape.js";
 export * from "./time-columns.js";
 export * from "./usage.js";

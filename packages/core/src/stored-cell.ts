@@ -1,0 +1,116 @@
+import type { StoredJsonShape, StoredNameRule } from "./stored-json-shape.js";
+
+/** What one stored cell says. `unreadable` is not evidence: it is neither "none" nor "0", and its text is kept. */
+export type Read<T> =
+  | { readonly kind: "absent" }
+  | { readonly kind: "value"; readonly value: T }
+  | { readonly kind: "unreadable"; readonly text: string };
+
+/** The types `json_type` of SQLite tells apart, with its two booleans as one. */
+export type StoredJsonType = "null" | "boolean" | "integer" | "real" | "text" | "array" | "object";
+
+/** The one shape of a stored JSON value: what a reader takes, its outermost type, and which of its texts are names. */
+export interface Cell<T> {
+  readonly types: readonly StoredJsonType[];
+  readonly names: StoredJsonShape | null;
+  /** The types of a list's entries, where the cell is a list of single values. */
+  readonly entries?: readonly StoredJsonType[];
+  readonly accepts: (value: unknown) => value is T;
+}
+
+export type CellValue<C> = C extends Cell<infer T> ? NonNullable<T> : never;
+
+type Parts = Readonly<Record<string, Cell<unknown>>>;
+type PartsOf<P extends Parts> = { [K in keyof P]: P[K] extends Cell<infer T> ? T : never };
+
+const SCALARS: ReadonlySet<StoredJsonType> = new Set(["null", "boolean", "integer", "real", "text"]);
+
+function cell<T>(
+  types: readonly StoredJsonType[],
+  accepts: (value: unknown) => boolean,
+  names: StoredJsonShape | null = null,
+): Cell<T> {
+  return { types, names, accepts: accepts as Cell<T>["accepts"] };
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** Any JSON value; `names` where masking takes its text for a name. */
+export const anyCell = (names?: StoredNameRule): Cell<unknown> =>
+  cell(["null", "boolean", "integer", "real", "text", "array", "object"], () => true, names ? { names } : null);
+
+export const textCell = (names?: StoredNameRule): Cell<string> =>
+  cell(["text"], (value) => typeof value === "string", names ? { names } : null);
+
+export const integerCell: Cell<number> = cell(["integer", "real"], Number.isSafeInteger);
+
+export const trueCell: Cell<true> = cell(["boolean"], (value) => value === true);
+
+export function listCell<T>(entry: Cell<T>): Cell<T[]> {
+  const list = cell<T[]>(
+    ["array"],
+    (value) => Array.isArray(value) && value.every((item) => entry.accepts(item)),
+    entry.names && { item: entry.names },
+  );
+  return entry.types.every((type) => SCALARS.has(type)) ? { ...list, entries: entry.types } : list;
+}
+
+/** An object with its `required` parts, and its `optional` ones where they are there and not null; others are let be. */
+export function objectCell<R extends Parts, O extends Parts = Record<never, never>>(
+  required: R,
+  optional: O = {} as O,
+): Cell<PartsOf<R> & { [K in keyof O]?: PartsOf<O>[K] | null }> {
+  const needed = Object.entries(required);
+  const allowed = Object.entries(optional);
+  const props = Object.fromEntries(
+    [...needed, ...allowed].flatMap(([key, part]) => (part.names ? [[key, part.names] as const] : [])),
+  );
+  return cell(
+    ["object"],
+    (value) =>
+      isObject(value) &&
+      needed.every(([key, part]) => Object.hasOwn(value, key) && part.accepts(value[key])) &&
+      allowed.every(([key, part]) => (value[key] ?? null) === null || part.accepts(value[key])),
+    Object.keys(props).length > 0 ? { props } : null,
+  );
+}
+
+/** An object whose keys are data, not parts. */
+export const recordCell = <T>(entry: Cell<T>): Cell<Record<string, T>> =>
+  cell(["object"], (value) => isObject(value) && Object.values(value).every((item) => entry.accepts(item)));
+
+export const nullableCell = <T>(inner: Cell<T>): Cell<T | null> => ({
+  ...inner,
+  types: [...inner.types, "null"],
+  accepts: (value): value is T | null => value === null || inner.accepts(value),
+});
+
+export const eitherCell = <A, B>(one: Cell<A>, other: Cell<B>): Cell<A | B> =>
+  cell(
+    [...new Set([...one.types, ...other.types])],
+    (value) => one.accepts(value) || other.accepts(value),
+    one.names || other.names ? { ...one.names, ...other.names } : null,
+  );
+
+/** `inner` with a condition its parts do not say. */
+export const whereCell = <T>(inner: Cell<T>, holds: (value: T) => boolean): Cell<T> => ({
+  ...inner,
+  accepts: (value): value is T => inner.accepts(value) && holds(value),
+});
+
+/**
+ * `D(t)`: absent for SQL NULL, an empty text, and a JSON null the cell accepts; the value where the text parses into the
+ * cell; else unreadable. Total: every text has exactly one answer.
+ */
+export function decode<T>(cell: Cell<T>, text: string | null | undefined): Read<NonNullable<T>> {
+  if (text === null || text === undefined || text === "") return { kind: "absent" };
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return { kind: "unreadable", text };
+  }
+  if (!cell.accepts(value)) return { kind: "unreadable", text };
+  return value === null || value === undefined ? { kind: "absent" } : { kind: "value", value };
+}

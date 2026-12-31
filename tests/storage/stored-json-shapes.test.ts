@@ -24,9 +24,9 @@ import {
   redactChangedFilesProvenance,
   redactChangedFilesProvenanceJson,
   redactStoredChangedFilesProvenance,
-  STORED_JSON_SHAPES,
   storedShape,
 } from "../../packages/storage/src/stored-json-shapes.js";
+import { cellOf } from "../../packages/storage/src/stored-cells.js";
 import { SECRET_FAMILIES, xorshift, type Random } from "./fixtures/redaction-differential.js";
 import { STORED_DOCUMENTS, textSlots } from "./fixtures/stored-documents.js";
 
@@ -110,22 +110,18 @@ function namesIn(value: unknown, shape: StoredShape | undefined, path = "$", fou
 }
 
 describe("stored JSON shapes", () => {
-  it("lists every masked JSON column, and only those, on export, import and db:redact", () => {
-    const listed = Object.entries(STORED_JSON_SHAPES).flatMap(([table, columns]) =>
-      Object.keys(columns ?? {}).map((column) => `${table}.${column}`),
-    );
+  it("has a cell for every masked JSON column of export, import and db:redact", () => {
     // Provenance keeps each path, which no shape can express, so it has a masking function of its own.
     const shaped = jsonColumns(REDACTABLE_FIELDS).filter((field) => field !== "sessions.changed_files_provenance_json");
-    expect(listed.sort()).toEqual(shaped.sort());
     expect(jsonColumns(REDACTED_TEXT_FIELDS).sort()).toEqual(jsonColumns(REDACTABLE_FIELDS).sort());
-    expect(Object.keys(COLUMN_SCHEMAS).sort()).toEqual(listed.sort());
+    expect(Object.keys(COLUMN_SCHEMAS).sort()).toEqual(shaped.sort());
     expect(() => storedShape("sessions", "title_json")).toThrow("No stored shape");
   });
 
   it("holds, for every column, exactly the names its zod schema declares", () => {
     for (const [field, schema] of Object.entries(COLUMN_SCHEMAS)) {
       const [table, column] = field.split(".") as [ProjectDataTable, string];
-      const listed = STORED_JSON_SHAPES[table]![column];
+      const listed = cellOf(table, column)!.names;
       if (schema === null) {
         expect(listed, field).toBeNull();
         continue;
