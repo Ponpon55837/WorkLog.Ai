@@ -94,27 +94,27 @@ describe("the sections of a page a person wrote", () => {
     return { sent, receipt };
   };
   const codes = ({ notes }: Answered): string[] => (notes?.items ?? []).map(({ code }: Answered) => code);
-  /** An Agent's page of two sections, the second of which the person then wrote over. */
-  const edited = async () => {
-    const c = await entryComputer();
-    const source = await c.finalize("work");
-    const agents = { heading: "Fences", content: "Fences stand." };
-    await c.agent("work_request_knowledge_page_update", {
-      projectRoot: c.root,
-      slug: "gates",
-      title: "Gates",
-      question: "Which are shut?",
-    });
-    await save(c, cites(source, agents, { heading: "Gates", content: "Gates are shut." }));
+  /** The person writes these sections into the page. */
+  const personSaves = async (c: EntryComputer, sections: object[]): Promise<string> => {
     const { items } = await c.person("GET", `/knowledge-pages?${c.project}`);
     const { id, version } = items.find(({ slug }: { slug: string }) => slug === "gates");
     tick();
-    const answer = await c.person("PATCH", `/knowledge-pages/${id}`, {
-      sections: cites(source, agents, PAGE),
-      baseVersion: version,
-    });
+    const answer = await c.person("PATCH", `/knowledge-pages/${id}`, { sections, baseVersion: version });
     expect(answer.outcome, JSON.stringify(answer)).toBe("knowledge_page_updated");
-    return { c, id: id as string, source, agents };
+    return id;
+  };
+  const requested = async () => {
+    const c = await entryComputer();
+    const source = await c.finalize("work");
+    const page = { projectRoot: c.root, slug: "gates", title: "Gates", question: "Which are shut?" };
+    await c.agent("work_request_knowledge_page_update", page);
+    return { c, source, agents: { heading: "Fences", content: "Fences stand." } };
+  };
+  /** An Agent's page of two sections, the second of which the person then wrote over. */
+  const edited = async () => {
+    const { c, source, agents } = await requested();
+    await save(c, cites(source, agents, { heading: "Gates", content: "Gates are shut." }));
+    return { c, id: await personSaves(c, cites(source, agents, PAGE)), source, agents };
   };
 
   it("are told when an Agent saves over them without a read, also when it is sent again", async () => {
@@ -126,6 +126,12 @@ describe("the sections of a page a person wrote", () => {
       .prepare("SELECT author FROM knowledge_page_versions WHERE page_id = ? AND sections_json LIKE ?")
       .all(id, `%${THEIRS}%`);
     expect(kept).toEqual([{ author: "web" }]);
+  });
+
+  it("are told where the first version of the page is the person's", async () => {
+    const { c, source, agents } = await requested();
+    await personSaves(c, cites(source, PAGE));
+    expect(codes((await save(c, cites(source, agents))).receipt)).toEqual(["earlier_version_text"]);
   });
 
   it("are not told where they stay, or where only an Agent's section goes", async () => {
