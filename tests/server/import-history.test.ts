@@ -1,5 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -19,13 +19,17 @@ afterEach(async () => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-async function historyOverRest(store: WorkIntelligenceStore, root: string): Promise<string> {
+async function listen(store: WorkIntelligenceStore, root: string): Promise<string> {
   const server = createServer(createApiHandler(store, { transferRoot: root }));
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const address = server.address();
   if (!address || typeof address === "string") throw new Error("The test API did not expose a TCP address.");
-  const response = await fetch(`http://127.0.0.1:${address.port}/api/import/history`);
+  return `http://127.0.0.1:${address.port}`;
+}
+
+async function historyOverRest(store: WorkIntelligenceStore, root: string): Promise<string> {
+  const response = await fetch(`${await listen(store, root)}/api/import/history`);
   expect(response.status).toBe(200);
   return response.text();
 }
@@ -109,5 +113,29 @@ describe("GET /api/import/history", () => {
     expect(latest.deletedAlone!.sessions).toBe(1);
     expect(latest.deletedHere).toEqual(result.selectedProjects.find((item) => item.id === gone.id)!.deletedHere);
     expect(latest.deletedHere!.sessions).toBe(1);
+  });
+});
+
+describe("POST /api/import", () => {
+  it("says in the language of the page that no backup could be made, and imports nothing", async () => {
+    const root = mkdtempSync(join(tmpdir(), "work-intelligence-import-refusal-api-"));
+    roots.push(root);
+    const source = new WorkIntelligenceStore(":memory:");
+    const store = new WorkIntelligenceStore(join(root, "here.sqlite"));
+    stores.push(source, store);
+    mkdirSync(join(root, "orchard"));
+    source.addProject("Orchard", join(root, "orchard"));
+    const body = JSON.stringify({ bundle: source.exportProjectData(everyProject(source)) });
+    writeFileSync(join(root, "backups"), "a file where the backup folder should be");
+    const url = await listen(store, root);
+    for (const [locale, error] of [
+      ["zh-TW", "匯入前無法建立並檢查安全備份，資料沒有變更。"],
+      ["en-US", "A safety backup could not be made and checked before the import. Nothing was changed."],
+    ] as const) {
+      const headers = { "content-type": "application/json", "x-work-intelligence-locale": locale };
+      const response = await fetch(`${url}/api/import`, { method: "POST", headers, body });
+      expect([response.status, await response.json()]).toEqual([503, { error, code: "project_backup_failed" }]);
+    }
+    expect(store.listImportHistory().items).toEqual([]);
   });
 });

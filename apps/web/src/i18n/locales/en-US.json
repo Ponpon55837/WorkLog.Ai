@@ -528,6 +528,7 @@
     "knowledgePagesAreWaitingFor": "{waitingCount} Knowledge page is waiting for the Agent. It updates it once you say the sentence below.|{waitingCount} Knowledge pages are waiting for the Agent. It updates them once you say the sentence below.",
     "knowledgeProjectNotFound": "Could not find the project being recorded that this Knowledge belongs to.",
     "knowledgeRestored": "Knowledge restored.",
+    "replacedConventionEnded": " The version it replaces is no longer a project convention.",
     "knowledgeUpdated": "Knowledge updated.",
     "knowledgeUpdatedAndArchived": "Knowledge updated and archived.",
     "decisionPromotedByAgent": "An Agent turned this decision into Knowledge that is still active, so the decision was not changed. To judge it again, overturn the Agent's verdict first.",
@@ -2843,6 +2844,20 @@
     "decisionPromoted": "turned into knowledge",
     "decisionNote": "{by}, {state}.",
     "timeAndDuration": "{time} · {duration}"
+  },
+  "handoffReasons": {
+    "excludedByUser": "You excluded this file, so its content was not read.",
+    "blocked": "Blocked hand-over files are not imported.",
+    "pending": "Pending or in-progress hand-over files are not imported.",
+    "planningOnly": "Hand-over files that only plan work are not imported.",
+    "noExplicitCompletion": "No completed, accepted, resolved or implemented status was found in the file.",
+    "invalidDate": "The date in the file is not a calendar date, or its modified time is out of range, so it was not imported.",
+    "alreadyImported": "This hand-over file was already imported.",
+    "changedSinceImport": "This hand-over file was already imported. Its content has changed since, and it will not be imported again.",
+    "recordDeleted": "The imported record was permanently deleted, so it will not be imported again.",
+    "unreadable": "The file cannot be read, or is too large.",
+    "notRegularFile": "Not a regular file, so its content was not read.",
+    "invalidPath": "The file is outside the project folder."
   },
   "importPutBack": {
     "title": "Projects permanently deleted on this computer",

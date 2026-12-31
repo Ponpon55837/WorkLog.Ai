@@ -528,6 +528,7 @@
     "knowledgePagesAreWaitingFor": "{waitingCount} 個知識頁等待 Agent 更新。對 Agent 說下面這句話，它就會開始處理。",
     "knowledgeProjectNotFound": "找不到這筆 Knowledge 所屬的記錄中的專案。",
     "knowledgeRestored": "Knowledge 已恢復使用。",
+    "replacedConventionEnded": "被它取代的舊版不再是專案慣例。",
     "knowledgeUpdated": "Knowledge 已更新。",
     "knowledgeUpdatedAndArchived": "Knowledge 已更新並封存。",
     "decisionPromotedByAgent": "Agent 已把這項決策轉成 Knowledge，而且仍是使用中，所以沒有變更。要改判，請先撤銷 Agent 的判定。",
@@ -2843,6 +2844,20 @@
     "decisionPromoted": "已轉成知識",
     "decisionNote": "{by}，{state}。",
     "timeAndDuration": "{time} · {duration}"
+  },
+  "handoffReasons": {
+    "excludedByUser": "你排除了這個檔案，沒有讀取內容。",
+    "blocked": "標示為卡住的交接檔不會匯入。",
+    "pending": "待處理或進行中的交接檔不會匯入。",
+    "planningOnly": "只有規劃的交接檔不會匯入。",
+    "noExplicitCompletion": "檔案裡找不到已完成、已接受、已解決或已實作的狀態。",
+    "invalidDate": "檔案寫的日期不是有效日期，或修改時間超出可用範圍，沒有匯入。",
+    "alreadyImported": "這份交接檔已經匯入過。",
+    "changedSinceImport": "這份交接檔已經匯入過；檔案內容後來不同了，這次不會匯入。",
+    "recordDeleted": "匯入的紀錄已永久刪除，這次不會再匯入。",
+    "unreadable": "檔案無法讀取，或太大。",
+    "notRegularFile": "不是一般檔案，沒有讀取內容。",
+    "invalidPath": "檔案不在專案資料夾裡。"
   },
   "importPutBack": {
     "title": "在這台永久刪除過的專案",

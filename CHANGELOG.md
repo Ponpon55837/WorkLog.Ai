@@ -268,6 +268,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Import and hand-over file import say why something was not imported in the language of the page, not in the one the API wrote (#747; Web, REST). Restoring a version that replaces a project convention now says that the replaced one is no longer a convention.
+  匯入與交接檔匯入沒有寫入時，用畫面的語言說原因，不再照列 API 寫的那一種（#747；Web、REST）。恢復的版本會取代一筆專案慣例時，畫面會說舊版不再是專案慣例。
 - The import history says how the records that differed were settled and how many were left out because they were permanently deleted here (#747; Web, `GET /api/import/history`: `taken`, `deletedHere`, `deletedAlone`). An import made before this has `null`, and the page says nothing of it.
   匯入紀錄會說內容不同的紀錄各取了哪一份，以及因為在這台永久刪除過而沒有匯入的筆數（#747；Web、`GET /api/import/history` 的 `taken`、`deletedHere`、`deletedAlone`）。更早的匯入沒有記，是 `null`，畫面不說。
 - One damaged change no longer makes the whole history of a Knowledge record unreadable (#747; Web, REST, `work_get_knowledge_history`). It keeps its place and its count and is marked `unreadable`; when only the content before the change is damaged, the page says so.

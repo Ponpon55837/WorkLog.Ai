@@ -486,6 +486,10 @@ describe("resource stores", () => {
       t("projects.invalidDateSkipped"),
     );
     expect(store.handoffDecisionLabel({ decision: "error" } as never)).toBe(t("projects.readFailed"));
+    // The API writes its detail in one language; the page says the reason in its own.
+    const late = { reason: "record_deleted", detail: "The words of the API." } as never;
+    expect(store.handoffReasonText(late)).toBe(t("handoffReasons.recordDeleted"));
+    expect(store.handoffReasonText({ decision: "eligible" } as never)).toBe("");
     expect(store.handoffDecisionLabel({ decision: "excluded", reason: "missing_status" } as never)).toBe(
       t("projects.completionStatusMissing"),
     );

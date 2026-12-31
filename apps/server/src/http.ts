@@ -379,13 +379,7 @@ export function sendProjectDataTransferError(
       sendError(response, 409, message, undefined, error.code);
       return true;
     case "project_backup_failed":
-      sendError(
-        response,
-        503,
-        "The required pre-import backup could not be created; nothing was imported.",
-        undefined,
-        error.code,
-      );
+      sendError(response, 503, message, undefined, error.code);
       return true;
   }
 }
