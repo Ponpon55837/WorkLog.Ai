@@ -3,10 +3,11 @@ import { useMutation, useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import type {
   CreateOutstandingCleanupRequestInput,
+  OutstandingCleanupProposal,
   OutstandingCleanupProposalListResult,
   OutstandingCleanupRequestListResult,
-  OutstandingItemStatus,
   PageInfo,
+  ShownOutstandingItem,
 } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
@@ -261,22 +262,26 @@ export const useOutstandingCleanupStore = defineStore("outstanding-cleanup", () 
 
   /** Each group names the status the item was closed with, so an item changed elsewhere meanwhile is not overwritten. */
   async function reopen(
-    items: Array<{ itemId: string; status: OutstandingItemStatus }>,
-  ): Promise<{ reopened: number; skipped: number; failure?: Error }> {
+    proposals: OutstandingCleanupProposal[],
+  ): Promise<{ reopened: number; skipped: number; changed: ShownOutstandingItem[]; failure?: Error }> {
     let reopened = 0;
     let skipped = 0;
+    const changed: ShownOutstandingItem[] = [];
     try {
-      for (const expectedStatus of new Set(items.map((item) => item.status))) {
+      for (const expectedStatus of new Set(proposals.map((proposal) => proposal.itemStatus))) {
         const result = await outstandingItemsStore.batchUpdateStatusInChunks({
-          itemIds: items.filter((item) => item.status === expectedStatus).map((item) => item.itemId),
+          items: proposals
+            .filter((proposal) => proposal.itemStatus === expectedStatus)
+            .map((proposal) => ({ id: proposal.itemId, version: proposal.itemVersion })),
           status: "pending",
           expectedStatus,
         });
-        reopened += result.updatedItemIds.length;
+        reopened += result.updated.length;
         skipped += result.skippedItemIds.length;
-        if (result.failure) return { reopened, skipped, failure: result.failure };
+        changed.push(...result.changedItems);
+        if (result.failure) return { reopened, skipped, changed, failure: result.failure };
       }
-      return { reopened, skipped };
+      return { reopened, skipped, changed };
     } finally {
       await Promise.allSettled([queryCache.invalidateQueries({ key: queryKeys.outstandingCleanup.proposals })]);
     }

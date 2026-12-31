@@ -1,13 +1,13 @@
 /*
- * The other writes a person makes over what a screen showed: keeping a fork, reviewing a decision, naming a repository.
- * Each is stored <=> what was shown still stands, and one whose answer was lost is answered as done.
+ * The other writes a person makes over what a screen showed: keeping a fork, reviewing a decision, naming a repository,
+ * the status of open items. Each is stored <=> what was shown still stands; sending one again never changes anything.
  */
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import type { SessionDecisionReviewStatus } from "../../packages/core/src/index.js";
+import type { SessionDecisionReviewStatus, ShownOutstandingItem } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { fingerprintConnection } from "../helpers/database-fingerprint.js";
 import { elsewhere, seen } from "../helpers/stale-write-cases.js";
@@ -236,5 +236,151 @@ describe("naming a project's repository", () => {
     expect(world.store.updateProject(world.projectId, { status: "paused", expectedRepositoryUrl: null })).toMatchObject(
       { status: "paused", repositoryUrl: MINE },
     );
+  });
+});
+
+describe("setting the status of open items", () => {
+  type Shown = ShownOutstandingItem;
+  type Next = Shown["status"];
+  const REWORDED = "Water the orchard trees twice";
+  let ids: string[];
+
+  beforeEach(() => {
+    ids = session(world, "orchard").itemIds;
+  });
+
+  const shown = (): Shown[] => {
+    const listed = (["pending", "completed", "not_needed"] as const).flatMap(
+      (status) =>
+        expectOutcome(world.store.listOutstandingItems({ projectId: world.projectId, status }), "outstanding_items")
+          .items,
+    );
+    return ids.map((id) => listed.find((item) => item.id === id)!);
+  };
+  const seenOf = (items: Shown[]) => ({
+    expectedStatus: items[0]!.status,
+    versions: Object.fromEntries(items.map(({ id, version }) => [id, version])),
+  });
+  const batch = (items: Shown[], status: Next) =>
+    world.store.batchUpdateOutstandingItemStatus({ itemIds: items.map(({ id }) => id), status, ...seenOf(items) });
+  const single = ([item]: Shown[], status: Next) =>
+    world.store.updateOutstandingItemStatus(item!.id, status, "web", seenOf([item!]));
+  const theirs = (id: string, status: Next) => world.store.updateOutstandingItemStatus(id, status, "web");
+  /** A close rewording in the Session's editor keeps the item under its id. */
+  const reword = () =>
+    expectOutcome(
+      world.store.updateSessionWorkSummary(
+        {
+          sessionId: shown()[0]!.sourceSessionId,
+          idempotencyKey: "reworded",
+          mode: "patch",
+          workSummary: { nextSteps: [REWORDED, "Mend the orchard gate"] },
+        },
+        "web",
+      ),
+      "work_summary_updated",
+    );
+  const rename = () =>
+    expectOutcome(
+      world.store.updateSessionTitle({ sessionId: shown()[0]!.sourceSessionId, title: "Another title" }),
+      "title_updated",
+    );
+  const entries = [
+    { entry: "the batch", write: batch, stored: "outstanding_items_updated" },
+    { entry: "the single entry", write: single, stored: "outstanding_item_updated" },
+  ];
+
+  describe.each(entries)("through $entry", ({ write, stored }) => {
+    it.each<[string, (id: string) => unknown, Partial<Shown>]>([
+      ["was reworded", reword, { text: REWORDED }],
+      ["was closed by somebody", (id) => theirs(id, "not_needed"), { status: "not_needed" }],
+      [
+        "was closed and opened again",
+        (id) => [theirs(id, "completed"), theirs(id, "pending")],
+        { text: "Water the orchard trees", status: "pending" },
+      ],
+      ["already has the status asked for", (id) => theirs(id, "completed"), { status: "completed" }],
+    ])("one that %s is refused by name, and stored once that was seen", (_what, change, now) => {
+      const old = shown();
+      change(ids[0]!);
+      const { answer, untouched } = leaves(() => write(old, "completed"));
+      expect(answer).toMatchObject({
+        outcome: "rejected",
+        reason: "status_conflict",
+        invalidItemIds: [ids[0]],
+        items: [{ id: ids[0], ...now, version: shown()[0]!.version }],
+      });
+      expect(untouched).toBe(true);
+      expect(write(shown().slice(0, 1), "completed")).toMatchObject({ outcome: stored });
+    });
+
+    it.each<[string, () => unknown]>([
+      ["another item was closed", () => theirs(session(world, "meadow", 2).itemIds[0]!, "completed")],
+      ["a later Session was stored", () => session(world, "later", 3)],
+      ["its Session was renamed", () => rename()],
+      ["the project was renamed", () => world.store.updateProject(world.projectId, { name: "Fictional meadow" })],
+    ])("is not stopped when %s", (_what, change) => {
+      const old = shown();
+      change();
+      expect(write(old, "completed")).toMatchObject({ outcome: stored, duplicate: false });
+    });
+
+    it.each<[Next, Next]>([
+      ["completed", "pending"],
+      ["pending", "completed"],
+    ])("sent again after somebody undid it, %s changes nothing", (asked, undone) => {
+      if (asked === "pending") theirs(ids[0]!, "completed");
+      const old = shown().slice(0, 1);
+      expect(write(old, asked)).toMatchObject({ outcome: stored, duplicate: false });
+      expect(leaves(() => write(old, asked)).untouched).toBe(true);
+      theirs(ids[0]!, undone);
+      expect(leaves(() => write(old, asked))).toMatchObject({
+        answer: { reason: "status_conflict" },
+        untouched: true,
+      });
+    });
+
+    it("an answer without a change, sent again, writes nothing over what somebody decided since", () => {
+      const old = shown().slice(0, 1);
+      expect(write(old, "pending")).toMatchObject({ outcome: stored, duplicate: true });
+      theirs(ids[0]!, "completed");
+      expect(leaves(() => write(old, "pending"))).toMatchObject({
+        answer: { reason: "status_conflict" },
+        untouched: true,
+      });
+    });
+  });
+
+  it("an undo rests on what the write answered", () => {
+    const closed = expectOutcome(batch(shown(), "completed"), "outstanding_items_updated").items;
+    theirs(ids[1]!, "pending");
+    theirs(ids[1]!, "completed");
+    expect(batch(closed, "pending")).toMatchObject({ reason: "status_conflict", invalidItemIds: [ids[1]] });
+    expect(batch(closed.slice(0, 1), "pending")).toMatchObject({ duplicate: false });
+  });
+
+  it("the walk of select-all answers the versions the list shows, for every item", () => {
+    const walked = expectOutcome(
+      world.store.listOutstandingItemIds({ projectId: world.projectId }),
+      "outstanding_item_ids",
+    );
+    expect(walked.versions).toEqual(seenOf(shown()).versions);
+    expect(Object.keys(walked.versions).sort()).toEqual([...walked.itemIds].sort());
+  });
+
+  it("takes an item whose version is left out for one that was not shown", () => {
+    const [first, second] = shown();
+    expect(
+      world.store.batchUpdateOutstandingItemStatus({
+        itemIds: ids,
+        status: "completed",
+        versions: { [first!.id]: first!.version },
+      }),
+    ).toMatchObject({ reason: "status_conflict", invalidItemIds: [second!.id] });
+  });
+
+  it("compares nothing for a caller that says nothing of what it saw", () => {
+    reword();
+    expect(theirs(ids[0]!, "completed")).toMatchObject({ outcome: "outstanding_item_updated", duplicate: false });
   });
 });

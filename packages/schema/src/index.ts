@@ -679,9 +679,15 @@ export const mcpOutstandingItemListQuerySchema = outstandingItemListQuerySchema
   })
   .strict();
 
+const outstandingItemSeenFields = {
+  expectedStatus: z.enum(OUTSTANDING_ITEM_STATUSES).optional(),
+  versions: z.record(z.string().max(200), z.string().max(64)).optional(),
+};
+
 export const updateOutstandingItemStatusInputSchema = z.object({
   itemId: z.string().trim().min(1).max(200),
   status: z.enum(OUTSTANDING_ITEM_STATUSES),
+  ...outstandingItemSeenFields,
 });
 
 /** The viewer's IANA zone for the calendar dates of a read (REST only; Agents read in the server's zone). */
@@ -792,7 +798,7 @@ export const batchUpdateOutstandingItemStatusInputSchema = z
       .max(MAX_OUTSTANDING_ITEM_BATCH_SIZE)
       .refine((ids) => new Set(ids).size === ids.length, "Item ids must be unique."),
     status: z.enum(OUTSTANDING_ITEM_STATUSES),
-    expectedStatus: z.enum(OUTSTANDING_ITEM_STATUSES).optional(),
+    ...outstandingItemSeenFields,
   })
   .strict();
 

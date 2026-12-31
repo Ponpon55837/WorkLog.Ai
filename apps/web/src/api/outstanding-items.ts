@@ -73,11 +73,11 @@ export function createOutstandingItemsApi(client: ApiTransport): OutstandingItem
     },
 
     updateOutstandingItemStatus(input: UpdateOutstandingItemStatusInput, signal?: AbortSignal) {
-      const { itemId, status } = input;
+      const { itemId, ...body } = input;
       return client.write<UpdateOutstandingItemStatusResult>(
         `/api/outstanding-items/${encodeURIComponent(itemId)}`,
         "PATCH",
-        { status },
+        body,
         signal,
       );
     },

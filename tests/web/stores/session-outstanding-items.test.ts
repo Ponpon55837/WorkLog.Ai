@@ -115,7 +115,11 @@ describe("Session mutations and outstanding items cache", () => {
     expect(outstandingStore.items[0]?.status).toBe("pending");
 
     const listRequestCount = harness.count("/api/outstanding-items");
-    await outstandingStore.batchUpdateStatusInChunks({ itemIds: ["item-1"], status: "completed" });
+    await outstandingStore.batchUpdateStatusInChunks({
+      items: outstandingStore.items,
+      status: "completed",
+      expectedStatus: "pending",
+    });
 
     await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listRequestCount));
     await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(0));

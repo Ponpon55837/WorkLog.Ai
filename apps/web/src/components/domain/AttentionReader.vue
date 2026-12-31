@@ -33,6 +33,7 @@ import {
 } from "../../utils/attention";
 import { attentionKindIcons } from "../../utils/today";
 import UiStepButtons from "../ui/UiStepButtons.vue";
+import type { OutstandingItemTarget } from "../../stores/outstanding-items";
 import { t } from "../../i18n";
 
 /** One attention pointer as a record: the actions that settle it stay in a bar above what it says. */
@@ -56,7 +57,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   review: [reviewStatus: "confirmed" | "rejected"];
   confirmKnowledge: [knowledge: KnowledgeRecord];
-  complete: [itemId: string];
+  complete: [item: OutstandingItemTarget];
   preference: [action: UpdateAttentionPreference["action"]];
   step: [delta: number];
   back: [];
@@ -156,7 +157,7 @@ function choose(value: "open" | "hide" | "overview"): void {
         variant="primary"
         :loading="reviewing"
         :disabled="reviewing"
-        @click="emit('complete', openItem.id)"
+        @click="emit('complete', openItem)"
         >{{ t("attention.markDone") }}</UiButton
       >
       <UiButton v-if="restorable" :disabled="saving" @click="emit('preference', 'restore')">{{

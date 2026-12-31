@@ -766,6 +766,8 @@ test.describe("Work Intelligence browser regression", () => {
     page,
     request,
   }) => {
+    // Without live updates the screen keeps showing what it read.
+    await page.route("**/api/events", (route) => route.abort());
     await page.goto(`/sessions/outstanding?itemProject=${otherProjectId}&itemStatus=pending`);
     await startSelecting(page);
     const checkboxes = page.getByRole("checkbox", { name: ttPattern("outstanding.selectOpenItem") });
@@ -773,27 +775,22 @@ test.describe("Work Intelligence browser regression", () => {
     const toolbar = page.getByTestId("outstanding-batch-toolbar");
     await expect(toolbar).toContainText(tt("outstanding.selectedCount", { count: 3 }));
 
-    let rejected = false;
-    await page.route("**/api/outstanding-items/batch", async (route) => {
-      const { itemIds } = route.request().postDataJSON() as { itemIds: string[] };
-      if (rejected) return route.continue();
-      rejected = true;
-      return route.fulfill({
-        status: 409,
-        contentType: "application/json",
-        body: JSON.stringify({
-          error: "Outstanding item status changed.",
-          code: "conflict",
-          details: { reason: "status_conflict", invalidItemIds: [itemIds[0]] },
-        }),
-      });
-    });
+    const changed = page.getByTestId("outstanding-item").first();
+    const text = await changed.locator("[title]").first().getAttribute("title");
+    const url = `/api/outstanding-items/${await changed.getAttribute("data-item-id")}`;
+    for (const status of ["completed", "pending"])
+      expect((await request.patch(url, { data: { status } })).ok()).toBe(true);
     await toolbar.getByRole("button", { name: tt("outstanding.markDone"), exact: true }).click();
 
     await expect(
       page.getByText(tt("outstanding.updatedAndSkipped", { updated: 2, skipped: 1 }), { exact: true }),
     ).toBeVisible();
     await expect.poll(() => getOutstandingItemTotal(request, otherProjectId, "completed")).toBe(2);
+    const notice = page.getByTestId("outstanding-items-changed");
+    await expect(notice).toContainText(tt("outstanding.changedSinceShown", { count: 1 }));
+    await expect(notice.getByRole("listitem")).toHaveText([
+      tt("outstanding.changedItem", { text: text!, status: tt("outstanding.notDone") }),
+    ]);
     await expect(toolbar).toHaveCount(0);
 
     await page.getByRole("button", { name: tt("common.undo"), exact: true }).click();

@@ -461,6 +461,27 @@ export interface OutstandingItem {
   updatedAt: string;
 }
 
+/** An item as the web shows it. */
+export interface ShownOutstandingItem extends OutstandingItem {
+  /** Another one whenever the text or the status was written, also when the status was put back. */
+  version: string;
+}
+
+/** What a person's write of items says of what their screen showed. Without it nothing is compared. */
+export interface OutstandingItemSeen {
+  expectedStatus?: OutstandingItemStatus;
+  /** The `version` of each item by its id; one it leaves out is taken for changed. */
+  versions?: Record<string, string>;
+}
+
+/** An item changed since it was shown, which stops the whole write; `items` are the changed ones as they are now. */
+export interface OutstandingItemStatusConflict {
+  outcome: "rejected";
+  reason: "status_conflict";
+  invalidItemIds: string[];
+  items: ShownOutstandingItem[];
+}
+
 export interface ListOutstandingItemsInput {
   projectRoot?: string;
   projectId?: string;
@@ -478,9 +499,9 @@ export interface ListOutstandingItemsInput {
   q?: string;
 }
 
-export interface OutstandingItemListResult {
+export interface OutstandingItemListResult<Item extends OutstandingItem = ShownOutstandingItem> {
   outcome: "outstanding_items";
-  items: OutstandingItem[];
+  items: Item[];
   pageInfo: PageInfo;
   /** The zone of `from` and `to`, when the read had either. */
   timeZone?: string;
@@ -541,6 +562,8 @@ export type OutstandingItemIdsResult =
   | {
       outcome: "outstanding_item_ids";
       itemIds: string[];
+      /** The `version` of each item by its id. */
+      versions: Record<string, string>;
       completeness: Completeness;
       timeZone?: string;
       warnings?: string[];
@@ -548,25 +571,31 @@ export type OutstandingItemIdsResult =
   | { outcome: "invalid_cursor"; reason: string }
   | Exclude<OutstandingItemListQueryResult, OutstandingItemListResult>;
 
-export interface UpdateOutstandingItemStatusInput {
+export interface UpdateOutstandingItemStatusInput extends OutstandingItemSeen {
   itemId: string;
   status: OutstandingItemStatus;
 }
 
 export type UpdateOutstandingItemStatusResult =
-  | { outcome: "outstanding_item_updated"; item: OutstandingItem; duplicate: boolean }
+  | { outcome: "outstanding_item_updated"; item: ShownOutstandingItem; duplicate: boolean }
+  | OutstandingItemStatusConflict
   | { outcome: "not_found"; itemId: string }
   | (Refused & { outcome: "skipped"; itemId: string; projectStatus: PolicyStatus; reason?: string });
 
-export interface BatchUpdateOutstandingItemStatusInput {
+export interface BatchUpdateOutstandingItemStatusInput extends OutstandingItemSeen {
   itemIds: string[];
   status: OutstandingItemStatus;
-  expectedStatus?: OutstandingItemStatus;
 }
 
 export type BatchUpdateOutstandingItemStatusResult =
-  | { outcome: "outstanding_items_updated"; items: OutstandingItem[]; updatedItemIds: string[]; duplicate: boolean }
-  | { outcome: "rejected"; reason: "invalid_batch" | "invalid_items" | "status_conflict"; invalidItemIds: string[] }
+  | {
+      outcome: "outstanding_items_updated";
+      items: ShownOutstandingItem[];
+      updatedItemIds: string[];
+      duplicate: boolean;
+    }
+  | { outcome: "rejected"; reason: "invalid_batch" | "invalid_items"; invalidItemIds: string[] }
+  | OutstandingItemStatusConflict
   | (Refused & { outcome: "skipped"; projectStatus: PolicyStatus; reason?: string });
 
 export type OutstandingItemRejectionCode =
@@ -4971,6 +5000,8 @@ export interface OutstandingCleanupProposal {
   itemId: string;
   sourceSessionId: string;
   itemText: string;
+  /** The `version` of the item with the text shown here: another one once the text or the status was written. */
+  itemVersion: string;
   status: "completed" | "not_needed";
   kind: OutstandingCleanupProposalKind;
   reason: string;

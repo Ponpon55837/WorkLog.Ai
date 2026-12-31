@@ -218,6 +218,7 @@ import type {
   ListOutstandingItemWalkInput,
   ListOutstandingItemsInput,
   OutstandingItemEventSource,
+  OutstandingItemSeen,
   OutstandingItemIdsResult,
   OutstandingItemWalkResult,
   OutstandingItemListQueryResult,
@@ -2342,8 +2343,9 @@ export class AgentStore {
     itemId: string,
     status: OutstandingItemStatus,
     source: Exclude<OutstandingItemEventSource, "migration">,
+    seen?: OutstandingItemSeen,
   ): UpdateOutstandingItemStatusResult {
-    return this.outstandingItems.updateStatus(itemId, status, source);
+    return this.outstandingItems.updateStatus(itemId, status, source, seen);
   }
 
   /** Text search over the current version of every tracked project's Knowledge pages. */

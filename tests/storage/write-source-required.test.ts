@@ -11,7 +11,7 @@ it("takes who writes from every entry that stores it", () => {
   expectTypeOf<Taken<Store["linkSessions"]>>().toEqualTypeOf<2>();
   expectTypeOf<Taken<Store["saveSessionEdits"]>>().toEqualTypeOf<2>();
   expectTypeOf<Taken<Store["updateSessionWorkSummary"]>>().toEqualTypeOf<2>();
-  expectTypeOf<Taken<Store["updateOutstandingItemStatus"]>>().toEqualTypeOf<3>();
+  expectTypeOf<Taken<Store["updateOutstandingItemStatus"]>>().toEqualTypeOf<3 | 4>();
   expectTypeOf<Taken<Store["recordKnowledge"]>>().toEqualTypeOf<2 | 3>();
   expectTypeOf<Taken<Store["updateKnowledge"]>>().toEqualTypeOf<2 | 3>();
 });

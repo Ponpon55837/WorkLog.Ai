@@ -3,8 +3,9 @@ import { computed, onBeforeUnmount, ref, watch } from "vue";
 import { useRoute } from "vue-router";
 import { PhArrowSquareOut, PhLinkSimple, PhBroom, PhArrowCounterClockwise } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
-import type { OutstandingCleanupProposal } from "@work-intelligence/core";
+import type { OutstandingCleanupProposal, ShownOutstandingItem } from "@work-intelligence/core";
 import AgentHandoffNotice from "./AgentHandoffNotice.vue";
+import ChangedItemsNotice from "./ChangedItemsNotice.vue";
 import StatusLabel from "./StatusLabel.vue";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
@@ -73,6 +74,8 @@ useRouteQuery("cleanupSize", proposalPageSize, enumQuery(pageSizes, 10));
 
 const panelMode = ref("");
 const selectedIds = ref<string[]>([]);
+/** The items the last reopening left alone, somebody having changed them. */
+const changedItems = ref<ShownOutstandingItem[]>([]);
 const busy = ref(false);
 const createKey = ref("");
 useRouteQuery("cleanup", panelMode, enumQuery(["", "review"], ""));
@@ -144,13 +147,11 @@ async function reopen(itemIds: string[]): Promise<void> {
   if (busy.value || !itemIds.length) return;
   busy.value = true;
   try {
-    const closed = new Map(closedProposals.value.map((proposal) => [proposal.itemId, proposal.itemStatus]));
-    const { reopened, skipped, failure } = await cleanupStore.reopen(
-      itemIds.flatMap((itemId) => {
-        const status = closed.get(itemId);
-        return status ? [{ itemId, status }] : [];
-      }),
+    const asked = new Set(itemIds);
+    const { reopened, skipped, changed, failure } = await cleanupStore.reopen(
+      closedProposals.value.filter((proposal) => asked.has(proposal.itemId)),
     );
+    changedItems.value = changed;
     if (failure) {
       const reason = errorMessage(failure, t("outstanding.couldNotUpdateTheOpenItemPleaseTry"));
       showToast(t("outstanding.partiallyUpdated", { updated: reopened, total: itemIds.length, reason }), "danger");
@@ -395,6 +396,7 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
               t("outstanding.reopenSelected")
             }}</UiButton>
           </UiSelectionBar>
+          <ChangedItemsNotice :items="changedItems" @dismiss="changedItems = []" />
           <UiFlash v-if="proposalError" tone="danger">{{ proposalError }}</UiFlash>
           <UiSkeleton v-if="proposalsLoading && !proposals.length" :count="3" />
           <UiEmptyState

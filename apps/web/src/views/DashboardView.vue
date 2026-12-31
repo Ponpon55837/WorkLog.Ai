@@ -31,7 +31,7 @@ import { useToast } from "../composables/useToast";
 import { router } from "../router";
 import { useActivityStore } from "../stores/activity";
 import { useAttentionStore } from "../stores/attention";
-import { useOutstandingItemsStore } from "../stores/outstanding-items";
+import { useOutstandingItemsStore, type OutstandingItemTarget } from "../stores/outstanding-items";
 import { useProjectsStore } from "../stores/projects";
 import { useSessionsStore } from "../stores/sessions";
 import { useSystemStatusStore } from "../stores/system-status";
@@ -217,9 +217,13 @@ async function settleKnowledge(item: AttentionItem, knowledge: KnowledgeRecord):
   if (applied && item.id === selectedId.value) moveTo(next);
 }
 
-async function setItemStatus(itemId: string, status: "pending" | "completed"): Promise<boolean> {
+/** The item as the write left it, which is what undoing it rests on; none when nothing was written. */
+async function setItemStatus(
+  target: OutstandingItemTarget,
+  status: "pending" | "completed",
+): Promise<OutstandingItemTarget | undefined> {
   const result = await outstandingItemsStore.batchUpdateStatusInChunks({
-    itemIds: [itemId],
+    items: [target],
     status,
     expectedStatus: status === "completed" ? "pending" : "completed",
   });
@@ -228,21 +232,21 @@ async function setItemStatus(itemId: string, status: "pending" | "completed"): P
   } else if (result.skippedItemIds.length) {
     showToast(t("outstanding.itemNoLongerPending"), "default");
   }
-  return result.updatedItemIds.length > 0;
+  return result.updated[0];
 }
 
-async function reopenItem(itemId: string): Promise<void> {
-  if (await setItemStatus(itemId, "pending")) showToast(t("outstanding.openItemReopened"), "success");
+async function reopenItem(target: OutstandingItemTarget): Promise<void> {
+  if (await setItemStatus(target, "pending")) showToast(t("outstanding.openItemReopened"), "success");
 }
 
-async function completeItem(item: AttentionItem, itemId: string): Promise<void> {
+async function completeItem(item: AttentionItem, target: OutstandingItemTarget): Promise<void> {
   if (settling.value) return;
   const next = neighbor();
   settling.value = item.id;
-  const applied = await setItemStatus(itemId, "completed");
+  const closed = await setItemStatus(target, "completed");
   settling.value = null;
-  if (!applied) return;
-  showToast(t("outstanding.markedAsDone"), "success", { label: t("common.undo"), run: () => reopenItem(itemId) });
+  if (!closed) return;
+  showToast(t("outstanding.markedAsDone"), "success", { label: t("common.undo"), run: () => reopenItem(closed) });
   if (item.id === selectedId.value) moveTo(next);
 }
 

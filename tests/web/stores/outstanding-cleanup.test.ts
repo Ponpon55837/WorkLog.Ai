@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { OutstandingCleanupProposal } from "@work-intelligence/core";
 import { useOutstandingCleanupStore } from "../../../apps/web/src/stores/outstanding-cleanup.js";
 import { useOutstandingItemsStore } from "../../../apps/web/src/stores/outstanding-items.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
@@ -26,19 +27,36 @@ const pageInfo = {
   hasNext: true,
   truncated: false,
 };
+const closedProposal = (itemId: string): OutstandingCleanupProposal => ({
+  id: `proposal-${itemId}`,
+  itemId,
+  sourceSessionId: "session-1",
+  itemText: `Fictional ${itemId}`,
+  itemVersion: `v-${itemId}`,
+  status: "completed",
+  requestId: "cleanup-1",
+  kind: "resolution",
+  reason: "Fictional.",
+  evidenceSessionIds: [],
+  reviewStatus: "accepted",
+  createdAt: "2026-09-20T00:00:00Z",
+  itemStatus: "completed",
+});
 let harness: ReturnType<typeof createStoreHarness>;
 function responder({ url, method, body }: StoreRequest): unknown {
   if (url.pathname === "/api/outstanding-cleanup/requests" && method === "GET")
     return { outcome: "outstanding_cleanup_requests", requests: [requestRecord], pageInfo };
   if (url.pathname.endsWith("/proposals"))
     return { outcome: "outstanding_cleanup_proposals", request: requestRecord, proposals: [], pageInfo };
-  if (url.pathname === "/api/outstanding-items/batch" && method === "PATCH")
+  if (url.pathname === "/api/outstanding-items/batch" && method === "PATCH") {
+    const { itemIds } = body as { itemIds: string[] };
     return {
       outcome: "outstanding_items_updated",
-      items: [],
-      updatedItemIds: (body as { itemIds: string[] }).itemIds,
+      items: itemIds.map((id) => ({ id, version: `new-${id}` })),
+      updatedItemIds: itemIds,
       duplicate: false,
     };
+  }
   if (url.pathname === "/api/outstanding-items") return { outcome: "outstanding_items", items: [], pageInfo };
   return {};
 }
@@ -119,15 +137,19 @@ describe("outstanding cleanup store", () => {
     await vi.waitFor(() => expect(latest()?.url.searchParams.get("page")).toBe("2"));
     const beforeItems = harness.count("/api/outstanding-items");
     const beforeProposals = harness.count("/api/outstanding-cleanup/requests/cleanup-1/proposals");
-    await expect(
-      store.reopen([
-        { itemId: "item-1", status: "completed" },
-        { itemId: "item-2", status: "completed" },
-      ]),
-    ).resolves.toEqual({ reopened: 2, skipped: 0 });
+    await expect(store.reopen(["item-1", "item-2"].map(closedProposal))).resolves.toEqual({
+      reopened: 2,
+      skipped: 0,
+      changed: [],
+    });
     const batch = harness.calls.filter((call) => call.url.pathname === "/api/outstanding-items/batch");
     expect(batch).toHaveLength(1);
-    expect(batch[0]?.body).toEqual({ itemIds: ["item-1", "item-2"], status: "pending", expectedStatus: "completed" });
+    expect(batch[0]?.body).toEqual({
+      itemIds: ["item-1", "item-2"],
+      status: "pending",
+      expectedStatus: "completed",
+      versions: { "item-1": "v-item-1", "item-2": "v-item-2" },
+    });
     await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(beforeItems));
     expect(harness.count("/api/outstanding-cleanup/requests/cleanup-1/proposals")).toBeGreaterThan(beforeProposals);
   });
@@ -144,7 +166,7 @@ describe("outstanding cleanup store", () => {
         : responder(input),
     );
     const before = harness.count("/api/outstanding-cleanup/requests/cleanup-1/proposals");
-    const failed = await store.reopen([{ itemId: "item-1", status: "completed" }]);
+    const failed = await store.reopen([closedProposal("item-1")]);
     expect(failed).toMatchObject({ reopened: 0, failure: { code: "conflict" } });
     await vi.waitFor(() =>
       expect(harness.count("/api/outstanding-cleanup/requests/cleanup-1/proposals")).toBeGreaterThan(before),
