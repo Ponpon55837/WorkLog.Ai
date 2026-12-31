@@ -220,8 +220,12 @@ export const useSessionsStore = defineStore("sessions", () => {
         invalidations.push(queryCache.invalidateQueries({ key: queryKeys.views.reports }));
       }
       // A closed item says the title and the verification of the Session that closed it.
+      // So does a decision the user made, whose parts are those items.
       if (input.title || input.workSummary || input.verification) {
-        invalidations.push(queryCache.invalidateQueries({ key: queryKeys.outstandingItems.list }));
+        invalidations.push(
+          queryCache.invalidateQueries({ key: queryKeys.outstandingItems.list }),
+          queryCache.invalidateQueries({ key: queryKeys.sessionDecisions.list }),
+        );
       }
       if (input.workSummary) {
         invalidations.push(queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }));
@@ -278,6 +282,7 @@ export const useSessionsStore = defineStore("sessions", () => {
         queryCache.invalidateQueries({ key: queryKeys.knowledge.list }),
         queryCache.invalidateQueries({ key: queryKeys.outstandingItems.list }),
         queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }),
+        queryCache.invalidateQueries({ key: queryKeys.sessionDecisions.list }),
       ]);
     },
   });

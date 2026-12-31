@@ -149,6 +149,7 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
         await Promise.allSettled([
           queryCache.invalidateQueries({ key: queryKeys.outstandingItems.list }),
           queryCache.invalidateQueries({ key: queryKeys.outstandingItems.pendingByProject }),
+          queryCache.invalidateQueries({ key: queryKeys.sessionDecisions.list }),
           queryCache.invalidateQueries({ key: queryKeys.sessions.list }),
           queryCache.invalidateQueries({ key: queryKeys.sessions.detail }),
           queryCache.invalidateQueries({ key: queryKeys.attention.list }),
