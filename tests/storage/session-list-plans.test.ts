@@ -10,6 +10,7 @@ import {
   namedIndexForm,
   type NamedReadIndex,
 } from "../../packages/storage/src/database-schema.js";
+import { replacesManualText } from "../../packages/storage/src/report-manual-text.js";
 import { isGroupedAttentionKind } from "../../packages/core/src/index.js";
 import { ATTENTION_STREAMS } from "../../packages/storage/src/attention-streams.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -526,6 +527,7 @@ describe("Sessions list query plans", () => {
         idx_metadata_backfill_requests_status: (opened) => opened.listMetadataBackfillRequests({ status: "pending" }),
         idx_report_summaries_created: (opened) => opened.listReportSummaries({}),
         idx_report_summaries_project_created: (opened) => opened.listReportSummaries({ projectId: project.id }),
+        idx_report_summary_replacements_group: (opened) => replacesManualText(opened.databaseHandle, "no-summary"),
         idx_report_summaries_request_created: (opened) => opened.listReportSummaries({ requestId: "no-request" }),
         // Every project's Agent reads: the page walks the time index, the total counts through the client index.
         idx_agent_read_audit_created: (opened) => opened.listAgentReads({}),
