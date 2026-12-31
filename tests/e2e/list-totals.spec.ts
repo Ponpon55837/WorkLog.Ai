@@ -19,6 +19,8 @@ const USED: Sizes = { none: 0, full: 20, over: 21, many: 45 };
 const LINKS: Sizes = { none: 0, full: 50, over: 51, many: 105 };
 /** Saving a Knowledge is its first change. */
 const CHANGES: Sizes = { none: 1, full: 100, over: 101, many: 520 };
+/** Works that say they applied a Knowledge: each is a change of it too, so these have a Knowledge of their own. */
+const REPORTS: Sizes = { none: 0, full: 100, over: 101, many: 230 };
 /** Writing a Knowledge page is its first version. */
 const VERSIONS: Sizes = { none: 1, full: 50, over: 51, many: 120 };
 const LINKED_PROJECT = "Fictional linked quay";
@@ -29,6 +31,7 @@ let server: OwnServer;
 const projects = {} as Record<Size, { id: string; name: string; root: string }>;
 const linked = {} as Record<Size, string>;
 const knowledge = {} as Record<Size, string>;
+const reported = {} as Record<Size, string>;
 const pages = {} as Record<Size, string>;
 let linkRoot = "";
 
@@ -49,6 +52,21 @@ function changeKnowledge(store: WorkIntelligenceStore, id: string, at: number): 
     "agent",
   );
   if (saved.outcome !== "knowledge_updated") throw new Error(`Could not change it: ${saved.outcome}.`);
+}
+
+function addKnowledge(store: WorkIntelligenceStore, name: string): string {
+  const saved = store.recordKnowledge(
+    {
+      projectRoot: linkRoot,
+      idempotencyKey: `list-totals-${name}`,
+      kind: "pattern",
+      title: `Fictional ${name}`,
+      body: "A made-up rule about the tide.",
+    },
+    "agent",
+  );
+  if (!("knowledge" in saved)) throw new Error(`Could not save a Knowledge: ${saved.outcome}.`);
+  return saved.knowledge.id;
 }
 
 /** A Knowledge page saved so many times. */
@@ -135,21 +153,16 @@ test.beforeAll(async () => {
       linked[size] = record(root, `Linked ${size}`, whole);
       for (const relatedSessionId of others.slice(0, LINKS[size]))
         store.linkSessions({ sessionId: linked[size], relatedSessionId, relation: "related", linked: true }, "agent");
-      const saved = store.recordKnowledge(
-        {
-          projectRoot: root,
-          idempotencyKey: `list-totals-knowledge-${size}`,
-          kind: "pattern",
-          title: `Fictional tide rule ${size}`,
-          body: "A made-up rule about the tide.",
-        },
-        "agent",
-      );
-      if (!("knowledge" in saved)) throw new Error(`Could not save a Knowledge: ${saved.outcome}.`);
-      knowledge[size] = saved.knowledge.id;
+      knowledge[size] = addKnowledge(store, `tide-rule-${size}`);
+      reported[size] = addKnowledge(store, `reported-rule-${size}`);
       for (let at = 1; at < CHANGES[size]; at += 1) changeKnowledge(store, knowledge[size], at);
       pages[size] = writePage(store, `tide-${size}`, linked[size], VERSIONS[size]);
     }
+    for (let at = 0; at < REPORTS.many; at += 1)
+      record(root, `Tide round ${at}`, {
+        ...whole,
+        appliedKnowledgeIds: SIZES.filter((size) => at < REPORTS[size]).map((size) => reported[size]),
+      });
   } finally {
     store.close();
   }
@@ -287,10 +300,34 @@ for (const size of SIZES) {
     const heading = page.locator('[data-section="history"] > summary');
     await expect(heading).toContainText(count(CHANGES[size]));
     await heading.click();
-    await expect(page.locator("[data-history-id]")).toHaveCount(Math.min(CHANGES[size], CHANGES.full));
+    await expect(page.locator('[data-section="history"] [data-history-id]')).toHaveCount(
+      Math.min(CHANGES[size], CHANGES.full),
+    );
     if (CHANGES[size] > CHANGES.full)
       await expect(page.getByTestId("knowledge-history-shown")).toHaveText(shownOf(CHANGES.full, CHANGES[size]));
     else await expect(page.getByTestId("knowledge-history-more")).toHaveCount(0);
+  });
+
+  test(`the reports on a Knowledge say how many there are, and grow: ${size}`, async ({ page }) => {
+    const total = REPORTS[size];
+    await page.goto(`${server.url}/knowledge/list?knowledge=${reported[size]}`);
+    await expect(page.locator('[data-section="history"] > summary')).toBeVisible();
+    const section = page.locator('[data-section="feedback"]');
+    if (total === 0) return expect(section).toHaveCount(0);
+    const heading = section.locator("summary");
+    await expect(heading).toContainText(count(total));
+    await heading.click();
+    const rows = page.getByTestId("knowledge-feedback").getByRole("listitem");
+    const more = page.getByTestId("knowledge-feedback-more");
+    for (let shown = REPORTS.full; shown < total; shown += REPORTS.full) {
+      await expect(page.getByTestId("knowledge-feedback-shown")).toHaveText(shownOf(shown, total));
+      await more.focus();
+      await page.keyboard.press("Enter");
+      await expect(rows.nth(shown)).toBeFocused();
+      await expect(heading).toContainText(count(total));
+    }
+    await expect(rows).toHaveCount(total);
+    await expect(more).toHaveCount(0);
   });
 
   test(`the versions of a Knowledge page say how many there are, and grow: ${size}`, async ({ page }) => {
@@ -321,7 +358,7 @@ test("the changes of a Knowledge grow to 500 under one total, and another tab's 
   await page.goto(`${server.url}/knowledge/list?knowledge=${knowledge.many}`);
   const heading = page.locator('[data-section="history"] > summary');
   await heading.click();
-  const rows = page.locator("[data-history-id]");
+  const rows = page.locator('[data-section="history"] [data-history-id]');
   const shown = page.getByTestId("knowledge-history-shown");
   for (let at = 100; at < 500; at += 100) {
     await expect(shown).toHaveText(shownOf(at, CHANGES.many));
@@ -339,6 +376,24 @@ test("the changes of a Knowledge grow to 500 under one total, and another tab's 
   await expect(heading).toContainText(count(CHANGES.many + 1));
   await expect(shown).toContainText(count(CHANGES.many + 1));
 });
+
+for (const width of [1440, 390])
+  test(`the notes of a report start where the sentence below them does at ${width} px @cross-browser`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto(`${server.url}/reports/risks?project=${projects.many.id}`);
+    const notes = page.getByTestId("report-event-notes");
+    await notes.locator("summary").click();
+    const start = (inside: Locator) =>
+      inside.evaluate(
+        (node) => node.getBoundingClientRect().left + Number.parseFloat(getComputedStyle(node).paddingLeft),
+      );
+    const sentence = await start(page.getByTestId("report-notes-listed"));
+    const frame = await notes.evaluate((node) => node.getBoundingClientRect().left);
+    expect(sentence).toBeGreaterThan(frame + 8);
+    expect(await start(notes.locator(".ui-box-row").first())).toBe(sentence);
+  });
 
 test("an answer for the project left behind does not change the number of the one chosen @cross-browser", async ({
   page,

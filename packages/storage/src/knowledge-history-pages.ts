@@ -193,6 +193,9 @@ export function readChangesPage(
   );
 }
 
+const FEEDBACK_ROWS_SQL = `FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
+            WHERE f.knowledge_id = ?`;
+
 /** One page of a Knowledge's reports, newest first, with the columns the reader asks for beside the item's own. */
 function feedbackRows<Row extends FeedbackRow>(
   db: DatabaseSync,
@@ -208,8 +211,7 @@ function feedbackRows<Row extends FeedbackRow>(
     (plan) => ({
       sql: `SELECT f.id, f.kind, f.session_id, ${SESSION_TITLE_SQL("f")} AS session_title, f.occurred_at,
                    f.reversed_at, f.walk_seq${columns}
-            FROM ${throughIndex("idx_knowledge_feedback_knowledge_occurred_walk", "f")}
-            WHERE f.knowledge_id = ? ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
+            ${FEEDBACK_ROWS_SQL} ${plan.whereSql} ${plan.orderBySql} LIMIT ?`,
       parameters: [knowledgeId, ...plan.whereParameters],
     }),
     scope,
@@ -272,28 +274,35 @@ function totalsAfter(db: DatabaseSync, knowledgeId: string, last: FeedbackRow): 
 
 /**
  * The first page of a Knowledge's reports and the totals of all of them, from one walk of the list: the page's rows are
- * counted as they are read, and the rows after them, if any, in SQL from where the page ended.
+ * counted as they are read, and the rows after them, if any, in SQL from where the page ended. The page's own `total` is
+ * every report listed, withdrawn ones too. All of it is of one read transaction.
  */
 export function readFeedbackWithTotals(
   db: DatabaseSync,
   knowledgeId: string,
   request: Pick<HistoryPageRequest, "limit">,
   scope: KeysetScope,
-): { page: { items: KnowledgeFeedbackRecord[]; completeness: Completeness }; totals: ReportTotals } | InvalidCursor {
-  const page = feedbackRows<CountedFeedbackRow>(
-    db,
-    knowledgeId,
-    request,
-    scope,
-    `, ${COUNTED_TIME_SQL("f")} AS counted_at`,
-  );
-  if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
-  const { items, completeness } = page;
-  const after = completeness.state === "complete" ? NO_REPORTS : totalsAfter(db, knowledgeId, items.at(-1)!);
-  return {
-    page: { items: items.map(toKnowledgeFeedback), completeness },
-    totals: items.map(totalsOfRow).reduce(sumOfTotals, after),
-  };
+): { page: CountedPage<KnowledgeFeedbackRecord>; totals: ReportTotals } | InvalidCursor {
+  return runReadTransaction(db, () => {
+    const page = feedbackRows<CountedFeedbackRow>(
+      db,
+      knowledgeId,
+      request,
+      scope,
+      `, ${COUNTED_TIME_SQL("f")} AS counted_at`,
+    );
+    if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
+    const { items, completeness } = page;
+    const after = completeness.state === "complete" ? NO_REPORTS : totalsAfter(db, knowledgeId, items.at(-1)!);
+    const total = firstPageTotal(undefined, page, () => {
+      const counted = db.prepare(`SELECT COUNT(*) AS total ${FEEDBACK_ROWS_SQL}`).get(knowledgeId);
+      return (counted as { total: number }).total;
+    });
+    return {
+      page: { items: items.map(toKnowledgeFeedback), completeness, ...total },
+      totals: items.map(totalsOfRow).reduce(sumOfTotals, after),
+    };
+  });
 }
 
 export type HistoryCursorPage =

@@ -2272,7 +2272,6 @@
   },
   "ui": {
     "shownOfUncounted": "已顯示 {shown} 筆，總數核對中",
-    "shownOfMore": "已顯示 {shown} 筆，後面還有",
     "couldNotLoadMore": "讀不到後面的紀錄。再按一次「載入更多」重試。",
     "listCapped": "已列出 {count} 筆，不再往下載入。請用日期或篩選縮小範圍。",
     "listCappedUndated": "已列出 {count} 筆，不再往下載入。請用篩選縮小範圍。",

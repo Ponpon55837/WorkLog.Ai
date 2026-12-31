@@ -2028,7 +2028,7 @@ export interface KnowledgeHistoryQueryResult {
   /** Audit rows, newest first. */
   history: CountedPage<KnowledgeAuditRecord>;
   /** Confirmations and contradictions, newest first; a withdrawn one carries `reversedAt` and counts for nothing. */
-  feedback: Page<KnowledgeFeedbackRecord>;
+  feedback: CountedPage<KnowledgeFeedbackRecord>;
 }
 
 /** The next page of one list, answering a `cursor`. */

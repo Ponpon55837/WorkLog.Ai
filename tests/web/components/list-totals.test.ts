@@ -79,6 +79,8 @@ function usage(sessions: object, otherTools: object): void {
 interface Place {
   title: () => string;
   note: (shown: string, count: string) => string;
+  /** The section is not there when it has nothing to list. */
+  hiddenWhenEmpty?: true;
   show: (listed: number, total: number | undefined) => Promise<string>;
 }
 
@@ -191,6 +193,28 @@ const PLACES: Record<string, Place> = {
       return render(KnowledgeRecordHistory, { knowledgeId: "k" });
     },
   },
+  "reports on a Knowledge record": {
+    title: () => t("knowledge.confirmationsAndContradictions"),
+    hiddenWhenEmpty: true,
+    note: (shown, count) => t("attention.shownOf", { shown, count }),
+    show(listed, total) {
+      held.stores.sessions = store({});
+      held.stores.knowledge = store({
+        openedKnowledge: { id: "k" },
+        knowledgeHistory: [],
+        knowledgeFeedback: some(listed, (at) => ({ id: `f${at}`, kind: "manual_confirm", occurredAt: AT })),
+        knowledgeHistoryLoading: false,
+        knowledgeHistoryError: "",
+        knowledgeHistoryTotal: 0,
+        knowledgeHistoryHasMore: false,
+        knowledgeFeedbackHasMore: total === undefined || listed < total,
+        knowledgeFeedbackTotal: total,
+        knowledgeHistoryPageLoading: false,
+        knowledgeHistoryPageError: "",
+      });
+      return render(KnowledgeRecordHistory, { knowledgeId: "k" });
+    },
+  },
   "versions of a Knowledge page": {
     title: () => t("knowledge.versionHistory"),
     note: (shown, count) => t("attention.shownOf", { shown, count }),
@@ -226,7 +250,7 @@ describe.each(["zh-TW", "en-US"] as const)("the number of a list in %s", (langua
     held.stores = {};
   });
 
-  it.each(Object.entries(PLACES))("%s", async (_name, { title, note, show }) => {
+  it.each(Object.entries(PLACES))("%s", async (_name, { title, note, hiddenWhenEmpty, show }) => {
     for (const [listed, total] of [
       [0, 0],
       [20, 20],
@@ -234,7 +258,7 @@ describe.each(["zh-TW", "en-US"] as const)("the number of a list in %s", (langua
       [20, 1234],
     ] as const) {
       const html = await show(listed, total);
-      expect(headingCount(html, title())).toBe(String(total));
+      expect(headingCount(html, title())).toBe(hiddenWhenEmpty && total === 0 ? undefined : String(total));
       const sentence = note(formatCount(listed), formatCount(total));
       if (listed < total) expect(html).toContain(sentence);
       else expect(html).not.toContain(sentence);
