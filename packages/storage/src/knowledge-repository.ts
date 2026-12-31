@@ -24,6 +24,7 @@ import {
 import { searchedPageFields, type SearchCount } from "./list-search-page.js";
 import type { SearchedText } from "./session-text-predicate.js";
 import { createPageInfo } from "./pagination.js";
+import { storedListSql } from "./cites-sessions.js";
 import { holdsWordSql } from "./search-fold.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { prepared } from "./prepared-statements.js";
@@ -121,7 +122,7 @@ const HOLDS_WORD_SQL = [
   ...SEARCHED_TEXTS.map((column) => holdsWordSql(`k.${column}`)),
   ...SEARCHED_LISTS.map(
     (column) =>
-      `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(k.${column}) THEN k.${column} ELSE '[]' END) listed WHERE ${holdsWordSql("listed.value")})`,
+      `EXISTS (SELECT 1 FROM json_each(${storedListSql(`k.${column}`)}) listed WHERE ${holdsWordSql("listed.value")})`,
   ),
 ].join(" OR ");
 /** octet_length reads the record header, so the text is measured without being loaded. */
