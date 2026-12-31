@@ -1,5 +1,6 @@
 import { reportMarkdownText, type NextStepStatus, type SessionDetail } from "@work-intelligence/core";
 import { t } from "../i18n";
+import { decisionStanding } from "./decision-follow-up";
 import { formatDate } from "./format";
 import { closingText } from "./item-closing";
 import { markdownCode, markdownInline } from "./knowledge-page-markdown";
@@ -27,6 +28,15 @@ function withStatus(item: string, status: NextStepStatus | undefined): string {
   return [item, nextStepStatusVisual[status.status].label, ...(closing ? [markdownInline(closing)] : [])].join(" — ");
 }
 
+/** The state of a decision the user made; a rewritten summary may no longer hold the words a decision was saved with. */
+function withStanding(item: string, index: number, decisions: SessionDetail["decisions"]): string {
+  const decision = decisions.find((saved) => !saved.retiredAt && saved.position === index && saved.text === item);
+  const standing = decision && decisionStanding(decision);
+  if (!standing) return markdownInline(item);
+  const note = standing.note ? [markdownInline(standing.note)] : [];
+  return [markdownInline(item), standing.visual.label, ...note].join(" — ");
+}
+
 export function sessionMarkdown(detail: SessionDetail): string {
   const { session, project } = detail;
   const blocks: string[] = [`# ${markdownInline(session.title)}`];
@@ -51,9 +61,12 @@ export function sessionMarkdown(detail: SessionDetail): string {
 
   for (const { key, label } of workSummarySectionLabels) {
     const stored = session.workSummary?.[key] ?? [];
-    const items = stored.map((item, index) =>
-      key === "nextSteps" ? withStatus(markdownInline(item), detail.nextStepStatuses?.[index]) : markdownInline(item),
-    );
+    const items = stored.map((item, index) => {
+      if (key === "decisions") return withStanding(item, index, detail.decisions);
+      return key === "nextSteps"
+        ? withStatus(markdownInline(item), detail.nextStepStatuses?.[index])
+        : markdownInline(item);
+    });
     if (items.length > 0) blocks.push(`## ${label}\n${items.map((item) => `- ${item}`).join("\n")}`);
   }
 

@@ -32,6 +32,7 @@ import {
   isCalendarRangeIssue,
   MAX_OUTSTANDING_ITEM_BATCH_SIZE,
   OUTSTANDING_ITEM_STATUSES,
+  pairRewordedItems,
   readingZone,
   resolveCalendarRange,
   type CalendarRange,
@@ -40,7 +41,6 @@ import {
 import { nowIso } from "@work-intelligence/shared";
 import { prepared } from "./prepared-statements.js";
 import { advancedAtSql } from "./version-rank.js";
-import { pairRewordedItems } from "./outstanding-item-matching.js";
 import {
   applyMembership,
   listItems,

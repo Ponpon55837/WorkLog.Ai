@@ -1,15 +1,20 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { PhCheck, PhCheckCircle, PhSealQuestion, PhXCircle } from "@phosphor-icons/vue";
 import type { SessionDecisionRecord } from "@work-intelligence/core";
 import { useDecisionReview } from "../../composables/useDecisionReview";
+import { decisionStanding } from "../../utils/decision-follow-up";
 import { decisionOriginLabel } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
+import DecisionFollowUp from "./DecisionFollowUp.vue";
 import { t } from "../../i18n";
 
 /** The decisions of a record: who made each, where it stands, and the review of an Agent's own one. */
 const props = defineProps<{ decisions: SessionDecisionRecord[]; projectRoot: string }>();
 
 const { isReviewing, review } = useDecisionReview();
+
+const rows = computed(() => props.decisions.map((item) => ({ item, standing: decisionStanding(item) })));
 
 function statusOf(item: SessionDecisionRecord) {
   const visuals = {
@@ -30,11 +35,17 @@ function awaitsReview(item: SessionDecisionRecord): boolean {
 <template>
   <!-- A record holds at most 20: the page scrolls, so the list does not scroll inside it. -->
   <ul class="session-decisions" :aria-label="t('session.sessionDecisionsAndSourcesList')">
-    <li v-for="item in props.decisions" :key="item.id" class="session-decisions__item" data-testid="session-decision">
+    <li
+      v-for="{ item, standing } in rows"
+      :key="item.id"
+      class="session-decisions__item"
+      data-testid="session-decision"
+    >
       <strong>{{ item.text }}</strong>
       <p class="session-decisions__by">
         <span>{{ decisionOriginLabel(item.origin) }}</span>
-        <span :class="['session-decisions__status', `is-${statusOf(item).tone}`]">
+        <DecisionFollowUp v-if="standing" :standing="standing" />
+        <span v-else :class="['session-decisions__status', `is-${statusOf(item).tone}`]">
           <component :is="statusOf(item).icon" :size="16" aria-hidden="true" />{{ statusOf(item).label }}
         </span>
       </p>

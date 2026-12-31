@@ -1,12 +1,16 @@
 import { describe, expect, it } from "vitest";
-import type { SessionDetail, WorkSessionRecord } from "../../../packages/core/src/index.js";
+import type { SessionDecisionRecord, SessionDetail, WorkSessionRecord } from "../../../packages/core/src/index.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import { decisionStanding } from "../../../apps/web/src/utils/decision-follow-up.js";
 import { formatDate } from "../../../apps/web/src/utils/format.js";
 import { sessionMarkdown } from "../../../apps/web/src/utils/session-markdown.js";
 
 const COMPLETED_AT = "2026-03-04T09:30:00.000Z";
 
-function detail(overrides: Partial<WorkSessionRecord> = {}): SessionDetail {
+function detail(
+  overrides: Partial<WorkSessionRecord> = {},
+  decisions: Partial<SessionDecisionRecord>[] = [],
+): SessionDetail {
   const session = {
     id: "session-0001",
     title: "Add the sample widget",
@@ -15,7 +19,7 @@ function detail(overrides: Partial<WorkSessionRecord> = {}): SessionDetail {
     changedFiles: [],
     ...overrides,
   } as WorkSessionRecord;
-  return { session, project: { name: "Sample Project" } } as SessionDetail;
+  return { session, project: { name: "Sample Project" }, decisions } as SessionDetail;
 }
 
 describe("sessionMarkdown", () => {
@@ -151,5 +155,36 @@ describe("sessionMarkdown with characters Markdown reads as markup", () => {
     expect(markdown).toContain("- Use \\_\\_init\\_\\_ and List&lt;String&gt;");
     expect(markdown).toContain("\\# not a heading\n- keeps \\_\\_init\\_\\_ in a list");
     expect(markdown).toContain("- `src/__init__.py`\n- docs/a\\`b.md");
+  });
+
+  it("says of each decision the user made what the pages say of it, and nothing more of the others", () => {
+    const decision = (position: number, text: string, rest: Partial<SessionDecisionRecord> = {}) =>
+      ({ sessionId: "session-0001", origin: "user_requested", position, text, ...rest }) as const;
+    const open = decision(0, "Show the real count", {
+      followUp: { state: "open", parts: [{ state: "open", text: "The *API* half" }] },
+    });
+    const markdown = sessionMarkdown(
+      detail(
+        {
+          workSummary: {
+            outcomes: [],
+            scope: [],
+            decisions: ["Show the real count", "Count after the list", "Rewritten since"],
+            verification: [],
+            nextSteps: [],
+          },
+        },
+        [
+          open,
+          decision(1, "Count after the list", { origin: "agent_autonomous" }),
+          decision(2, "As it was saved", { retiredAt: COMPLETED_AT }),
+        ],
+      ),
+    );
+    const { visual } = decisionStanding(open)!;
+
+    expect(markdown).toContain(
+      `## ${t("common.decisions")}\n- Show the real count — ${visual.label} — 還剩 1 處：The \\*API\\* half\n- Count after the list\n- Rewritten since\n`,
+    );
   });
 });

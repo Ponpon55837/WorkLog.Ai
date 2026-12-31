@@ -1,6 +1,7 @@
 import type { EntryKey } from "@pinia/colada";
 import { computed, nextTick, ref, watch } from "vue";
-import type { PageInfo } from "@work-intelligence/core";
+import type { Completeness, PageInfo } from "@work-intelligence/core";
+import { nextCursorOf } from "./useCursorPages";
 import type { QueryCodec } from "./useRouteQuery";
 import { useQuery } from "./useStoreQuery";
 
@@ -10,6 +11,8 @@ export const LIST_BATCH = 50;
 export const LIST_LIMIT = 500;
 /** The most rows every list route answers with in one page. */
 const LARGEST_PAGE = 100;
+/** The most rows a list read by its cursor answers with. */
+const LARGEST_CURSOR_PAGE = 200;
 
 type Paged = { items: { id: string }[]; pageInfo: Pick<PageInfo, "total" | "totalPages"> };
 
@@ -54,6 +57,26 @@ export async function readFirstRows<Result>(
   return { ...first, ...join?.(pages), items: [...byId.values()].slice(0, rows) };
 }
 
+/**
+ * `readFirstRows` for a list the server continues from a cursor: each page starts after the last row of the one before.
+ * The total and what else frames the list come with its first page.
+ */
+export async function readFirstRowsByCursor<Page extends { items: { id: string }[]; completeness: Completeness }>(
+  rows: number,
+  readPage: (cursor: string | undefined, limit: number) => Promise<Page>,
+): Promise<Page> {
+  const first = await readPage(undefined, Math.min(rows, LARGEST_CURSOR_PAGE));
+  const byId = new Map(first.items.map((item) => [item.id, item]));
+  let cursor = nextCursorOf(first.completeness);
+  while (cursor && byId.size < rows) {
+    const page = await readPage(cursor, Math.min(rows - byId.size, LARGEST_CURSOR_PAGE));
+    for (const item of page.items) byId.set(item.id, item);
+    const next = nextCursorOf(page.completeness);
+    cursor = next === cursor ? undefined : next;
+  }
+  return { ...first, items: [...byId.values()] };
+}
+
 /** How long a list is, for the address: a reload or a shared link shows as much of it. */
 export function rowsQuery(): QueryCodec<number> {
   return {
@@ -66,18 +89,26 @@ export function rowsQuery(): QueryCodec<number> {
   };
 }
 
+type ListRead<Result> =
+  | {
+      read: (page: number, pageSize: number, signal: AbortSignal) => Promise<Result>;
+      join?: (pages: Result[]) => Partial<Result>;
+    }
+  /** Reads the first so many rows by itself, for a list without numbered pages. */
+  | { readRows: (rows: number, signal: AbortSignal) => Promise<Result> };
+
 /**
  * A list that grows by "load more". It is always read as its first so many rows, so what is on screen is one state of
  * it: a change anywhere reads that length again. Another key (a filter) is another list and starts at its first batch;
  * the rows of the one before stay until it answers. Call it in a store setup.
  */
-export function useGrowingList<Result>(options: {
-  /** Names the list and everything it is narrowed to. */
-  key: () => EntryKey;
-  enabled: () => boolean;
-  read: (page: number, pageSize: number, signal: AbortSignal) => Promise<Result>;
-  join?: (pages: Result[]) => Partial<Result>;
-}) {
+export function useGrowingList<Result>(
+  options: {
+    /** Names the list and everything it is narrowed to. */
+    key: () => EntryKey;
+    enabled: () => boolean;
+  } & ListRead<Result>,
+) {
   const rows = ref(LIST_BATCH);
   /** The same for any length, so that more rows are not another list. */
   const listId = computed(() => JSON.stringify(options.key()));
@@ -85,7 +116,9 @@ export function useGrowingList<Result>(options: {
     key: () => [...options.key(), { rows: rows.value }],
     enabled: options.enabled,
     query: ({ signal }) =>
-      readFirstRows(rows.value, (page, pageSize) => options.read(page, pageSize, signal), options.join),
+      "readRows" in options
+        ? options.readRows(rows.value, signal)
+        : readFirstRows(rows.value, (page, pageSize) => options.read(page, pageSize, signal), options.join),
   });
   /** The last answer, and what it was asked for. */
   const held = computed<{ listId: string; rows: number; data: Result } | undefined>((previous) =>

@@ -8,7 +8,7 @@ import {
   mergedIssueSpansIn,
   sharesIdentifier,
   spansOverlap,
-} from "../../packages/storage/src/outstanding-item-relevance.js";
+} from "../../packages/core/src/outstanding-item-relevance.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 const roots: string[] = [];

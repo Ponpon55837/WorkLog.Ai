@@ -5,6 +5,7 @@ import {
   LIST_BATCH,
   LIST_LIMIT,
   readFirstRows,
+  readFirstRowsByCursor,
   rowsQuery,
   useGrowingList,
 } from "../../../apps/web/src/composables/useGrowingList.js";
@@ -61,6 +62,55 @@ describe("readFirstRows", () => {
     expect(await readFirstRows(50, () => Promise.resolve(skipped))).toBe(skipped);
     const later = (page: number) => (page === 1 ? pagesOf(300)(1, 100) : Promise.resolve(skipped));
     expect(await readFirstRows<Page | typeof skipped>(200, later)).toBe(skipped);
+  });
+});
+
+describe("readFirstRowsByCursor", () => {
+  /** A list of `total` rows whose cursor is the number of the last row given. */
+  const cursorPages = (total: number) => (cursor: string | undefined, limit: number) => {
+    const from = Number(cursor ?? 0);
+    const to = Math.min(from + limit, total);
+    const items = Array.from({ length: to - from }, (_, index) => ({ id: `row-${from + index + 1}` }));
+    const completeness =
+      to < total
+        ? { state: "partial" as const, reason: "page_limit" as const, nextCursor: String(to) }
+        : { state: "complete" as const };
+    return Promise.resolve({ items, completeness, ...(cursor ? {} : { total }) });
+  };
+
+  it.each([
+    [0, 50, [[undefined, 50]]],
+    [1, 50, [[undefined, 50]]],
+    [1000, 50, [[undefined, 50]]],
+    [120, 500, [[undefined, 200]]],
+    [
+      1000,
+      500,
+      [
+        [undefined, 200],
+        ["200", 200],
+        ["400", 100],
+      ],
+    ],
+  ])("of %i rows reads the first %i in order, with the total of the first page", async (total, rows, asked) => {
+    const read = vi.fn(cursorPages(total));
+    const answer = await readFirstRowsByCursor(rows, read);
+    expect(read.mock.calls).toEqual(asked);
+    expect(answer.items.map(({ id }) => id)).toEqual(
+      Array.from({ length: Math.min(rows, total) }, (_, index) => `row-${index + 1}`),
+    );
+    expect(answer.total).toBe(total);
+  });
+
+  it("lists a record two pages hold once, and stops at a cursor that does not move", async () => {
+    const read = vi.fn((cursor: string | undefined) =>
+      Promise.resolve({
+        items: cursor ? [{ id: "b" }, { id: "c" }] : [{ id: "a" }, { id: "b" }],
+        completeness: { state: "partial" as const, reason: "page_limit" as const, nextCursor: "same" },
+      }),
+    );
+    expect((await readFirstRowsByCursor(500, read)).items.map(({ id }) => id)).toEqual(["a", "b", "c"]);
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });
 

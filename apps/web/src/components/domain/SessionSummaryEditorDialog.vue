@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { storeToRefs } from "pinia";
 import { computed } from "vue";
 import { VERIFICATION_STATUSES } from "@work-intelligence/core";
 import UiButton from "../ui/UiButton.vue";
@@ -11,7 +12,10 @@ import UiTextarea from "../ui/UiTextarea.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
 import { mayDiscard, useDraftBaseline } from "../../composables/useDraftGuard";
 import { useSessionEditor } from "../../composables/useSessionEditor";
+import { toForm } from "../../stores/session-editor";
+import { useSessionsStore } from "../../stores/sessions";
 import { workSummarySectionLabels } from "../../utils/labels";
+import { closesOpenStep, replacesUserDecision } from "../../utils/list-edit-effects";
 import { verificationStatus } from "../../utils/status";
 import { t } from "../../i18n";
 
@@ -26,15 +30,36 @@ const {
   closeSessionEditor,
   saveSessionEditor,
 } = useSessionEditor();
+const { selectedDetail } = storeToRefs(useSessionsStore());
 
 const changed = useDraftBaseline(
   () => Boolean(sessionEditor.value),
   () => [sessionEditorForm.value, sessionEditorPrivateChoices.value],
 );
 
-const sectionHints: Record<string, string> = {
+/** What a save would do to the decisions and the next steps beyond their words, in place of the field's hint. */
+const saveEffects = computed<Record<string, string>>(() => {
+  const session = sessionEditor.value;
+  const detail = selectedDetail.value;
+  // The states belong to the lists they were read with: another version's save is refused, so nothing is said of it.
+  if (!session || detail?.session.id !== session.id || detail.session.writeRevision !== session.writeRevision)
+    return {};
+  const { decisions, nextSteps } = sessionEditorForm.value.sections;
+  const stored = toForm(session).sections;
+  const steps = session.workSummary?.nextSteps ?? [];
+  return {
+    ...(decisions !== stored.decisions && replacesUserDecision(decisions, detail.decisions)
+      ? { decisions: t("session.savesNewDecision") }
+      : {}),
+    ...(nextSteps !== stored.nextSteps && closesOpenStep(nextSteps, steps, detail.nextStepStatuses)
+      ? { nextSteps: t("session.savesNotNeeded") }
+      : {}),
+  };
+});
+const sectionHints = computed<Record<string, string>>(() => ({
   nextSteps: t("session.writeOnlyKnownLimitsUnfinished"),
-};
+  ...saveEffects.value,
+}));
 const description = computed(() =>
   t("session.editsThisSessionInPlace", { value: sessionEditor.value?.title ?? "Session" }),
 );

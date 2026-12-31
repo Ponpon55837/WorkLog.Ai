@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import UiSelect from "../components/ui/UiSelect.vue";
-import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from "vue";
 import { useRoute } from "vue-router";
 import { PhMagnifyingGlass, PhClockCounterClockwise, PhSlidersHorizontal } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
@@ -15,6 +15,7 @@ import GrowingListFoot from "../components/domain/GrowingListFoot.vue";
 import OutstandingItemsBox from "../components/domain/OutstandingItemsBox.vue";
 import ProjectFilterSelect from "../components/domain/ProjectFilterSelect.vue";
 import TodayWeek from "../components/domain/TodayWeek.vue";
+import UserDecisionsBox from "../components/domain/UserDecisionsBox.vue";
 import SessionRow from "../components/domain/SessionRow.vue";
 import type { FilterChip } from "../components/ui/types";
 import UiButton from "../components/ui/UiButton.vue";
@@ -52,6 +53,8 @@ import { agentClientName } from "../utils/agent-reads";
 import { t } from "../i18n";
 
 type SessionsTab = "sessions" | "outstanding";
+/** What the open items tab lists: what is left to do, or what the user decided. */
+type OutstandingSubject = "items" | "decisions";
 const sessionTabs: readonly SessionsTab[] = ["sessions", "outstanding"];
 
 const route = useRoute();
@@ -164,7 +167,13 @@ const { reloadNow } = useListReload({
 const projectChip = useProjectChip(selectedProjectId);
 const newRows = useFirstNewRow(() => sessions.value.map((item) => item.id), focusSession);
 
+// Which list the open items tab shows; each keeps its own filters while the other is there.
+const subject = ref<OutstandingSubject>("items");
+
+useRouteQuery("show", subject, enumQuery<OutstandingSubject>(["items", "decisions"], "items"));
+
 const listTop = useTemplateRef<HTMLElement>("listTop");
+const subjectPicker = useTemplateRef<{ $el: HTMLElement }>("subjectPicker");
 const sessionList = useTemplateRef<{ focusItem: (index: number) => Promise<void> }>("sessionList");
 // Date and void filters sit behind "more"; a link that sets one opens it.
 const moreFilters = ref(false);
@@ -241,6 +250,20 @@ const tabs = computed(() => [
     count: pendingOutstandingTotal.value,
   },
 ]);
+const tabSwitch = computed(() => ({
+  options: tabs.value,
+  label: t("sessions.workHistoryTabs"),
+  idPrefix: "sessions",
+}));
+const subjectSwitch = computed(() => ({
+  options: [
+    { value: "items" as const, label: t("common.openItems") },
+    { value: "decisions" as const, label: t("followUp.subject") },
+  ],
+  label: t("followUp.show"),
+  defaultValue: "items" as const,
+  size: "sm" as const,
+}));
 
 function removeSessionFilter(key: string): void {
   if (key === "q") searchTerm.value = "";
@@ -300,13 +323,19 @@ function daySummaryOf(session: WorkSessionRecord): string | undefined {
 }
 
 watch(
-  tab,
-  (selectedTab) => {
+  [tab, subject],
+  ([selectedTab, shown]) => {
     setSessionsListActive(selectedTab === "sessions");
-    setOutstandingItemsListActive(selectedTab === "outstanding");
+    setOutstandingItemsListActive(selectedTab === "outstanding" && shown === "items");
   },
   { immediate: true },
 );
+// The two lists are two pages, each with this menu: the keyboard stays on it as one takes the other's place.
+watch(subject, async () => {
+  await nextTick();
+  if (!document.activeElement || document.activeElement === document.body)
+    subjectPicker.value?.$el.querySelector("select")?.focus();
+});
 // Whole-day numbers come from the timeline, which cannot filter by Agent or text or include voided Sessions, so under those filters they are left out.
 // The decision uses the filters the list was actually requested with, and waits while the list still shows the previous answer.
 watch(
@@ -371,13 +400,7 @@ onBeforeUnmount(() => {
         <template #actions><ProjectFilterSelect v-model="selectedProjectId" scope="all" /></template>
       </PageHeader>
       <PageToolbar>
-        <UiSegmentedControl
-          v-model="tab"
-          class="page-toolbar__tabs"
-          :options="tabs"
-          :label="t('sessions.workHistoryTabs')"
-          id-prefix="sessions"
-        />
+        <UiSegmentedControl v-model="tab" class="page-toolbar__tabs" v-bind="tabSwitch" />
       </PageToolbar>
       <TodayWeek
         :days="activityDays"
@@ -477,6 +500,15 @@ onBeforeUnmount(() => {
     </template>
   </Workbench>
 
+  <UserDecisionsBox v-else-if="subject === 'decisions'" @open-session="openSessionDetail">
+    <template #tabs>
+      <UiSegmentedControl v-model="tab" class="sessions__tabs" v-bind="tabSwitch" />
+    </template>
+    <template #subject>
+      <UiSelect ref="subjectPicker" v-model="subject" v-bind="subjectSwitch" />
+    </template>
+  </UserDecisionsBox>
+
   <OutstandingItemsBox
     v-else
     v-model:project-id="outstandingProjectId"
@@ -499,13 +531,10 @@ onBeforeUnmount(() => {
     @show-sessions="tab = 'sessions'"
   >
     <template #tabs>
-      <UiSegmentedControl
-        v-model="tab"
-        class="sessions__tabs"
-        :options="tabs"
-        :label="t('sessions.workHistoryTabs')"
-        id-prefix="sessions"
-      />
+      <UiSegmentedControl v-model="tab" class="sessions__tabs" v-bind="tabSwitch" />
+    </template>
+    <template #subject>
+      <UiSelect ref="subjectPicker" v-model="subject" v-bind="subjectSwitch" />
     </template>
   </OutstandingItemsBox>
 </template>

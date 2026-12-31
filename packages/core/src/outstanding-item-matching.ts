@@ -160,3 +160,12 @@ export function pairSameWords<Row extends { id: string; position: number; text: 
   }
   return paired;
 }
+
+/** Re-serialisation, not rewording: Unicode NFC, trimmed, white space collapsed, one trailing full stop dropped. */
+export function normalizeDecisionText(text: string): string {
+  return text
+    .normalize("NFC")
+    .trim()
+    .replace(/\s+/g, " ")
+    .replace(/[.。]$/u, "");
+}
