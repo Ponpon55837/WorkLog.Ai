@@ -7,7 +7,7 @@ import { closeStore, openStore, settle } from "./session-paths-world.js";
 
 /** The title of whatever is made only to carry a text elsewhere: no text or word of a test holds it. */
 const OTHER = "\u3007";
-const DAY = { from: "2030-01-10", to: "2030-01-10" } as const;
+const DAY = "2030-01-10";
 
 const foldedCharacters = (text: string): string =>
   Array.from(text, (character) => ("Σς".includes(character) ? "σ" : character.toLowerCase())).join("");
@@ -18,8 +18,8 @@ export const holdsEvery = (text: string, words: readonly string[]): boolean =>
 
 type Places = Record<string, readonly string[]>;
 
-/** `texts` stored in every place, each once, and `find`: the texts of each place a search for `q` finds, in order. */
-export function searchedLists(texts: readonly string[]) {
+/** `texts` stored in every place of a list that `lists` begins, each once, and `find`: the texts of each place a search for `q` finds, in order. */
+export function searchedLists(texts: readonly string[], lists = "") {
   const opened = openStore();
   const { store, db, directory } = opened;
   const root = join(directory, "orchard");
@@ -29,15 +29,27 @@ export function searchedLists(texts: readonly string[]) {
   const carried = new Map<string, { place: string; text: string }>();
   let serial = 0;
 
+  const noted = (summary: string) => ({
+    type: "note" as const,
+    summary,
+    occurredAt: `${DAY}T11:00:00.000Z`,
+  });
   const finalize = (given: object, sections: object = {}): string => {
     const saved = store.finalizeSession({
       projectRoot: root,
       idempotencyKey: `key-${(serial += 1)}`,
       title: OTHER,
       summary: "",
-      completedAt: `${DAY.from}T12:00:00.000Z`,
+      completedAt: `${DAY}T12:00:00.000Z`,
       changedFiles: [],
-      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [], ...sections },
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        decisions: [],
+        verification: [],
+        nextSteps: [],
+        ...sections,
+      },
       ...given,
     });
     if (saved.outcome !== "finalized") throw new Error(saved.outcome);
@@ -62,7 +74,15 @@ export function searchedLists(texts: readonly string[]) {
   };
   const thread = (first: object, latest: object): string => {
     const [earlier, later] = [finalize(first), finalize(latest)];
-    store.linkSessions({ sessionId: later, relatedSessionId: earlier, relation: "continues", linked: true }, "agent");
+    store.linkSessions(
+      {
+        sessionId: later,
+        relatedSessionId: earlier,
+        relation: "continues",
+        linked: true,
+      },
+      "agent",
+    );
     return later;
   };
 
@@ -71,25 +91,28 @@ export function searchedLists(texts: readonly string[]) {
     "work summary": (summary) => finalize({ summary }),
     "work summary line": (line) => finalize({}, { outcomes: [line] }),
     "work changed file": (file) => finalize({ changedFiles: [file] }),
-    "work event": (summary) =>
-      finalize({ events: [{ type: "note", summary, occurredAt: `${DAY.from}T11:00:00.000Z` }] }),
+    "work event": (summary) => finalize({ events: [noted(summary)] }),
     "decision text": (line) => idIn("session_decisions", finalize({}, { decisions: [line] }), "session_id"),
     "item text": (line) => idIn("outstanding_items", finalize({}, { nextSteps: [line] }), "source_session_id"),
     "item source title": (title) =>
       idIn("outstanding_items", finalize({ title }, { nextSteps: [OTHER] }), "source_session_id"),
     "knowledge title": (title) => knowledge({ title }),
     "knowledge body": (body) => knowledge({ body }),
+    "knowledge tag": (tag) => knowledge({ tags: [OTHER, tag] }),
+    "knowledge reference": (reference) => knowledge({ references: [reference] }),
+    "knowledge appliesTo": (path) => knowledge({ appliesTo: [path] }),
     "thread first title": (title) => thread({ title }, {}),
     "thread latest title": (title) => thread({}, { title }),
   };
-  for (const [place, make] of Object.entries(write)) {
-    for (const text of texts) carried.set(make(text), { place, text });
+  const places = Object.keys(write).filter((place) => place.startsWith(lists));
+  for (const place of places) {
+    for (const text of texts) carried.set(write[place]!(text), { place, text });
   }
 
   /** The texts found of the places that begin with `list`, each place under its name. */
   const placesOf = (list: string, ids: readonly string[]): Places =>
     Object.fromEntries(
-      Object.keys(write)
+      places
         .filter((place) => place.startsWith(list))
         .map((place) => [
           place,
@@ -130,7 +153,12 @@ export function searchedLists(texts: readonly string[]) {
   };
   return {
     /** Every list but the works', which answer by their index once `build` has run and by reading the texts before. */
-    find: (q: string): Places => ({ ...works(q), ...decisions(q), ...items(q), ...known(q) }),
+    find: (q: string): Places => ({
+      ...works(q),
+      ...decisions(q),
+      ...items(q),
+      ...known(q),
+    }),
     build: () => settle(db, SESSION_TEXT),
     close: () => closeStore(opened),
   };

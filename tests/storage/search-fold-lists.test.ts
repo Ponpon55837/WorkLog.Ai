@@ -38,6 +38,18 @@ function piecesOf(text: string): string[] {
   return [...pieces].filter((piece) => /[^\s"]/.test(piece));
 }
 
+describe("a word that is part of how a list of values is stored", () => {
+  // A backslash in appliesTo is stored as a slash, so it is asked of the other two.
+  it.each([
+    ["\\new", "C:\\new\\a", ["knowledge tag", "knowledge reference"]],
+    [",", "a,[b", ["knowledge tag", "knowledge reference", "knowledge appliesTo"]],
+    ["[", "a,[b", ["knowledge tag", "knowledge reference", "knowledge appliesTo"]],
+  ])("finds, for %j, only where a value holds it", (word, holder, places) => {
+    world = searchedLists(["plain", holder], "knowledge ");
+    expect(world.find(word)).toMatchObject(Object.fromEntries(places.map((place) => [place, [holder]])));
+  });
+});
+
 describe("a piece of a stored text", () => {
   it.each([true, false])("finds the text in every list, whatever quotes it holds (index built: %s)", (built) => {
     const text = 'id="a b" "Σ c"d "';

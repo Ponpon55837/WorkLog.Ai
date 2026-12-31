@@ -113,7 +113,17 @@ interface KnowledgeRepositoryDependencies {
   inDoubt(projectId?: string): { answer: readonly string[]; pending?: PendingCompleteness };
 }
 
-const SEARCHED_COLUMNS = ["title", "body", "tags_json", "references_json", "applies_to_json"] as const;
+const SEARCHED_TEXTS = ["title", "body"] as const;
+/** Each a JSON array, searched by its values: JSON writes a quote or a backslash in a value as two characters. */
+const SEARCHED_LISTS = ["tags_json", "references_json", "applies_to_json"] as const;
+const SEARCHED_COLUMNS = [...SEARCHED_TEXTS, ...SEARCHED_LISTS];
+const HOLDS_WORD_SQL = [
+  ...SEARCHED_TEXTS.map((column) => holdsWordSql(`k.${column}`)),
+  ...SEARCHED_LISTS.map(
+    (column) =>
+      `EXISTS (SELECT 1 FROM json_each(CASE WHEN json_valid(k.${column}) THEN k.${column} ELSE '[]' END) listed WHERE ${holdsWordSql("listed.value")})`,
+  ),
+].join(" OR ");
 /** octet_length reads the record header, so the text is measured without being loaded. */
 const SEARCHED_BYTES = SEARCHED_COLUMNS.map((column) => `COALESCE(octet_length(k.${column}), 0)`).join(" + ");
 
@@ -493,10 +503,7 @@ export class KnowledgeRepository {
       // The charge sits in a CASE WHEN condition, which SQLite evaluates left to right and short-circuits; in a THEN
       // branch the OR was computed as a value and every column was searched.
       const charge = searched === "every" ? "" : `${LIST_SEARCH_CHARGE_FUNCTION}(${SEARCHED_BYTES}) AND`;
-      const termClauses = terms.map(
-        () =>
-          `CASE WHEN ${charge} (${SEARCHED_COLUMNS.map((column) => holdsWordSql(`k.${column}`)).join(" OR ")}) THEN 1 ELSE 0 END`,
-      );
+      const termClauses = terms.map(() => `CASE WHEN ${charge} (${HOLDS_WORD_SQL}) THEN 1 ELSE 0 END`);
       clauses.push(`(${termClauses.join(" AND ")})`);
       for (const term of terms) parameters.push(...SEARCHED_COLUMNS.map(() => term));
     }
