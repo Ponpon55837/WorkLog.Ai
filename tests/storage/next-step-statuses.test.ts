@@ -53,7 +53,8 @@ function close(id: string, status: "completed" | "not_needed"): void {
 }
 
 const itemId = (text: string) => items().find((item) => item.text === text)!.id;
-const statuses = (sessionId: string) => store.getSessionDetail(sessionId)!.nextStepStatuses;
+const statuses = (sessionId: string) =>
+  store.getSessionDetail(sessionId)!.nextStepStatuses!.map(({ status }) => status);
 
 describe("the status of each next step in a Session's detail", () => {
   it("says what became of each item and keeps the words and their order", () => {
@@ -62,7 +63,7 @@ describe("the status of each next step in a Session's detail", () => {
     close(itemId(DROPPED), "not_needed");
     finalize(["Write the fictional chapter."], { supersededOutstandingItemIds: [itemId(REPLACED)] });
 
-    expect(statuses(sessionId)).toEqual(["completed", "not_needed", "superseded", "pending"]);
+    expect(statuses(sessionId)).toEqual(["completed", "not_needed", "not_needed", "pending"]);
     expect(store.getSessionDetail(sessionId)!.session.workSummary!.nextSteps).toEqual([DONE, DROPPED, REPLACED, OPEN]);
   });
 
@@ -102,7 +103,7 @@ describe("the status of each next step in a Session's detail", () => {
 
     const detail = store.getSessionDetail(sessionId)!;
     expect(detail.nextStepStatuses).toHaveLength(detail.session.workSummary!.nextSteps.length);
-    expect(detail.nextStepStatuses!.at(-1)).toBe("completed");
+    expect(detail.nextStepStatuses!.at(-1)).toMatchObject({ status: "completed", closedBy: "user" });
   });
 
   it("answers an empty list for a Session with no next steps", () => {
@@ -129,16 +130,43 @@ describe("the status of each next step in a Session's detail", () => {
     );
   });
 
-  it("leaves the Agent reads as they were", () => {
-    const sessionId = finalize([DONE]);
-    const before = store.getSessionDetailForAgent({ sessionId });
+  it("gives an Agent the statuses wherever it gives the list, and changes the revision with them", () => {
+    const sessionId = finalize([DONE, OPEN]);
+    const read = (more: object = {}) => {
+      const result = store.getSessionDetailForAgent({ sessionId, ...more });
+      if (result.outcome !== "session_detail") throw new Error(result.outcome);
+      return result;
+    };
+    const { revision } = read().session;
     close(itemId(DONE), "completed");
-    const after = store.getSessionDetailForAgent({ sessionId });
+    const told = [
+      { step: DONE, status: "completed", closedBy: "user" },
+      { step: OPEN, status: "pending" },
+    ];
+    for (const more of [
+      { knownRevision: revision },
+      { view: "handoff" },
+      { view: "completion", knownRevision: revision },
+      { select: ["session.workSummary.nextSteps"] },
+    ])
+      expect(read(more).nextStepStatuses).toEqual(told);
+    expect(read({ select: ["session.workSummary.outcomes", "links"] })).not.toHaveProperty("nextStepStatuses");
+  });
 
-    expect(after).not.toHaveProperty("nextStepStatuses");
-    expect(after).toEqual(before);
-    expect(store.getSessionDetailForAgent({ sessionId, includeRawSnapshots: false })).not.toHaveProperty(
-      "nextStepStatuses",
-    );
+  it("names each step to an Agent by its first 40 characters, and to nobody else", () => {
+    const whole = "x".repeat(40);
+    const split = `${"x".repeat(38)}🐝 and more`;
+    const sessionId = finalize([whole, `${whole}y`, split]);
+    const read = store.getSessionDetailForAgent({ sessionId, view: "handoff" });
+    if (read.outcome !== "session_detail") throw new Error(read.outcome);
+    const cut = `${"x".repeat(39)}…`;
+    expect(read.nextStepStatuses!.map(({ step }) => step)).toEqual([whole, cut, `${"x".repeat(38)}…`]);
+    expect(store.getSessionDetail(sessionId)!.nextStepStatuses).toEqual(Array(3).fill({ status: "pending" }));
+  });
+
+  it("gives an Agent none for a Session that left no next step", () => {
+    const sessionId = finalize([]);
+    for (const more of [{}, { view: "handoff" as const }])
+      expect(store.getSessionDetailForAgent({ sessionId, ...more })).not.toHaveProperty("nextStepStatuses");
   });
 });

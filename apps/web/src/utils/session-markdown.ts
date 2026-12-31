@@ -1,10 +1,11 @@
 import { reportMarkdownText, type NextStepStatus, type SessionDetail } from "@work-intelligence/core";
 import { t } from "../i18n";
 import { formatDate } from "./format";
+import { closingText } from "./item-closing";
 import { markdownCode, markdownInline } from "./knowledge-page-markdown";
 import { workSummarySectionLabels } from "./labels";
 import { sessionGitSource } from "./session-git";
-import { nextStepNote, nextStepStatusVisual, sessionVerificationVisual } from "./status";
+import { nextStepStatusVisual, sessionVerificationVisual } from "./status";
 
 const MAX_LISTED_FILES = 20;
 const SHORT_SHA_LENGTH = 7;
@@ -22,7 +23,8 @@ function summaryMarkdown(summary: string): string {
 
 function withStatus(item: string, status: NextStepStatus | undefined): string {
   if (!status) return item;
-  return `${item} — ${[nextStepStatusVisual[status].label, nextStepNote(status)].filter(Boolean).join(" · ")}`;
+  const closing = closingText(status);
+  return [item, nextStepStatusVisual[status.status].label, ...(closing ? [markdownInline(closing)] : [])].join(" — ");
 }
 
 export function sessionMarkdown(detail: SessionDetail): string {

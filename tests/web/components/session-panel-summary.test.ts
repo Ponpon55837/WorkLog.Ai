@@ -1,4 +1,5 @@
 import { createSSRApp, h, type Component } from "vue";
+import { createMemoryHistory, createRouter } from "vue-router";
 import { renderToString } from "vue/server-renderer";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type { NextStepStatus, SessionDetail, WorkSessionRecord } from "../../../packages/core/src/index.js";
@@ -24,8 +25,11 @@ function detail(session: Partial<WorkSessionRecord>, nextStepStatuses?: NextStep
   } as SessionDetail;
 }
 
-function withNextSteps(nextSteps: string[], statuses: NextStepStatus[]): SessionDetail {
-  return detail({ workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps } }, statuses);
+function withNextSteps(nextSteps: string[], statuses: NextStepStatus["status"][]): SessionDetail {
+  return detail(
+    { workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps } },
+    statuses.map((status) => ({ status })),
+  );
 }
 
 /** The execution status above the list reads "Completed" too, so the labels are counted by their own element. */
@@ -35,7 +39,12 @@ async function render(value: SessionDetail, narrow = false, part: Component = Se
   vi.stubGlobal("window", {
     matchMedia: () => ({ matches: narrow, addEventListener: () => {}, removeEventListener: () => {} }),
   });
-  return renderToString(createSSRApp({ render: () => h(part, { detail: value }) }));
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: "/", component: { render: () => null } }],
+  });
+  await router.push("/?session=session-0001&view=list");
+  return renderToString(createSSRApp({ render: () => h(part, { detail: value }) }).use(router));
 }
 
 beforeAll(async () => {
@@ -50,15 +59,14 @@ afterEach(() => {
 describe("SessionPanelSummary next steps", () => {
   it("writes each item's status in words beside the original text", async () => {
     const html = await render(
-      withNextSteps(["Done step", "Replaced step", "Old step"], ["completed", "superseded", "unknown"]),
+      withNextSteps(["Done step", "Dropped step", "Old step"], ["completed", "not_needed", "unknown"]),
     );
 
     for (const text of [
       "Done step",
       t("common.completedStatus"),
-      "Replaced step",
+      "Dropped step",
       t("common.noLongerNeeded"),
-      t("outstanding.closedByLaterSession"),
       "Old step",
       t("session.nextStepStatusUnknown"),
     ]) {
@@ -66,6 +74,22 @@ describe("SessionPanelSummary next steps", () => {
     }
     expect(statusLabels(html)).toBe(3);
     expect(html).not.toContain(t("common.pending"));
+  });
+
+  it("links the later Session that closed a step, in the same panel, with what its checks say", async () => {
+    const value = withNextSteps(["Done step"], ["completed"]);
+    value.nextStepStatuses = [
+      {
+        status: "completed",
+        closedBy: "later_session",
+        closedBySession: { id: "session-0002", title: "Finish it", completedAt: COMPLETED_AT, verification: "failed" },
+      },
+    ];
+    const html = await render(value);
+
+    expect(html).toContain('href="/?session=session-0002&amp;view=list"');
+    expect(html).toContain(t("outstanding.closedBySession", { title: "Finish it" }));
+    expect(html).toContain(t("outstanding.closerFailed"));
   });
 
   it("writes the status in a list long enough to be windowed", async () => {

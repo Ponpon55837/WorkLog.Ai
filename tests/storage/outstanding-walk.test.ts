@@ -248,12 +248,12 @@ describe("outstanding items' walk (keyset, pages cut by the answer budget)", () 
     const { f, owner } = seed(30);
     const first = withReadProbe(f.db, () => pageOf(f.store.walkOutstandingItems({ projectId: owner.id, limit: 10 })));
     expect(first.value.total).toBe(30);
-    expect([...first.totals.bySql.keys()].some((sql) => /COUNT\(\*\)/.test(sql))).toBe(true);
+    expect([...first.totals.bySql.keys()].some((sql) => /^SELECT COUNT\(\*\) AS count/.test(sql))).toBe(true);
     const later = withReadProbe(f.db, () =>
       pageOf(f.store.walkOutstandingItems({ projectId: owner.id, limit: 10, cursor: nextCursor(first.value) })),
     );
     expect(later.value.total).toBeUndefined();
-    expect([...later.totals.bySql.keys()].some((sql) => /COUNT\(\*\)/.test(sql))).toBe(false);
+    expect([...later.totals.bySql.keys()].some((sql) => /^SELECT COUNT\(\*\) AS count/.test(sql))).toBe(false);
     expect(later.totals.aggregatedRows).toBe(0);
   });
 

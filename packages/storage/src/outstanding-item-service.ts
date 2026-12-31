@@ -9,7 +9,6 @@ import type {
   ListOutstandingItemsInput,
   NextStepStatus,
   OutstandingItem,
-  OutstandingItemClosedBy,
   OutstandingItemEventSource,
   OutstandingItemIdsResult,
   OutstandingItemListQueryResult,
@@ -58,7 +57,7 @@ import { relatedPendingAnswer, type RelatedPendingAnswer } from "./related-pendi
 import { rangeClauses, rangeFilterValue } from "./query/calendar-range.js";
 import { createPageInfo } from "./pagination.js";
 import { gainsOpenWork } from "./decision-left.js";
-import { APPLIED_ITEMS_SQL, CLOSED_BY_SQL, REOPENED_SQL } from "./query/closing-event.js";
+import { APPLIED_ITEMS_SQL, CLOSED_BY_SQL, CLOSING_SQL, readClosing, REOPENED_SQL } from "./query/closing-event.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
 import { runKeysetMerged } from "./query/keyset.js";
 import { WANTED_SQL } from "./query/wanted-item.js";
@@ -119,7 +118,7 @@ type OutstandingItemRow = {
   position: number;
   text: string;
   status: OutstandingItemStatus;
-  closed_by?: OutstandingItemClosedBy | null;
+  closing?: string | null;
   created_at: string;
   updated_at: string;
 };
@@ -279,7 +278,7 @@ function toOutstandingItem(row: OutstandingItemRow): OutstandingItem {
     position: row.position,
     text: row.text,
     status: row.status,
-    ...(row.closed_by ? { closedBy: row.closed_by } : {}),
+    ...readClosing(row.closing),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
@@ -303,7 +302,7 @@ function itemRowColumns(): string {
 
 function itemColumns(projectName: string, sessionColumn: (column: string) => string): string {
   return `${itemRowColumns()}, ${projectName} AS project_name, ${sessionColumn("title")} AS source_session_title,
-                 ${sessionColumn("completed_at")} AS source_session_completed_at, ${CLOSED_BY_SQL} AS closed_by`;
+                 ${sessionColumn("completed_at")} AS source_session_completed_at, ${CLOSING_SQL} AS closing`;
 }
 
 /** A column of a Session the `sessions` walk passed, read by key for the rows it returns, not carried by every Session. */
@@ -841,7 +840,7 @@ export class OutstandingItemService {
         row.status = status;
         updatedItemIds.push(id);
       }
-      // Re-read so closedBy reflects the events just appended.
+      // Re-read so the closing reflects the events just appended.
       const fresh = new Map(this.rowsOfItems(itemIds).map((row) => [row.id, row]));
       return {
         outcome: "outstanding_items_updated",
@@ -904,32 +903,35 @@ export class OutstandingItemService {
   }
 
   /**
-   * The status now of each item of a Session's `nextSteps`, by position. Which row an item is follows `membership`, as
-   * a write of the list decides it; an item it gives no row is `unknown`. One statement, over the Session's own rows.
+   * The status now of each item of a Session's `nextSteps` and who gave it, by position. Which row an item is follows
+   * `membership`, as a write of the list decides it; an item it gives no row is `unknown`. One statement, over the
+   * Session's own rows.
    */
   public nextStepStatuses(sessionId: string, nextSteps: readonly string[]): NextStepStatus[] {
     if (nextSteps.length === 0) return [];
     const rows = this.db
       .prepare(
         `SELECT i.id, i.position, i.text, i.status, i.retired_at AS retiredAt, i.updated_at AS updatedAt,
-                ${CLOSED_BY_SQL} AS closedBy
+                ${CLOSING_SQL} AS closing
          FROM ${throughIndex("idx_outstanding_items_session", "i")} WHERE i.source_session_id = ?`,
       )
-      .all(sessionId) as unknown as Array<MemberRow & { updatedAt: string; closedBy: OutstandingItemClosedBy | null }>;
+      .all(sessionId) as unknown as Array<
+      MemberRow & { status: OutstandingItemStatus; updatedAt: string; closing: string | null }
+    >;
     // A read moves no row: `retireAt` only has to mark the rows no item takes.
     const { place } = membership(listItems(nextSteps), rows, rankListed, { retireAt: (row) => row.updatedAt });
     const statusAt = new Map<number, NextStepStatus>();
     for (const row of rows) {
       const { position, retiredAt } = place.get(row.id)!;
       if (retiredAt !== null) continue;
-      const superseded = row.status === "not_needed" && row.closedBy === "later_session";
-      statusAt.set(position, superseded ? "superseded" : row.status);
+      statusAt.set(position, { status: row.status, ...readClosing(row.closing) });
     }
     // `listItems` leaves blank items out, so they take no place.
     let listed = 0;
-    return nextSteps.map((item) =>
-      listItems([item]).length === 0 ? "unknown" : (statusAt.get(listed++) ?? "unknown"),
-    );
+    return nextSteps.map((item) => {
+      const found = listItems([item]).length === 0 ? undefined : statusAt.get(listed++);
+      return found ?? { status: "unknown" };
+    });
   }
 
   /**

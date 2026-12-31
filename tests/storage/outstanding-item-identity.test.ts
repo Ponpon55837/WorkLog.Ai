@@ -443,7 +443,7 @@ describe("resolveOutstandingItems", () => {
     expect(items(store, projectId).some((item) => item.id === ownItem.id)).toBe(false);
     const closed = store.listOutstandingItems({ projectId, status: "completed", pageSize: 100 });
     if (closed.outcome !== "outstanding_items") throw new Error("Expected closed items.");
-    expect(closed.items.find((item) => item.id === ownItem.id)?.closedBy).toBe("later_session");
+    expect(closed.items.find((item) => item.id === ownItem.id)?.closedBy).toBe("self_reported");
   });
 
   it("leaves items held by an active cleanup request and non-pending items unchanged", () => {

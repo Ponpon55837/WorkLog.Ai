@@ -2,8 +2,8 @@ import { computed, ref } from "vue";
 import { defineStore } from "pinia";
 import {
   MAX_OUTSTANDING_ITEM_BATCH_SIZE,
+  OUTSTANDING_ITEM_CLOSED_BY,
   type ListOutstandingItemsInput,
-  type OutstandingItemClosedBy,
   type OutstandingItemListQueryResult,
   type OutstandingItemStatus,
   type ShownOutstandingItem,
@@ -40,7 +40,7 @@ type OutstandingChunkedResult = {
   failure?: Error;
 };
 
-const NON_SOURCE_CLOSERS: OutstandingItemClosedBy[] = ["later_session", "user", "cleanup_review", "migration"];
+const NON_SOURCE_CLOSERS = OUTSTANDING_ITEM_CLOSED_BY.filter((closedBy) => closedBy !== "source_session");
 
 /** The API names the offending items when it rejects a whole batch for invalid or changed ones. */
 function rejectedItems(error: unknown): { ids: string[]; changed: ShownOutstandingItem[] } {

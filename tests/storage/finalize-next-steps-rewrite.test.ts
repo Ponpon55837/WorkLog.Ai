@@ -105,7 +105,7 @@ describe("finalize completing a start record whose nextSteps are removed", () =>
     const stored = itemsBySession(store, projectId, start.session.id);
     expect(stored.find((item) => item.id === first.id)).toMatchObject({
       status: "completed",
-      closedBy: "later_session",
+      closedBy: "self_reported",
     });
     expect(stored.find((item) => item.id === second.id)).toMatchObject({
       status: "not_needed",
