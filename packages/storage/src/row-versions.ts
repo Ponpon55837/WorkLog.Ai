@@ -14,6 +14,18 @@ import { PROJECT_DATA_FIELDS } from "./project-data-fields.js";
 const AUTHOR = "FROM change_revisions WHERE singleton = 1";
 const AUTHOR_PATH = `(SELECT '$."' || author || '"' ${AUTHOR})`;
 
+const CODE_GLOB = "[A-Za-z0-9_-]".repeat(11);
+
+/**
+ * `parseVersionVector` reads `vv`, as a condition on a stored value: 1 or 0, never NULL. Strict JSON with no escape and
+ * no space has one text for a count, so what is left to ask is the codes, that none comes twice, and the range.
+ */
+export const readableVersionSql = (vv: string): string => `CASE
+  WHEN typeof(${vv}) = 'text' AND instr(${vv}, '\\') = 0 AND json_valid(${vv}) THEN ${vv} = json(${vv}) AND ifnull((
+    SELECT count(DISTINCT key) = count(*) AND min(type = 'integer' AND value BETWEEN 1 AND 999999999999999
+      AND iif(substr(key, 1, 1) = '~', substr(key, 2), key) GLOB '${CODE_GLOB}') FROM json_each(${vv})), 0)
+  ELSE 0 END`;
+
 /** The vector of a row this database made (`version-vector.ts`). */
 export const FIRST_VERSION_SQL = `(SELECT json_object(author, 1) ${AUTHOR})`;
 /** The row's vector with one more change made here. The authors stay in order, so that one vector has one text. */
