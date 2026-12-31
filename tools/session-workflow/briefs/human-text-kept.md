@@ -48,6 +48,12 @@
    - claude/stale-write 同時在改知識的網頁寫入核對：你只動 Agent 這一側。
 
 8. **誰結掉的說錯了（審查找到，獨立提交）**：outstanding-item-service.ts 的 CLOSED_BY_SQL 取「最後一則事件」，決定狀態的讀取取「不晚於資料列的最後一則」，兩份規則。重現：甲手動完成一筆，乙由一件工作結掉同一筆後又重開，甲匯入選本機，清單說是 later_session，應該是 user。收成一份規則，兩處共用；另外找還有誰自己選「最後一則事件」。
+   **12-31 補（設計紅隊實測後定，模型 closing-event-model.md）**：片段放 packages/storage/src/query/closing-event.ts，#745 之後接著用。
+   - `cur(i) = { e : e.to = 現在狀態 ∧ e.t ≤ 資料列時間 ∧ e.t 最大 }`，同刻取全部；說法一致才說是誰，不一致就不指名。
+   - `applied(S,i) ⟺ ∃ e ∈ cur(i)：e.source = agent ∧ e.actor = S`，取代 closedByActorSession；notNeededByActorSession 一起改。
+   - `reopened(S,i) ⟺ 現在待處理 ∧ ∃ w ∈ cur(i)：w.source = web ∧ ∃ c：c.actor = S ∧ c.source = agent ∧ c.from = pending ∧ c.t < w.t`，取代 REOPENED_SQL。
+   - 必紅測試：甲結案 → 人重開 → 乙結案 → 甲重送，不可說已套用；使用者在本機結、檔案帶進甲較晚的結案，不可說甲已套用；甲結案、使用者在這台重開、另一台由丙再結、這台匯入選本機後，甲重送**不可再結掉它**；使用者新增而從沒重開的項目，不可說成重開而拒收。
+   - closedBy 的值這一輪不增減，新分類由 #745 加。
    - **同一時刻兩則結案（外部審查，已用完整匯出、選邊、匯入重現）**：兩台從同一份待處理項目各自結案、時間相同，匯入後兩則事件都在，作廢其中一筆工作後，決定是「做完」還是「無法判定」只看事件編號誰大。不變式：`同一份採用結果＋同一組結案證據 ⟹ 任意換事件編號，判定不變`。
    - 不再挑一則：取「不晚於資料列、狀態相同」裡時間最大的**全部**事件，等級取最大（最沒把握的那個）。只有一則時和現在相同。closedBy 用同一組事件，彼此說法不同時不可任選一個，回報你建議的說法。
    - decision-follow-up.ts 與 outstanding-item-service.ts 共用一份。測試放在 tests/storage/rt-decision-state/import.test.ts 的雙機結案一節，交換編號兩種順序都驗，決定清單、工作詳情、各狀態總數一致。
