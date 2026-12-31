@@ -260,13 +260,14 @@ export function moveImportedMarks(db: DatabaseSync, sessionIds: Iterable<string>
   }
 }
 
-/** Whether the last write of the Session's verification is an Agent's, over an earlier one. */
+/** Whether the Session's last write was an Agent's of the verification, over an earlier one. */
 function reverifiedLastByAgent(db: DatabaseSync, sessionId: string): boolean {
   const last = prepared(
     db,
     `SELECT u.source, u.previous_json IS NOT NULL AS replaces FROM ${throughIndex("idx_session_verification_updates_session", "u")}
-     WHERE u.session_id = ? ORDER BY u.created_at DESC, u.rowid DESC LIMIT 1`,
-  ).get(sessionId) as { source: string; replaces: number } | undefined;
+     WHERE u.session_id = ? AND u.created_at = (SELECT updated_at FROM sessions WHERE id = ?)
+     ORDER BY u.rowid DESC LIMIT 1`,
+  ).get(sessionId, sessionId) as { source: string; replaces: number } | undefined;
   return last?.source === "agent" && last.replaces === 1;
 }
 
@@ -294,7 +295,7 @@ function replacedLast(db: DatabaseSync, sessionId: string): string[] | undefined
  *
  *   told(f) ⟺ ∃ history event of f, an Agent's, at the time of the Session's last write ∧ ¬quiet(f)
  *
- * A verification has its own history, whose last row is that event. O(events of that instant).
+ * A verification has its own history, whose last row of that time is that event. O(events of that instant).
  */
 export function toldAgain(db: DatabaseSync, sessionId: string, fields: readonly string[]): SessionSideEffects {
   const marks = readTextMarks(db, sessionId);

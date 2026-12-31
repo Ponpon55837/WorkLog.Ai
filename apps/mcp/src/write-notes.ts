@@ -34,7 +34,7 @@ const NOTES = {
   page_text_stays:
     "The page was here already, so the title or question you sent (notChanged) was not applied. Ask the user to change it in the Web UI.",
   earlier_version_text:
-    "The version before yours holds text the user wrote in it, which yours has not. Tell the user: it stays with that version, in the Web UI.",
+    "The version before yours may hold text the user wrote, which yours lacks. Tell the user: it stays with that version, in the Web UI.",
 } as const;
 type NoteCode = keyof typeof NOTES;
 const NOTE_CODES = Object.keys(NOTES) as NoteCode[];
