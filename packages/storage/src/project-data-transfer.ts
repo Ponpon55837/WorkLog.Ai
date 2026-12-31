@@ -149,6 +149,7 @@ import {
 } from "./session-link-merge.js";
 import { keepKeyHere, giveKey } from "./import-keys.js";
 import { importForks } from "./knowledge-forks.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
 import {
   convertFileReports,
   dropDeletedSeen,
@@ -1999,6 +2000,17 @@ const withdrawalAnswer = ({
 const opensToMark = (row: ProjectDataRow): boolean =>
   !hasMark(row) && (withdrawalAnswer(row) ?? "consequence") === "consequence";
 
+/** Those of `ids` that are archived here only while a newer version is active. */
+const hiddenByNewer = (db: DatabaseSync, ids: readonly string[]): string[] =>
+  (
+    db
+      .prepare(
+        `SELECT k.id FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value
+         WHERE k.status_overridden = 1`,
+      )
+      .all(idListJson(ids)) as Array<{ id: string }>
+  ).map(({ id }) => id);
+
 const RULE_TEXT_COLUMNS: readonly string[] = ["title", "body"];
 const BESIDE_RULE_TEXT = projectDataExportTableColumns.knowledge.filter(
   (column) => !RULE_TEXT_COLUMNS.includes(column),
@@ -2804,15 +2816,16 @@ class ImportPlanner {
       writtenById(rows, "knowledge_feedback", hydrateRow),
       writtenById(rows, "sessions"),
     );
-    const [archived, shownAgain] = [new Set(superseded), new Set(released)];
+    const hidden = new Set([...superseded, ...hiddenByNewer(db, [...ids])]);
+    for (const id of released) hidden.delete(id);
     for (const row of said) {
       const id = String(row.id);
       const here = existingRowsById.knowledge.get(id)!;
       const entry = planned.get(id);
       const after = entry?.disposition === "update" ? entry.row : here;
       if (hasMark(row) === hasMark(here)) continue;
-      const active = !archived.has(id) && (after.status === "active" || shownAgain.has(id));
-      const eligible = active && !doubted.has(id);
+      // `status` is the rule's own; it is shown unless a newer version hides it.
+      const eligible = after.status === "active" && !hidden.has(id) && !doubted.has(id);
       if (!hasMark(row)) {
         if (eligible && hasMark(after)) this.conventionsKeptLocal += 1;
       } else if (eligible && opensToMark(here) && !this.held.has(id) && sameRule(after, row)) {

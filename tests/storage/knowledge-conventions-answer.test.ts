@@ -112,9 +112,9 @@ class Computer {
     return this.store.exportProjectData({ projectIds: [this.projectId!] });
   }
 
-  take(bundle: ReturnType<Computer["export"]>) {
+  take(bundle: ReturnType<Computer["export"]>, strategy: "merge" | "newer-wins" = "newer-wins") {
     this.tick();
-    const input = { bundle, remap: [], strategy: "newer-wins" as const };
+    const input = { bundle, remap: [], strategy };
     const preview = this.store.previewProjectDataImport(input);
     const result = this.store.importProjectData(input);
     this.store.updateProject(this.projectId!, { status: "tracked" });
@@ -222,6 +222,18 @@ describe("a mark that nobody took away here", () => {
     });
     expect(here.read(id)).toMatchObject({ conventionConfirmedAt: markedAt });
     expect(here.read(id).conventionWithdrawal).toBeUndefined();
+  });
+
+  it("is not brought to a rule that only a newer version hides here", () => {
+    const { all, id } = computers(3);
+    const [here, marks, replaces] = all as [Computer, Computer, Computer];
+    replaces.record("Rake the yard", id);
+    here.take(replaces.export(), "merge");
+    expect(here.read(id).status).toBe("archived");
+    marks.mark(id);
+
+    expect(here.take(marks.export())).toMatchObject({ conventionsKeptLocal: 1 });
+    expect(here.marks()).toEqual([]);
   });
 
   it("is the same on both computers after three rounds, and then no file changes a row", () => {
