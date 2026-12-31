@@ -1,4 +1,4 @@
-import { lowercaseSpans } from "@work-intelligence/core";
+import { foldForSearch, lowercaseSpans } from "@work-intelligence/core";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
 export interface WindowedExcerpt {
   text: string;
@@ -52,13 +52,12 @@ function headOf(text: string, limit: number): WindowedExcerpt {
 
 export function windowExcerpt(text: string, terms: readonly string[], limit: number): WindowedExcerpt {
   if (text.length <= limit) return { text, truncated: false };
-  const lower = text.toLowerCase();
-
+  const folded = foldForSearch(text);
   const spanOf = lowercaseSpans(text);
   const occurrences: Array<{ start: number; end: number }> = [];
-  for (const term of terms) {
+  for (const term of terms.map(foldForSearch)) {
     if (!term) continue;
-    for (let at = lower.indexOf(term); at >= 0; at = lower.indexOf(term, at + 1)) {
+    for (let at = folded.indexOf(term); at >= 0; at = folded.indexOf(term, at + 1)) {
       occurrences.push(spanOf(at, at + term.length));
     }
   }

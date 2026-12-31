@@ -1,4 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
+import { foldForSearch } from "@work-intelligence/core";
+import { parseChangedFiles as parseTextList } from "./stored-json.js";
 
 /** Each cap is above the largest row the write limits allow in UTF-8, so only a hand-written row is skipped. */
 export const KNOWLEDGE_SEARCH_ROW_BYTES = 256 * 1024;
@@ -8,6 +10,7 @@ export const LIST_SEARCH_CHARGE_FUNCTION = "wi_list_search_charge";
 const LIST_SEARCH_MORE_FUNCTION = "wi_list_search_more";
 const LIST_SEARCH_MORE_AGAIN_FUNCTION = "wi_list_search_more_again";
 const LIST_SEARCH_REFUSED_FUNCTION = "wi_list_search_refused";
+const RECORD_HOLDS_FUNCTION = "wi_record_holds";
 
 export interface ListSearchScan {
   readonly termCount: number;
@@ -44,9 +47,9 @@ function chargeRow(bytes: unknown, key?: unknown): number {
   const scan = activeScan;
   if (!scan) return 1;
   const length = typeof bytes === "number" && Number.isFinite(bytes) && bytes > 0 ? bytes : 0;
+  lastLength = length;
   if (key !== undefined && key !== null) {
     lastKey = key;
-    lastLength = length;
     lastMore = undefined;
     lastRefused = length > scan.maxRowBytes;
   }
@@ -100,6 +103,72 @@ function chargeMoreAgain(key: unknown): number | null {
   return checkMore(scan, lastMore);
 }
 
+let askedWords: unknown;
+let askedTerms: string[] = [];
+
+/** A JSON list of strings only, each written as it is: no backslash, and no control character, which JSON refuses. */
+const PLAIN_LIST = /^\[(?:"[^"\\\p{Cc}]*"(?:,"[^"\\\p{Cc}]*")*)?\]$/u;
+/** What a plain list writes around its values. */
+const LIST_MARK = /["[\],]/;
+
+/** What a search has read of one record, by column: made when a word first needs it, for all the words after it. */
+interface ReadRecord {
+  folded: string[];
+  plain: boolean[];
+  values: string[][];
+}
+
+/**
+ * Without a backslash each value stands in the list as it is: a list that lacks the word as written has no value with
+ * it, and in a plain list a word without a mark of the list is inside one value. Only the rest reads the values.
+ */
+function listHolds(list: string, index: number, read: ReadRecord, word: string): boolean {
+  if (!list.includes("\\")) {
+    if (!(read.folded[index] ??= foldForSearch(list)).includes(word)) return false;
+    if (!LIST_MARK.test(word) && (read.plain[index] ??= PLAIN_LIST.test(list))) return true;
+  }
+  return (read.values[index] ??= parseTextList(list).map(foldForSearch)).some((value) => value.includes(word));
+}
+
+/** The texts come before the lists, so a word in a text leaves the lists unread. Plain loops: this runs per record. */
+function columnsHold(columns: readonly unknown[], texts: number, read: ReadRecord, word: string): boolean {
+  for (let index = 0; index < columns.length; index += 1) {
+    const column = columns[index];
+    if (typeof column !== "string") continue;
+    if (index >= texts) {
+      if (listHolds(column, index, read, word)) return true;
+    } else if ((read.folded[index] ??= foldForSearch(column)).includes(word)) return true;
+  }
+  return false;
+}
+
+/**
+ * 1 when each word of the JSON list `words` is in one of the columns, of which those past the first `texts` are JSON
+ * lists. The row's charge covers the first word; each word after that, up to the first that is missing, is charged the
+ * same again.
+ */
+function recordHolds(words: unknown, texts: unknown, ...columns: unknown[]): number {
+  if (askedWords !== words) {
+    askedWords = words;
+    askedTerms = parseTextList(String(words));
+  }
+  const read: ReadRecord = { folded: [], plain: [], values: [] };
+  let held = 0;
+  while (held < askedTerms.length && columnsHold(columns, Number(texts), read, askedTerms[held]!)) held += 1;
+  const more = Math.min(held, askedTerms.length - 1);
+  if (activeScan && more > 0) grant(activeScan, lastLength * more, more);
+  return held === askedTerms.length ? 1 : 0;
+}
+
+/**
+ * SQL for whether a record holds every word of the JSON list bound to its `?`, each in a column of `texts` or in a value
+ * of a stored JSON list of `lists`. One call reads the record once for all the words, and compares the values
+ * themselves: JSON writes a quote or a backslash in a value as two characters.
+ */
+export function recordHoldsSql(texts: readonly string[], lists: readonly string[]): string {
+  return `${RECORD_HOLDS_FUNCTION}(${["?", texts.length, ...texts, ...lists].join(", ")})`;
+}
+
 /** Called when the store opens the database: SQLite refuses to define a function while a statement is active. */
 export function registerListSearchFunctions(db: DatabaseSync): void {
   if (registered.has(db)) return;
@@ -107,6 +176,7 @@ export function registerListSearchFunctions(db: DatabaseSync): void {
   db.function(LIST_SEARCH_MORE_FUNCTION, { deterministic: false }, chargeMore);
   db.function(LIST_SEARCH_MORE_AGAIN_FUNCTION, { deterministic: false }, chargeMoreAgain);
   db.function(LIST_SEARCH_REFUSED_FUNCTION, { deterministic: false }, countRefused);
+  db.function(RECORD_HOLDS_FUNCTION, { deterministic: true, varargs: true }, recordHolds);
   registered.add(db);
 }
 

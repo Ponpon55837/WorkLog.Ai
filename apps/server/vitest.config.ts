@@ -59,6 +59,9 @@ export const serverAliases = {
   "@work-intelligence/core/day-boundaries": fileURLToPath(
     new URL("../../packages/core/src/day-boundaries.ts", import.meta.url),
   ),
+  "@work-intelligence/core/fold-for-search": fileURLToPath(
+    new URL("../../packages/core/src/fold-for-search.ts", import.meta.url),
+  ),
   "@work-intelligence/core/instant": fileURLToPath(new URL("../../packages/core/src/instant.ts", import.meta.url)),
   "@work-intelligence/core/whole-characters": fileURLToPath(
     new URL("../../packages/core/src/whole-characters.ts", import.meta.url),

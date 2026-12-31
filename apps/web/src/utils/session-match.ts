@@ -1,4 +1,4 @@
-import type { WorkSessionRecord, WorkSummarySections } from "@work-intelligence/core";
+import { missingTerms, type WorkSessionRecord, type WorkSummarySections } from "@work-intelligence/core";
 import { matchExcerpt, searchTerms } from "./highlight";
 
 export type MatchedField = "summary" | keyof WorkSummarySections | "changedFiles";
@@ -6,11 +6,6 @@ export type MatchedField = "summary" | keyof WorkSummarySections | "changedFiles
 type SessionMatch = { kind: "excerpt"; field: MatchedField; text: string } | { kind: "events" };
 
 const SECTION_KEYS = ["outcomes", "scope", "decisions", "verification", "nextSteps"] as const;
-
-const includesAny = (text: string, terms: string[]): boolean => {
-  const lower = text.toLowerCase();
-  return terms.some((term) => lower.includes(term));
-};
 
 /**
  * Where a search matched when the row's own text does not show it. The server also matches events, which the list does not
@@ -23,7 +18,7 @@ export function findSessionMatch(
 ): SessionMatch | undefined {
   const terms = searchTerms(query);
   if (terms.length === 0) return undefined;
-  const hidden = terms.filter((term) => !visibleTexts.some((text) => text.toLowerCase().includes(term)));
+  const hidden = missingTerms(terms, visibleTexts);
   if (hidden.length === 0) return undefined;
   const candidates: Array<[MatchedField, string]> = [
     ["summary", session.summary],
@@ -33,7 +28,7 @@ export function findSessionMatch(
     ...session.changedFiles.map((file): [MatchedField, string] => ["changedFiles", file]),
   ];
   for (const [field, text] of candidates) {
-    if (!includesAny(text, hidden)) continue;
+    if (missingTerms(hidden, [text]).length === hidden.length) continue;
     const excerpt = matchExcerpt(text, hidden);
     if (excerpt) return { kind: "excerpt", field, text: excerpt };
   }

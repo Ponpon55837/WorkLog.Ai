@@ -10,6 +10,7 @@ import {
   listSearchRowGuard,
   SESSION_SEARCH_ROW_BYTES,
 } from "./list-search-scan.js";
+import { foldedSql, holdsWordSql } from "./search-fold.js";
 
 const COLUMN_BYTES_SQL = `COALESCE(octet_length(s.title), 0) + COALESCE(octet_length(s.summary), 0)
   + COALESCE(octet_length(s.work_summary_json), 0) + COALESCE(octet_length(s.changed_files_json), 0)`;
@@ -31,18 +32,18 @@ export const SESSION_TEXT_BYTES_SQL = `${COLUMN_BYTES_SQL} + ${EVENT_BYTES_SQL}`
 
 const SESSION_ID = rebound("$id");
 
-/** Each value `sessionTextClause` compares of the Session `$id`, lowered as it lowers it, one per row. */
-export const SESSION_TEXT_VALUES_SQL = `SELECT LOWER(s.title) AS value FROM sessions s WHERE s.id = ${SESSION_ID}
-  UNION ALL SELECT LOWER(s.summary) FROM sessions s WHERE s.id = ${SESSION_ID}
-  UNION ALL SELECT LOWER(line.value) FROM sessions s, ${SUMMARY_LINES_SQL} WHERE s.id = ${SESSION_ID}
-  UNION ALL SELECT LOWER(file.value) FROM sessions s, ${CHANGED_FILES_SQL} WHERE s.id = ${SESSION_ID}
-  UNION ALL SELECT LOWER(e.summary) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = ${SESSION_ID}`;
+/** Each value `sessionTextClause` compares of the Session `$id`, folded as it folds it, one per row. */
+export const SESSION_TEXT_VALUES_SQL = `SELECT ${foldedSql("s.title")} AS value FROM sessions s WHERE s.id = ${SESSION_ID}
+  UNION ALL SELECT ${foldedSql("s.summary")} FROM sessions s WHERE s.id = ${SESSION_ID}
+  UNION ALL SELECT ${foldedSql("line.value")} FROM sessions s, ${SUMMARY_LINES_SQL} WHERE s.id = ${SESSION_ID}
+  UNION ALL SELECT ${foldedSql("file.value")} FROM sessions s, ${CHANGED_FILES_SQL} WHERE s.id = ${SESSION_ID}
+  UNION ALL SELECT ${foldedSql("e.summary")} FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = ${SESSION_ID}`;
 
 /** Whether a search leaves out a Session larger than the row cap (`runListSearchScan` counts it), or reads every one. */
 export type SearchedText = "capped" | "every";
 
 /**
- * True for a Session that holds every word, compared as `instr(LOWER(value), word)`. The check sits in a CASE WHEN
+ * True for a Session that holds every word, compared by `holdsWordSql`. The check sits in a CASE WHEN
  * condition, which SQLite evaluates left to right and short-circuits; in a THEN branch every field was searched for
  * every word. No SQL comment: a ledger keys the statement by its text with whitespace runs made one space, which would
  * join a `--` comment with what follows it.
@@ -54,20 +55,20 @@ function sessionTextClause(words: readonly string[], text: SearchedText): { sql:
   const events = text === "every" ? "" : `${listSearchMoreGuard("s.rowid", EVENT_BYTES_SQL)} AND`;
   const perWord = words.map(
     (_, index) =>
-      `CASE WHEN ${row(index)} (instr(LOWER(s.title), ?) > 0 OR instr(LOWER(s.summary), ?) > 0
+      `CASE WHEN ${row(index)} (${holdsWordSql("s.title")} OR ${holdsWordSql("s.summary")}
           OR EXISTS (
             SELECT 1
             FROM ${SUMMARY_LINES_SQL}
-            WHERE instr(LOWER(line.value), ?) > 0
+            WHERE ${holdsWordSql("line.value")}
           )
           OR EXISTS (
             SELECT 1
             FROM ${CHANGED_FILES_SQL}
-            WHERE instr(LOWER(file.value), ?) > 0
+            WHERE ${holdsWordSql("file.value")}
           )
           OR ${events} EXISTS (
             SELECT 1 FROM ${throughIndex("idx_events_session_occurred", "search_events")}
-            WHERE search_events.session_id = s.id AND instr(LOWER(search_events.summary), ?) > 0
+            WHERE search_events.session_id = s.id AND ${holdsWordSql("search_events.summary")}
           )) THEN 1 ELSE 0 END`,
   );
   return { sql: `(${perWord.join(" AND ")})`, parameters: words.flatMap((word) => [word, word, word, word, word]) };
