@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
-import { KNOWLEDGE_CONVENTION_LIMIT } from "../../packages/core/src/index.js";
+import { KNOWLEDGE_CONVENTION_LIMIT, knowledgeContentOf } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 
@@ -140,13 +140,14 @@ describe("PUT /api/knowledge/:knowledgeId/convention", () => {
       { projectRoot: root, knowledgeId: ids[0]!, status: "archived", review },
       "agent",
     );
-    expect(archived).toMatchObject({ outcome: "knowledge_updated" });
+    if (archived.outcome !== "knowledge_updated") throw new Error("Expected the archived rule.");
+    const basedOn = knowledgeContentOf(archived.knowledge);
     const operationId = randomUUID();
     const restore = async () => {
       const response = await fetch(`${baseUrl}/api/knowledge/${ids[0]}`, {
         method: "PATCH",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ projectRoot: root, status: "active", operationId }),
+        body: JSON.stringify({ projectRoot: root, status: "active", basedOn, operationId }),
       });
       return response.json();
     };
