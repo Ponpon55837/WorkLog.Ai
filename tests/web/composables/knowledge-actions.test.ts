@@ -74,10 +74,38 @@ describe("useKnowledgeActions record changes", () => {
     expect(lastToast()).toEqual([t("knowledge.knowledgeRestored")]);
   });
 
+  it.each([
+    ["restored", "knowledge.overturnedConventionRestored"],
+    ["convention_limit_reached", "knowledge.overturnedConventionLimit"],
+    ["needs_review", "knowledge.overturnedConventionNeedsReview"],
+    ["text_changed", "knowledge.overturnedConventionChanged"],
+    [undefined, undefined],
+  ] as const)("says after a restore what became of the convention mark: %s", async (convention, key) => {
+    update({ outcome: "knowledge_updated", knowledge: item, ...(convention && { convention }) });
+    const said = (message: string) => [key ? t(key, { message, limit: 5 }) : message];
+    const archived = { ...item, status: "archived" as const };
+    const actions = useKnowledgeActions();
+    await actions.setKnowledgeStatus(archived, "active");
+    expect(lastToast()).toEqual(said(t("knowledge.knowledgeRestored")));
+
+    actions.openKnowledgeEditor(archived);
+    actions.knowledgeEditorForm.value.status = "active";
+    await actions.saveKnowledge();
+    expect(lastToast()).toEqual(said(t("knowledge.knowledgeUpdated")));
+  });
+
   it("says when a restored version ends the convention of the one it replaces", async () => {
     update({ outcome: "knowledge_updated", knowledge: item, warningCodes: ["convention_withdrawn"] });
     await useKnowledgeActions().setKnowledgeStatus(item, "active");
     expect(lastToast()).toEqual([t("knowledge.knowledgeRestored") + t("knowledge.replacedConventionEnded")]);
+
+    update({
+      ...{ outcome: "knowledge_updated", knowledge: item },
+      ...{ warningCodes: ["convention_withdrawn"], convention: "restored" },
+    });
+    await useKnowledgeActions().setKnowledgeStatus({ ...item, status: "archived" }, "active");
+    const back = t("knowledge.overturnedConventionRestored", { message: t("knowledge.knowledgeRestored") });
+    expect(lastToast()).toEqual([back + t("knowledge.replacedConventionEnded")]);
   });
 
   it("confirms what the record on screen showed, and says when a report it did not show is left", async () => {

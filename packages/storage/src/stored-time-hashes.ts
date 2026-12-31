@@ -47,7 +47,6 @@ function reviewReader(db: DatabaseSync): AgentReviewService {
     doubt: { inDoubt: unavailable, readDoubt: unavailable },
     laterSessionsOf: () => new Map(),
     withdrawConfirmation: unavailable,
-    putBackConvention: unavailable,
   });
 }
 

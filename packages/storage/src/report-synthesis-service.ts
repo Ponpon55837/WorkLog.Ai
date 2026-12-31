@@ -103,6 +103,7 @@ import {
   reportGroupUnreplaced,
   type ReportGroup,
 } from "./report-versions.js";
+import { replacesManualText } from "./report-manual-text.js";
 import { refusal, type Refusal } from "./policy-helper.js";
 import {
   admitting,
@@ -794,7 +795,14 @@ export class ReportSynthesisService {
   ): SaveReportSummaryResult {
     if (row.status === "completed") {
       const { first } = this.requestVersions(row);
-      if (first) return { outcome: "report_summary_saved", duplicate: true, summary: first, redactions };
+      if (first)
+        return {
+          outcome: "report_summary_saved",
+          duplicate: true,
+          summary: first,
+          ...this.replacedIn(first.id),
+          redactions,
+        };
       return {
         outcome: "report_summary_request_not_ready",
         requestId: row.id,
@@ -1170,9 +1178,14 @@ export class ReportSynthesisService {
         outcome: "report_summary_saved",
         duplicate: false,
         summary: toReportSummary(summaryRow, true),
+        ...this.replacedIn(version.id),
         redactions: masked.redactions,
       };
     });
+  }
+
+  private replacedIn(summaryId: string): { replacesManualText?: true } {
+    return replacesManualText(this.db, summaryId) ? { replacesManualText: true } : {};
   }
 
   /** Everything wrong with a summary for `request`, answered at once, so one corrected resend is enough. */

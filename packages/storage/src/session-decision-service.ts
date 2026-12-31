@@ -252,8 +252,10 @@ export function replaceSessionDecisions(
   sessionId: string,
   projectId: string,
   decisions: SessionDecisionDraft[],
-  now = nowIso(),
+  /** Whether a decision the list leaves out may be a person's: its row then stays, retired (`replaced-text.ts`). */
+  keepsLeftOut = false,
 ): void {
+  const now = nowIso();
   const existing = readDecisionRows(db, sessionId);
   const stored = readAsStored(existing, (row) => row.retired_at === null);
   // A verdict is only ever carried to the same words. A decision is the row it was by the text the write sent
@@ -265,8 +267,10 @@ export function replaceSessionDecisions(
   const used = new Set(matched.flatMap((row) => (row ? [row.id] : [])));
   const leftOf = leftOnceGone(stored.filter((row) => row.retired_at === null && !used.has(row.id)));
   const unmatched = existing.filter((row) => !used.has(row.id));
-  const dropped = unmatched.filter((row) => !row.verdict).map((row) => row.id);
-  const retired = unmatched.filter((row) => row.verdict);
+  // A row retired before stays: what kept it then holds still, and this write does not know it.
+  const stays = (row: (typeof existing)[number]) => Boolean(row.verdict) || row.retired_at !== null || keepsLeftOut;
+  const dropped = unmatched.filter((row) => !stays(row)).map((row) => row.id);
+  const retired = unmatched.filter(stays);
 
   if (dropped.length > 0) {
     db.prepare("DELETE FROM session_decisions WHERE id IN (SELECT value FROM json_each(?))").run(
@@ -274,7 +278,7 @@ export function replaceSessionDecisions(
     );
   }
   // (session_id, position) is unique: kept rows move aside before taking their final place.
-  const kept = existing.filter((row) => row.verdict || used.has(row.id));
+  const kept = existing.filter((row) => used.has(row.id) || stays(row));
   moveAside(
     db,
     "session_decisions",

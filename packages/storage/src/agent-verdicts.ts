@@ -101,6 +101,15 @@ export function markWithdrawnBy(db: DatabaseSync, archive: { id: string }): With
     .get(archive.id) as WithdrawnMark | undefined;
 }
 
+/** The mark that an archived record lost with the last of its archives that took one. */
+export function markLostToArchive(db: DatabaseSync, knowledgeId: string): WithdrawnMark | undefined {
+  for (const change of statusChanges(db, knowledgeId, "")) {
+    const mark = change.action === "archived" ? markWithdrawnBy(db, change) : undefined;
+    if (mark?.confirmedAt) return mark;
+  }
+  return undefined;
+}
+
 /**
  * How a person stands behind a Knowledge record, read from what is stored: `overturned` when they reversed an Agent's
  * verdict on it; `confirmed` when it is their convention, they accepted or promoted it, or it has a live manual

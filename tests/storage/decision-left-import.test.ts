@@ -82,15 +82,35 @@ describe("what is left of a decision, in a file", () => {
     expect([says(a), stored(a)]).toEqual([says(b), stored(b)]);
   });
 
-  it("is said again as nothing said where the newer Session does", () => {
+  it("is the same one where the decision left the list and came back", () => {
     const [a, b] = pair();
     save(a, { decisions: [user(DONE)], nextSteps: [] });
     take(b, fileOf(a));
     save(b, { decisions: [user({}, "Another decision.")] });
     save(b, { decisions: [user()] });
-    expect(says(b)).toEqual(["unknown: unsaid"]);
+    // Its row was kept off the list (#747), so it answers as one that never left.
+    expect(says(b)).toEqual(["done"]);
     expect(take(a, fileOf(b))).toEqual([]);
-    expect([says(a), stored(a)]).toEqual([["unknown: unsaid"], [null]]);
+    expect([says(a), stored(a)]).toEqual([says(b), stored(b)]);
+  });
+
+  it("brings a kept row whose words are listed under the row of the other computer", () => {
+    const [a, b] = pair();
+    save(a, { decisions: [user()], nextSteps: [] });
+    take(b, fileOf(a));
+    // A lists the words under a row of its own, and keeps the one both had, off its list.
+    a.db.exec(`UPDATE session_decisions SET position = 1, retired_at = '2031-01-01T00:00:00.000Z';
+      INSERT INTO session_decisions (id, session_id, project_id, position, text, origin, review_status)
+      SELECT '00000000-0000-4000-8000-000000000000', session_id, project_id, 0, text, origin, review_status
+      FROM session_decisions;`);
+    const file = fileOf(a);
+    take(b, file);
+    const once = written(b);
+    expect(b.db.prepare("SELECT id, retired_at FROM session_decisions ORDER BY position").all()).toEqual(
+      a.db.prepare("SELECT id, retired_at FROM session_decisions ORDER BY position").all(),
+    );
+    expect(take(b, file)).toEqual([]);
+    expect(written(b)).toEqual(once);
   });
 
   it("changes no row the second time", () => {

@@ -330,7 +330,15 @@ import {
   type LeftOutNow,
   type RequestedLink,
 } from "./finalize-first-write.js";
-import { keepReplacedText, sectionChanges, verificationChange, type TextSource } from "./replaced-text.js";
+import {
+  judgeText,
+  noteReplacedText,
+  readTextMarks,
+  replacesDecisions,
+  sectionChanges,
+  verificationChange,
+  type TextSource,
+} from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { linkRefusal } from "./session-links.js";
 import { pairedLinks } from "./query/link-candidates.js";
@@ -1032,6 +1040,7 @@ export class AgentStore {
           updatedAt,
           asSent,
         ),
+      openOffList: (sessionId, projectId) => this.outstandingItems.openOffList(sessionId, projectId),
     });
     this.sessionAgentReads = new SessionAgentReadService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
@@ -1144,8 +1153,6 @@ export class AgentStore {
         this.knowledgeService.laterSessionsOf(items, scans, staleness, shown),
       withdrawConfirmation: (projectId, knowledgeId, confirmedSince, verdictId) =>
         this.knowledgeService.withdrawConfirmation(projectId, knowledgeId, confirmedSince, verdictId),
-      putBackConvention: (projectId, knowledgeId, mark) =>
-        this.knowledgeService.putBackConvention(projectId, knowledgeId, mark),
     });
     this.policyGate = new ProjectPolicyGate(this);
     this.contextRecallService = new ContextRecallService(this.db, this.searchIndex, {
@@ -2100,8 +2107,11 @@ export class AgentStore {
     return this.outstandingItems.updateStatus(itemId, status, source, seen);
   }
 
-  public requestKnowledgePageUpdate(input: RequestKnowledgePageUpdateInput): RequestKnowledgePageUpdateResult {
-    return this.knowledgePages.requestUpdate(input);
+  public requestKnowledgePageUpdate(
+    input: RequestKnowledgePageUpdateInput,
+    source: "web" | "agent" = "agent",
+  ): RequestKnowledgePageUpdateResult {
+    return this.knowledgePages.requestUpdate(input, source);
   }
 
   public getKnowledgePageContext(query: KnowledgePageContextQuery): KnowledgePageContextResult {
@@ -2626,7 +2636,8 @@ export class AgentStore {
           ? undefined
           : earliestObservedStart(completedAt, context.observedStartedAt, startRecordStart);
       const resolvedStart = resolveStartedAtWithSource(input.startedAt, input.events, completedAt, observedCandidate);
-      useSessionText(rewritten ? asUpdate! : asNew);
+      const asStored = asUpdate ?? asNew;
+      useSessionText(asStored);
       const contradiction = findFinalizeRequestContradiction(input, (normalizedWorkSummary?.nextSteps.length ?? 0) > 0);
       if (contradiction) return contradiction;
       // A selection is made against a revision of the start record it completes. A new record has none to match.
@@ -2785,8 +2796,12 @@ export class AgentStore {
       // Normalizing reorders and merges references, so the document to be stored is masked as well.
       const storedProvenance = redactStoredChangedFilesProvenance(normalizedChangedFiles.provenance);
       const writtenRedactions = combineRedactionSummaries(redactions, storedProvenance.redactions);
+      // The text with nothing selected: an item is the row it was, and a field the text it was, by the words sent.
+      const unhidden = this.unhiddenText(input, text, selection.blocks.size > 0, asStored);
+      const { kept: replaced, marks } = this.judgeFinalized(rewritten, unhidden);
       const written: FinalizeLogEntry = {
         fingerprint,
+        marks,
         redactions: writtenRedactions,
         warnings: privateTagWarnings,
         first: {
@@ -2825,23 +2840,9 @@ export class AgentStore {
       const dateContent = rewritten && holdSessionContent(this.db, rewritten.id);
       const checkGrown = beginFinalizeCheck(this.db, rewritten?.id, sessionColumns);
       let effects: SessionSideEffects = {};
-      // The text with nothing selected: an item is the row it was, and a field the text it was, by the words sent.
-      let unhidden: MaskedSessionText | undefined;
       if (rewritten) {
         sessionId = rewritten.id;
-        unhidden = selection.blocks.size > 0 ? this.maskSessionText(input, text, { selected: new Map() }) : asUpdate!;
-        effects = keepReplacedText(
-          this.db,
-          sessionId,
-          [
-            { field: "title", previous: rewritten.title, next: unhidden.title.value },
-            { field: "summary", previous: rewritten.summary, next: unhidden.summary.value },
-            ...sectionChanges(rewritten.workSummary, unhidden.workSummary.value as Partial<WorkSummarySections>),
-            ...verificationChange(rewritten.verification, unhidden.verification?.value),
-          ],
-          "agent",
-          createdAt,
-        );
+        effects = noteReplacedText(this.db, sessionId, replaced, createdAt);
         this.db
           .prepare(
             `UPDATE sessions SET
@@ -2924,13 +2925,13 @@ export class AgentStore {
             hiddenBlocks(field, selectionItems.get(field) ?? [], blocks),
           )
         : [];
-      const asSent = normalizedWorkSummary && (unhidden?.workSummary.value as typeof normalizedWorkSummary);
+      const asSent = normalizedWorkSummary && (unhidden.workSummary.value as typeof normalizedWorkSummary);
       const persistedDecisions: SessionDecisionDraft[] = sanitizedDecisionTexts.map((text, position) => ({
         text,
         origin: normalizedDecisionInputs[position]?.origin ?? "unspecified",
         ...(asSent ? { asSent: asSent.decisions[position] ?? text } : {}),
       }));
-      replaceSessionDecisions(this.db, sessionId, project.id, persistedDecisions);
+      replaceSessionDecisions(this.db, sessionId, project.id, persistedDecisions, replacesDecisions(effects));
       const sanitizedNextSteps = normalizedWorkSummary
         ? (sanitizedWorkSummary.value as typeof normalizedWorkSummary).nextSteps
         : [];
@@ -3044,6 +3045,7 @@ export class AgentStore {
       dateContent?.(createdAt);
       const entry = this.keepFirstWrite(sessionId, written, {
         ...written,
+        marks: hidden.length > 0 ? undefined : marks,
         ...effects,
         redactions: diagramRedactions
           ? combineRedactionSummaries(writtenRedactions, diagramRedactions)
@@ -3055,6 +3057,7 @@ export class AgentStore {
             items,
             notNeeded,
             held: listed.held,
+            heldForReview: listed.heldForReview,
             knowledge: knowledgeFeedback,
             pages: knowledgePagesAcknowledged,
           }),
@@ -3539,6 +3542,24 @@ export class AgentStore {
       else if (standing) blocked.set(id, standing);
     }
     return { done, blocked };
+  }
+
+  private unhiddenText(input: FinalizeSessionInput, text: FinalizeText, hides: boolean, asStored: MaskedSessionText) {
+    return hides ? this.maskSessionText(input, text, { selected: new Map() }) : asStored;
+  }
+
+  /**
+   * What a finalize replaces of the record it completes, and the marks of its text (`replaced-text.ts`). `text` is as
+   * the call would store it with nothing hidden.
+   */
+  private judgeFinalized(rewritten: WorkSessionRecord | undefined, text: MaskedSessionText) {
+    const changes = [
+      { field: "title", previous: rewritten?.title, next: text.title.value },
+      { field: "summary", previous: rewritten?.summary, next: text.summary.value },
+      ...sectionChanges(rewritten?.workSummary, text.workSummary.value as Partial<WorkSummarySections>),
+      ...verificationChange(rewritten?.verification, text.verification?.value),
+    ];
+    return judgeText(rewritten ? readTextMarks(this.db, rewritten.id) : {}, changes, "agent");
   }
 
   /**

@@ -1425,7 +1425,7 @@
     "notCarriedOnImport": "這個檔案裡有 {count} 筆 1.8 起不再匯入的資料：{kinds}。報告可以重新產生；要保留手動改過的報告，請改用完整備份還原。",
     "conventionsWithdrawnOnImport": "{count} 筆專案慣例不會保留（超過每個專案 5 筆上限、已封存、需要複查，或匯入的版本改了標題或內文），會以一般知識匯入。",
     "conventionsBroughtOnImport": "{count} 筆在匯入檔裡是專案慣例，匯入後在這台也是。",
-    "conventionsKeptLocalOnImport": "{count} 筆的專案慣例設定與匯入檔不同，保留這台的設定（在其中一台取消過、兩台的標題或內文不同、已封存、需要複查，或這台已有 5 筆）。",
+    "conventionsKeptLocalOnImport": "{count} 筆的專案慣例設定與匯入檔不同，保留這台的設定（你在其中一台取消、封存或取代過、在這台被指出矛盾過、兩台的標題或內文不同、已封存、需要複查，或這台已有 5 筆）。",
     "knowledgeSessionClearedOnImport": "{count} 筆知識引用了其他專案或不存在的工作（1.4 到 1.7.x 的資料），只移除這個引用（最後確認的工作會連同確認時間一起移除），知識照常匯入，與升級到 1.8 時相同。",
     "knowledgeForksOnImport": "{count} 筆知識匯入後會被不只一條規則取代；這些規則都保留有效，請到「待處理」決定。",
     "metadataBackfillRequestCreated": "已建立補資料請求。",

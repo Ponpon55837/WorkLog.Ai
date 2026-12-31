@@ -33,6 +33,7 @@ const STALE = exempt("stale timeout: recovered alike on every machine, so it mus
 const LOCAL = exempt("only this machine's own columns, which no export compares");
 const MARK = exempt("a person's mark: an import goes by who answered for it on each computer, which no version says");
 const SHOWN = exempt("what is shown over an item's own status follows from the rows of the chain and is no version");
+const TEXT_MARKS = exempt("which words are an Agent's, of this computer alone: no export has the cell");
 const COUNTED = exempt("the triggers' own count of the changes made here (`row-versions.ts`)");
 const ITEM_PLACE = exempt("a listed item's place and words follow its Session's version (ORDERED_ELSEWHERE)");
 const DECISION_PLACE = exempt("a decision's words and place follow its Session's version (ORDERED_ELSEWHERE)");
@@ -97,6 +98,8 @@ const LEDGER: Record<string, Classification[]> = {
   "project-data-item-sets.ts outstanding_items updated_at": [IMPORT],
   "project-data-transfer.ts ${table} $": [IMPORT],
   "request-merge.ts ${table} $": [IMPORT],
+  // Moved with a write of a text, and dropped once words of the Session are hidden.
+  "replaced-text.ts sessions request_fingerprint": times(2, TEXT_MARKS),
   "report-synthesis-service.ts report_synthesis_requests status": [
     advances("cancel report"),
     advances("retry report"),

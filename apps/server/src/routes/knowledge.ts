@@ -326,7 +326,7 @@ export const knowledgeRoutes: Route[] = [
       requestKnowledgePageUpdateInputSchema,
       "Invalid knowledge page request.",
       ({ request }) => readJsonBody(request),
-      ({ store }, data) => store.requestKnowledgePageUpdate(data),
+      ({ store }, data) => store.requestKnowledgePageUpdate(data, "web"),
     ),
   },
   {

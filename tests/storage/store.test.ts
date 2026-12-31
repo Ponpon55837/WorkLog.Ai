@@ -505,15 +505,7 @@ describe("WorkIntelligenceStore", () => {
         workSummary: { nextSteps: ["已完成後續修正，無待辦。"] },
       },
       rawSnapshots: [expect.objectContaining({ content: "Raw closing handoff must remain available." })],
-      events: [
-        expect.objectContaining({ type: "verification" }),
-        expect.objectContaining({ type: "finalized" }),
-        // The Agent's next steps, which the Web edit replaced (#747).
-        expect.objectContaining({
-          type: "note",
-          details: { field: "workSummary.nextSteps", previous: ["等待後續修正。"], source: "web" },
-        }),
-      ],
+      events: [expect.objectContaining({ type: "verification" }), expect.objectContaining({ type: "finalized" })],
       evidence: [expect.objectContaining({ reference: "pnpm test --filter work-summary-update" })],
     });
 

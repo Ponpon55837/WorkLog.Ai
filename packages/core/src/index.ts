@@ -1479,6 +1479,37 @@ export interface KnowledgeConventionWithdrawal {
   reason: KnowledgeConventionWithdrawalReason;
 }
 
+/**
+ * What a withdrawal says of the mark: a `person` wants none, a `doubt` waits for a person, and a `consequence` of
+ * something else says nothing of it, so the mark may come back with what it went with.
+ */
+export type KnowledgeConventionAnswer = "person" | "doubt" | "consequence";
+
+const ANSWER_BY_REASON: Record<KnowledgeConventionWithdrawalReason, KnowledgeConventionAnswer> = {
+  unmarked: "person",
+  needs_review: "doubt",
+  archived: "consequence",
+  superseded: "consequence",
+  agent_edit: "consequence",
+  import_cap: "consequence",
+  import_changed: "consequence",
+};
+/** A person's withdrawal is their answer whatever the reason; of the others the reason tells. */
+const ANSWER_BY_ACTOR: Record<KnowledgeConventionActor, KnowledgeConventionAnswer | "by_reason"> = {
+  user: "person",
+  agent: "by_reason",
+  system: "by_reason",
+};
+
+const answerIn = <Word extends string, Answer>(table: Record<Word, Answer>, word: string | undefined) =>
+  word !== undefined && Object.hasOwn(table, word) ? table[word as Word] : "person";
+
+/** The one reading of a withdrawal. A word only a newer version knows, from its file, brings no mark back by itself. */
+export function conventionAnswer(withdrawal: Partial<Record<"by" | "reason", string>>): KnowledgeConventionAnswer {
+  const answer = answerIn(ANSWER_BY_ACTOR, withdrawal.by);
+  return answer === "by_reason" ? answerIn(ANSWER_BY_REASON, withdrawal.reason) : answer;
+}
+
 export const KNOWLEDGE_STALENESS_REASONS = ["applies_to_changed", "broad_applies_to"] as const;
 export type KnowledgeStalenessReason = (typeof KNOWLEDGE_STALENESS_REASONS)[number];
 
@@ -1514,6 +1545,27 @@ export interface KnowledgeStaleness {
 export const KNOWLEDGE_AUDIT_ACTIONS = ["created", "updated", "archived", "restored"] as const;
 export type KnowledgeAuditAction = (typeof KNOWLEDGE_AUDIT_ACTIONS)[number];
 
+/**
+ * What became of the convention mark a restored item had lost with its archive: back, or why not. `text_changed`: the
+ * text is not, or cannot be shown to be, the one that was marked.
+ */
+export const KNOWLEDGE_CONVENTION_PUT_BACKS = [
+  "restored",
+  "text_changed",
+  "not_active",
+  "needs_review",
+  "convention_limit_reached",
+] as const;
+export type KnowledgeConventionPutBack = (typeof KNOWLEDGE_CONVENTION_PUT_BACKS)[number];
+
+/** An item as its history keeps it after a change. */
+export interface KnowledgeSnapshot extends KnowledgeRecord {
+  /** Who wrote it; absent on a change of its state alone and on one from before this was kept. */
+  writer?: KnowledgeConventionActor;
+  /** What a person's restore was answered of the mark, so that the same restore sent again is answered the same. */
+  conventionPutBack?: KnowledgeConventionPutBack;
+}
+
 /** A change of a Knowledge record; `unreadable` when the snapshot it left does not read as a record. */
 export type KnowledgeAuditRecord = {
   id: string;
@@ -1528,7 +1580,7 @@ export type KnowledgeAuditRecord = {
       unreadable?: never;
       /** Missing on a creation, and on any other change whose earlier snapshot cannot be read. */
       before?: KnowledgeRecord;
-      after: KnowledgeRecord;
+      after: KnowledgeSnapshot;
     }
 );
 
@@ -1662,6 +1714,10 @@ export interface UpdateKnowledgeInput {
 export interface UpdatedKnowledgeResult {
   outcome: "knowledge_updated";
   knowledge: KnowledgeRecord;
+  /** The fields an Agent's update replaced whose text may be the user's; the item's history keeps it. */
+  replaced?: ReplacedText[];
+  /** On a person's restore of an item that had lost its convention mark, unless a person had taken the mark away. */
+  convention?: KnowledgeConventionPutBack;
   /** Present only while `possiblyStale` could not be told. */
   completeness?: PendingCompleteness;
   redactions?: RedactionSummary;
@@ -1672,7 +1728,7 @@ export interface UpdatedKnowledgeResult {
 }
 
 /** Why a record cannot be marked as a project convention now. */
-export type KnowledgeConventionRefusal = "not_active" | "needs_review" | "convention_limit_reached";
+export type KnowledgeConventionRefusal = Exclude<KnowledgeConventionPutBack, "restored" | "text_changed">;
 
 export interface SetKnowledgeConventionInput extends KnowledgePersonWrite {
   projectRoot: string;
@@ -2847,6 +2903,8 @@ export interface ReportSummarySavedResult {
   outcome: "report_summary_saved";
   duplicate: boolean;
   summary: ReportSummary;
+  /** The version this one took the place of holds words the user wrote in it; they stay there. */
+  replacesManualText?: true;
   redactions?: RedactionSummary;
 }
 
@@ -3083,12 +3141,10 @@ export interface DecisionQuestions {
   placesAllChanged?: number[];
 }
 
-/** A text field of a Session that an Agent's write replaced and someone else wrote. */
+/** A text field that an Agent's write replaced, where nothing here proves the text to be an Agent's. */
 export interface ReplacedText {
-  /** `title`, `summary`, `workSummary.<section>` or `verification`. */
+  /** Of a Session `title`, `summary`, `workSummary.<section>` or `verification`; of a Knowledge item its own name. */
   field: string;
-  /** Absent for the user. */
-  author?: "unknown";
 }
 
 /** What a write of an Agent did to a Session beside what it was asked, as far as it depends on what the Session held. */
@@ -3149,6 +3205,8 @@ export interface FinalizedSessionResult extends DecisionQuestions, SessionSideEf
   };
   /** How many of this Session's items the write took off nextSteps and left pending. */
   heldItems?: number;
+  /** How many of them a cleanup request holds; the others a person added or opened again. */
+  heldForReview?: number;
   privateTagWarnings?: PrivateTagWarnings;
   nextStepsWarnings?: NextStepsWarnings;
   verificationGapsHint?: string;
@@ -3865,6 +3923,15 @@ export interface OutstandingItemSyncSummary {
   closed: number;
   /** Left out of the list by this write and still pending; absent when there is none. */
   held?: number;
+  /** How many of them a cleanup request holds; the others a person added or opened again. */
+  heldForReview?: number;
+}
+
+/** The items off a Session's list that are open all the same, however long: a person wants them, or a review holds them. */
+export interface ItemsLeftOpen {
+  held: number;
+  /** How many of them a cleanup request holds. */
+  heldForReview: number;
 }
 
 export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions, SessionSideEffects {
@@ -3881,6 +3948,8 @@ export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions, Sess
   privateTagWarnings?: PrivateTagWarnings;
   outstandingItems?: OutstandingItemSyncSummary;
   nextStepsWarnings?: NextStepsWarnings;
+  /** For an Agent that sent nextSteps, whether or not this call wrote. */
+  leftOpen?: ItemsLeftOpen;
 }
 
 export interface SessionWorkSummaryUpdateIdempotencyConflictResult {
@@ -4559,8 +4628,17 @@ export interface KnowledgePageSearchResult {
   completeness: ScanCompleteness;
 }
 
+/** The words of a page that are not in its sections. */
+export type KnowledgePageText = "title" | "question";
+
 export type RequestKnowledgePageUpdateResult =
-  | { outcome: "knowledge_page_update_requested"; page: KnowledgePageRecord; redactions?: RedactionSummary }
+  | {
+      outcome: "knowledge_page_update_requested";
+      page: KnowledgePageRecord;
+      /** What an Agent sent for a page that was here with another value: only a person changes these. */
+      notChanged?: KnowledgePageText[];
+      redactions?: RedactionSummary;
+    }
   | { outcome: "invalid_page"; reason: string }
   | KnowledgePageSkippedResult;
 
@@ -4614,6 +4692,8 @@ export type SaveKnowledgePageResult =
       page: KnowledgePageRecord;
       redactions?: RedactionSummary;
       sectionChanges?: KnowledgePageSectionChanges;
+      /** Saved without a token over a section the user wrote; it stays with the earlier version. */
+      replacesManualText?: true;
       warnings?: string[];
       /** The code of each warning, in the same order. */
       warningCodes?: KnowledgePageWarningCode[];
@@ -5634,11 +5714,8 @@ export type OverturnAgentReviewResult =
       reviewedKnowledge?: {
         knowledge: KnowledgeRecord;
         action: "confirmation_withdrawn" | "restored" | "unchanged";
-        /**
-         * With `restored`, when the archive had withdrawn a convention mark: whether the mark is back, or why not.
-         * `text_changed`: the text is not, or cannot be shown to be, the one that was marked.
-         */
-        convention?: "restored" | "text_changed" | KnowledgeConventionRefusal;
+        /** With `restored`, when the archive had withdrawn a convention mark. */
+        convention?: KnowledgeConventionPutBack;
         /** Present only when what later work says of the record could not be told in full. */
         completeness?: PendingCompleteness;
       };

@@ -16,29 +16,37 @@ import {
  * What a write changed beside what it was asked, where that depends on what the Session held: the Agent cannot know it
  * before the call, so the receipt says it in a sentence. In the order they are told.
  */
-const READ_IT = "The Session's history keeps it: read it (work_get_session), put back what still holds, tell the user.";
+const READ_IT =
+  "Its history keeps it: read it (work_get_session, work_get_knowledge_history), put back what still holds, tell the user.";
 const SET_AGAIN = "Tell the user: only they can set it again, in the Web UI.";
 const NOTES = {
-  text_replaced: `This write replaced the user's text in these fields (author unknown: perhaps theirs). ${READ_IT}`,
-  text_replaced_unknown: `This write replaced text in these fields that may be the user's. ${READ_IT}`,
+  text_replaced: `This write replaced text in these fields that may be the user's. ${READ_IT}`,
   convention_withdrawn: `This write withdrew the user's project convention on this Knowledge. ${SET_AGAIN}`,
   convention_stays_withdrawn: `The user's project convention on this Knowledge stays withdrawn: taking the contradiction back does not restore it. ${SET_AGAIN}`,
   closed_items_stay:
     "Items of other work that this Session closed stay closed (outstandingItems.closed). Tell the user: only they can open them again, in the Web UI.",
   voided:
     "This Session is voided: what you wrote is stored, but no list shows it. Tell the user; do not restore it unless they ask.",
-  held: "Items you left off nextSteps are still pending: the user added them, or a cleanup request holds them. Do not say they are closed.",
+  held_by_user:
+    "Items off nextSteps are still pending: the user added them or opened them again. Do not say they are closed. One the user added that is no longer needed: work_resolve_outstanding_items (supersededOutstandingItemIds). One this Session closed and the user opened again: leave it to the user.",
+  held_for_review:
+    "Items you left off nextSteps are still pending: a cleanup request holds them. Do not say they are closed.",
+  page_text_stays:
+    "The page was here already, so the title or question you sent (notChanged) was not applied. Ask the user to change it in the Web UI.",
+  earlier_version_text:
+    "The version before yours holds text the user wrote in it, which yours has not. Tell the user: it stays with that version, in the Web UI.",
 } as const;
 type NoteCode = keyof typeof NOTES;
 const NOTE_CODES = Object.keys(NOTES) as NoteCode[];
-/** The notes of a write to a Session's record; the other is of voiding one. */
-const RECORD_NOTES = NOTE_CODES.filter((code) => code !== "closed_items_stay");
+/** The notes of a write to a Session's record; the others are of voiding one, of a Knowledge page and of a report. */
+const OTHER_NOTES: readonly NoteCode[] = ["closed_items_stay", "page_text_stays", "earlier_version_text"];
+const RECORD_NOTES = NOTE_CODES.filter((code) => !OTHER_NOTES.includes(code));
 
 /** The contract's half of the notes: what every one of these writes does, and where it says what this one did. */
-export const NOTES_CONTRACT = " `notes`: what this write also changed; do what each says.";
-export const WRITE_NOTES_CONTRACT = `${NOTES_CONTRACT} \`replaced\`: fields whose text was not yours.`;
+export const NOTES_CONTRACT = " `notes`: what it also changed; do what each says.";
+export const WRITE_NOTES_CONTRACT = `${NOTES_CONTRACT} \`replaced\`: fields whose text may be the user's.`;
 
-/** Every text field a write can replace (`ReplacedText.field`). */
+/** Every text field a write to a Session can replace (`ReplacedText.field`). */
 const REPLACED_FIELDS = [
   "title",
   "summary",
@@ -50,9 +58,11 @@ const REPLACED_FIELDS = [
   "verification",
 ] as const;
 
+/** The same of a Knowledge item. */
+const KNOWLEDGE_FIELDS = ["kind", "title", "body", "tags", "references", "appliesTo"] as const;
+
 export const REPLACED_ITEM = {
   field: oneOf(...REPLACED_FIELDS),
-  author: oneOf("unknown"),
 } as const satisfies Shape;
 /** A note names at most this many Knowledge items and counts the rest. */
 const NAMED_KNOWLEDGE = 3;
@@ -78,33 +88,42 @@ const noteOf = (code: NoteCode, knowledgeIds: readonly string[] = []) => {
 type Told = SessionSideEffects & {
   /** How many items it left pending off the list. */
   held?: number;
+  /** How many of them a cleanup request holds. */
+  heldForReview?: number;
   /** How many items of other Sessions stay as the Session it voided closed them. */
   closedStay?: number;
   /** Whether a Session it wrote to is voided. */
   voided?: boolean;
+  /** The words of a Knowledge page it was sent and did not apply. */
+  notChanged?: readonly unknown[];
+  /** Whether the report it took the place of holds words of the user. */
+  replacesManualText?: boolean;
 };
 
-export const replacedItems = ({ replaced = [] }: Told) =>
-  replaced.map(({ field, author }) => ({ field, ...(author ? { author } : {}) }));
+export const replacedItems = ({ replaced = [] }: Told) => replaced.map(({ field }) => ({ field }));
 
 export function notesOf(told: Told) {
   const {
     replaced = [],
     held = 0,
+    heldForReview = 0,
     conventionsWithdrawn = [],
     conventionsStillWithdrawn = [],
     closedStay = 0,
     voided = false,
+    notChanged = [],
+    replacesManualText = false,
   } = told;
-  const byUser = replaced.some(({ author }) => author === undefined);
   const holds: Record<NoteCode, boolean> = {
-    text_replaced: byUser,
-    text_replaced_unknown: replaced.length > 0 && !byUser,
+    text_replaced: replaced.length > 0,
     convention_withdrawn: conventionsWithdrawn.length > 0,
     convention_stays_withdrawn: conventionsStillWithdrawn.length > 0,
     closed_items_stay: closedStay > 0,
     voided,
-    held: held > 0,
+    held_by_user: held > heldForReview,
+    held_for_review: heldForReview > 0,
+    page_text_stays: notChanged.length > 0,
+    earlier_version_text: replacesManualText,
   };
   const named: Partial<Record<NoteCode, readonly string[]>> = {
     convention_withdrawn: conventionsWithdrawn,
@@ -124,10 +143,17 @@ const noteShape = (code: NoteCode) => {
 export const notesLeaf = (codes: readonly NoteCode[]) => ({
   items: widthOf(codes.map((code) => boundOf(noteShape(code)))),
 });
+const replacedLeaf = (fields: readonly string[]) => ({
+  items: widthOf(fields.map((field) => boundOf({ field: oneOf(field) }))),
+});
 /** The two lists in a receipt without the finalize limit: whole, each field and each note at most once. */
 export const WRITE_NOTES = {
-  replaced: { items: widthOf(REPLACED_FIELDS.map(() => boundOf(REPLACED_ITEM))) },
+  replaced: replacedLeaf(REPLACED_FIELDS),
   notes: notesLeaf(RECORD_NOTES),
+} as const satisfies Shape;
+export const KNOWLEDGE_WRITE_NOTES = {
+  replaced: replacedLeaf(KNOWLEDGE_FIELDS),
+  notes: notesLeaf(["text_replaced"]),
 } as const satisfies Shape;
 
 export function putNotes(receipt: Pick<Receipt<{ notes: { items: Leaf } }>, "put">, told: Told): void {

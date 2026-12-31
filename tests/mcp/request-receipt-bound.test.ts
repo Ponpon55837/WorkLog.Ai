@@ -324,7 +324,7 @@ describe("static bounds", () => {
         skipped: 253,
       },
       work_save_report_summary: {
-        report_summary_saved: 667,
+        report_summary_saved: 864,
         report_summary_sources_incomplete: 5081,
         report_summary_blocks_invalid: 9464,
         report_summary_request_not_ready: 210,
@@ -515,12 +515,19 @@ describe("refusals and answers without a request", () => {
 describe("work_save_report_summary", () => {
   it("names the version and counts, at the widest", () => {
     const summary = { ...SUMMARY_TEXT, id: WIDEST_ID, sourceSessionIds: { length: MOST } };
-    const result = { outcome: "report_summary_saved", duplicate: false, summary, redactions: EVERY_KIND };
+    const result = {
+      outcome: "report_summary_saved",
+      duplicate: false,
+      summary,
+      replacesManualText: true,
+      redactions: EVERY_KIND,
+    };
     const written = made("work_save_report_summary", result);
     expect(written).toEqual({
       outcome: "report_summary_saved",
       duplicate: false,
       summary: { id: WIDEST_ID, sourceSessionCount: MOST },
+      notes: { items: [{ code: "earlier_version_text", say: expect.stringContaining("Tell the user") }] },
       redactions: EVERY_KIND,
       server: SERVER,
     });

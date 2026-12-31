@@ -38,7 +38,7 @@ import {
 import { citesForeignSessionSql, FOREIGN_SESSION_CITATIONS_SQL } from "./knowledge-own-session.js";
 import { clearDerived } from "./projector/derived-tables.js";
 import { leftActive } from "./knowledge-forks.js";
-import { convertStoredReports, markedInDoubtIds, readingStoredAnswers } from "./knowledge-feedback.js";
+import { convertStoredReports, conventionsInDoubt, readingStoredAnswers } from "./knowledge-feedback.js";
 import { writeFirstVersions } from "./first-versions.js";
 import { landSourceMarks } from "./knowledge-page-source-landing.js";
 import { OPEN_SESSIONS_SQL } from "./open-sessions-schema.js";
@@ -3629,7 +3629,7 @@ function deriveKnowledgeAnswers(db: DatabaseSync): void {
   const withdraw = db.prepare(
     "UPDATE knowledge SET convention_confirmed_at = NULL, convention_withdrawal_json = ? WHERE id = ?",
   );
-  for (const id of markedInDoubtIds(
+  for (const id of conventionsInDoubt(
     db,
     marked.map((row) => row.id),
   ))

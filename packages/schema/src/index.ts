@@ -14,6 +14,7 @@ import {
   CHANGED_FILES_MODES,
   HOTSPOT_GROUPS,
   KNOWLEDGE_CONVENTION_ACTORS,
+  KNOWLEDGE_CONVENTION_PUT_BACKS,
   KNOWLEDGE_CONVENTION_WITHDRAWAL_REASONS,
   KNOWLEDGE_FEEDBACK_KINDS,
   SESSION_VERIFICATION_FILTERS,
@@ -1584,6 +1585,10 @@ export const storedKnowledgeSnapshotSchema = z.object({
   review: storedKnowledgeReviewSchema.optional(),
   conventionConfirmedAt: storedTimeSchema.optional(),
   conventionWithdrawal: storedConventionWithdrawalSchema.optional(),
+  /** Who wrote the text, on the record after a write of it. */
+  writer: z.enum(KNOWLEDGE_CONVENTION_ACTORS).optional(),
+  /** On the record after a person's restore: what it was answered of the convention mark. */
+  conventionPutBack: z.enum(KNOWLEDGE_CONVENTION_PUT_BACKS).optional(),
   /** On the record a user decided to keep every replacement of: the direct replacements the decision covers. */
   keptSuccessorIds: z.array(storedRecordIdSchema).optional(),
 });

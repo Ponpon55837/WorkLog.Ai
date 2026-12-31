@@ -342,9 +342,9 @@ The repair also updates the database, and this is not a place to update one: it 
   },
   conventionsKeptLocal: {
     "zh-TW": (count: number) =>
-      `專案慣例：${count} 筆與匯入檔不同，保留這台的設定（在其中一台取消過、兩台的標題或內文不同、已封存、需要複查，或這台已有 5 筆）。`,
+      `專案慣例：${count} 筆與匯入檔不同，保留這台的設定（你在其中一台取消、封存或取代過、在這台被指出矛盾過、兩台的標題或內文不同、已封存、需要複查，或這台已有 5 筆）。`,
     "en-US": (count: number) =>
-      `Project conventions: ${count} differ from the import file and stay as they are on this computer (removed on one of the computers, another title or body, archived, needing review, or 5 already here).`,
+      `Project conventions: ${count} differ from the import file and stay as they are on this computer (unmarked, archived or replaced by you on one of the computers, contradicted on this one, another title or body, archived, needing review, or 5 already here).`,
   },
   knowledgeForks: {
     "zh-TW": (count: number) =>

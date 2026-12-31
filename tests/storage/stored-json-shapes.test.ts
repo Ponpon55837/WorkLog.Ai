@@ -78,7 +78,7 @@ const NAME_COUNTS = new Map<unknown, number>([
   [reportPresentationStateSchema, 3],
   [storedKnowledgePageSectionsSchema, 3],
   [storedKnowledgeReviewSchema, 3],
-  [storedKnowledgeSnapshotSchema, 19],
+  [storedKnowledgeSnapshotSchema, 20],
 ]);
 
 function jsonColumns(fields: Partial<Record<string, readonly string[]>>): string[] {

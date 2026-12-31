@@ -105,6 +105,19 @@ export async function entryComputer({ tracked = true } = {}) {
   return { root, project, store, agent, person, finalize, projectId, knowledge, setConvention, knowledgeHistory, file };
 }
 
+let edits = 0;
+/** A person saves `fields` in the web editor, over the version it shows. */
+export async function editSession(c: EntryComputer, sessionId: string, fields: object): Promise<void> {
+  tick();
+  const { session } = await c.person("GET", `/sessions/${sessionId}`);
+  const saved = await c.person("PUT", `/sessions/${sessionId}/edits`, {
+    idempotencyKey: `edit-${(edits += 1)}`,
+    baseVersion: session.writeRevision,
+    ...fields,
+  });
+  expect(saved.outcome, JSON.stringify(saved)).toBe("session_edits_saved");
+}
+
 /** The file `from` exports, taken in by `to` as the import page does with "newer wins". */
 export async function carry(from: EntryComputer, to: EntryComputer): Promise<Answered> {
   tick();

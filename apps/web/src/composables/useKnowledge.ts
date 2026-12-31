@@ -24,7 +24,7 @@ import {
   holdsContent,
   type KnowledgeEditorForm,
 } from "../utils/knowledge-form";
-import { appliesToBreadthNotice } from "../utils/knowledge-trust";
+import { appliesToBreadthNotice, withConventionPutBack } from "../utils/knowledge-trust";
 import { decisionPromotedText, decisionReviewLabels } from "../utils/labels";
 import { ownEntry } from "../utils/own-entry";
 import { useApi } from "./useApi";
@@ -51,9 +51,10 @@ function unwritten(result: Exclude<UpdateKnowledgeByPersonResult, { outcome: "kn
   }
 }
 
-/** `text`, and that the version a restored record replaces is no project convention any more, when that ended here. */
-function withConventionEnded(text: string, { warningCodes }: UpdatedKnowledgeResult): string {
-  return warningCodes?.includes("convention_withdrawn") ? `${text}${t("knowledge.replacedConventionEnded")}` : text;
+/** `text`, what became of the mark of a restored record, and that the version it replaces lost its own. */
+function restoredMessage(text: string, { convention, warningCodes }: UpdatedKnowledgeResult): string {
+  const said = withConventionPutBack(text, convention);
+  return warningCodes?.includes("convention_withdrawn") ? said + t("knowledge.replacedConventionEnded") : said;
 }
 
 /** Writes changes of a record as `item` shows it; one changed since goes to `onNewer`, or is only told of. */
@@ -211,7 +212,7 @@ async function saveEdit(item: KnowledgeRecord, form: KnowledgeEditorForm): Promi
     useToast().showToast(
       changes.status === "archived"
         ? t("knowledge.knowledgeUpdatedAndArchived")
-        : withConventionEnded(t("knowledge.knowledgeUpdated"), saved),
+        : restoredMessage(t("knowledge.knowledgeUpdated"), saved),
     );
     const notice = appliesToBreadthNotice(saved);
     if (notice) useToast().showToast(notice);
@@ -249,9 +250,7 @@ async function setKnowledgeStatus(item: KnowledgeRecord, status: KnowledgeStatus
   const saved = await patchKnowledge(item, { status });
   if (!saved) return;
   useToast().showToast(
-    status === "archived"
-      ? t("knowledge.knowledgeArchived")
-      : withConventionEnded(t("knowledge.knowledgeRestored"), saved),
+    status === "archived" ? t("knowledge.knowledgeArchived") : restoredMessage(t("knowledge.knowledgeRestored"), saved),
   );
 }
 

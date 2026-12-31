@@ -302,7 +302,7 @@ describe("a write whose record another process changes just before it takes the 
   it("does not put a page's old title back", () => {
     const w = world();
     const ask = (store: WorkIntelligenceStore, more: { title?: string; question?: string }) =>
-      store.requestKnowledgePageUpdate({ projectRoot: w.root, slug: "gates", ...more });
+      store.requestKnowledgePageUpdate({ projectRoot: w.root, slug: "gates", ...more }, "web");
     ask(w.store, { title: "Gates", question: "Which are shut?" });
     const { answer } = w.beforeLock(
       () => void ask(w.user, { title: "Gates and sheds" }),

@@ -556,6 +556,11 @@ export const NAMED_READ_INDEXES = {
     table: "report_summaries",
     sql: "CREATE INDEX idx_report_summaries_project_created ON report_summaries(project_id, created_at DESC, id DESC)",
   },
+  idx_report_summary_replacements_group: {
+    table: "report_summary_replacements",
+    sql: `CREATE INDEX idx_report_summary_replacements_group
+        ON report_summary_replacements(project_id, period, range_from, range_to, calendar_key)`,
+  },
   idx_report_summaries_request_created: {
     table: "report_summaries",
     sql: "CREATE INDEX idx_report_summaries_request_created ON report_summaries(request_id, created_at DESC)",
@@ -687,6 +692,7 @@ export const NAMED_READ_INDEXES = {
   sqlite_autoindex_session_decisions_1: { table: "session_decisions", origin: "pk" },
   sqlite_autoindex_agent_read_audit_records_1: { table: "agent_read_audit_records", origin: "pk" },
   sqlite_autoindex_agent_read_audit_1: { table: "agent_read_audit", origin: "pk" },
+  sqlite_autoindex_report_presentations_2: { table: "report_presentations", origin: "u" },
   sqlite_autoindex_report_summaries_1: { table: "report_summaries", origin: "pk" },
   sqlite_autoindex_report_synthesis_requests_1: { table: "report_synthesis_requests", origin: "pk" },
   // UNIQUE(idempotency_key), the table's second constraint.

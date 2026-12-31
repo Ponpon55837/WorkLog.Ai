@@ -1,30 +1,43 @@
+import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
+import { isDeepStrictEqual } from "node:util";
 import type { SessionSideEffects, VerificationSummary, WorkSummarySections } from "@work-intelligence/core";
 import { inEachLanguage, type LanguageText } from "@work-intelligence/shared/language-error";
+import { throughIndex } from "./database-schema.js";
+import { prepared } from "./prepared-statements.js";
+import { byIdList, idListJson } from "./query/single-candidate.js";
 import { redactStoredValue } from "./secret-redaction.js";
 import { HISTORY_EVENT_SQL, insertEvent, serverFact } from "./server-facts.js";
 import { sameVerification } from "./session-record-codecs.js";
+import { readUpdateLogEntry, updateLogEntryOf } from "./session-text-writes.js";
+import { isTexts, parseVerification, parseWorkSummarySections } from "./stored-json.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { keptCopy } from "./stored-value-limits.js";
 
 /*
- * What a person wrote in a Session outlives the write that replaces it (#747).
+ * What a person wrote in a Session outlives the write of an Agent that replaces it (#747). A field is its items: those
+ * of a list, and a text is one.
  *
- *   a(w)   = who writes: agent | web | import
- *   A(s,f) = who wrote the text the field f of the Session s holds
- *          = the source of the last history event of f     server's own, with a source
- *          = unknown                                      the event has none, is imported or is of an import; or f has no
- *                                                         event and an update of s does not say who made it (before 1.8)
- *          = agent                                        otherwise: who made the record
- *   handover(w,f) ⟺ old(f) ≠ new(f) ∧ A(s,f) ≠ a(w)
- *   handover(w,f) ⟹ a history event { field: f, previous: old(f), source: a(w) } ∧ (a(w) = agent ⟹ f is told)
+ *   d(x)      = the first 8 hex digits of the SHA-256 of x as JSON
+ *   mark'(f)  = { d(x) : x ∈ new(f) ∧ ( x ∈ old(f) ? d(x) ∈ mark(f) : the writer is an Agent ) }
+ *   told(f)   ⟺ the writer is an Agent ∧ ∃ x ∈ old(f) ∖ new(f) : d(x) ∉ mark(f)
+ *   told(f)   ⟹ a history event { field: f, previous: old(f) }
  *
- * An event is written only at a handover, so the last one always names the current author. Who replaces their own words
- * leaves none. The verification has a table of its own for both.
+ * mark(f) is what an Agent put there and nobody after it, so every writer moves it: an Agent, a person, an import. It is
+ * only of this computer: no file has it. A text added to a text is that text going on, and the Agent's where all of it is.
+ *
+ * The same call sent again finds the text it wrote, and is told the same by the records of the last write
+ * (`toldAgain`). An Agent's write of f that has nothing to tell leaves quiet(f), since two writes can share an instant
+ * and some fields keep a history of every change; quiet(f) proves nothing of a text, and the next write of f moves it.
  */
 
+/** Whether the write leaves a decision out that may be a person's. */
+export const replacesDecisions = ({ replaced = [] }: SessionSideEffects): boolean =>
+  replaced.some(({ field }) => field === "workSummary.decisions");
+
 export type TextSource = "agent" | "web";
-type Author = TextSource | "unknown";
+/** mark(f) by field, its digests one after another; and an empty entry for each quiet(f). */
+export type TextMarks = Readonly<Record<string, string>>;
 
 const VERIFICATION = "verification";
 const WORK_SUMMARY_FIELDS = {
@@ -55,16 +68,19 @@ export function textNote(field: string, sentence: typeof REPLACED_NOTE): string 
   return `${chinese} ${english}`;
 }
 
-/** A field before and after a write, each as it is stored; `next` with nothing hidden, since hiding replaces no words. */
+/** A field before and after a write, each as it is stored. */
 interface TextChange {
   field: string;
   previous: unknown;
+  /** With nothing hidden, since hiding replaces no words; the marks go with what is hidden (`dropTextMarks`). */
   next: unknown;
+  /** The write adds to the text, so the text it makes holds `previous`. */
+  adds?: boolean;
   /** The write keeps `previous` itself, whoever wrote it. */
   noted?: boolean;
 }
 
-/** The sections of a work summary, before and after; a section never stored holds nothing. */
+/** The sections of a work summary, before and after. */
 export function sectionChanges(
   previous: Partial<WorkSummarySections> | undefined,
   next: Partial<WorkSummarySections>,
@@ -72,9 +88,15 @@ export function sectionChanges(
   return (Object.keys(WORK_SUMMARY_FIELDS) as Array<keyof WorkSummarySections>).flatMap((section) =>
     next[section] === undefined
       ? []
-      : [{ field: `workSummary.${section}`, previous: previous?.[section] ?? [], next: next[section] }],
+      : [{ field: `workSummary.${section}`, previous: previous?.[section], next: next[section] }],
   );
 }
+
+/** The names of the sections a request sent that hold what it sent. */
+export const sectionsAsSent = (sent: Partial<WorkSummarySections>, held: WorkSummarySections): string[] =>
+  sectionChanges(held, sent)
+    .filter(({ previous, next }) => isDeepStrictEqual(previous, next))
+    .map(({ field }) => field);
 
 /** The verification, whose own history (`session_verification_updates`) keeps what a write replaces. */
 export function verificationChange(
@@ -86,68 +108,111 @@ export function verificationChange(
     : [{ field: VERIFICATION, previous, next, noted: true }];
 }
 
-type HistoryEvent = {
-  field: unknown;
-  source: unknown;
-  /** The text the write stored, where its note says it (a title's). */
-  next: unknown;
-  origin: unknown;
-};
+const itemsOf = (value: unknown): string[] =>
+  (Array.isArray(value) ? value : value === undefined || value === "" ? [] : [value]).map((item) =>
+    JSON.stringify(item),
+  );
+const DIGEST = 8;
+const digestOf = (item: string) => createHash("sha256").update(item).digest("hex").slice(0, DIGEST);
+const digestsIn = (mark = "") => new Set(mark.match(new RegExp(`.{${DIGEST}}`, "g")));
+const quietOf = (field: string) => `${field}.quiet`;
 
-const authorOf = ({ origin, source }: HistoryEvent): Author =>
-  origin === "server" && (source === "agent" || source === "web") ? source : "unknown";
-
-const unsaid = (table: string, column: string) =>
-  `SELECT 1 FROM ${table} WHERE session_id = @sessionId
-     AND CASE WHEN json_valid(${column}) THEN json_type(${column}, '$.source') IS NULL ELSE 1 END`;
-
-/** Whether an update of the Session's text is of a version that did not keep who made it. */
-function hasUnsaidUpdate(db: DatabaseSync, sessionId: string): boolean {
-  const row = db
-    .prepare(
-      `SELECT EXISTS (${unsaid("session_summary_updates", "summary")}
-         UNION ALL ${unsaid("session_work_summary_updates", "work_summary_json")}) AS found`,
-    )
-    .get({ sessionId }) as { found: number };
-  return row.found === 1;
-}
-
-/** A(s, f) for the fields of the Session as they stand, read once: O(events of the Session). */
-function authorsOf(db: DatabaseSync, sessionId: string): (change: TextChange) => Author {
-  const events = db
-    .prepare(
-      `SELECT json_extract(e.details_json, '$.field') AS field, json_extract(e.details_json, '$.source') AS source,
-              json_extract(e.details_json, '$.next') AS next, e.origin
-       FROM work_events e WHERE e.session_id = ? AND ${HISTORY_EVENT_SQL} ORDER BY e.rowid`,
-    )
-    .all(sessionId) as HistoryEvent[];
-  const last = new Map(events.map((event) => [event.field, event]));
-  const checked = db
-    .prepare("SELECT source FROM session_verification_updates WHERE session_id = ? ORDER BY rowid DESC LIMIT 1")
-    .get(sessionId) as { source: TextSource } | undefined;
-  let first: Author | undefined;
-  return ({ field, previous }) => {
-    if (field === VERIFICATION) return checked?.source ?? "agent";
-    const event = last.get(field);
-    // An import that finds the text it replaces in a note leaves none, so the text is then not the one the note stored.
-    if (event) return event.next === null || event.next === previous ? authorOf(event) : "unknown";
-    // Every version left a note of a title it replaced.
-    if (field === "title") return "agent";
-    return (first ??= hasUnsaidUpdate(db, sessionId) ? "unknown" : "agent");
+/** What a write leaves of the mark of one field, and whether it takes away an item that is not proven an Agent's. */
+function judgeField(mark: string | undefined, { previous, next, adds }: TextChange, byAgent: boolean) {
+  const marked = digestsIn(mark);
+  const isOwn = (item: string) => marked.has(digestOf(item));
+  const [old, now] = [itemsOf(previous), itemsOf(next)];
+  if (adds) return { mark: byAgent && old.every(isOwn) ? now.map(digestOf) : [], loses: false };
+  const [before, after] = [new Set(old), new Set(now)];
+  return {
+    mark: [...after].filter((item) => (before.has(item) ? isOwn(item) : byAgent)).map(digestOf),
+    loses: old.some((item) => !after.has(item) && !isOwn(item)),
   };
 }
 
+/** The changes with told(f), and mark'(f), for a write of `changes`. */
+export function judgeText(
+  marks: TextMarks,
+  changes: readonly TextChange[],
+  writer: TextSource | "import",
+): { kept: TextChange[]; marks: TextMarks } {
+  const after = new Map(Object.entries(marks));
+  const put = (key: string, value: string, holds: boolean) => (holds ? after.set(key, value) : after.delete(key));
+  const byAgent = writer === "agent";
+  const kept = changes.filter((change) => {
+    const { mark, loses } = judgeField(marks[change.field], change, byAgent);
+    put(change.field, mark.join(""), mark.length > 0);
+    // Where the field had never been written, there is no earlier answer to tell this one from.
+    put(quietOf(change.field), "", byAgent && !loses && change.previous !== undefined);
+    return byAgent && loses;
+  });
+  return { kept, marks: Object.fromEntries(after) };
+}
+
+/** The cell `sessions.request_fingerprint`, whose entry the marks are a part of. */
+function readCell(db: DatabaseSync, sessionId: string) {
+  const row = db.prepare("SELECT request_fingerprint AS cell FROM sessions WHERE id = ?").get(sessionId) as {
+    cell: string | null;
+  };
+  return row.cell === null ? {} : readUpdateLogEntry(row.cell);
+}
+
+/** An entry that cannot be read is left out: it proves nothing. */
+export const readTextMarks = (db: DatabaseSync, sessionId: string): TextMarks =>
+  Object.fromEntries(
+    Object.entries(readCell(db, sessionId).marks ?? {}).filter(([, mark]) => typeof mark === "string"),
+  );
+
+/** Keeps the print and the outcomes the cell has: a repeat of the call that wrote the Session is known by them. */
+function moveTextMarks(db: DatabaseSync, sessionId: string, before: TextMarks, marks: TextMarks): void {
+  if (JSON.stringify(marks) === JSON.stringify(before)) return;
+  const { legacy: _noEntry, ...entry } = readCell(db, sessionId);
+  db.prepare("UPDATE sessions SET request_fingerprint = ? WHERE id = ?").run(
+    updateLogEntryOf({ ...entry, marks }),
+    sessionId,
+  );
+}
+
+/** Once words of the Session are hidden: a mark of a short text could tell them, so none is left. */
+export function dropTextMarks(db: DatabaseSync, sessionId: string): void {
+  db.prepare(
+    `UPDATE sessions SET request_fingerprint = json_remove(request_fingerprint, '$.marks')
+     WHERE id = ? AND CASE WHEN json_valid(request_fingerprint) THEN json_type(request_fingerprint, '$.marks') END = 'object'`,
+  ).run(sessionId);
+}
+
+/** The same of each Session, in a database whose Sessions may be from before the cell. */
+export function dropTextMarksOf(db: DatabaseSync, columns: ReadonlySet<string>, sessionIds: Iterable<string>): void {
+  if (!columns.has("request_fingerprint")) return;
+  for (const sessionId of sessionIds) dropTextMarks(db, sessionId);
+}
+
 /** The note that keeps `previous`: its summary is a fixed sentence, so a search finds none of the replaced words. */
-const replacedTextNote = (field: string, previous: unknown, source: TextSource) =>
+const replacedTextNote = (field: string, previous: unknown) =>
   serverFact({
     type: "note",
     summary: textNote(field, REPLACED_NOTE),
-    details: keptCopy(redactStoredValue({ field, previous, source }, storedShape("work_events", "details_json")).value),
+    details: keptCopy(
+      redactStoredValue({ field, previous, source: "agent" }, storedShape("work_events", "details_json")).value,
+    ),
   });
 
+/** Stores the texts an Agent's write replaces, and returns the fields it has to tell. */
+export function noteReplacedText(
+  db: DatabaseSync,
+  sessionId: string,
+  kept: readonly TextChange[],
+  at: string,
+): SessionSideEffects {
+  for (const { field, previous, noted } of kept) {
+    if (!noted) insertEvent(db, sessionId, replacedTextNote(field, previous), at);
+  }
+  return kept.length > 0 ? { replaced: kept.map(({ field }) => ({ field })) } : {};
+}
+
 /**
- * Inside the transaction of a write, before the write keeps anything itself: keeps the text of every handover among
- * `changes`, and returns the fields an Agent's write has to tell. Nothing is read when nothing changed.
+ * Inside the transaction of an update, before it keeps anything itself: moves the marks, and keeps what an Agent's
+ * write replaces. A person's write replaces what its editor showed them.
  */
 export function keepReplacedText(
   db: DatabaseSync,
@@ -156,16 +221,87 @@ export function keepReplacedText(
   source: TextSource,
   at: string,
 ): SessionSideEffects {
-  const changed = changes.filter(({ previous, next }) => JSON.stringify(previous) !== JSON.stringify(next));
-  if (changed.length === 0) return {};
-  const author = authorsOf(db, sessionId);
-  const handed = changed.flatMap((change) => {
-    const by = author(change);
-    return by === source ? [] : [{ ...change, by }];
-  });
-  for (const { field, previous, noted } of handed) {
-    if (!noted) insertEvent(db, sessionId, replacedTextNote(field, previous, source), at);
+  if (changes.length === 0) return {};
+  const before = readTextMarks(db, sessionId);
+  const { kept, marks } = judgeText(before, changes, source);
+  moveTextMarks(db, sessionId, before, marks);
+  return noteReplacedText(db, sessionId, kept, at);
+}
+
+type StoredTexts = Record<"id" | "title" | "summary" | "work_summary_json" | "verification_json", string | null>;
+
+/** What each text field of a stored Session holds, as the write that stored it compared it. */
+const textsIn = (row: StoredTexts) =>
+  new Map<string, unknown>([
+    ["title", row.title],
+    ["summary", row.summary],
+    [VERIFICATION, parseVerification(row.verification_json)],
+    ...sectionChanges(undefined, parseWorkSummarySections(row.work_summary_json) ?? {}).map(
+      ({ field, next }) => [field, next] as const,
+    ),
+  ]);
+
+/**
+ * Moves the marks of the Sessions an import wrote, once it has. An item it put there is in no mark, and one it left
+ * stands as it did, so what the Session holds now is all this has to read.
+ */
+export function moveImportedMarks(db: DatabaseSync, sessionIds: Iterable<string>): void {
+  const rows = db
+    .prepare(
+      `SELECT s.id, s.title, s.summary, s.work_summary_json, s.verification_json
+       FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+       WHERE CASE WHEN json_valid(s.request_fingerprint) THEN json_type(s.request_fingerprint, '$.marks') END = 'object'`,
+    )
+    .all(idListJson(sessionIds)) as unknown as StoredTexts[];
+  for (const row of rows) {
+    const [id, before, texts] = [row.id!, readTextMarks(db, row.id!), textsIn(row)];
+    const stands = Object.keys(before).map((field) => ({ field, previous: texts.get(field), next: texts.get(field) }));
+    moveTextMarks(db, id, before, judgeText(before, stands, "import").marks);
   }
-  if (source === "web" || handed.length === 0) return {};
-  return { replaced: handed.map(({ field, by }) => ({ field, ...(by === "unknown" ? { author: by } : {}) })) };
+}
+
+/** Whether the last write of the Session's verification is an Agent's, over an earlier one. */
+function reverifiedLastByAgent(db: DatabaseSync, sessionId: string): boolean {
+  const last = prepared(
+    db,
+    `SELECT u.source, u.previous_json IS NOT NULL AS replaces FROM ${throughIndex("idx_session_verification_updates_session", "u")}
+     WHERE u.session_id = ? ORDER BY u.created_at DESC, u.rowid DESC LIMIT 1`,
+  ).get(sessionId) as { source: string; replaces: number } | undefined;
+  return last?.source === "agent" && last.replaces === 1;
+}
+
+/**
+ * The text fields of which an Agent's write at the time of the Session's last one left an event; undefined where an
+ * event of that time cannot be read, which may be one of any.
+ */
+function replacedLast(db: DatabaseSync, sessionId: string): string[] | undefined {
+  const rows = prepared(
+    db,
+    `SELECT CASE WHEN json_valid(e.details_json) THEN json_extract(e.details_json, '$.field') END AS field
+     FROM ${throughIndex("idx_events_session_occurred", "e")}
+     WHERE e.session_id = ? AND e.occurred_at = (SELECT updated_at FROM sessions WHERE id = ?)
+       AND e.origin IS NOT NULL AND e.details_json IS NOT NULL
+       AND CASE WHEN json_valid(e.details_json)
+             THEN ${HISTORY_EVENT_SQL} AND json_extract(e.details_json, '$.source') = 'agent' ELSE 1 END`,
+  ).all(sessionId, sessionId) as Array<{ field: unknown }>;
+  const fields = rows.map(({ field }) => field);
+  return isTexts(fields) ? fields : undefined;
+}
+
+/**
+ * told(f) of the last write, for a call of an Agent that finds each of `fields` as it sends it: a call sent again, whose
+ * answer was lost. With no write between the two the answer is the one the first had.
+ *
+ *   told(f) ⟺ ∃ history event of f, an Agent's, at the time of the Session's last write ∧ ¬quiet(f)
+ *
+ * A verification has its own history, whose last row is that event. O(events of that instant).
+ */
+export function toldAgain(db: DatabaseSync, sessionId: string, fields: readonly string[]): SessionSideEffects {
+  const marks = readTextMarks(db, sessionId);
+  const written = new Set(replacedLast(db, sessionId) ?? fields);
+  if (fields.includes(VERIFICATION) && reverifiedLastByAgent(db, sessionId)) written.add(VERIFICATION);
+  const replaced = fields
+    .filter((field) => written.has(field) && marks[quietOf(field)] === undefined)
+    .map((field) => ({ field }));
+  return replaced.length > 0 ? { replaced } : {};
 }

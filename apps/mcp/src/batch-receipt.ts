@@ -725,7 +725,7 @@ const BACKFILL_SHAPES = {
     changedFileChangesFollowUp: oneUpdate([FOLLOW_UP]),
     // The one text field an update of a batch writes.
     replaced: oneUpdate(["verification"]),
-    notes: notesLeaf(["text_replaced", "text_replaced_unknown", "convention_withdrawn", "voided"]),
+    notes: notesLeaf(["text_replaced", "convention_withdrawn", "voided"]),
     redactions: REDACTIONS,
     request: BACKFILL_REQUEST_AFTER,
     remaining: COUNT,

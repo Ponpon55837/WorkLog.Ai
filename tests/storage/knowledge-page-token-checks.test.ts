@@ -149,7 +149,10 @@ describe("what a Knowledge page's reviewToken vouches for", () => {
     write(source);
     const later = finalize();
     const read = token();
-    store.requestKnowledgePageUpdate({ projectRoot, slug: SLUG, title: "Hive", question: "Where do the frames go?" });
+    store.requestKnowledgePageUpdate(
+      { projectRoot, slug: SLUG, title: "Hive", question: "Where do the frames go?" },
+      "web",
+    );
     const before = stored();
 
     const refusal = { outcome: "invalid_review_token", reason: expect.stringContaining("question changed") };

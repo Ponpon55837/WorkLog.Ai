@@ -1017,8 +1017,7 @@ describe("Work Intelligence REST API", () => {
         verification: { status: "passed" },
         workSummary: { nextSteps: ["補充內容已完成。"] },
       },
-      // The last one keeps the Agent's text that the Web edit replaced.
-      events: ["verification", "finalized", "note"].map((type) => expect.objectContaining({ type })),
+      events: [expect.objectContaining({ type: "verification" }), expect.objectContaining({ type: "finalized" })],
     });
   });
 

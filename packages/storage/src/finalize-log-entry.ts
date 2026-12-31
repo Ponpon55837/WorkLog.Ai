@@ -44,6 +44,8 @@ export interface FirstWrite {
   notNeeded?: readonly string[];
   /** How many items the list left out that stayed pending. */
   held?: number;
+  /** How many of them a cleanup request holds; absent in an entry from before the two were told apart. */
+  heldForReview?: number;
 }
 
 export function refusedLink(position: number, refusal: FinalizeLinkRefusal): RefusedLink {

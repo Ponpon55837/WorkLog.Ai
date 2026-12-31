@@ -811,14 +811,14 @@ describe("outstanding items", () => {
       "Later finalize closes this",
       "Person closes this",
       "Web edit drops this",
-      "Reopened then re-closed",
+      "Opened again by the user",
     ]);
     if (first.outcome !== "finalized") throw new Error("Expected source Session.");
     const sourceDropped = findOutstandingItem(store, projectId, "Source drops this");
     const laterClosed = findOutstandingItem(store, projectId, "Later finalize closes this");
     const personClosed = findOutstandingItem(store, projectId, "Person closes this");
     const webDropped = findOutstandingItem(store, projectId, "Web edit drops this");
-    const reclosed = findOutstandingItem(store, projectId, "Reopened then re-closed");
+    const reopened = findOutstandingItem(store, projectId, "Opened again by the user");
     expect(sourceDropped.closedBy).toBeUndefined();
 
     vi.setSystemTime(new Date("2031-01-01T00:01:00.000Z"));
@@ -836,7 +836,7 @@ describe("outstanding items", () => {
             "Later finalize closes this",
             "Person closes this",
             "Web edit drops this",
-            "Reopened then re-closed",
+            "Opened again by the user",
           ],
         },
       },
@@ -853,7 +853,7 @@ describe("outstanding items", () => {
           scope: [],
           decisions: [],
           verification: [],
-          nextSteps: ["Later finalize closes this", "Person closes this", "Reopened then re-closed"],
+          nextSteps: ["Later finalize closes this", "Person closes this", "Opened again by the user"],
         },
       },
       "web",
@@ -862,9 +862,9 @@ describe("outstanding items", () => {
     const second = finalize(store, root, "closed-by-second", [], [laterClosed.id]);
     if (second.outcome !== "finalized") throw new Error("Expected later Session.");
     store.updateOutstandingItemStatus(personClosed.id, "not_needed", "web");
-    store.updateOutstandingItemStatus(reclosed.id, "not_needed", "web");
+    store.updateOutstandingItemStatus(reopened.id, "not_needed", "web");
     vi.setSystemTime(new Date("2031-01-01T00:04:00.000Z"));
-    store.updateOutstandingItemStatus(reclosed.id, "pending", "web");
+    store.updateOutstandingItemStatus(reopened.id, "pending", "web");
     vi.setSystemTime(new Date("2031-01-01T00:05:00.000Z"));
     store.updateSessionWorkSummary(
       {
@@ -892,8 +892,9 @@ describe("outstanding items", () => {
       "Source drops this": "source_session",
       "Web edit drops this": "user",
       "Person closes this": "user",
-      "Reopened then re-closed": "source_session",
     });
+    // What the user opened again is the user's: the Agent's list does not close it.
+    expect(findOutstandingItem(store, projectId, "Opened again by the user").status).toBe("pending");
     void sourceDropped;
     void webDropped;
 
@@ -904,8 +905,8 @@ describe("outstanding items", () => {
       pageSize: 0,
     });
     if (filtered.outcome !== "outstanding_items") throw new Error("Expected filtered list.");
-    expect(filtered.items.map((item) => item.text).sort()).toEqual(["Reopened then re-closed", "Source drops this"]);
-    expect(filtered.pageInfo.total).toBe(2);
+    expect(filtered.items.map((item) => item.text).sort()).toEqual(["Source drops this"]);
+    expect(filtered.pageInfo.total).toBe(1);
     const others = store.listOutstandingItems({
       projectId,
       status: "not_needed",

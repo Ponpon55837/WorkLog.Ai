@@ -616,8 +616,7 @@ describe("work_update_session_work_summary", () => {
     expect(await update(other)).toMatchObject({ ...conflict, cause: "unconfirmed" });
     expect(await update({ ...other, idempotencyKey: "voided" })).toMatchObject({
       outcome: "work_summary_updated",
-      // The log the statement above emptied no longer says who wrote the text.
-      notes: { items: [{ code: "text_replaced_unknown" }, { code: "voided" }] },
+      notes: { items: [{ code: "voided" }] },
     });
   });
 });

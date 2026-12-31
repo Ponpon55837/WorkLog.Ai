@@ -86,8 +86,6 @@ const inState = ({ entry, present }: Dependent): WriteEntry => ({
   },
 });
 
-/** The text of a record from before authors were kept: tests/mcp/human-text-kept.test.ts. */
-const UNTOLD = "text_replaced_unknown";
 const codes = new Set<string>();
 
 describe("what a write does because of what it finds", () => {
@@ -107,6 +105,6 @@ describe("what a write does because of what it finds", () => {
   });
 
   it("has a state here for every note a receipt can hold", () => {
-    expect([...codes].sort()).toEqual(NOTE_ITEM.code.codes!.filter((code) => code !== UNTOLD).sort());
+    expect([...codes].sort()).toEqual([...NOTE_ITEM.code.codes!].sort());
   });
 });
