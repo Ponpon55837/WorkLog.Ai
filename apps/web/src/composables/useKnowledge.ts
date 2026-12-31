@@ -67,6 +67,7 @@ async function patchKnowledge(
       projectRoot: project.rootPath,
       ...changes,
       basedOn: knowledgeSeenOf(item),
+      shownAt: item.updatedAt,
     });
     if (result.outcome === "knowledge_updated") return result;
     if (result.outcome === "version_conflict" && onNewer) onNewer(result.knowledge);
@@ -269,6 +270,7 @@ async function setKnowledgeConvention(item: KnowledgeRecord, confirmed: boolean)
       projectRoot: project.rootPath,
       confirmed,
       basedOn: knowledgeSeenOf(item),
+      shownAt: item.updatedAt,
     });
     if (result.outcome === "knowledge_updated") {
       showToast(confirmed ? t("knowledge.conventionSetDone") : t("knowledge.conventionUnsetDone"));

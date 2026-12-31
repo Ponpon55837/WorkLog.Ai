@@ -591,6 +591,7 @@ describe("resource stores", () => {
         projectRoot: "/projects/alpha",
         confirmed: true,
         basedOn: knowledgeContentOf(store.knowledgeItems[0]!),
+        shownAt: store.knowledgeItems[0]!.updatedAt,
       }),
     ).rejects.toBeTruthy();
     await vi.waitFor(() => expect(harness.count("/api/knowledge")).toBeGreaterThan(before));

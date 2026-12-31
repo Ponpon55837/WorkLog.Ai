@@ -125,7 +125,7 @@ async function openEditor(page: Page, { id }: Garden, title: string): Promise<vo
 test.describe("on Today, a refused person sees what changed", () => {
   test.beforeEach(async ({ page }) => deaf(page));
 
-  test.fail("Knowledge: the refusal brings the new words, and the next press lands", async ({ page, request }) => {
+  test("Knowledge: the refusal brings the new words, and the next press lands", async ({ page, request }) => {
     const place = await garden(request);
     const { id } = await rule(request, place);
     await work(request, place, {}, { contradictedKnowledgeIds: [id] });
@@ -141,7 +141,7 @@ test.describe("on Today, a refused person sees what changed", () => {
     await expect.poll(async () => (await stored(request, place, id)).lastConfirmedAt).toBeTruthy();
   });
 
-  test.fail("Knowledge: a person's own edit does not stop their next confirmation", async ({ page, request }) => {
+  test("Knowledge: a person's own edit does not stop their next confirmation", async ({ page, request }) => {
     const place = await garden(request);
     const { id } = await rule(request, place);
     await work(request, place, {}, { contradictedKnowledgeIds: [id] });
@@ -159,7 +159,7 @@ test.describe("on Today, a refused person sees what changed", () => {
     await expect.poll(async () => (await stored(request, place, id)).lastConfirmedAt).toBeTruthy();
   });
 
-  test.fail("an open item: the refusal brings its new state, and the next press lands", async ({ page, request }) => {
+  test("an open item: the refusal brings its new state, and the next press lands", async ({ page, request }) => {
     const place = await garden(request);
     await work(request, place, { nextSteps: ["Mend the fence"] });
     await page.goto(`/dashboard?attentionProject=${place.id}&attentionKind=outstanding`);
@@ -304,61 +304,61 @@ test("two refusals in a row, the draft put back, and at last only the latest ver
   expect((await stored(request, place, id)).body).toBe("Theirs 2.");
 });
 
-test.fail(
-  "the draft typed after looking at the latest version is still there after putting the first one back",
-  async ({ page, request }) => {
-    const place = await garden(request);
-    const { id, title } = await rule(request, place);
-    await openEditor(page, place, title);
-    await field(page, tt("common.body")).fill("Mine.");
-    await edit(request, place, id, { body: "Theirs." });
-    await save(page).click();
-    await dialog(page)
-      .getByRole("button", { name: tt("knowledge.viewLatestVersion") })
-      .click();
-    await field(page, tt("common.body")).fill("Mine and theirs, joined by hand.");
-    await dialog(page)
-      .getByRole("button", { name: tt("knowledge.restoreMyDraft") })
-      .click();
-    await expect(field(page, tt("common.body"))).toHaveValue("Mine and theirs, joined by hand.");
-  },
-);
+test("the draft typed after looking at the latest version is still there after putting the first one back", async ({
+  page,
+  request,
+}) => {
+  const place = await garden(request);
+  const { id, title } = await rule(request, place);
+  await openEditor(page, place, title);
+  await field(page, tt("common.body")).fill("Mine.");
+  await edit(request, place, id, { body: "Theirs." });
+  await save(page).click();
+  await dialog(page)
+    .getByRole("button", { name: tt("knowledge.viewLatestVersion") })
+    .click();
+  await field(page, tt("common.body")).fill("Mine and theirs, joined by hand.");
+  await dialog(page)
+    .getByRole("button", { name: tt("knowledge.restoreMyDraft") })
+    .click();
+  await expect(field(page, tt("common.body"))).toHaveValue("Mine and theirs, joined by hand.");
+});
 
-test.fail(
-  "archiving again, after the first answer was lost and somebody restored it, archives it or says it did not",
-  async ({ page, request }) => {
-    const place = await garden(request);
-    const { id, title } = await rule(request, place);
-    await page.goto(`/knowledge/list?project=${place.id}`);
-    await page.getByText(title).first().click();
-    const archive = () => fromMenu(page, tt("common.archive"));
-    await loseFirstAnswer(page, id);
-    await archive();
-    await expect.poll(async () => (await stored(request, place, id)).status).toBe("archived");
-    await edit(request, place, id, { status: "active" });
-    await page.waitForTimeout(500);
-    await archive();
-    await page.waitForTimeout(1_000);
-    expect((await stored(request, place, id)).status).toBe("archived");
-  },
-);
+test("archiving again, after the first answer was lost and somebody restored it, archives it or says it did not", async ({
+  page,
+  request,
+}) => {
+  const place = await garden(request);
+  const { id, title } = await rule(request, place);
+  await page.goto(`/knowledge/list?project=${place.id}`);
+  await page.getByText(title).first().click();
+  const archive = () => fromMenu(page, tt("common.archive"));
+  await loseFirstAnswer(page, id);
+  await archive();
+  await expect.poll(async () => (await stored(request, place, id)).status).toBe("archived");
+  await edit(request, place, id, { status: "active" });
+  await page.waitForTimeout(500);
+  await archive();
+  await page.waitForTimeout(1_000);
+  expect((await stored(request, place, id)).status).toBe("archived");
+});
 
-test.fail(
-  "an edit saved again, after a lost answer and somebody's revert, is stored or keeps its draft on screen",
-  async ({ page, request }) => {
-    const place = await garden(request);
-    const { id, title } = await rule(request, place);
-    await openEditor(page, place, title);
-    await field(page, tt("common.body")).fill("Mine.");
-    await loseFirstAnswer(page, id);
-    await save(page).click();
-    await expect.poll(async () => (await stored(request, place, id)).body).toBe("Mine.");
-    await edit(request, place, id, { body: "Opens at dawn." });
-    await save(page).click();
-    await page.waitForTimeout(1_000);
-    expect((await stored(request, place, id)).body === "Mine." || (await dialog(page).isVisible())).toBe(true);
-  },
-);
+test("an edit saved again, after a lost answer and somebody's revert, is stored or keeps its draft on screen", async ({
+  page,
+  request,
+}) => {
+  const place = await garden(request);
+  const { id, title } = await rule(request, place);
+  await openEditor(page, place, title);
+  await field(page, tt("common.body")).fill("Mine.");
+  await loseFirstAnswer(page, id);
+  await save(page).click();
+  await expect.poll(async () => (await stored(request, place, id)).body).toBe("Mine.");
+  await edit(request, place, id, { body: "Opens at dawn." });
+  await save(page).click();
+  await page.waitForTimeout(1_000);
+  expect((await stored(request, place, id)).body === "Mine." || (await dialog(page).isVisible())).toBe(true);
+});
 
 test("on Today with the change stream open, the new words arrive by themselves and can be confirmed", async ({
   page,

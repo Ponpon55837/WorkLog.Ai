@@ -1,5 +1,6 @@
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
+import { KNOWLEDGE_CONTENT_FIELDS, KNOWLEDGE_WRITE_BASIS } from "@work-intelligence/core";
 import type {
   DecideKnowledgeCandidateInput,
   DecideKnowledgeCandidateResult,
@@ -11,6 +12,8 @@ import type {
   KnowledgeKind,
   KnowledgeRecord,
   KnowledgeSearchResult,
+  KnowledgeSeen,
+  KnowledgeVersionConflictResult,
   KnowledgeStatus,
   CancelKnowledgeCandidateRequestResult,
   RequestKnowledgeCandidatesResult,
@@ -39,11 +42,39 @@ export type KnowledgeChanges = Partial<
   Pick<KnowledgeRecord, "kind" | "title" | "body" | "tags" | "references" | "status" | "appliesTo">
 > & { confirm?: true; seenContradictions?: string[] };
 
-/** A person's write says what their screen showed; the store says which operation it is. */
-type OnScreen<Input extends KnowledgePersonWrite> = Omit<Input, "operationId"> & Required<Pick<Input, "basedOn">>;
+/**
+ * A person's write says what their screen showed; the store says which operation it is. `shownAt` is when the record
+ * shown was last written: a press on a later state of it is another operation, though it says the same.
+ */
+type OnScreen<Input extends KnowledgePersonWrite> = Omit<Input, "operationId"> &
+  Required<Pick<Input, "basedOn">> & { shownAt: string };
 type KnowledgeCandidateDecision = { input: DecideKnowledgeCandidateInput; projectRoot?: string };
 type KnowledgeCandidateRequestInput = { projectRoot: string; refreshProjectRoot?: string };
 type KnowledgeHistoryList = "history" | "feedback";
+
+/** Whether a record still holds what an update asked of it: each field it sent, and the words it confirmed. */
+function holdsUpdate(now: KnowledgeRecord, input: Omit<OnScreen<UpdateKnowledgeByPersonInput>, "shownAt">): boolean {
+  const asked: Partial<KnowledgeSeen> = input;
+  const same = (field: keyof KnowledgeSeen, wanted: Partial<KnowledgeSeen>) =>
+    JSON.stringify(now[field]) === JSON.stringify(wanted[field]);
+  return (
+    KNOWLEDGE_CONTENT_FIELDS.every((field) => asked[field] === undefined || same(field, asked)) &&
+    (!input.confirm ||
+      (Boolean(now.lastConfirmedAt) && KNOWLEDGE_WRITE_BASIS.confirm.every((field) => same(field, input.basedOn))))
+  );
+}
+
+/**
+ * A write sent again after its answer was lost is answered as stored, with the record as it is now. When that no longer
+ * holds what was asked, somebody changed it in between: the person hears that, not that their write is what stands.
+ */
+function unlessUndone<Result extends UpdateKnowledgeByPersonResult | SetKnowledgeConventionResult>(
+  result: Result,
+  holds: (now: KnowledgeRecord) => boolean,
+): Result | KnowledgeVersionConflictResult {
+  if (result.outcome !== "knowledge_updated" || !("duplicate" in result) || holds(result.knowledge)) return result;
+  return { outcome: "version_conflict", reason: t("knowledge.changedSinceRead"), knowledge: result.knowledge };
+}
 
 const STALE_LISTED = 50;
 const CONVENTION_PAGE = 100;
@@ -195,12 +226,20 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   });
 
   const updateKnowledgeMutation = useWrite("updateKnowledge", {
-    send: (write, input: OnScreen<UpdateKnowledgeByPersonInput>) =>
-      sendOnce(input, (operationId) => write(input.knowledgeId, { ...input, operationId })),
+    send: async (write, { shownAt, ...input }: OnScreen<UpdateKnowledgeByPersonInput>) =>
+      unlessUndone(
+        await sendOnce({ shownAt, ...input }, (operationId) => write(input.knowledgeId, { ...input, operationId })),
+        (now) => holdsUpdate(now, input),
+      ),
   });
   const setConventionMutation = useWrite("setKnowledgeConvention", {
-    send: (write, { knowledgeId, ...input }: OnScreen<SetKnowledgeConventionInput>) =>
-      sendOnce({ knowledgeId, ...input }, (operationId) => write(knowledgeId, { ...input, operationId })),
+    send: async (write, { shownAt, knowledgeId, ...input }: OnScreen<SetKnowledgeConventionInput>) =>
+      unlessUndone(
+        await sendOnce({ shownAt, knowledgeId, ...input }, (operationId) =>
+          write(knowledgeId, { ...input, operationId }),
+        ),
+        (now) => Boolean(now.conventionConfirmedAt) === input.confirmed,
+      ),
   });
   const recordKnowledgeMutation = useWrite("recordKnowledge", {
     send: (write, input: RecordKnowledgeInput) => write(input),
