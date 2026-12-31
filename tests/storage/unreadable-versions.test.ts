@@ -8,6 +8,7 @@ import {
   standingOf,
   VERSIONED_TABLES,
   type ProjectDataExport,
+  type VersionedTable,
 } from "../../packages/core/src/index.js";
 import { dropFirstCodes, readableVersionSql } from "../../packages/storage/src/row-versions.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
@@ -399,5 +400,40 @@ describe.each(IMPORT_PATHS)("an import into rows whose version cannot be read (%
     const { vv } = b.db.prepare("SELECT vv FROM knowledge WHERE project_id = ?").get(kept)!;
     expect(parseVersionVector(vv)!.get(author)).toBe(1);
     expect(knowledgeOf(b, a.projectId)).toEqual(knowledgeOf(a, a.projectId));
+  });
+});
+
+describe("a file of rows whose version cannot be read", () => {
+  it.each(UNREADABLE)("says one change by a code nobody has, and leaves the rows as they are: %j", (text) => {
+    const a = first();
+    for (const table of VERSIONED_TABLES) a.db.prepare(`UPDATE ${table} SET vv = ?`).run(text);
+    const before = authorOf(a.db);
+    const [one, other] = [fileOf(a), fileOf(a)];
+    const said = (bundle: ProjectDataExport, table: VersionedTable) => bundle.tables[table]!.map(({ vv }) => vv);
+    for (const table of VERSIONED_TABLES) {
+      for (const vv of said(one, table)) {
+        const [[code, count], ...more] = [...parseVersionVector(vv)!] as [[string, number]];
+        expect([count, more, code === before]).toEqual([1, [], false]);
+        expect(said(other, table)).not.toContain(vv);
+      }
+      for (const { vv } of a.db.prepare(`SELECT vv FROM ${table}`).all()) expect(vv).toBe(text);
+    }
+    expect(authorOf(a.db)).toBe(before);
+    const b = blank("B");
+    b.projectId = a.projectId;
+    for (const path of IMPORT_PATHS) expect(take(b, one, "undecided", path).asked).toEqual([]);
+    expect(knowledge(b).title).toBe(knowledge(a).title);
+  });
+
+  it("is asked about where the other computer had more of the counts that were lost", () => {
+    const a = first();
+    for (const title of ["r1", "r2"]) rename(a, title);
+    const b = twin(a, "B");
+    rename(b, "Of B");
+    a.db.exec("UPDATE knowledge SET vv = '[]'");
+    expect(take(b, fileOf(a)).asked).toEqual(["knowledge"]);
+    expect(knowledge(b).title).toBe("Of B");
+    expect(take(a, fileOf(b)).asked).toEqual(["knowledge"]);
+    expect(knowledge(a).title).toBe("r2");
   });
 });
