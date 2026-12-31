@@ -1843,7 +1843,7 @@
       },
       {
         "statement": "newest notes of the period",
-        "match": ["n.type IN ('note', 'closing')"],
+        "match": ["SELECT e.session_id, s.title, s.project_id, e.summary, e.occurred_at"],
         "perRow": [
           {
             "fact": "projects",
@@ -1863,11 +1863,7 @@
           },
           {
             "fact": "refusedNotes",
-            "steps": 8
-          },
-          {
-            "fact": "closingNotes",
-            "steps": 1
+            "steps": 16
           },
           {
             "fact": "keptNotes",
@@ -1879,11 +1875,40 @@
           },
           {
             "fact": "newestNotes",
-            "steps": 9
+            "steps": 20
+          },
+          {
+            "fact": "serverNotesRead",
+            "steps": 1
           }
         ],
-        "fixedSteps": 24,
-        "reason": "The report names the newest 8 notes of the period. The newest 200 Sessions are read from their last event back until a note is no newer than the 8 kept, which gives the time no named note is older than: 4 steps a Session listed, 6 an event of another kind and 8 a note that ends its walk (a Session without such a note is walked to its first event and does not pay them), 1 more for a note written at the close, whose kind is compared second. Every Session of the period is then sought from that time on: 15 steps, 6 an event found and 9 more when it is a note. 31 a note named: it is taken in, sorted twice and returned."
+        "fixedSteps": 52,
+        "reason": "The report names the newest 8 notes of the period. First loop: the newest 200 Sessions are read from their last event back until a note is no newer than the 8 kept, which gives the time no named note is older than. It costs 4 steps a Session listed, 6 an event of another kind and 16 a note that ends its walk. Second loop: every Session of the period is sought from that time on. It costs 18 steps a project, 15 a Session, 6 an event found and 20 more when it is a note: 11 to test it (2 its writer, 5 its details, which are empty, 4 the sort) and 9 to push out one of the 8. 31 a note named: 18 to take it in and 9 to hand it out in the first loop, 6 to take it in without pushing one out and 7 to return it in the second, less the 9 it does not pay there. A note the server wrote costs 1 step more than another kind, in either loop. A note with details would cost 15 more: they are read for the marks of the server and of a handoff."
+      },
+      {
+        "statement": "notes of the period, counted",
+        "match": ["SELECT COUNT(*) AS total", "e.type IN ('note', 'closing')"],
+        "perRow": [
+          {
+            "fact": "countedProjects",
+            "steps": 18
+          },
+          {
+            "fact": "countedSessions",
+            "steps": 9
+          },
+          {
+            "fact": "countedEvents",
+            "steps": 6
+          },
+          {
+            "fact": "countedNotes",
+            "steps": 8,
+            "counted": "aggregatedRows"
+          }
+        ],
+        "fixedSteps": 23,
+        "reason": "Asked only when the list is full, so that the report can say how many more there are: every event of the period's Sessions is read. 18 steps a project, 9 a Session, 6 an event and 8 more when an Agent wrote it as a note. The 1 step more of a note the server wrote is left to the allowance: no small project has enough of them to settle it."
       },
       {
         "statement": "decisions that wait for a review",
