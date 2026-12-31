@@ -39,6 +39,7 @@ import { outstandingItemStatusLabels } from "../../utils/labels";
 import { outstandingItemStatusVisual } from "../../utils/status";
 import { listTotalText } from "../../utils/list-position";
 import { filterChip } from "../../utils/filter-chips";
+import { useProjectsStore } from "../../stores/projects";
 import { t } from "../../i18n";
 
 const props = defineProps<{
@@ -64,6 +65,7 @@ const outstandingItemsStore = useOutstandingItemsStore();
 const { showToast } = useToast();
 // Below this the workbench shows one column: the list, or the item opened from it.
 const wide = useMediaQuery("(min-width: 768px)");
+const projectsStore = useProjectsStore();
 const { selectedDetail, refusal } = storeToRefs(useSessionsStore());
 const { selectedIds, allSelected, clearSelection, selectItem, dropFromSelection } = useRowSelection(
   () => props.items.filter((item) => item.status === "pending").map((item) => item.id),
@@ -555,8 +557,10 @@ onBeforeUnmount(() => {
               }}</UiLabel>
             </template>
             <template #meta>
-              <span class="outstanding-items__meta" :title="`${item.projectName} · ${item.sourceSessionTitle}`"
-                >{{ item.projectName }} · {{ item.sourceSessionTitle }}</span
+              <span
+                class="outstanding-items__meta"
+                :title="`${projectsStore.displayName(item.projectId, item.projectName)} · ${item.sourceSessionTitle}`"
+                >{{ projectsStore.displayName(item.projectId, item.projectName) }} · {{ item.sourceSessionTitle }}</span
               >
             </template>
             <template #trailing>

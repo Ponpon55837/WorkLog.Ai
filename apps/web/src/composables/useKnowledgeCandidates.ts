@@ -12,6 +12,7 @@ import { confirmAction } from "./useConfirm";
 import { markedName } from "../utils/record-mark";
 import { useToast } from "./useToast";
 import { t } from "../i18n";
+import { useProjectsStore } from "../stores/projects";
 
 const stoppedRequestIds = new Set<string>();
 
@@ -38,9 +39,9 @@ async function requestCandidates(project: ProjectRecord, refreshProjectRoot?: st
     } else {
       showToast(
         result.duplicate
-          ? t("knowledge.alreadyHasARequestWaiting", { name: project.name })
+          ? t("knowledge.alreadyHasARequestWaiting", { name: useProjectsStore().displayName(project.id, project.name) })
           : t("knowledge.createdASynthesisRequestFor", {
-              name: project.name,
+              name: useProjectsStore().displayName(project.id, project.name),
               length: result.request.sourceSessionIds.length,
             }),
       );
@@ -57,7 +58,11 @@ async function cancelCandidateRequest(request: KnowledgeCandidateRequest): Promi
   try {
     const result = await useKnowledgeStore().cancelKnowledgeCandidateRequest(request.id);
     if (result.outcome === "knowledge_candidate_request_cancelled") {
-      showToast(t("knowledge.candidateRequestStopped", { name: request.projectName ?? "" }));
+      showToast(
+        t("knowledge.candidateRequestStopped", {
+          name: useProjectsStore().displayName(request.projectId, request.projectName ?? ""),
+        }),
+      );
     } else {
       stoppedRequestIds.delete(request.id);
       showToast(result.outcome === "skipped" ? result.reason : t("knowledge.candidateRequestNotStopped"), "danger");

@@ -6423,7 +6423,8 @@ export interface ProjectDataImportStagedHeader {
   schemaVersion: number;
   exportedAt: string;
   scope: ProjectDataFileScope;
-  projects: Array<{ id: string; name: string }>;
+  /** Every project of the file, with the folder it had where it was exported. */
+  projects: Array<{ id: string; name: string; rootPath: string }>;
 }
 
 export interface ProjectDataImportStaged {

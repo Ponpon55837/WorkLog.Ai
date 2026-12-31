@@ -309,7 +309,7 @@ export function inspectStagedProjectDataImport(
         scope: bundle.scope,
         projects: bundle.tables.projects.map((row) => {
           const project = hydrateRow(row);
-          return { id: String(project.id), name: String(project.name) };
+          return { id: String(project.id), name: String(project.name), rootPath: String(project.root_path) };
         }),
       },
       preview: withFolderStatus(store.previewProjectDataImport(validated, upload.directory)),

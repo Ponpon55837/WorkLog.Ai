@@ -10,6 +10,9 @@ const store = {
   decideKnowledgeCandidate: vi.fn(),
 };
 
+vi.mock("../../../apps/web/src/stores/projects", () => ({
+  useProjectsStore: () => ({ displayName: (_id: string, name: string) => name }),
+}));
 vi.mock("../../../apps/web/src/stores/knowledge", () => ({ useKnowledgeStore: () => store }));
 vi.mock("../../../apps/web/src/stores/knowledge-candidate-editor", () => ({
   useKnowledgeCandidateEditorStore: () => ({}),

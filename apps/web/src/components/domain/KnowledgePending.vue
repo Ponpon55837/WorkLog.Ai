@@ -72,6 +72,7 @@ import { useWorkKnowledgePendingStore } from "../../stores/work-knowledge-pendin
 import { errorMessage, formatDate, formatPointerDay, formatPointerTime, graphNodeLabel } from "../../utils/format";
 import { agentVerdictVisual, decisionVerdictKind, knowledgeKindVisual, putAwayVisual } from "../../utils/status";
 import { datedFact, knowledgeFacts, type RecordFact } from "../../utils/record-facts";
+import { useProjectsStore } from "../../stores/projects";
 import { t } from "../../i18n";
 
 const props = defineProps<{
@@ -83,6 +84,7 @@ const props = defineProps<{
 const projectId = defineModel<string>("projectId", { required: true });
 
 const decisionStore = useSessionDecisionsStore();
+const projectsStore = useProjectsStore();
 const { decisions, decisionsError, decisionsPartial } = storeToRefs(decisionStore);
 const knowledgeStore = useKnowledgeStore();
 const {
@@ -140,7 +142,7 @@ useActiveRequestWatch({
   // The project the requests were read for changes with them; the page passes the new one down a tick later.
   scope: () => candidateProjectRoot.value ?? "",
   onSettled: (request, status) => {
-    const project = request.projectName;
+    const project = request.projectName && projectsStore.displayName(request.projectId, request.projectName);
     if (status === "failed") {
       showToast(
         project
@@ -222,7 +224,7 @@ const facts = computed<RecordFact[]>(() => {
   const project =
     entry.kind === "decision"
       ? projectName(entry.decision.projectId)
-      : (entry.candidate.projectName ?? projectName(entry.candidate.projectId));
+      : projectName(entry.candidate.projectId, entry.candidate.projectName);
   const at = entry.kind === "decision" ? entry.decision.sessionCompletedAt : entry.candidate.createdAt;
   return [{ label: t("common.project"), text: project }, ...(at ? [datedFact(t("knowledge.proposedLabel"), at)] : [])];
 });
@@ -233,8 +235,9 @@ function chooseReviewProject(value: string): void {
   projectId.value = value;
 }
 
-function projectName(id: string | undefined): string {
-  return props.projects.find((project) => project.id === id)?.name ?? t("knowledge.trackedProjectFallback");
+function projectName(id: string | undefined, known?: string): string {
+  const name = known ?? props.projects.find((project) => project.id === id)?.name;
+  return projectsStore.displayName(id ?? "", name ?? t("knowledge.trackedProjectFallback"));
 }
 
 function rootFor(id: string | undefined): string | undefined {
@@ -273,14 +276,15 @@ function rowMeta(entry: PendingEntry): string {
   if (entry.kind === "candidate") {
     const { candidate } = entry;
     const what = agentView.value ? candidate.reviewReason : candidate.rationale;
-    return [candidate.projectName, what].filter(Boolean).join(" · ");
+    return [projectName(candidate.projectId, candidate.projectName), what].filter(Boolean).join(" · ");
   }
   if (entry.kind === "stale") {
     const stale = entry.item.possiblyStale;
     const why = stale ? staleWhy(stale.completedAt, stale.paths) : undefined;
-    return [entry.item.projectName, why].filter(Boolean).join(" · ");
+    return [projectName(entry.item.projectId, entry.item.projectName), why].filter(Boolean).join(" · ");
   }
-  return [entry.record.knowledge.projectName, entry.record.reason].filter(Boolean).join(" · ");
+  const { knowledge } = entry.record;
+  return [projectName(knowledge.projectId, knowledge.projectName), entry.record.reason].filter(Boolean).join(" · ");
 }
 
 /** Names the day only; a date in digits takes a space before the Chinese that follows it, a word does not. */

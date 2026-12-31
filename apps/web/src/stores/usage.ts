@@ -11,6 +11,7 @@ import { localDate } from "../utils/format";
 import { useTodayStore } from "./today";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
+import { useProjectsStore } from "./projects";
 
 export const useUsageStore = defineStore("usage", () => {
   const todayStore = useTodayStore();
@@ -35,7 +36,13 @@ export const useUsageStore = defineStore("usage", () => {
       useApi().client.scanUsage(request, signal),
   });
 
-  const projects = computed(() => projectsQuery.data.value?.items ?? []);
+  const projectsStore = useProjectsStore();
+  const projects = computed(() =>
+    (projectsQuery.data.value?.items ?? []).map((project) => ({
+      ...project,
+      name: projectsStore.displayName(project.id, project.name),
+    })),
+  );
   const projectGroups = computed(() => projectsQuery.data.value?.groups ?? []);
   const projectById = computed(() => new Map(projects.value.map((project) => [project.id, project])));
   const projectsLoaded = computed(() => projectsQuery.data.value !== undefined);

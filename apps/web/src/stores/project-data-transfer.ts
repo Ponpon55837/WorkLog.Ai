@@ -23,6 +23,7 @@ import { useImportDifferencesStore } from "./import-differences";
 import { queryKeys } from "./query-keys";
 import { useProjectsStore } from "./projects";
 import { t } from "../i18n";
+import { projectDisplayNames } from "../utils/project-names";
 
 const MAX_PROJECT_IMPORT_MIB = 256;
 const MAX_PROJECT_IMPORT_BYTES = MAX_PROJECT_IMPORT_MIB * 1024 * 1024;
@@ -87,6 +88,11 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     return error ? errorMessage(error, t("projects.couldNotLoadImportHistory")) : "";
   });
   const importProjects = computed(() => importHeader.value?.projects ?? []);
+  const importNames = computed(() => projectDisplayNames(importProjects.value));
+  /** The name a project of the file is chosen by. */
+  function importName(id: string, fallback: string): string {
+    return importNames.value.get(id) ?? fallback;
+  }
   const importPreview = computed(() => (importPreviewVisible.value ? previewAnswer.value : null));
   /** From the last answer, so the choice stays on the page while its next preview is computed or has failed. */
   const importProjectsDeletedHere = computed(() =>
@@ -481,6 +487,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     transferError,
     portableExporting,
     importProjects,
+    importName,
     importFileName,
     importUploading,
     importProjectId,

@@ -41,14 +41,12 @@ const { pages, pagesLoading, pagesLoaded, pagesError, openPage, shownVersionId, 
   storeToRefs(pagesStore);
 const { showToast } = useToast();
 const chosenId = useChosenPageRow();
-const { statusFilter, statusItems, rows, filteredRows, labelledRows, projectsById, projectName } = useKnowledgePageRows(
-  {
-    pages,
-    projects: () => props.projects,
-    projectId,
-  },
-);
-const { groups, ordered } = useProjectGroups(() => labelledRows.value);
+const { statusFilter, statusItems, rows, filteredRows, orderedRows, projectsById, projectName } = useKnowledgePageRows({
+  pages,
+  projects: () => props.projects,
+  projectId,
+});
+const { groups, ordered } = useProjectGroups(() => orderedRows.value);
 const {
   list,
   shownId,
