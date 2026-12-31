@@ -13,9 +13,6 @@ import { fileOf, openPc, type Pc } from "../rt-p4-core/world.js";
 export const SECTIONS = ["outcomes", "scope", "decisions", "verification", "nextSteps"] as const;
 type Section = (typeof SECTIONS)[number];
 const KNOWLEDGE = ["title", "body", "tags", "appliesTo"] as const;
-/** The lists of a Knowledge item: `findings.test.ts` has the write that takes a person's item away untold. */
-const LISTS: ReadonlySet<string> = new Set(["tags", "appliesTo"]);
-export const KNOWN = "not told of a Knowledge list";
 type Texts = Record<string, string[]>;
 type Row = Record<string, string | number | null>;
 /** Who gave an item its status: the Session, for an Agent. */
@@ -229,10 +226,10 @@ export class Play {
     for (const { field, word } of this.lost(before, after)) {
       side.owed.add(word);
       this.seen.replacedHuman = (this.seen.replacedHuman ?? 0) + 1;
-      if (!told.includes(field)) this.wrong(LISTS.has(field) ? KNOWN : "not told", `${field} ${word}`);
+      if (!told.includes(field)) this.wrong("not told", `${field} ${word}`);
     }
     for (const field of told) {
-      if (JSON.stringify(before[field]) === JSON.stringify(after[field])) this.wrong("told of no change", field);
+      if (before[field]!.every((word) => after[field]!.includes(word))) this.wrong("told of nothing lost", field);
       if (!before[field]!.some((word) => this.human.has(word))) this.seen.toldInVain = (this.seen.toldInVain ?? 0) + 1;
     }
   }
@@ -282,7 +279,11 @@ export class Play {
   private agentText(side: Side): void {
     const { store } = side.pc;
     const base = { sessionId: this.owner };
-    const title = () => store.updateSessionTitle({ ...base, title: this.word("Z") });
+    const title = () => {
+      const sent = { ...base, title: this.word("Z") };
+      const write = () => store.updateSessionTitle(sent);
+      return this.sameAgain("title", write(), write);
+    };
     const summary = () => this.summary(side, this.pick(["replace", "append"] as const));
     this.asAgent(side, (at) => this.texts(at), this.focus.text === "title" ? title : summary);
   }
@@ -294,17 +295,18 @@ export class Play {
   }
   private agentVerification(side: Side): void {
     const verification = { status: "passed" as const, summary: this.word("Z") };
+    const write = () => side.pc.store.updateSessionMetadata({ sessionId: this.owner, verification });
     this.asAgent(
       side,
       (at) => this.texts(at),
-      () => side.pc.store.updateSessionMetadata({ sessionId: this.owner, verification }),
+      () => this.sameAgain("verification", write(), write),
     );
   }
-  /** The call sent again under its key tells what the first told. */
+  /** The call sent again, twice, tells what the first told. */
   private sameAgain<T extends object>(what: string, first: T, send: () => T): T {
     const told = (result: object) => JSON.stringify(fieldsOf(result));
-    const again = send();
-    if (told(again) !== told(first)) this.wrong("resend", `${what} ${told(first)} then ${told(again)}`);
+    for (const again of [send(), send()])
+      if (told(again) !== told(first)) this.wrong("resend", `${what} ${told(first)} then ${told(again)}`);
     return first;
   }
 
@@ -362,7 +364,15 @@ export class Play {
       return result;
     };
     if (who === "web") write();
-    else this.asAgent(side, (at) => this.knowledgeTexts(at), write);
+    else
+      this.asAgent(
+        side,
+        (at) => this.knowledgeTexts(at),
+        () =>
+          JSON.stringify(list ? value : [value]) === JSON.stringify(old)
+            ? write()
+            : this.sameAgain("knowledge", write(), write),
+      );
   }
 
   private items({ pc }: Side): Map<string, Item> {

@@ -1045,6 +1045,7 @@ export class AgentStore {
           updatedAt,
           asSent,
         ),
+      openOffList: (sessionId, projectId) => this.outstandingItems.openOffList(sessionId, projectId),
     });
     this.sessionAgentReads = new SessionAgentReadService(this.db, {
       checkProjectById: (projectId) => this.checkProjectById(projectId),
@@ -3204,7 +3205,7 @@ export class AgentStore {
       const writtenRedactions = combineRedactionSummaries(redactions, storedProvenance.redactions);
       // The text with nothing selected: an item is the row it was, and a field the text it was, by the words sent.
       const unhidden = this.unhiddenText(input, text, selection.blocks.size > 0, asStored);
-      const { kept: replaced, marks } = this.judgeFinalized(rewritten, unhidden, asStored);
+      const { kept: replaced, marks } = this.judgeFinalized(rewritten, unhidden);
       const written: FinalizeLogEntry = {
         fingerprint,
         marks,
@@ -3954,19 +3955,18 @@ export class AgentStore {
     return hides ? this.maskSessionText(input, text, { selected: new Map() }) : asStored;
   }
 
-  /** What a finalize replaces of the record it completes, and the marks of the text it stores (`replaced-text.ts`). */
-  private judgeFinalized(
-    rewritten: WorkSessionRecord | undefined,
-    unhidden: MaskedSessionText,
-    stored: MaskedSessionText,
-  ) {
-    const sections = (text: MaskedSessionText) => text.workSummary.value as Partial<WorkSummarySections>;
-    return judgeText(rewritten ? readTextMarks(this.db, rewritten.id) : {}, [
-      { field: "title", previous: rewritten?.title, next: unhidden.title.value, stored: stored.title.value },
-      { field: "summary", previous: rewritten?.summary, next: unhidden.summary.value, stored: stored.summary.value },
-      ...sectionChanges(rewritten?.workSummary, sections(unhidden), sections(stored)),
-      ...verificationChange(rewritten?.verification, unhidden.verification?.value, stored.verification?.value),
-    ]);
+  /**
+   * What a finalize replaces of the record it completes, and the marks of its text (`replaced-text.ts`). `text` is as
+   * the call would store it with nothing hidden.
+   */
+  private judgeFinalized(rewritten: WorkSessionRecord | undefined, text: MaskedSessionText) {
+    const changes = [
+      { field: "title", previous: rewritten?.title, next: text.title.value },
+      { field: "summary", previous: rewritten?.summary, next: text.summary.value },
+      ...sectionChanges(rewritten?.workSummary, text.workSummary.value as Partial<WorkSummarySections>),
+      ...verificationChange(rewritten?.verification, text.verification?.value),
+    ];
+    return judgeText(rewritten ? readTextMarks(this.db, rewritten.id) : {}, changes, "agent");
   }
 
   /**

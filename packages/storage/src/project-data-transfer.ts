@@ -126,6 +126,7 @@ import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from ".
 import { readDataRevision } from "./change-revisions.js";
 import { importedForm, importedRow, type SessionLists } from "./project-data-stored-lists.js";
 import { hideInTextHistory, noteReplacedValues, sessionsBeforeImport } from "./project-data-overwritten.js";
+import { moveImportedMarks } from "./replaced-text.js";
 import { missingProjectName } from "./missing-parents.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { rebound } from "./prepared-statements.js";
@@ -3582,6 +3583,7 @@ export class ProjectDataTransferService {
         ...written("work_events").map(({ row }) => String(row.session_id)),
       ]);
       noteReplacedValues(this.db, before, nowIso());
+      moveImportedMarks(this.db, before.keys());
       // A record the file takes out of progress keeps no identity of a checkout (the file never carries one).
       for (const { row, disposition } of plan.rows.sessions) {
         if (disposition === "update" && !isInProgressRow(hydrateRow(row))) deleteLocalFacts(this.db, String(row.id));

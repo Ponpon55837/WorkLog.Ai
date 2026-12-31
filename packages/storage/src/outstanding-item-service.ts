@@ -4,6 +4,7 @@ import type {
   BatchUpdateOutstandingItemStatusInput,
   BatchUpdateOutstandingItemStatusResult,
   FinalizeSessionInput,
+  ItemsLeftOpen,
   ListOutstandingItemWalkInput,
   ListOutstandingItemsInput,
   NextStepStatus,
@@ -928,6 +929,20 @@ export class OutstandingItemService {
       )
       .all(sessionId);
     return { inReview: idsOf(inReview), wanted: idsOf(wanted) };
+  }
+
+  /** How many items of the Session are off its list and open all the same, for an Agent to know (`keptOpen`). */
+  public openOffList(sessionId: string, projectId: string): ItemsLeftOpen | undefined {
+    const off = prepared(
+      this.db,
+      `SELECT id FROM outstanding_items
+       WHERE source_session_id = ? AND status = 'pending' AND retired_at IS NOT NULL`,
+    ).all(sessionId) as Array<{ id: string }>;
+    if (off.length === 0) return undefined;
+    const { inReview, wanted } = this.keptOpen(sessionId, projectId);
+    const heldForReview = off.filter(({ id }) => inReview.has(id)).length;
+    const held = off.filter(({ id }) => inReview.has(id) || wanted.has(id)).length;
+    return held > 0 ? { held, heldForReview } : undefined;
   }
 
   /** Call inside the caller's transaction. */

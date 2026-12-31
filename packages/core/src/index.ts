@@ -3699,6 +3699,13 @@ export interface OutstandingItemSyncSummary {
   heldForReview?: number;
 }
 
+/** The items off a Session's list that are open all the same, however long: a person wants them, or a review holds them. */
+export interface ItemsLeftOpen {
+  held: number;
+  /** How many of them a cleanup request holds. */
+  heldForReview: number;
+}
+
 export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions, SessionSideEffects {
   outcome: "work_summary_updated";
   duplicate: boolean;
@@ -3713,6 +3720,8 @@ export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions, Sess
   privateTagWarnings?: PrivateTagWarnings;
   outstandingItems?: OutstandingItemSyncSummary;
   nextStepsWarnings?: NextStepsWarnings;
+  /** For an Agent that sent nextSteps, whether or not this call wrote. */
+  leftOpen?: ItemsLeftOpen;
 }
 
 export interface SessionWorkSummaryUpdateIdempotencyConflictResult {

@@ -1,7 +1,7 @@
 // RT_SEGMENTS and RT_FROM choose how many sequences and from which seed; each seed is one sequence.
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
 import { cleanup } from "../rt-p4-core/world.js";
-import { KNOWN, pairOf, Play, type Wrong } from "./play.js";
+import { pairOf, Play, type Wrong } from "./play.js";
 
 const SEGMENTS = Number(process.env.RT_SEGMENTS ?? 40);
 const FROM = Number(process.env.RT_FROM ?? 1);
@@ -38,5 +38,5 @@ it("keeps a person's words, and says what is so, through every sequence", () => 
     return `${kind} ×${texts.length}: ${texts[0]}`;
   });
   console.log(`${SEGMENTS} sequences from ${FROM}: ${JSON.stringify(seen)} ${told.join("\n")}`);
-  expect(told.filter((text) => !text.startsWith(KNOWN))).toEqual([]);
+  expect(told).toEqual([]);
 }, 3_000_000);

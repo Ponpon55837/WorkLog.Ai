@@ -383,7 +383,7 @@ export function toSessionWorkSummaryReceipt(
     receipt.put(`${key}.question`, DECISION_QUESTIONS[key]);
     receipt.put(`${key}.items`, askedDecisions(result, key));
   }
-  putUpdated(receipt, result, result.outstandingItems);
+  putUpdated(receipt, result, result.leftOpen);
   putServer(receipt, around.server);
   return receipt.value;
 }

@@ -1,5 +1,4 @@
-// Red team of #747: what the review found, as an Agent and a person reach it. Each `it.fails` has the right answer and
-// becomes an ordinary test with the fix.
+// Red team of #747: what the review found, as an Agent and a person reach it.
 import { describe, expect, it } from "vitest";
 import { importChoosing } from "../../helpers/import-choices.js";
 import {
@@ -38,7 +37,7 @@ const itemOf = (c: EntryComputer, text: string) =>
   String(c.store.databaseHandle.prepare("SELECT id FROM outstanding_items WHERE text = ?").get(text)!.id);
 
 describe("M1: a write sent again is answered with what the first answer told", () => {
-  it.fails("that the person's step stays open, though the call has its key", async () => {
+  it("that the person's step stays open, though the call has its key", async () => {
     const c = await entryComputer();
     const id = await c.finalize("work", workSummary({ nextSteps: ["Paint the gate"] }));
     await editSession(c, id, { workSummary: { nextSteps: ["Paint the gate", "Oil the hinge"] } });
@@ -53,7 +52,7 @@ describe("M1: a write sent again is answered with what the first answer told", (
     expect(again).toEqual(first);
   });
 
-  it.fails("that the title was the person's", async () => {
+  it("that the title was the person's", async () => {
     const c = await entryComputer();
     const id = await c.finalize("work");
     await editSession(c, id, { title: "Theirs" });
@@ -62,7 +61,7 @@ describe("M1: a write sent again is answered with what the first answer told", (
     expect(again).toEqual(first);
   });
 
-  it.fails("that the verification was the person's", async () => {
+  it("that the verification was the person's", async () => {
     const c = await entryComputer();
     const id = await c.finalize("work");
     await editSession(c, id, { verification: { status: "failed", summary: "Theirs" } });
@@ -72,7 +71,7 @@ describe("M1: a write sent again is answered with what the first answer told", (
     expect(again).toEqual(first);
   });
 
-  it.fails("that the Knowledge was the person's", async () => {
+  it("that the Knowledge was the person's", async () => {
     const c = await entryComputer();
     const made = { projectRoot: c.root, idempotencyKey: "k", kind: "gotcha", title: "Gate", body: "Agent's" };
     const { knowledge } = await c.agent("work_record_knowledge", made);
@@ -99,7 +98,7 @@ describe("M1: a write sent again is answered with what the first answer told", (
 });
 
 describe("M2: words of the Agent the person put back", () => {
-  it.fails("are the person's choice, kept and told when an Agent replaces them", async () => {
+  it("are the person's choice, kept and told when an Agent replaces them", async () => {
     const c = await entryComputer();
     const id = await c.finalize("work", { summary: "The gate stays shut." });
     await editSession(c, id, { summary: "The gate is open." });
@@ -123,23 +122,28 @@ describe("M2: words of the Agent the person put back", () => {
 });
 
 describe("M3: the note of a step that stays open", () => {
-  it.fails("names a way that works for a step this Session had dropped and the person opened again", async () => {
+  it("tells the way for each kind: one the person added can go, one they opened again is theirs to close", async () => {
     const c = await entryComputer();
     const id = await c.finalize("work", workSummary({ nextSteps: ["Paint the gate", "Oil the hinge"] }));
     await patch(c, id, { nextSteps: ["Oil the hinge"] });
-    const step = itemOf(c, "Paint the gate");
+    const reopened = itemOf(c, "Paint the gate");
     tick();
-    await c.person("PATCH", `/outstanding-items/${step}`, { status: "pending" });
-    await patch(c, id, { nextSteps: ["Oil the hinge", "Paint the gate"] });
-    expect(codesOf(await patch(c, id, { nextSteps: ["Oil the hinge"] }))).toContain("held_by_user");
+    await c.person("PATCH", `/outstanding-items/${reopened}`, { status: "pending" });
+    await editSession(c, id, { workSummary: { nextSteps: ["Oil the hinge", "Theirs"] } });
+    const { notes } = await patch(c, id, { nextSteps: ["Oil the hinge"] });
+    const { say } = notes.items.find(({ code }: Answered) => code === "held_by_user");
+    expect(say).toContain("One the user added that is no longer needed: work_resolve_outstanding_items");
+    expect(say).toContain("One this Session closed and the user opened again: leave it to the user");
     tick();
-    const asked = { sessionId: id, supersededOutstandingItemIds: [step] };
-    expect(await c.agent("work_resolve_outstanding_items", asked)).toMatchObject({ superseded: 1 });
+    const close = (item: string) =>
+      c.agent("work_resolve_outstanding_items", { sessionId: id, supersededOutstandingItemIds: [item] });
+    expect(await close(itemOf(c, "Theirs"))).toMatchObject({ superseded: 1 });
+    expect(await close(reopened)).toMatchObject({ superseded: 0 });
   });
 });
 
 describe("M4: a person's item in a list of a Knowledge item", () => {
-  it.fails.each(["tags", "references", "appliesTo"])(
+  it.each(["tags", "references", "appliesTo"])(
     "is told when it goes, though an Agent sent it back once: %s",
     async (field) => {
       const c = await entryComputer();
@@ -160,7 +164,7 @@ describe("M4: a person's item in a list of a Knowledge item", () => {
 });
 
 describe("L1: a list whose first item stays", () => {
-  it.fails("is told and kept once, not at every later write of the Agent", async () => {
+  it("is told and kept once, not at every later write of the Agent", async () => {
     const c = await entryComputer();
     const id = await c.finalize("work", workSummary({ outcomes: ["The gate holds."] }));
     await editSession(c, id, { workSummary: { outcomes: ["The gate holds.", "Theirs"] } });

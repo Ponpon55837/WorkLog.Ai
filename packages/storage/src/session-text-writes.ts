@@ -185,11 +185,6 @@ export function replayVerdict(
   return "unconfirmed";
 }
 
-/** What the write did beside what it was asked, for a repeat of it. */
-export function loggedEffects({ replaced }: UpdateLogEntry): SessionSideEffects {
-  return replaced ? { replaced } : {};
-}
-
 const UNCONFIRMED_KEY_REASON = REASON_ZH.updateKeyUnconfirmed;
 
 /** Why a used key is refused, as a code and as a sentence: `differs` is the operation's own for another request. */

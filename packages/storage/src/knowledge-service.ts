@@ -1318,7 +1318,7 @@ export class KnowledgeService {
     },
   ): Pick<UpdatedKnowledgeResult, "replaced"> {
     const { current, before, next, changedFields, updatedAt, actor } = edit;
-    const replaced = actor === "agent" ? replacedKnowledgeText(this.db, before, next) : [];
+    const replaced = actor === "agent" ? replacedKnowledgeText(this.db, before, next, input) : [];
     const id = judged.verdictId ?? randomUUID();
     const confirmed: string[] = [];
     if (input.confirm) {

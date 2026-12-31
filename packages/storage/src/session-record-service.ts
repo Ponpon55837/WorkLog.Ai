@@ -3,6 +3,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { nowIso } from "@work-intelligence/shared";
 import { listTextOf, privateSelectionFieldOf } from "@work-intelligence/core";
 import type {
+  ItemsLeftOpen,
   ChangedFileChange,
   InvalidLinkCode,
   LinkSessionsInput,
@@ -53,6 +54,8 @@ import {
   keepReplacedText,
   replacesDecisions,
   sectionChanges,
+  sectionsAsSent,
+  toldAgain,
   verificationChange,
   type TextSource,
 } from "./replaced-text.js";
@@ -150,7 +153,6 @@ import {
   hiddenBlocks,
   type HiddenBlock,
   leavesTagsAsText,
-  loggedEffects,
   privateSelectionRejected,
   readSessionRevision,
   sessionRevision,
@@ -247,6 +249,7 @@ export interface SessionRecordDependencies {
     updatedAt: string,
     asSent?: readonly string[],
   ): OutstandingItemSync;
+  openOffList(sessionId: string, projectId: string): ItemsLeftOpen | undefined;
 }
 
 export const WORK_SUMMARY_UPDATE_REPLAY_RETENTION_DAYS = 7;
@@ -452,7 +455,10 @@ export class SessionRecordService {
     );
     const next = result.value;
     const unchanged = sameVerification(previous, next);
-    const effects = keepReplacedText(this.db, sessionId, verificationChange(previous, next), source, updatedAt);
+    const effects =
+      unchanged && source === "agent"
+        ? toldAgain(this.db, sessionId, ["verification"])
+        : keepReplacedText(this.db, sessionId, verificationChange(previous, next), source, updatedAt);
     if (!unchanged) {
       this.db
         .prepare(
@@ -1057,7 +1063,7 @@ export class SessionRecordService {
       next = unhidden(sent, applied, hidden);
     }
     const adds = mode === "append";
-    const change = { field: "summary", previous: storedSummary, next, stored: applied.value, adds };
+    const change = { field: "summary", previous: storedSummary, next, adds };
     const effects = keepReplacedText(this.db, input.sessionId, [change], source, createdAt);
     this.db
       .prepare("UPDATE sessions SET summary = ?, redaction_count = redaction_count + ? WHERE id = ?")
@@ -1081,6 +1087,7 @@ export class SessionRecordService {
     input: UpdateSessionSummaryInput,
     mode: "replace" | "append",
     { fingerprint, legacyRequest, printed }: AskedUpdate<string>,
+    source: TextSource,
   ): UpdateSessionSummaryResult | undefined {
     const existingUpdate = this.db
       .prepare(
@@ -1119,7 +1126,9 @@ export class SessionRecordService {
       maskedRequest: printed.value,
       redactions: logged?.redactions ?? printed.redactions,
       ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
-      ...loggedEffects(logged),
+      ...(source === "agent" && printed.value === session.summary
+        ? toldAgain(this.db, input.sessionId, ["summary"])
+        : {}),
     };
   }
 
@@ -1164,7 +1173,7 @@ export class SessionRecordService {
 
   public updateSessionSummary(input: UpdateSessionSummaryInput, source: TextSource): UpdateSessionSummaryResult {
     const admit = () => this.admitSummaryUpdate(input);
-    const replay = (asked: AskedSummaryUpdate) => this.repeatedSummaryUpdate(input, asked.mode, asked);
+    const replay = (asked: AskedSummaryUpdate) => this.repeatedSummaryUpdate(input, asked.mode, asked, source);
     return runSessionWrite(this.db, input.sessionId, (checked) =>
       writeAdmitted(
         this.db,
@@ -1194,7 +1203,6 @@ export class SessionRecordService {
                 fingerprint,
                 redactions: applied.redactions,
                 ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
-                ...applied.effects,
               }),
               createdAt,
             });
@@ -1240,10 +1248,10 @@ export class SessionRecordService {
     const duplicate = current.title === title;
     const hidden = hiddenBlocks("title", [sent], selected.get("title"));
     let redactions = applied.redactions;
-    let effects: SessionSideEffects = {};
+    let effects = duplicate && source === "agent" ? toldAgain(this.db, sessionId, ["title"]) : {};
     if (!duplicate) {
       const next = unhidden(sent, applied, hidden);
-      const change = { field: "title", previous: current.title, next, stored: title, noted: true };
+      const change = { field: "title", previous: current.title, next, noted: true };
       effects = keepReplacedText(this.db, sessionId, [change], source, updatedAt);
       // The note copies two values already stored or about to be: each stays its own string of the details, and the
       // summary names no title, so no stored string is put together from both. A copy authorises nothing.
@@ -1346,7 +1354,7 @@ export class SessionRecordService {
     );
     // The document with nothing selected: what each item was before this write hid anything in it.
     const asSent = hidden.length > 0 ? redactUpdatedValue(merged).value : appliedWorkSummary;
-    const changes = sectionChanges(storedWorkSummary, asSent, appliedWorkSummary);
+    const changes = sectionChanges(storedWorkSummary, asSent);
     const effects = keepReplacedText(this.db, sessionId, changes, source, createdAt);
     this.db
       .prepare("UPDATE sessions SET work_summary_json = ?, redaction_count = redaction_count + ? WHERE id = ?")
@@ -1389,11 +1397,18 @@ export class SessionRecordService {
     };
   }
 
+  /** The open items off the list, told to an Agent that sent one. */
+  private leftOpen(session: WorkSessionRecord, sent: Partial<WorkSummarySections>): { leftOpen?: ItemsLeftOpen } {
+    const leftOpen = sent.nextSteps && this.dependencies.openOffList(session.id, session.projectId);
+    return leftOpen ? { leftOpen } : {};
+  }
+
   /** What a key that was used before answers: the update it made, or a conflict when it names another request. */
   private repeatedWorkSummaryUpdate(
     input: UpdateSessionWorkSummaryInput,
     mode: WorkSummaryUpdateMode,
     { fingerprint, legacyRequest, printed }: AskedUpdate<Partial<WorkSummarySections>>,
+    source: TextSource,
   ): UpdateSessionWorkSummaryResult | undefined {
     const existingUpdate = this.db
       .prepare(
@@ -1433,7 +1448,12 @@ export class SessionRecordService {
       maskedRequest: printed.value,
       redactions: logged?.redactions ?? printed.redactions,
       ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
-      ...loggedEffects(logged),
+      ...(source === "agent"
+        ? {
+            ...toldAgain(this.db, input.sessionId, sectionsAsSent(printed.value, appliedWorkSummary)),
+            ...this.leftOpen(session, printed.value),
+          }
+        : {}),
       ...decisionQuestions(this.db, input.sessionId, {
         entries: input.workSummary.decisions,
         words: printed.value.decisions,
@@ -1488,7 +1508,7 @@ export class SessionRecordService {
     source: TextSource,
   ): UpdateSessionWorkSummaryResult {
     const admit = () => this.admitWorkSummaryUpdate(input);
-    const replay = (asked: AskedWorkSummaryUpdate) => this.repeatedWorkSummaryUpdate(input, asked.mode, asked);
+    const replay = (asked: AskedWorkSummaryUpdate) => this.repeatedWorkSummaryUpdate(input, asked.mode, asked, source);
     const result = runSessionWrite(this.db, input.sessionId, (checked) =>
       writeAdmitted(
         this.db,
@@ -1535,7 +1555,6 @@ export class SessionRecordService {
                 fingerprint,
                 redactions: applied.redactions,
                 ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
-                ...applied.effects,
               }),
               createdAt,
             });
@@ -1558,6 +1577,7 @@ export class SessionRecordService {
             ...(privateTagWarnings ? { privateTagWarnings } : {}),
             ...(changedItems(outstandingSummary) ? { outstandingItems: outstandingSummary } : {}),
             ...applied.effects,
+            ...(source === "agent" ? this.leftOpen(session, sentPatch) : {}),
             ...decisionQuestions(this.db, input.sessionId, {
               entries: input.workSummary.decisions,
               words: applied.appliedWorkSummary.decisions,

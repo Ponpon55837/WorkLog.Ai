@@ -28,7 +28,7 @@ const NOTES = {
   voided:
     "This Session is voided: what you wrote is stored, but no list shows it. Tell the user; do not restore it unless they ask.",
   held_by_user:
-    "Items you left off nextSteps are still pending: the user added them or opened them again. Do not say they are closed. Close one that is no longer needed with work_resolve_outstanding_items (supersededOutstandingItemIds).",
+    "Items off nextSteps are still pending: the user added them or opened them again. Do not say they are closed. One the user added that is no longer needed: work_resolve_outstanding_items (supersededOutstandingItemIds). One this Session closed and the user opened again: leave it to the user.",
   held_for_review:
     "Items you left off nextSteps are still pending: a cleanup request holds them. Do not say they are closed.",
   page_text_stays:

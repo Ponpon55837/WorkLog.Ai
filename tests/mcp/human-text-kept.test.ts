@@ -278,7 +278,7 @@ describe("text a person wrote on a computer that imports a newer file", () => {
     expect(events).toContainEqual(["workSummary.scope", ["HUMAN scope"], "agent"]);
   });
 
-  it("stays unproven while an Agent sends the person's item back with its own, until it is dropped", async () => {
+  it("is told when an Agent drops the person's item, not while it sends it back with its own", async () => {
     const [one, two] = [await entryComputer(), await entryComputer({ tracked: false })];
     const id = (await finalize(one, "work", agentText("Done"))).session.id;
     await editSession(one, id, { workSummary: HUMAN_ITEMS });
@@ -288,14 +288,55 @@ describe("text a person wrote on a computer that imports a newer file", () => {
       decisions: [...HUMAN_ITEMS.decisions, `${word} decision`],
     });
     const fields = ["workSummary.scope", "workSummary.decisions"];
-    for (const [index, sent] of [both("One"), both("Two"), { scope: ["Agent"], decisions: ["Agent"] }].entries()) {
-      expect(namesOf(await patch(two, id, `w${index}`, sent)), `write ${index}`).toEqual(fields);
+    for (const [sent, told] of [
+      [both("One"), []],
+      [both("Two"), []],
+      [{ scope: ["Agent"], decisions: ["Agent"] }, fields],
+    ] as const) {
+      expect(namesOf(await patch(two, id, JSON.stringify(sent), sent)), JSON.stringify(sent)).toEqual(told);
     }
     expect(await kept(two, id)).toContainEqual(["workSummary.scope", both("Two").scope, "agent"]);
     // From here on the lists are the Agent's own.
     expect(await patch(two, id, "own", { scope: ["Agent again"], decisions: ["Agent again"] })).not.toHaveProperty(
       "replaced",
     );
+  });
+});
+
+describe("a title that comes back to words the Agent once wrote", () => {
+  const rename = (c: EntryComputer, id: string, title: string) => {
+    tick();
+    return c.agent("work_update_session_title", { sessionId: id, title });
+  };
+
+  it("is the person's when the person brought it back", async () => {
+    const c = await entryComputer();
+    const id = (await finalize(c, "work", { title: "Title X" })).session.id;
+    expect(await rename(c, id, "Title Y")).not.toHaveProperty("replaced");
+    await editSession(c, id, { title: "Title X" });
+    expect(fieldsOf(await rename(c, id, "Title Z"))).toEqual([{ field: "title" }]);
+    expect(JSON.stringify((await detail(c, id)).events)).toContain('"previous":"Title X","next":"Title Z"');
+  });
+
+  it("is nobody's proven when an import brought it back", async () => {
+    const [one, two] = [await entryComputer(), await entryComputer({ tracked: false })];
+    const id = (await finalize(one, "work", { title: "Title X" })).session.id;
+    await carry(one, two);
+    expect(fieldsOf(await rename(two, id, "Title W"))).toEqual([{ field: "title" }]);
+    expect(await rename(two, id, "Title Y")).not.toHaveProperty("replaced");
+    await carry(two, one);
+    await editSession(one, id, { title: "Title W" });
+    await carry(one, two);
+    expect((await detail(two, id)).session.title).toBe("Title W");
+    expect(fieldsOf(await rename(two, id, "Title Z"))).toEqual([{ field: "title" }]);
+    expect(JSON.stringify((await detail(two, id)).events)).toContain('"previous":"Title W","next":"Title Z"');
+  });
+
+  it("is told by neither answer when the Agent replaces its own and sends the call again", async () => {
+    const c = await entryComputer();
+    const id = (await finalize(c, "work", { title: "Title X" })).session.id;
+    expect(await rename(c, id, "Title Y")).not.toHaveProperty("replaced");
+    expect(await rename(c, id, "Title Y")).not.toHaveProperty("replaced");
   });
 });
 
@@ -319,7 +360,7 @@ describe("the marks of what an Agent wrote", () => {
     expect(Object.keys(marks).sort()).toEqual([...TEXT_FIELDS, "verification"].sort());
     await write(c, id, "s", "Agent summary");
     const after = cellOf(c, id);
-    expect(after).toEqual({ ...rest, marks: { ...marks, summary: expect.stringMatching(/^[0-9a-f]{16}$/) } });
+    expect(after).toEqual({ ...rest, marks: { ...marks, summary: expect.stringMatching(/^[0-9a-f]{8}$/) } });
     expect(after.marks.summary).not.toBe(marks.summary);
     expect(await finalize(c, "work", agentText("Done"))).toMatchObject({ outcome: "finalized", duplicate: true });
   });
