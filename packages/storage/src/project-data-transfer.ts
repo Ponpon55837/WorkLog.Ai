@@ -24,7 +24,6 @@ import {
   type ImportSide,
   type KnowledgeConventionAnswer,
   type KnowledgeConventionWithdrawal,
-  type KnowledgeConventionWithdrawalReason,
   type ProjectDataCarriedTable,
   type ProjectDataCounts,
   type ProjectDataExport,
@@ -1988,9 +1987,6 @@ function takingEvidenceCount(
 /** Whether a row is of a table whose changes are counted. */
 const hasVersion = (row: ProjectDataRow): row is ProjectDataRow & { vv: string } => typeof row.vv === "string";
 
-const withdrawnFor = (row: ProjectDataRow, reason: KnowledgeConventionWithdrawalReason): boolean =>
-  parseStoredObject<KnowledgeConventionWithdrawal>(String(row.convention_withdrawal_json ?? ""))?.reason === reason;
-
 /** `conventionAnswer` of a row; none for one that never lost a mark. */
 const withdrawalAnswer = ({
   convention_withdrawal_json: json,
@@ -1999,9 +1995,9 @@ const withdrawalAnswer = ({
     ? undefined
     : conventionAnswer(parseStoredObject<KnowledgeConventionWithdrawal>(String(json)) ?? {});
 
-/** Whether nobody answered here for the mark of a rule: it never had one, or only the limit took it. */
+/** Whether nobody answered here for the mark of a rule: it never had one, or lost it with something else. */
 const opensToMark = (row: ProjectDataRow): boolean =>
-  !hasMark(row) && ((row.convention_withdrawal_json ?? null) === null || withdrawnFor(row, "import_cap"));
+  !hasMark(row) && (withdrawalAnswer(row) ?? "consequence") === "consequence";
 
 const RULE_TEXT_COLUMNS: readonly string[] = ["title", "body"];
 const BESIDE_RULE_TEXT = projectDataExportTableColumns.knowledge.filter(
@@ -2797,7 +2793,7 @@ class ImportPlanner {
     const said = this.file.rows.knowledge.filter((row) => {
       const here = existingRowsById.knowledge.get(String(row.id));
       if (!here || here.project_id !== projectIds.get(String(row.project_id))) return false;
-      return hasMark(row) || withdrawnFor(row, "unmarked");
+      return hasMark(row) || withdrawalAnswer(row) === "person";
     });
     if (said.length === 0) return;
     const ids = new Set(said.map(({ id }) => String(id)));
