@@ -637,25 +637,6 @@ export const contextQuerySchema = z.object({
     .optional(),
 });
 
-const sessionDecisionReviewFields = {
-  decisionId: z.string().trim().min(1).max(200),
-  projectRoot: z.string().trim().min(1).max(1_000),
-  /** The review the person's screen showed. */
-  expectedStatus: z.enum(SESSION_DECISION_REVIEW_STATUSES).optional(),
-};
-
-export const reviewSessionDecisionInputSchema = z.discriminatedUnion("reviewStatus", [
-  z.object({ ...sessionDecisionReviewFields, reviewStatus: z.literal("confirmed") }).strict(),
-  z.object({ ...sessionDecisionReviewFields, reviewStatus: z.literal("rejected") }).strict(),
-  z
-    .object({
-      ...sessionDecisionReviewFields,
-      reviewStatus: z.literal("promoted"),
-      knowledgeId: z.string().trim().min(1).max(200),
-    })
-    .strict(),
-]);
-
 export const outstandingItemListQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),
   projectId: z.string().trim().min(1).max(200).optional(),
@@ -1450,25 +1431,44 @@ const knowledgeVerdictInputSchema = z
     "To archive, replace or confirm Knowledge a person confirmed: seen from work_get_knowledge_history view current, and the evidence.",
   );
 
-export const recordKnowledgeInputSchema = z
-  .object({
-    projectRoot: z.string().trim().min(1).max(1_000),
-    idempotencyKey: chosenKeySchema(300),
-    kind: knowledgeKindSchema,
-    title: z.string().trim().min(1).max(300),
-    body: z.string().trim().min(1).max(20_000),
-    sessionId: z.string().trim().min(1).max(200).optional(),
-    tags: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
-    references: z.array(z.string().trim().min(1).max(1_000)).max(30).optional(),
-    appliesTo: knowledgeAppliesToSchema.optional(),
-    supersedesId: z.string().trim().min(1).max(200).optional(),
-    review: knowledgeVerdictInputSchema.optional(),
-  })
-  .superRefine((input, context) => {
-    if (input.review && !input.supersedesId) {
-      context.addIssue({ code: "custom", path: ["review"], message: "review goes with supersedesId." });
-    }
-  });
+const recordKnowledgeFields = z.object({
+  projectRoot: z.string().trim().min(1).max(1_000),
+  idempotencyKey: chosenKeySchema(300),
+  kind: knowledgeKindSchema,
+  title: z.string().trim().min(1).max(300),
+  body: z.string().trim().min(1).max(20_000),
+  sessionId: z.string().trim().min(1).max(200).optional(),
+  tags: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+  references: z.array(z.string().trim().min(1).max(1_000)).max(30).optional(),
+  appliesTo: knowledgeAppliesToSchema.optional(),
+  supersedesId: z.string().trim().min(1).max(200).optional(),
+  review: knowledgeVerdictInputSchema.optional(),
+});
+
+export const recordKnowledgeInputSchema = recordKnowledgeFields.superRefine((input, context) => {
+  if (input.review && !input.supersedesId) {
+    context.addIssue({ code: "custom", path: ["review"], message: "review goes with supersedesId." });
+  }
+});
+
+const sessionDecisionReviewFields = {
+  decisionId: z.string().trim().min(1).max(200),
+  projectRoot: z.string().trim().min(1).max(1_000),
+  /** The review the person's screen showed. */
+  expectedStatus: z.enum(SESSION_DECISION_REVIEW_STATUSES).optional(),
+};
+
+export const reviewSessionDecisionInputSchema = z.discriminatedUnion("reviewStatus", [
+  z.object({ ...sessionDecisionReviewFields, reviewStatus: z.literal("confirmed") }).strict(),
+  z.object({ ...sessionDecisionReviewFields, reviewStatus: z.literal("rejected") }).strict(),
+  z
+    .object({
+      ...sessionDecisionReviewFields,
+      reviewStatus: z.literal("promoted"),
+      knowledgeId: z.string().trim().min(1).max(200),
+    })
+    .strict(),
+]);
 
 const AGENT_SAVE_SOURCE_INPUT_MAX = 200;
 

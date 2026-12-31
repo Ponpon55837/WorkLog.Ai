@@ -390,20 +390,27 @@ export class SessionDecisionService {
       }
       const refused = this.reviewRefused(row, input.expectedStatus);
       if (refused) return refused;
-      const reviewedAt = nowIso();
-      this.db
-        .prepare(
-          `UPDATE session_decisions
+      return this.storeReview(row.id, input.reviewStatus, nextKnowledgeId ?? null);
+    });
+  }
+
+  /** Writes a person's verdict over whatever stood, in the caller's write transaction. */
+  private storeReview(
+    decisionId: string,
+    reviewStatus: ReviewSessionDecisionInput["reviewStatus"],
+    knowledgeId: string | null,
+  ): Extract<ReviewSessionDecisionResult, { outcome: "session_decision_reviewed" }> {
+    this.db
+      .prepare(
+        `UPDATE session_decisions
          SET review_status = ?, reviewed_at = ?, knowledge_id = ?, reviewed_by = 'user',
              review_reason = NULL, review_request_id = NULL
          WHERE id = ?`,
-        )
-        .run(input.reviewStatus, reviewedAt, nextKnowledgeId ?? null, input.decisionId);
-      const updated = this.db
-        .prepare(`SELECT ${decisionColumns("d")} FROM session_decisions d WHERE d.id = ?`)
-        .get(input.decisionId) as SessionDecisionRow | undefined;
-      if (!updated) return { outcome: "not_found", decisionId: input.decisionId };
-      return { outcome: "session_decision_reviewed", decision: toDecision(updated), duplicate: false };
-    });
+      )
+      .run(reviewStatus, nowIso(), knowledgeId, decisionId);
+    const updated = this.db
+      .prepare(`SELECT ${decisionColumns("d")} FROM session_decisions d WHERE d.id = ?`)
+      .get(decisionId) as SessionDecisionRow;
+    return { outcome: "session_decision_reviewed", decision: toDecision(updated), duplicate: false };
   }
 }
