@@ -7,10 +7,11 @@
 | getReportList | 專案清單 | 38 次 | 一次 |
 | getReportList | 專案名稱 | 37 次 | 一次 |
 
-**要登記一條**（工作檢查）
+**要登記兩條**（工作檢查）
 | 入口 | 查詢 | 舊→新 | 原因 — 分類 |
 |---|---|---|---|
 | searchKnowledgeCompactForAgent | `project-repository.ts#ProjectRepository.readByRootPath:7d0797422e` | 沒有→多問 1 次 | 確認範圍時先用路徑、再用編號各查一次專案，這是原有的做法，`searchKnowledge` 與 `searchKnowledgeForAgent` 早已登記同一條；這次把頁面與總數放進同一個讀取交易，所以才數得到（讀碼）。每次一列、走唯一索引 — 放寬 |
+| decideKnowledgeCandidate | `projector/projector.ts#replaceRows:2a6b78e08d` | 沒有→多問 1 次 | 併入第二批分支後才出現，還沒查是哪一條。同一個查詢在 finalizeSession、setKnowledgeConvention 已各登記 1 次 — 待查 |
 
 ## 5. packages/storage/bench/scale-answer-costs.json（公式，已提交，仍請核准）
 | 案例／查詢 | 舊→新 | 原因 — 分類 |
@@ -23,7 +24,7 @@
 | timeline (month)、(year)／每天總數 | 每專案每天 14→9，加「查得到資料的天」5 | 合計不變，只把查到索引盡頭的情形分開 — 必要（不放寬） |
 | read budget: timeline | 新增 33×Session＋278，例外 growth、aggregated（#659） | 後續頁也回真正總數 — 放寬 |
 | knowledge.search.compact／符合筆數（新案例） | 新增 26×檢查的 Knowledge＋4×比對的欄位＋2×符合＋31，聚合列數＝符合筆數；例外 growth、aggregated（#659） | Agent 搜尋 Knowledge 的第一頁開始附真正總數，要把該專案每筆有效的 Knowledge 比對一次（併入 cc1b997aa）；S、M 各 7 種形狀，公式與實測相差 0 步；M 級整個讀取 16,989（S）→49,739 步、1.67 毫秒 — 放寬（隨專案的 Knowledge 筆數成長，2 萬筆約 90 萬步） |
-| read budget: knowledge.list／頁面的 Knowledge（**還沒寫，read-budgets 目前紅 2 項**） | 每列 48→58、固定 33→47 | 每列多答來源工作的狀態，以及它是否只靠作廢的來源支持（併入 6cca06f6f）。每頁 5 筆多 64 步、10 筆多 114 步，都與新公式相符 — 必要 |
+| read budget: knowledge.list／頁面的 Knowledge（**還沒寫，read-budgets 目前紅 2 項**） | 每列 48→58、固定 33→53 | 每列多答來源工作的狀態，以及它是否只靠作廢的來源支持（併入 6cca06f6f）。固定多的 20 步裡，14 步來自 6cca06f6f、6 步來自 evidence-stands（併入 8fd8fd8b7，來源是否算數改用同一個判斷）。每頁 5 筆多 70 步、10 筆多 120 步，都與新公式相符 — 必要 |
 | session.detail／這筆工作的事件 | 步數不變（10×事件＋11，列數＝事件數）；新增位元組 ≤ 這些事件存的內容 | 原本是「一頁預算」的例外；多讀一欄或別筆的列就會紅 — 變好 |
 | session.detail／工作本身那一列 | 新增 50 步；位元組 ≤ 92×檔案＋600 | 每個檔案的路徑與來源各存一次 — 變好 |
 | session.detail／其餘 | 例外→預算 20 列、5,400 位元組（預算數值不變） | S、M、L 都是 12 列；M、L 都是 1,141 位元組 — 變好 |
@@ -80,6 +81,7 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | tests/storage/live-file-handles.test.ts | backup.ts 的 openSync 4→6（核准前已提交：small-gaps 98b3fd894） | 備份時多開著剛做好的備份檔和占名字的空檔，用來判斷檔名是否還指著它們；沒有打開使用中的資料庫 — 必要 |
 | tests/storage/request-current-by-project.test.ts | 容許的步數差 1→2（核准前已提交：small-gaps 98b3fd894） | 清理請求的兩個項目數走同一個索引，隨機 id 決定是否走到索引末端，兩個一起多一步 — 放寬 |
 | tests/storage/project-data-import-work.test.ts | 匯入每列的步數上限 33→34（核准前已提交） | 實測 32.5→33.1。decision-state（a9b6c8058）讓檔案的每個 Session 查一次這裡的未結項，每個 8 步，因為 Session 可以列出下一步而檔案沒有對應的項目。同時多一道檢查：這次查詢不能掃整張表 — 放寬 |
+| tests/storage/query-contract-inventory.test.ts 的 SESSION_LINK_FILES | project-data-difference-rows.ts 換成 project-data-difference-marks.ts（核准前已提交：併入 911ca15f7） | 程式搬了檔，沒有新的讀取 — 必要 |
 | tests/scripts/interface-language.test.ts 的 LEFT | 新檢查，列 34 檔還有單語文字；#724 後匯入的三個檔已不在名單，schema/src/index.ts 剩 6 | 沒有雙語的文字只能變少；每檔都寫明誰看得到 — 必要 |
 | tests/mcp/agent-reading-budget.test.ts 的固定閱讀上限 | 36,800→36,500 | 刪掉重複說明 439 字（調低，不必核准）；刪前刪後各 40 次，Agent 都做對 — 變好 |
 | tests/mcp/mcp-language.test.ts | 雜湊 d2229dec…→23162b05… | 知識頁合約文字改寫 — 必要 |
@@ -92,6 +94,7 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | 同上（**還沒寫，stored-read-ratchet 的 parse 項目前是紅的**） | knowledge-doubt.ts 的 toInDoubt 2→1；knowledge-feedback.ts 的 parseReview 1→0、knowledgeDoubtOf 1→2、reviewJsonOf 0→1 | 提交 c83064e55、c35567dcc（併入 6cca06f6f）。總數不變，4 處都用容許壞資料的 `parseStoredObject`；只是解析搬到共用函式 — 必要 |
 | 同上（**還沒寫，parse 與 sql 兩項都紅**） | agent-verdicts.ts 的 markWithdrawnBy sql 0→6；project-data-transfer.ts 的 withdrawnFor parse 0→1 | convention-flag 分支的新功能（a1562bbc8、f46c22e4b），分支上就漏列。前者撤銷裁決時以主鍵讀一列歷史，三欄標記加上防壞資料的檢查；後者匯入時每條知識各讀一次撤下標記的原因，用容許壞資料的 `parseStoredObject` — 必要 |
 | 同上（**還沒寫，parse 與 sql 兩項都紅**） | decision-left.ts 的 storedLeft parse 0→1、storeDecisionsLeft sql 0→1；query/decision-follow-up.ts 的 readFollowUp parse 0→1、answerOf sql 0→1、partsOf sql 0→1 | decision-state 分支的新功能（併入 64fffc387），分支上就漏列。讀的都是決定留下了哪些未結項的欄（`left_json`）；欄位本身有 `json_valid` 的限制，存不進壞資料；readFollowUp 解析的是同一句 SQL 自己組的結果 — 必要 |
+| 同上（**還沒寫，sql 項紅**） | row-versions.ts 的 readableVersionSql sql 0→2 | broken-version 分支的新功能（併入 6bc71cf62），分支上就漏列。在 SQL 判斷一列的版本讀不讀得出；先問 `json_valid` 才解析，壞資料不會讓寫入失敗 — 必要 |
 | tests/scripts/interface-language.test.ts 的 LEFT，packages/core/src/index.ts | 7→8 | 預設知識頁以前的一句題目，只拿來和已存的資料比對，好讓英文畫面顯示英文；網頁分支漏改名單 — 放寬 |
 | runtime-gc 的 sleep 測試 | 比較毫秒→比較 10／20／30 毫秒的先後 | 原測法偶發失敗；不睡、忽略時間、睡太久仍會紅 — 必要 |
 
@@ -108,6 +111,17 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 
 ## 9. MCP 啟動載入
 上限 4,450,000 位元組不變；4,496,157→@BYTES@，餘 @ROOM@ — 變好。
+
+每次併入後的量（更早的合併沒有逐次量）：
+| 併入 | 多 | 之後 | 餘 |
+|---|---|---|---|
+| f17cf7b03 時 | | 4,352,522 | 97,478 |
+| 到 web-approved-rest ab1703fa2 為止的各條 | 56,529 | 4,409,051 | 40,949 |
+| decision-state 64fffc387 | 17,915 | 4,426,966 | 23,034 |
+| broken-version 6bc71cf62 | 1,517 | 4,428,483 | 21,517 |
+| （修正：報告只載入用到的一句） | −7,686 | 4,420,797 | 29,203 |
+| evidence-stands 8fd8fd8b7 | 5,763 | 4,426,560 | 23,440 |
+| import-link-ends 911ca15f7 | 91 | 4,426,651 | 23,349 |
 
 ## 10. listThreads 第一頁的毫秒（不是登記值，供第 1 節參考）
 同一份合成資料各跑 20 次，資料每次都先變動一次，所以總數不能沿用；格內是中位數／p90。基準不給總數，標「空」的格子回的是空的第一頁：讀取額度用完就停。「同資料再讀」是總數可沿用時。
