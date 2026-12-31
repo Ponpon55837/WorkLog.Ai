@@ -315,6 +315,7 @@ const ANSWER: {
   replaced: (_request, { replaced }) => replaced,
   conventionsWithdrawn: conventionsLost("contradictedKnowledgeIds"),
   conventionsStillWithdrawn: conventionsLost("appliedKnowledgeIds"),
+  handoffMaskedWhole: (_request, { first }) => first?.handoffMaskedWhole,
   gitOmitted: (_request, { first }, record) => (record.commitSha === undefined ? first?.gitOmitted : undefined),
   changedFileChangesSource: (_request, { first }) =>
     first?.observedChanges === undefined ? undefined : { serverObservedGit: first.observedChanges },

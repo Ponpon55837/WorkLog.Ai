@@ -216,4 +216,62 @@ describe("redaction across write, export, import and db:redact", () => {
     expect(seen[1]).toEqual(seen[0]);
     expect(seen[2]).toEqual(seen[0]);
   });
+  it("keeps all five summary sections and three appliesTo entries through both imports and db:redact", () => {
+    const { store, projectId, root, databasePath } = createSource();
+    const appliesTo = ["a -----BEGIN PRIVATE KEY----- x", "src/**", "y -----END PRIVATE KEY----- z"];
+    store.recordKnowledge(
+      {
+        projectRoot: join(root, "project"),
+        idempotencyKey: "three",
+        kind: "gotcha",
+        title: "Three",
+        body: "body",
+        appliesTo,
+      },
+      "user",
+    );
+    const shapes = (target: DatabaseSync) => {
+      const column = (sql: string) => JSON.parse((target.prepare(sql).get() as { v: string }).v) as object;
+      return {
+        sections: Object.keys(column("SELECT work_summary_json AS v FROM sessions")).sort(),
+        entries: (column("SELECT applies_to_json AS v FROM knowledge") as string[]).length,
+      };
+    };
+    const kept = { sections: ["decisions", "nextSteps", "outcomes", "scope", "verification"], entries: 3 };
+    const bundle = store.exportProjectData({ projectIds: [projectId] });
+
+    const whole = new WorkIntelligenceStore(":memory:");
+    stores.push(whole);
+    whole.importProjectData({ bundle });
+    expect(shapes((whole as unknown as { db: DatabaseSync }).db)).toEqual(kept);
+
+    const streamed = new WorkIntelligenceStore(":memory:");
+    stores.push(streamed);
+    const validated = readProjectDataImportBytes(Buffer.from(JSON.stringify({ bundle })), {
+      envelope: "request",
+      spillPath: join(root, "import.spill"),
+    });
+    try {
+      streamed.importProjectData(validated);
+    } finally {
+      validated.dispose();
+    }
+    expect(shapes((streamed as unknown as { db: DatabaseSync }).db)).toEqual(kept);
+
+    store.close();
+    stores.splice(stores.indexOf(store), 1);
+    const seed = new DatabaseSync(databasePath);
+    seed.prepare("UPDATE knowledge SET applies_to_json = ?").run(JSON.stringify(appliesTo));
+    seed.close();
+    redactDatabase({ databasePath, apply: true, backup: { directory: join(root, "backups") } });
+    const read = new DatabaseSync(databasePath, { readOnly: true });
+    try {
+      expect(shapes(read)).toEqual(kept);
+      expect((read.prepare("SELECT applies_to_json AS v FROM knowledge").get() as { v: string }).v).not.toContain(
+        "BEGIN",
+      );
+    } finally {
+      read.close();
+    }
+  });
 });

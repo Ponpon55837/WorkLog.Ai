@@ -28,6 +28,7 @@ export interface ReportPlaces {
  */
 export interface FirstWrite {
   gitOmitted?: FinalizedSessionResult["gitOmitted"];
+  handoffMaskedWhole?: true;
   observedChanges?: number;
   baseline?: FinalizedSessionResult["baselineChangedFiles"];
   times?: readonly TimeWarning[];

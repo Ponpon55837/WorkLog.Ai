@@ -1,5 +1,5 @@
 # 第四階段第三次疊合：登記總表（初稿）
-版本 366ec586876fdab82de1886643530775d0c13fc9，基準 036b0724c。已併入匯入選擇與 core、備份分組、文件分支、#724 匯入英文、結案缺口的測試與讀檔形式、主幹「同一句話」（fb948129d）、介面用字（ff50d69a3）、網頁覆蓋率、來源狀態、清單總數、Agent 讀取缺口、決定清單、慣例標記、small-gaps、網頁核准項、決定後續（64fffc387）、讀不出的版本（6bc71cf62）、依據還算不算數（8fd8fd8b7）、匯入差異的同名資料（911ca15f7）、知識頁同一時刻的新工作（34d62040b）、清單與報告的真正總數（aa7c18687）、決定後續的匯入讀取（779a034f1）、匯入差異的標示（7dfa14e9f）、審查結果的頁面總數（6272b415e）、保留使用者的文字與結案規則（f675c4cff）、結案項目的去向（b7430d031）、使用者的決定清單（50ec5f117）、搜尋大小寫的統一（ab866ce16）、清單旁的總數（967b4774d）、依舊畫面寫入的核對（88a9f5686）。之後的修正只重跑受影響的節。登記檔都還沒寫。
+版本 0f2843bb0ffc8f74fd39478caa99846eb9b665dd，基準 036b0724c。已併入匯入選擇與 core、備份分組、文件分支、#724 匯入英文、結案缺口的測試與讀檔形式、主幹「同一句話」（fb948129d）、介面用字（ff50d69a3）、網頁覆蓋率、來源狀態、清單總數、Agent 讀取缺口、決定清單、慣例標記、small-gaps、網頁核准項、決定後續（64fffc387）、讀不出的版本（6bc71cf62）、依據還算不算數（8fd8fd8b7）、匯入差異的同名資料（911ca15f7）、知識頁同一時刻的新工作（34d62040b）、清單與報告的真正總數（aa7c18687）、決定後續的匯入讀取（779a034f1）、匯入差異的標示（7dfa14e9f）、審查結果的頁面總數（6272b415e）、保留使用者的文字與結案規則（f675c4cff）、結案項目的去向（b7430d031）、使用者的決定清單（50ec5f117）、搜尋大小寫的統一（ab866ce16）、清單旁的總數（967b4774d、9f2419c43）、慣例標記的回答（cf303edc0）、人寫的字被換掉時的說明（0f361fa85）、依舊畫面寫入的核對（88a9f5686）、長文字遮蔽的上限（0f2843bb0）。之後的修正只重跑受影響的節。登記檔都還沒寫。
 
 分類：**變好**＝執行、列、位元組、步四項都沒有變多，而且至少一項變少；有多有少就寫明拿什麼換什麼；**必要**＝換來正確總數或新功能；**放寬**＝上限變大或多一個例外；**待查**＝原因還沒查清，先不要核准。
 
@@ -17,7 +17,7 @@
 工作量登記（work-baseline.json）一律以 Node 26.15.1 量。0c1dee7ef 用 Node 24.24.0 量會多 160 行紅字（158 行是「沒有量到步數」），同時少掉 46 行真正的步數差異，兩份紅字不能互相比對；已寫進 docs/testing.md。
 
 ## 1. packages/storage/bench/work-baseline.json
-量測：366ec5868，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。
+量測：0f2843bb0，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。
 
 ### 1a 這次改變的案例
 | 案例 | 舊→新 | 原因｜分類 |
@@ -56,7 +56,7 @@
 | listOutstandingCleanupRequests (page 5) | 步 3440→4947 | c8ca78f63 清理請求的項目數改數現有的列，Session 刪除後才正確（9bac744f4）：步 +1,505 — 必要 |
 | getOutstandingCleanupContext (first page) | 步 7256→8795；結果摘要換新 | 0c74a8296 每個 Session 附上建立位置：步 +9；c8ca78f63 清理請求的項目數改數現有的列，Session 刪除後才正確（9bac744f4）：步 +1,457 — 必要 |
 | listOutstandingCleanupProposals (page 100) | 位元組 103222→104022；步 12265→13924；結果摘要換新 | c8ca78f63 清理請求的項目數改數現有的列，Session 刪除後才正確（9bac744f4）：步 +1,457；3dab2ae7e 每筆提議多帶版本與依據筆數（migration 99）：位元組 +800 步 +200 — 必要 |
-| recall evaluator (snapshot + MCP recall/context) | 列 8925→9006（基準已是 8946）；位元組 1386513→1389623（基準已是 1387190）；鎖內步 361905→371637；結果摘要換新；執行 330→328；寫入 10039→10034；鎖內執行 41→36 | 887df1db6 樣本多了更新請求的資料表：列 +8 位元組 +637 步 +279；0c74a8296 樣本多了建立位置，讀取稽核少寫 5 列：執行 -2 列 +36 位元組 +1,522 步 +123；c7d8baa15 樣本的資料表與索引變多，完整性檢查與清稽核都多走：列 +7 位元組 +82 步 +18,171；1896175b6 每筆 Knowledge 附來源工作的狀態（作廢、驗證失敗）：步 +760；3bc75174e 來源狀態改用較省的寫法：步 -460；c8ca78f63 只排進投影會讀的變更（a69176921），樣本較小：步 -22,727；c28a063f8 schema 97 的 migration 紀錄多一列：列 +3 位元組 +24 步 +517；175d31f06 schema 98 的 migration 紀錄多一列：列 +3 位元組 +24 步 +17；3dab2ae7e schema 99 的 migration 紀錄多一列：列 +3 位元組 +144 步 +212；其餘 1 個提交合計：步 +36 — 必要；列、位元組變多，換執行、步變少 |
+| recall evaluator (snapshot + MCP recall/context) | 列 8925→9006（基準已是 8946）；位元組 1386513→1389776（基準已是 1387190）；鎖內步 361905→371637；結果摘要換新；執行 330→328；寫入 10039→10034；鎖內執行 41→36 | 887df1db6 樣本多了更新請求的資料表：列 +8 位元組 +637 步 +279；0c74a8296 樣本多了建立位置，讀取稽核少寫 5 列：執行 -2 列 +36 位元組 +1,522 步 +123；c7d8baa15 樣本的資料表與索引變多，完整性檢查與清稽核都多走：列 +7 位元組 +82 步 +18,171；1896175b6 每筆 Knowledge 附來源工作的狀態（作廢、驗證失敗）：步 +760；3bc75174e 來源狀態改用較省的寫法：步 -460；c8ca78f63 只排進投影會讀的變更（a69176921），樣本較小：步 -22,727；c28a063f8 schema 97 的 migration 紀錄多一列：列 +3 位元組 +24 步 +517；175d31f06 schema 98 的 migration 紀錄多一列：列 +3 位元組 +24 步 +17；3dab2ae7e schema 99 的 migration 紀錄多一列：列 +3 位元組 +144 步 +212；98d13550a 資料庫結構檢查多列兩個索引名稱（#747）：位元組 +153 步 +16；其餘 1 個提交合計：步 +36 — 必要；列、位元組變多，換執行、步變少 |
 | getGraph (10-Knowledge project beside 30,000 Knowledge, first page) | 執行 23→24；結果摘要換新 | 887df1db6 查詢沒變也沒變多；樣本資料換了，差幾步（推論）：步 -4；3dab2ae7e 查來源 Session 的狀態，圖上才能標出：執行 +1 步 +41 — 必要 |
 | getGraph (200 tracked projects, 600 Knowledge citing no Session, first page) | 執行 619→620；結果摘要換新 | 887df1db6 查詢沒變也沒變多；樣本資料換了，差幾步（推論）：步 +175；3dab2ae7e 查來源 Session 的狀態，圖上才能標出：執行 +1 步 +41 — 必要 |
 | getHotspots (files) | 執行 25→26；列 216→217；位元組 17878→17886；步 8782→9236；結果摘要換新 | 035bedf0a 附全部檔案或資料夾的數目：執行 +1 列 +1 位元組 +8 步 +454 — 必要 |
@@ -77,25 +77,25 @@
 | searchKnowledgePages (words in page text) | 執行 1→3；列 4→8；位元組 12237→12497；步 99→226；結果摘要換新 | 9ea22c9d4 搜尋頁面附總數與來源待確認標記：執行 +2 列 +4 位元組 +260 步 +127 — 必要 |
 | finalizeSession (changed files, no Knowledge waiting) | 執行 132→135（基準已是 134）；鎖內執行 110→112（基準已是 111）；結果摘要換新；列 865→867（基準已過期）；位元組 124527→124543（基準已過期） | c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：步 +24；1896175b6 寫入時另查以這個 Session 為來源的 Knowledge：執行 +1 步 +10；c8ca78f63 只排進投影會讀的變更（a69176921）：步 -13；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 步 +11；90ef2bfc4 未結事項附由哪筆工作結案、它的驗證還算不算數（#745）：步 +9；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -1 步 -10；其餘 1 個提交合計：步 -2 — 必要 |
 | getKnowledgePageContext (never written, read on) | 位元組 52633→52771；步 11391→12006；結果摘要換新 | 887df1db6 讀知識頁時從請求表查等待中的請求（migration 94）：位元組 +258 步 +116；0c74a8296 每個 Session 附上建立位置：步 +487；397333413 量測樣本先結清更新請求（只改樣本，產品沒變）：位元組 -136 步 -24；f4ad4266e 知識頁附等待中的請求筆數：位元組 +16 步 +36 — 必要 |
-| daily: Session edits | 執行 363→428（基準已是 376）；列 261→296（基準已是 270）；位元組 36686→38194（基準已是 36814）；步 60884→72775（基準已是 64471）；寫入 302→303（基準已是 298）；鎖內執行 268→331（基準已是 279）；鎖內步 57563→69281（基準已是 61139）；結果摘要換新 | c7d8baa15 每次改內容記一次「這台改了幾次」；改圖另讀整組圖表：執行 +24 位元組 -230 步 +4,023；f46f2974c 只讀畫面用到的欄位：位元組 -229 步 -13；fbd505eed 修改的回覆另數相連的工作（035bedf0a 之後拿掉）：執行 +2 列 +2 位元組 +16 步 +113；1896175b6 寫入時另查以這個 Session 為來源的 Knowledge：執行 +5 步 +92；c8ca78f63 只排進投影會讀的變更（a69176921）：列 -6 位元組 -376 步 -1,821；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +6 列 +2 位元組 +69 步 +213；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +3,918；035bedf0a 相連的工作數改用清單附的總數，不再另數（490ffafb8）：執行 -2 列 -2 位元組 -16 步 -113；09d39ca46 結案時另讀內容與驗證最後由誰改：執行 +21 列 +30 位元組 +2,146 步 +1,854；369aefdc5 寫入前核對畫面看到的版本（#747）：執行 +1 步 +9；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -5 步 -50；其餘 4 個提交合計：步 +79 — 必要 |
-| daily: evidence and diagrams | 執行 90→105（基準已是 92）；列 64→75（基準已是 66）；位元組 11965→13024（基準已是 11981）；步 15484→18385；寫入 80→85；鎖內執行 58→72（基準已是 59）；鎖內步 14563→17463 | c7d8baa15 每次改內容記一次「這台改了幾次」；改圖另讀整組圖表：執行 +12 列 +9 位元組 +1,600 步 +1,749；f46f2974c 只讀畫面用到的欄位：位元組 -557 步 -40；c8ca78f63 只排進投影會讀的變更（a69176921）：步 -228；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 步 +11；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +1,180；其餘 3 個提交合計：步 -1 — 必要 |
-| daily: Knowledge kept | 執行 470→498（基準已是 484）；列 519→534（基準已是 529）；步 35686→41223（基準已是 38071）；鎖內執行 323→350（基準已是 336）；鎖內步 30615→36093（基準已是 32996）；位元組 43886→43458（基準已是 43566）；寫入 165→174（基準已過期） | c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：執行 +4 列 +1 位元組 +146 步 +751；1896175b6 每筆 Knowledge 附來源工作的狀態（作廢、驗證失敗）：執行 +10 列 +8 步 +1,657；3bc75174e 來源狀態改用較省的寫法：步 -375；c8ca78f63 只排進投影會讀的變更（a69176921）：列 -5 位元組 -290 步 -659；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 步 +11；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +671；3dab2ae7e 來源還算不算數改用同一個判斷：步 +216；09d39ca46 結案時另讀內容與驗證最後由誰改：執行 +1 步 +889；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -2 列 +1 位元組 +36 步 -32；其餘 4 個提交合計：步 +23 — 必要；執行、列、步變多，換位元組變少 |
-| daily: Knowledge candidates | 執行 153→165（基準已是 159）；列 164→170（基準已是 168）；位元組 21822→22141（基準已是 21918）；步 15052→16383；鎖內執行 98→105（基準已是 99）；鎖內步 12145→13426；寫入 49→48 | f4ad4266e 接受 Knowledge 前確認來源沒作廢：執行 +1 列 +1 位元組 +8 步 +17；7126a8b63 同一次讀取裡，來源與專案清單只問一次：執行 -1 列 -1 位元組 -8 步 -17；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：位元組 +136 步 +729；f46f2974c 只讀畫面用到的欄位：位元組 -200 步 -16；1896175b6 每筆 Knowledge 附來源工作的狀態（作廢、驗證失敗）：執行 +6 列 +4 位元組 +355 步 +282；c8ca78f63 只排進投影會讀的變更（a69176921）：列 -3 位元組 -177 步 -461；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 列 +1 位元組 +45 步 +29；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +354；3dab2ae7e 候選與審查的來源不在了就不算（migration 99）：位元組 +64 步 +235；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -1 步 -10；其餘 6 個提交合計：步 -5 — 必要 |
-| daily: Agent review | 執行 264→273（基準已是 269）；列 256→258（基準已是 253）；步 18699→20764；寫入 66→71；鎖內執行 160→167（基準已是 163）；鎖內步 14638→16207；位元組 21859→21796（基準已是 21583） | 0c74a8296 每個 Session 附上建立位置：執行 +1 列 +1 位元組 +36 步 +20；f4ad4266e 接受 Knowledge 前確認來源沒作廢：執行 +1 列 +1 位元組 +8 步 +17；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：位元組 +153 步 +897；f46f2974c 只讀畫面用到的欄位：位元組 -153 步 -11；1896175b6 每筆 Knowledge 附來源工作的狀態（作廢、驗證失敗）：執行 +2 列 +1 步 +313；c8ca78f63 審查請求附項目數（9bac744f4）：位元組 +64 步 +2；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 列 +2 位元組 +65 步 +86；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +477；13446bc54 審查結果附頁面總數：位元組 +40 步 +90；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -1 步 -10；其餘 6 個提交合計：步 +51 — 必要 |
-| daily: next steps and their cleanup | 執行 187→195（基準已是 191）；列 166→180（基準已是 170）；位元組 37256→37895（基準已是 37288）；步 24953→26294；鎖內執行 109→115（基準已是 111）；鎖內步 20156→21365；結果摘要換新；寫入 132→118 | c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：步 +977；c8ca78f63 只排進投影會讀的變更（a69176921）；清理請求改數現有的列（9bac744f4）：列 +4 位元組 +88 步 -1,184；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +3 列 +5 位元組 +120 步 +58；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +780；3dab2ae7e 決定的後續要看結案的驗證還算不算數：位元組 +8 步 +6；09d39ca46 結案時另讀內容與驗證最後由誰改：步 +187；369aefdc5 寫入前核對畫面看到的版本（#747）：執行 +1 列 +1 位元組 +239 步 +57；90ef2bfc4 未結事項附由哪筆工作結案、它的驗證還算不算數（#745）：位元組 +152 步 +411；其餘 2 個提交合計：步 +7 — 必要 |
-| daily: Knowledge page saved | 執行 846→876（基準已是 855）；列 1202→1213（基準已是 1211）；位元組 91561→91942（基準已是 91633）；步 59110→62895；寫入 233→237；鎖內執行 607→632（基準已是 612）；鎖內步 50826→54592；結果摘要換新 | 887df1db6 更新請求逐筆保存、逐筆結清（migration 94）：執行 +4 列 +1 位元組 +187 步 +1,118；f4ad4266e 知識頁附等待中的請求筆數：位元組 +136 步 +265；47589047f 知識頁版本只有一個順序，存檔時多查最大時間：執行 +3 列 +3 位元組 +72 步 +93；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：執行 +9 位元組 +102 步 +1,268；1896175b6 寫入時另查以這個 Session 為來源的 Knowledge：執行 +4 步 +40；c8ca78f63 只排進投影會讀的變更（a69176921）：列 -3 位元組 -204 步 -501；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +3 步 +33；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +1,108；09d39ca46 結案時另讀內容與驗證最後由誰改：執行 +2 列 +1 位元組 +16 步 +57；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -4 步 -40；其餘 4 個提交合計：步 +113 — 必要 |
+| daily: Session edits | 執行 363→429（基準已是 376）；列 261→280（基準已是 270）；位元組 36686→40289（基準已是 36814）；步 60884→77508（基準已是 64471）；寫入 302→329（基準已是 298）；鎖內執行 268→332（基準已是 279）；鎖內步 57563→74070（基準已是 61139）；結果摘要換新 | c7d8baa15 每次改內容記一次「這台改了幾次」；改圖另讀整組圖表：執行 +24 位元組 -230 步 +4,023；f46f2974c 只讀畫面用到的欄位：位元組 -229 步 -13；fbd505eed 修改的回覆另數相連的工作（035bedf0a 之後拿掉）：執行 +2 列 +2 位元組 +16 步 +113；1896175b6 寫入時另查以這個 Session 為來源的 Knowledge：執行 +5 步 +92；c8ca78f63 只排進投影會讀的變更（a69176921）：列 -6 位元組 -376 步 -1,821；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +6 列 +2 位元組 +69 步 +213；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +3,918；035bedf0a 相連的工作數改用清單附的總數，不再另數（490ffafb8）：執行 -2 列 -2 位元組 -16 步 -113；09d39ca46 結案時另讀內容與驗證最後由誰改：執行 +21 列 +30 位元組 +2,146 步 +1,854；369aefdc5 寫入前核對畫面看到的版本（#747）：執行 +1 步 +9；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -5 步 -50；98d13550a Agent 的寫入另記「哪些字是 Agent 寫的」，換掉人寫的字時才說得出來（#747）；標記自成一次寫入，每次約 911 步：執行 +1 列 -16 位元組 +2,095 步 +4,733；其餘 4 個提交合計：步 +79 — 必要 |
+| daily: evidence and diagrams | 執行 90→105（基準已是 92）；列 64→75（基準已是 66）；位元組 11965→13024（基準已是 11981）；步 15484→18390；寫入 80→85；鎖內執行 58→72（基準已是 59）；鎖內步 14563→17468 | c7d8baa15 每次改內容記一次「這台改了幾次」；改圖另讀整組圖表：執行 +12 列 +9 位元組 +1,600 步 +1,749；f46f2974c 只讀畫面用到的欄位：位元組 -557 步 -40；c8ca78f63 只排進投影會讀的變更（a69176921）：步 -228；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 步 +11；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +1,180；其餘 4 個提交合計：步 +4 — 必要 |
+| daily: Knowledge kept | 執行 470→499（基準已是 484）；列 519→535（基準已是 529）；位元組 43886→44067（基準已是 43566）；步 35686→41240（基準已是 38071）；鎖內執行 323→351（基準已是 336）；鎖內步 30615→36108（基準已是 32996）；寫入 165→174（基準已過期） | c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：執行 +4 列 +1 位元組 +146 步 +751；1896175b6 每筆 Knowledge 附來源工作的狀態（作廢、驗證失敗）：執行 +10 列 +8 步 +1,657；3bc75174e 來源狀態改用較省的寫法：步 -375；c8ca78f63 只排進投影會讀的變更（a69176921）：列 -5 位元組 -290 步 -659；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 步 +11；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +671；3dab2ae7e 來源還算不算數改用同一個判斷：步 +216；09d39ca46 結案時另讀內容與驗證最後由誰改：執行 +1 步 +889；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -2 列 +1 位元組 +36 步 -32；98d13550a 更新 Knowledge 時從修改紀錄判斷換掉的字是誰寫的（#747）：執行 +2 列 +2 位元組 +617 步 +31；909c2df31 換掉的字是誰寫的，改成照紀錄順序一次讀出，少一次定位（#747）：執行 -1 列 -1 位元組 -8 步 -14；其餘 4 個提交合計：步 +23 — 必要 |
+| daily: Knowledge candidates | 執行 153→165（基準已是 159）；列 164→170（基準已是 168）；位元組 21822→22141（基準已是 21918）；步 15052→16382；鎖內執行 98→105（基準已是 99）；鎖內步 12145→13425；寫入 49→48 | f4ad4266e 接受 Knowledge 前確認來源沒作廢：執行 +1 列 +1 位元組 +8 步 +17；7126a8b63 同一次讀取裡，來源與專案清單只問一次：執行 -1 列 -1 位元組 -8 步 -17；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：位元組 +136 步 +729；f46f2974c 只讀畫面用到的欄位：位元組 -200 步 -16；1896175b6 每筆 Knowledge 附來源工作的狀態（作廢、驗證失敗）：執行 +6 列 +4 位元組 +355 步 +282；c8ca78f63 只排進投影會讀的變更（a69176921）：列 -3 位元組 -177 步 -461；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 列 +1 位元組 +45 步 +29；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +354；3dab2ae7e 候選與審查的來源不在了就不算（migration 99）：位元組 +64 步 +235；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -1 步 -10；其餘 7 個提交合計：步 -6 — 必要 |
+| daily: Agent review | 執行 264→273（基準已是 269）；列 256→258（基準已是 253）；步 18699→20700；寫入 66→71；鎖內執行 160→167（基準已是 163）；鎖內步 14638→16142；位元組 21859→21796（基準已是 21583） | 0c74a8296 每個 Session 附上建立位置：執行 +1 列 +1 位元組 +36 步 +20；f4ad4266e 接受 Knowledge 前確認來源沒作廢：執行 +1 列 +1 位元組 +8 步 +17；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：位元組 +153 步 +897；f46f2974c 只讀畫面用到的欄位：位元組 -153 步 -11；1896175b6 每筆 Knowledge 附來源工作的狀態（作廢、驗證失敗）：執行 +2 列 +1 步 +313；c8ca78f63 審查請求附項目數（9bac744f4）：位元組 +64 步 +2；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 列 +2 位元組 +65 步 +86；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +477；13446bc54 審查結果附頁面總數：位元組 +40 步 +90；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -1 步 -10；其餘 7 個提交合計：步 -13 — 必要 |
+| daily: next steps and their cleanup | 執行 187→195（基準已是 191）；列 166→180（基準已是 170）；位元組 37256→37895（基準已是 37288）；步 24953→26316；鎖內執行 109→115（基準已是 111）；鎖內步 20156→21376；結果摘要換新；寫入 132→118 | c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：步 +977；c8ca78f63 只排進投影會讀的變更（a69176921）；清理請求改數現有的列（9bac744f4）：列 +4 位元組 +88 步 -1,184；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +3 列 +5 位元組 +120 步 +58；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +780；3dab2ae7e 決定的後續要看結案的驗證還算不算數：位元組 +8 步 +6；09d39ca46 結案時另讀內容與驗證最後由誰改：步 +187；369aefdc5 寫入前核對畫面看到的版本（#747）：執行 +1 列 +1 位元組 +239 步 +57；90ef2bfc4 未結事項附由哪筆工作結案、它的驗證還算不算數（#745）：位元組 +152 步 +411；其餘 3 個提交合計：步 +29 — 必要 |
+| daily: Knowledge page saved | 執行 846→876（基準已是 855）；列 1202→1213（基準已是 1211）；位元組 91561→91942（基準已是 91633）；步 59110→62893；寫入 233→237；鎖內執行 607→632（基準已是 612）；鎖內步 50826→54591；結果摘要換新 | 887df1db6 更新請求逐筆保存、逐筆結清（migration 94）：執行 +4 列 +1 位元組 +187 步 +1,118；f4ad4266e 知識頁附等待中的請求筆數：位元組 +136 步 +265；47589047f 知識頁版本只有一個順序，存檔時多查最大時間：執行 +3 列 +3 位元組 +72 步 +93；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：執行 +9 位元組 +102 步 +1,268；1896175b6 寫入時另查以這個 Session 為來源的 Knowledge：執行 +4 步 +40；c8ca78f63 只排進投影會讀的變更（a69176921）：列 -3 位元組 -204 步 -501；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +3 步 +33；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +1,108；09d39ca46 結案時另讀內容與驗證最後由誰改：執行 +2 列 +1 位元組 +16 步 +57；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -4 步 -40；其餘 5 個提交合計：步 +111 — 必要 |
 | daily: context of more Knowledge pages than it shows | 位元組 30819→30859；步 3196→3359 | 887df1db6 讀知識頁時從請求表查等待中的請求（migration 94）：位元組 +8 步 +152；f4ad4266e 知識頁附等待中的請求筆數：位元組 +32 步 +60；1896175b6 每筆 Knowledge 附來源工作的狀態（作廢、驗證失敗）：步 +17；90ef2bfc4 未結事項附由哪筆工作結案、它的驗證還算不算數（#745）：步 +18；其餘 2 個提交合計：步 +5 — 必要 |
-| daily: report written | 執行 180→194（基準已是 184）；列 261→306（基準已是 263）；位元組 49783→55470（基準已是 49875）；步 19484→24725（基準已是 21250）；鎖內執行 100→113（基準已是 103）；鎖內步 17304→22594（基準已是 19070）；結果摘要換新；寫入 37→34 | d2396a8c1 連結與來源改成一次讀完：執行 -3 列 -3 位元組 -374 步 -158；46f2f04de 報告改讀整段期間，不再只讀一頁：執行 +1 列 +8 位元組 +1,236 步 +669；d1f6706dc 只排序報告可能列出的註記：步 +549；7befae9bf 該頁有接續的工作才讀整份報告的連結：列 +1 位元組 +8 步 +140；fbd505eed 報告附期間內全部決定與未結事項的總數：執行 +8 列 +30 位元組 +9,942 步 +2,767；1896175b6 寫入時另查以這個 Session 為來源的 Knowledge：執行 +3 列 +1 位元組 +8 步 +50；2b92377bd 報告的決定只帶編號走訪，不搬整列 Session：位元組 -6,665 步 -576；c8ca78f63 只排進投影會讀的變更（a69176921）：列 -1 位元組 -56 步 -284；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 步 +17；035bedf0a 每份報告附建立時間：位元組 +24 步 +1；09d39ca46 結案時另讀內容與驗證最後由誰改：執行 +1 列 +7 位元組 +1,472 步 +278；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -1 步 -10；其餘 5 個提交合計：步 +32 — 必要 |
-| daily: metadata backfill | 執行 147→156（基準已是 151）；步 33224→34430；鎖內執行 94→102（基準已是 97）；鎖內步 27475→28675；列 159→148（基準已是 163）；位元組 58467→50968（基準已是 58499） | c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：執行 +3 位元組 +34 步 +507；c8ca78f63 只排進投影會讀的變更（a69176921）：步 -149；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 步 +11；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +566；035bedf0a 缺口數改成一次數完，建立請求時少掃一次：執行 -1 列 -15 位元組 -7,565 步 -333；09d39ca46 結案時另讀內容與驗證最後由誰改：執行 +2 步 +33；其餘 2 個提交合計：步 -5 — 必要；執行、步變多，換列、位元組變少 |
-| daily: reminder hidden and shown again | 執行 101→104（基準已是 103）；列 98→101（基準已是 100）；位元組 8398→8454（基準已是 8414）；步 6498→6731；寫入 22→23；鎖內執行 52→54（基準已是 53）；鎖內步 4367→4599；結果摘要換新 | 887df1db6 查詢沒變也沒變多；樣本資料換了，差幾步（推論）：步 -10；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：步 +156；1896175b6 寫入時另查以這個 Session 為來源的 Knowledge：執行 +1 步 +10；c8ca78f63 只排進投影會讀的變更（a69176921）：步 -13；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 列 +1 位元組 +40 步 +29；90ef2bfc4 未結事項附由哪筆工作結案、它的驗證還算不算數（#745）：步 +9；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -1 步 -10；其餘 1 個提交合計：步 -3 — 必要 |
-| daily: Session continued and read by an Agent | 執行 256→278（基準已是 266）；列 215→227（基準已是 225）；位元組 25841→26424（基準已是 26518）；步 19318→20651；鎖內執行 125→139（基準已是 130）；鎖內步 14564→15610（基準已是 14968）；寫入 77→76 | 0c74a8296 每個 Session 附上建立位置：執行 +3 列 +3 位元組 +108 步 +59；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：執行 +3 列 +1 位元組 +243 步 +650；f46f2974c 只讀畫面用到的欄位：位元組 -315 步 -21；fbd505eed 修改的回覆另數相連的工作（035bedf0a 之後拿掉）：執行 +1 列 +1 位元組 +8 步 +75；1896175b6 寫入時另查以這個 Session 為來源的 Knowledge：執行 +4 步 +82；c8ca78f63 只排進投影會讀的變更（a69176921）：列 -2 位元組 -130 步 -394；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +4 步 +74；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +368；3dab2ae7e 來源還算不算數改用同一個判斷：步 +78；035bedf0a 相連的工作數改用清單附的總數，不再另數（490ffafb8）：執行 -1 列 -1 位元組 -8 步 -75；09d39ca46 結案時另讀內容與驗證最後由誰改：執行 +2 步 +27；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -4 步 -40；其餘 3 個提交合計：步 +26 — 必要；執行、列、步變多，換位元組變少 |
-| daily: projects and Sessions around a Session | 執行 549→558（基準已是 555）；列 689→701（基準已是 695）；位元組 83424→84330（基準已是 83472）；鎖內執行 393→399（基準已是 396）；結果摘要換新 | 887df1db6 查詢沒變也沒變多；樣本資料換了，差幾步（推論）：步 -130；397333413 量測樣本先結清更新請求（只改樣本，產品沒變）：步 -23；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：步 +73；c8ca78f63 只排進投影會讀的變更（a69176921）：步 -52；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +3 步 +33；3dab2ae7e 來源還算不算數改用同一個判斷：步 +16；09d39ca46 結案時另讀內容與驗證最後由誰改：列 +6 位元組 +858 步 -2；90ef2bfc4 未結事項附由哪筆工作結案、它的驗證還算不算數（#745）：步 +36；50b7825df Session 的搜尋文字改用共用的大小寫折疊函式建立（#659）：步 +9 — 必要；執行、列、位元組變多，換步變少 |
-| daily: what a period did to Knowledge | 位元組 25057→25423（基準已是 25175）；步 19359→22443（基準已是 21618）；鎖內執行 73→78（基準已是 76）；鎖內步 6176→6892；列 216→208（基準已是 218）；執行 121→125（基準已過期） | 46f2f04de 報告改讀整段期間，不再只讀一頁：執行 -2 列 -2 位元組 +1,505 步 -399；d1f6706dc 只排序報告可能列出的註記：列 -2 步 +739；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：位元組 +24 步 +177；fbd505eed 報告附期間內全部決定與未結事項的總數：列 -8 位元組 -1,281 步 -173；1896175b6 每筆 Knowledge 附來源工作的狀態（作廢、驗證失敗）：執行 +2 列 +2 步 +294；3bc75174e 來源狀態改用較省的寫法：步 -72；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +177；09d39ca46 結案時另讀內容與驗證最後由誰改：步 +102；其餘 4 個提交合計：步 -20 — 必要；位元組、步變多，換列變少 |
+| daily: report written | 執行 180→195（基準已是 184）；列 261→301（基準已是 263）；位元組 49783→54022（基準已是 49875）；步 19484→24505（基準已是 21250）；鎖內執行 100→114（基準已是 103）；鎖內步 17304→22374（基準已是 19070）；結果摘要換新；寫入 37→34 | d2396a8c1 連結與來源改成一次讀完：執行 -3 列 -3 位元組 -374 步 -158；46f2f04de 報告改讀整段期間，不再只讀一頁：執行 +1 列 +8 位元組 +1,236 步 +669；d1f6706dc 只排序報告可能列出的註記：步 +549；7befae9bf 該頁有接續的工作才讀整份報告的連結：列 +1 位元組 +8 步 +140；fbd505eed 報告附期間內全部決定與未結事項的總數：執行 +8 列 +30 位元組 +9,942 步 +2,767；1896175b6 寫入時另查以這個 Session 為來源的 Knowledge：執行 +3 列 +1 位元組 +8 步 +50；2b92377bd 報告的決定只帶編號走訪，不搬整列 Session：位元組 -6,665 步 -576；c8ca78f63 只排進投影會讀的變更（a69176921）：列 -1 位元組 -56 步 -284；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 步 +17；035bedf0a 每份報告附建立時間：位元組 +24 步 +1；09d39ca46 結案時另讀內容與驗證最後由誰改：執行 +1 列 +7 位元組 +1,472 步 +278；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -1 步 -10；98d13550a 存報告時查前一版有沒有使用者寫的字（#747）：執行 +1 列 -5 位元組 -1,448 步 -220；其餘 5 個提交合計：步 +32 — 必要 |
+| daily: metadata backfill | 執行 147→157（基準已是 151）；步 33224→35333；寫入 53→58；鎖內執行 94→103（基準已是 97）；鎖內步 27475→29578；列 159→150（基準已是 163）；位元組 58467→51330（基準已是 58499） | c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：執行 +3 位元組 +34 步 +507；c8ca78f63 只排進投影會讀的變更（a69176921）：步 -149；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 步 +11；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +566；035bedf0a 缺口數改成一次數完，建立請求時少掃一次：執行 -1 列 -15 位元組 -7,565 步 -333；09d39ca46 結案時另讀內容與驗證最後由誰改：執行 +2 步 +33；98d13550a Agent 的寫入另記「哪些字是 Agent 寫的」，換掉人寫的字時才說得出來（#747）；標記自成一次寫入，每次約 911 步：執行 +1 列 +2 位元組 +362 步 +903；其餘 2 個提交合計：步 -5 — 必要；執行、步變多，換列、位元組變少 |
+| daily: reminder hidden and shown again | 執行 101→104（基準已是 103）；列 98→101（基準已是 100）；位元組 8398→8454（基準已是 8414）；步 6498→6732；寫入 22→23；鎖內執行 52→54（基準已是 53）；鎖內步 4367→4600；結果摘要換新 | 887df1db6 查詢沒變也沒變多；樣本資料換了，差幾步（推論）：步 -10；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：步 +156；1896175b6 寫入時另查以這個 Session 為來源的 Knowledge：執行 +1 步 +10；c8ca78f63 只排進投影會讀的變更（a69176921）：步 -13；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +1 列 +1 位元組 +40 步 +29；90ef2bfc4 未結事項附由哪筆工作結案、它的驗證還算不算數（#745）：步 +9；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -1 步 -10；其餘 2 個提交合計：步 -2 — 必要 |
+| daily: Session continued and read by an Agent | 執行 256→277（基準已是 266）；列 215→228（基準已是 225）；位元組 25841→27453（基準已是 26518）；步 19318→20630；鎖內執行 125→138（基準已是 130）；鎖內步 14564→15587（基準已是 14968）；寫入 77→76 | 0c74a8296 每個 Session 附上建立位置：執行 +3 列 +3 位元組 +108 步 +59；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：執行 +3 列 +1 位元組 +243 步 +650；f46f2974c 只讀畫面用到的欄位：位元組 -315 步 -21；fbd505eed 修改的回覆另數相連的工作（035bedf0a 之後拿掉）：執行 +1 列 +1 位元組 +8 步 +75；1896175b6 寫入時另查以這個 Session 為來源的 Knowledge：執行 +4 步 +82；c8ca78f63 只排進投影會讀的變更（a69176921）：列 -2 位元組 -130 步 -394；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +4 步 +74；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +368；3dab2ae7e 來源還算不算數改用同一個判斷：步 +78；035bedf0a 相連的工作數改用清單附的總數，不再另數（490ffafb8）：執行 -1 列 -1 位元組 -8 步 -75；09d39ca46 結案時另讀內容與驗證最後由誰改：執行 +2 步 +27；30dbca8b0 「記下它的」與「以它為來源的」Knowledge 合成一次查詢（裁定 §2）：執行 -4 步 -40；98d13550a 查詢沒變；樣本裡少了幾筆歷史事件或多了標記欄的內容（#747，推論）：執行 -1 列 +1 位元組 +1,029 步 -21；其餘 3 個提交合計：步 +26 — 必要 |
+| daily: projects and Sessions around a Session | 執行 549→558（基準已是 555）；位元組 83424→83477（基準已是 83472）；鎖內執行 393→399（基準已是 396）；結果摘要換新；列 689→695（基準已過期） | 887df1db6 查詢沒變也沒變多；樣本資料換了，差幾步（推論）：步 -130；397333413 量測樣本先結清更新請求（只改樣本，產品沒變）：步 -23；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：步 +73；c8ca78f63 只排進投影會讀的變更（a69176921）：步 -52；c28a063f8 寫入時另讀這個 Session 的決定留下了什麼：執行 +3 步 +33；3dab2ae7e 來源還算不算數改用同一個判斷：步 +16；09d39ca46 結案時另讀內容與驗證最後由誰改：列 +6 位元組 +858 步 -2；90ef2bfc4 未結事項附由哪筆工作結案、它的驗證還算不算數（#745）：步 +36；50b7825df Session 的搜尋文字改用共用的大小寫折疊函式建立（#659）：步 +9；98d13550a 查詢沒變；樣本裡少了幾筆歷史事件或多了標記欄的內容（#747，推論）：列 -6 位元組 -853 步 -4 — 必要；執行、位元組變多，換步變少 |
+| daily: what a period did to Knowledge | 位元組 25057→25423（基準已是 25175）；步 19359→22341（基準已是 21618）；鎖內執行 73→78（基準已是 76）；鎖內步 6176→6892；列 216→208（基準已是 218）；執行 121→125（基準已過期） | 46f2f04de 報告改讀整段期間，不再只讀一頁：執行 -2 列 -2 位元組 +1,505 步 -399；d1f6706dc 只排序報告可能列出的註記：列 -2 步 +739；c7d8baa15 每次改內容記一次「這台改了幾次」（schema 96）：位元組 +24 步 +177；fbd505eed 報告附期間內全部決定與未結事項的總數：列 -8 位元組 -1,281 步 -173；1896175b6 每筆 Knowledge 附來源工作的狀態（作廢、驗證失敗）：執行 +2 列 +2 步 +294；3bc75174e 來源狀態改用較省的寫法：步 -72；175d31f06 改寫版本前先確認它讀得出來（migration 98）：步 +177；09d39ca46 結案時另讀內容與驗證最後由誰改：步 +102；98d13550a 查詢沒變；樣本裡少了幾筆歷史事件或多了標記欄的內容（#747，推論）：步 -102；其餘 4 個提交合計：步 -20 — 必要；位元組、步變多，換列變少 |
 | listSessionDecisions (every status, two words) | 無→執行 6、列 55、位元組 12388、步 81439 | 新案例：決定清單照字搜尋（6ddc022f2） — 必要 |
 | getReportPage year | 無→執行 23、列 769、位元組 443769、步 1228373 | 新案例：報告頁（第 8 組） — 必要 |
 | getReportList year (each list's first page) | 無→執行 351、列 2955、位元組 653850、步 695432 | 新案例：各清單第一頁合計 — 必要 |
 | getReportList year (evidence of a rare text) | 無→執行 501、列 7910、位元組 2893912、步 499949 | 新案例：找罕見字要讀完整段期間 — 必要 |
-| (fixture) 樣本指紋 | 2b4700af…→12bee65d… | migration 93–99、樣本頁面的請求已結清，且作者編號改為固定（之後重跑都會是同一個值） — 必要 |
+| (fixture) 樣本指紋 | 2b4700af…→b80bd944… | migration 93–99、樣本頁面的請求已結清，且作者編號改為固定（之後重跑都會是同一個值） — 必要 |
 
 ### 1b 基準就已過期（036b0724c 量到的數字相同，不是這次造成）
 | 案例 | 舊→新 |
@@ -115,7 +115,7 @@
 另有 24 個案例只有「結果摘要」要換新，數字都沒變：getAttention (suppressed preferences)、exportReportPresentation (snapshot and Markdown)、getReportPresentation (version and source gate)、listSessionsPage (default)、listSessionDigests (page 100 + pending items)、listSessionsForAgent (commitSha prefix)、getDashboardSummary、requestKnowledgeCandidates selection、listKnowledgePagesByCursor (all projects)、listOutstandingItems (pending)、listOutstandingItems (source date range)、getGraph、getGraph (default first page)、getGraph (with derived)、getGraph (200 tracked projects, 600 Knowledge citing no Session, next page)、getTimeline (month)、listSessionsPage (verification)、getThread (30 Sessions)、listThreadOwed (30 Sessions)、listThreadSegment (30 Sessions)、listAgentReviewPending (10 projects, 1,400 pending decisions: counts only)、listAgentReviewPending (200 possibly stale Knowledge: one trust batch)、unreportedKnowledge (5,000 reads x 50 Knowledge, one client)、searchKnowledge (staleness over 5,000 Sessions of 20 x 100-char files)。
 
 ## 2. packages/storage/bench/scale-derived-storage.json
-量測：50b7825df。單位位元組。基準 0 項過期。整體 ±數頁，原因是新資料表與編號順序改變後索引分頁不同（推論）。分類：必要（變大的屬放寬）。
+量測：c326f7a64。單位位元組。基準 0 項過期。整體 ±數頁，原因是新資料表與編號順序改變後索引分頁不同（推論）。分類：必要（變大的屬放寬）。
 
 | 級 | 名稱 | 舊→新 | 差 |
 |---|---|---|---|
@@ -175,13 +175,13 @@
 | L | sqlite_autoindex_knowledge_waiting_1 | 389120→401408 | +3.2% |
 
 ## 3. packages/storage/bench/call-sites/（measured.json、ledger.json、maintenance.json）
-量測：366ec5868。
+量測：0f2843bb0。
 
 | 要登記幾條 | 要移除幾條 |
 |---|---|
-| 215（基準已有 29） | 126（基準已有 4） |
+| 226（基準已有 29） | 130（基準已有 4） |
 
-`tests/storage/call-sites.test.ts` 的紅字把兩欄加在一起，所以會看到 341 條。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變；明列欄位（f46f2974c）只換了既有查詢的指紋，沒有新查詢。Agent 清單加總數（4ea04ddd2）多 8 條、移除 6 條：只有 `request-lists.ts` 的 `countRequests` 是新的 SQL；其餘是同一段 SQL 搬到新函式（總數與頁面拆開）。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。
+`tests/storage/call-sites.test.ts` 的紅字把兩欄加在一起，所以會看到 356 條。舊值新值以「函式:SQL 指紋」表示；多數是 `WorkIntelligenceStore` 改名 `AgentStore` 或同一函式文字改變；明列欄位（f46f2974c）只換了既有查詢的指紋，沒有新查詢。Agent 清單加總數（4ea04ddd2）多 8 條、移除 6 條：只有 `request-lists.ts` 的 `countRequests` 是新的 SQL；其餘是同一段 SQL 搬到新函式（總數與頁面拆開）。登在哪個檔由登記時的工作檢查與規模檢查決定。分類：必要。
 
 **要登記**（* 為基準已有）
 - apps/server/src/database-inspection.ts：*countForeignKeyViolations:ef61e4dcf0
@@ -205,21 +205,25 @@
 - knowledge-candidate-pages.ts：countCandidates:a0a672ccfd
 - knowledge-candidates.ts：liveSourceIds:b64fed3db1
 - knowledge-context-pages.ts：readPagesInOrder:d522df5d25、readPagesById:1138e388f4
+- knowledge-conventions.ts：writeConventionMark:1202cd75c4、countConventions:819d79d4b1
 - knowledge-doubt.ts：KnowledgeDoubtReader.doubtedRows:a4ab26a516、KnowledgeDoubtReader.rows:5a9461b47e
-- knowledge-feedback.ts：lostConventionsOf:ec982a26b1、insertPersonsReport:9c2f71878b、recordSessionReport:ba7adb8beb、knowledgeOfSession:a5dd45ec4d
+- knowledge-feedback.ts：conventionsInDoubt:9370a60e8f、lostConventionsOf:ec982a26b1、insertPersonsReport:9c2f71878b、recordSessionReport:ba7adb8beb、knowledgeOfSession:a5dd45ec4d
 - knowledge-forks.ts：importForks:4e8a93b476
-- knowledge-history-pages.ts：auditPage:e9323c43b1、auditPage:27b55a5a1f
+- knowledge-history-pages.ts：auditPage:e9323c43b1、auditPage:27b55a5a1f、readFeedbackWithTotals:8ce02336f9
 - knowledge-page-list.ts：KnowledgePageList.citing:fe4bd36132、KnowledgePageList.requested:97578832b4
+- knowledge-page-manual-text.ts：replacesManualSections:dc4c9d96a5
 - knowledge-page-requests.ts：pendingRequestIds:4a59f109ce、insertRequest:d304c3b5bd、settleRequests:ec0bf09625
 - knowledge-page-service.ts：KnowledgePageService.requestUpdate.write:122440f60a、KnowledgePageService.requestUpdate.write:666460f850、KnowledgePageService.findPage:297c908e3d、KnowledgePageService.findPageById:741e670ac5、KnowledgePageService.versionsApartFrom:62836fe032、KnowledgePageService.insertVersion:1a93dce61a、KnowledgePageService.writeVersion:1334842127、KnowledgePageService.windowRows:54b47f5f60、KnowledgePageService.newestSessions:11e54e5720、KnowledgePageService.arrivedSessions:8527595bd7、KnowledgePageService.contextRows:4bc66f7f20、KnowledgePageService.newSessionRows:5f102d8b8e、KnowledgePageService.changedSourceRows:92b9d816cc
 - knowledge-page-versions.ts：countPageVersions:d28ae4f3c1
+- knowledge-replaced-text.ts：historyOf:2fbf1fe1ac
 - knowledge-repository.ts：KnowledgeRepository.countMatching.countWhere:030c7b258f
-- knowledge-service.ts：SupersedeChains.constructor:02855d861f、SupersedeChains.constructor:97f60f9c91、archiveBehind:1d6a51f439、showSupersession:5afee3d774、showSupersession:95858878dd、KnowledgeService.namedKnowledge:e6f4a42f65、KnowledgeService.withDoubt:8a17aaefe5、KnowledgeService.storeUpdate.write:4a129ac9d7、KnowledgeService.storeUpdate.write:325e840d85、KnowledgeService.countConventions:819d79d4b1
+- knowledge-rows.ts：insertKnowledgeAuditRow:d9bc2aa330、knowledgeRowById:985f0f3c24
+- knowledge-service.ts：SupersedeChains.constructor:02855d861f、SupersedeChains.constructor:97f60f9c91、archiveBehind:1d6a51f439、showSupersession:5afee3d774、showSupersession:95858878dd、KnowledgeService.namedKnowledge:e6f4a42f65、KnowledgeService.withDoubt:8a17aaefe5、KnowledgeService.storeUpdate.write:4a129ac9d7、KnowledgeService.storeUpdate.write:325e840d85
 - knowledge-undetermined.ts：unsettledOf:e52794cd83、liveSessions:32d5ce2e19、timesAfter:74fe5ae8d8、factsOf:2701b26976
 - metadata-backfill-service.ts：MetadataBackfillService.previewPage:60f6f43880、MetadataBackfillService.notCollected:7edb134e68、MetadataBackfillService.hasGap:f64f4f52c5
 - missing-parents.ts：*columnNames:0423b7e512、*projectReferences:39725f2d6c、*earliestTimes:f13eccede3、*addMissingProjects:ea66023ac5、*addMissingProjects:9b28e4aefa、*addMissingProjects:d8f3a7ca85、*describeMissingParents:f07f9e21da、*describeMissingParents:63ae59ff1b、*describeMissingParents:70a5819f53
 - outstanding-cleanup-service.ts：OutstandingCleanupService.countListed:b94b1c1a4d、OutstandingCleanupService.requestsPage:60f6f43880、OutstandingCleanupService.laterSessionPage:8b5bac0b2f、OutstandingCleanupService.submit:ce8a6d0871、OutstandingCleanupService.submit:a8677a2c75、OutstandingCleanupService.completedAfterRequest:e26ffdeed9
-- outstanding-item-service.ts：moveItem:b320f528a5、OutstandingItemService.nextStepStatuses:585b4e4362、OutstandingItemService.keptOpen:5d19086ab6、OutstandingItemService.keptOpen:bb107276e5、OutstandingItemService.explainRejections:1a4b47bd65、OutstandingItemService.closedByActorSession:be159c4c6e、OutstandingItemService.notNeededByActorSession:9740c23a19、OutstandingItemService.transitionPendingInTransaction:0b37ba38ee
+- outstanding-item-service.ts：moveItem:b320f528a5、OutstandingItemService.nextStepStatuses:585b4e4362、OutstandingItemService.keptOpen:5d19086ab6、OutstandingItemService.keptOpen:b374469afb、OutstandingItemService.openOffList:5f39c4f71f、OutstandingItemService.explainRejections:0426c4ea4c、OutstandingItemService.closedByActorSession:be159c4c6e、OutstandingItemService.notNeededByActorSession:9740c23a19、OutstandingItemService.transitionPendingInTransaction:64173e91ae
 - project-data-difference-rows.ts：writeDifferenceRows:606a352e33、writeDifferenceRows:8c11d54067、writeDifferenceRows:e69537b8cb、storedRows:75b0b32cec
 - project-data-same-words.ts：SameWords.constructor.here:85a75f1ad6
 - project-repository.ts：ProjectRepository.rootPaths:b96005ad47
@@ -230,8 +234,9 @@
 - query/spanning-sessions.ts：countSpanning:d092300632
 - query/thread-reads.ts：readThreadSessions:2b425dfb06
 - query/thread-starts.ts：readThreadStarts:1f4dd51a9a、hasFewLinks:83c4f877fe、linkedSessionsByCompleted:d61331d294、linkedSessionsByCompleted:fce196812a、linkedSessionsByCompleted:2c59fa569e、linkedSessions:bb43daf893
-- replaced-text.ts：hasUnsaidUpdate:6678115a5b、authorsOf:f98e806d49、authorsOf:6361a70ba1
+- replaced-text.ts：moveTextMarks:9bf2098c6e、dropTextMarks:c1d87dbbe0、moveImportedMarks:9604677e7a、reverifiedLastByAgent:03d89f1b2a、replacedLast:ac5ae744a0
 - report-decisions.ts：ReportDecisionReader.pending.page:60f6f43880、ReportDecisionReader.pending.page:684634f688、ReportDecisionReader.pending.total:7581442f72、ReportDecisionReader.decisionsOf:3073886631
+- report-manual-text.ts：replacesManualText:72e2866fa6
 - report-period-reads.ts：sumOfSessions:a54a585c47
 - report-presentation-history.ts：readPresentationHistoryPage:e085b7ab21
 - report-service.ts：ReportReadService.getReportPeriodMetrics:3d3a6b75f1、ReportReadService.getReportNotes:2b4723f1b8、ReportReadService.getReportNotes:36dcccc7b7、ReportReadService.getAgentAutonomousDecisions:fa146f816f
@@ -255,9 +260,10 @@
 - stored-value-limits.ts：*sessionRow:c448206ff8
 - void-impact.ts：sessionVoidItems:e7c11d352d、knowledgeFrom:d8da6b8f78、knowledgeFrom:27b55a5a1f、citingReports:9c489e9f4f、readableReports:58a81b0b47、readableReports:76193e74b8
 
-**也要登記**：依主鍵讀一筆，靜態掃描不要求登記，但量測時走到了，共 6 條
+**也要登記**：依主鍵讀一筆，靜態掃描不要求登記，但量測時走到了，共 7 條
 - finalize-drawings.ts：holdDrawings:fc60f857d0
 - knowledge-candidates.ts：KnowledgeCandidateService.sourceSessions:8ac97c72d0
+- replaced-text.ts：readCell:e32717163d
 - session-decision-service.ts：SessionDecisionService.reviewRefused:02578b37ef
 - session-repository.ts：SessionRepository.keyOf:6551caf7b4
 - store.ts：AgentStore.attachEvidence.admit:eb4b2cfe8c、AgentStore.attachEvidence:91086a2930
@@ -268,8 +274,8 @@
 
 | 條數 | 提交 | 做了什麼 |
 |---|---|---|
+| 32 | - | SQL 沒變，只是所在的函式搬移或改名 |
 | 29 | * | 基準已有，這條分支沒有動 |
-| 29 | - | SQL 沒變，只是所在的函式搬移或改名 |
 | 15 | f46f2974c | Name the columns the Session detail and the review lists read |
 | 13 | db315ac1f | Keep each update request of a Knowledge page as a row with its own ID |
 | 9 | bf8ec631c | Tell an Agent where its request stands and where each listed Session was made (#706) |
@@ -278,14 +284,13 @@
 | 6 | c3c9530e6 | Keep an item's own status apart from what a newer version hides (#659) |
 | 5 | a7ed6cfe9 | Tell on every read of Knowledge when its source Session is voided or failed its verification (#659) |
 | 5 | 2e79b47d3 | Give the first page of six Agent lists an exact total |
-| 5 | 215f67cf2 | Keep the user's text that a write replaces, and say so in the receipt |
 | 4 | b16632b15 | Count the diagrams a Session was finalized with as part of what it says (#659) |
 | 4 | ba3cc0286 | fix(attention): count the records nobody can tell are about a hidden Knowledge reminder |
+| 4 | 7559d5fe2 | Keep a step the person asked for, and the person's decisions, off the list (#747) |
 | 4 | 12dd39cb0 | Ask which copy to keep where nothing puts two in order, and write what was chosen (#659, #614) |
 | 3 | 68899ebc4 | Read a stored text that is not JSON as empty in the statements that failed whole |
 | 3 | 7daad0575 | Store what a write says is left of each decision (#747) |
 | 3 | 490ffafb8 | Say how many links, changes and adjustments there are on their first page (#659) |
-| 3 | 848ab24d6 | Tell who closed an open item by one rule, also after an import (#747) |
 | 3 | 4f8e6aa14 | Keep a row whose version cannot be read writable, under a new author (#659) |
 | 2 | 6272b415e | Say how many Knowledge pages a finished Agent review touched |
 | 2 | 64963b115 | Make the first count of a row from all that it says, and let none outlive it (#659) |
@@ -293,7 +298,11 @@
 | 2 | aa7c18687 | Count a period's hotspots from the groups kept once, and judge a page apart from its total (#659) |
 | 2 | 73703319b | Tell an Agent when its write takes a project convention away (#747) |
 | 2 | 47589047f | Give a Knowledge page one order of versions, and ask where 1.7 left its history out of order (#659) |
-| 2 | acdea23d3 | Tell an Agent the state an open item has, and leave a reopened one open (#747) |
+| 2 | bf089bda2 | Ask who wrote a Knowledge text of every row of its history, and in no order (#747) |
+| 2 | dc5bae74a | Judge whose a text is item by item, and a repeat by the records (#747) |
+| 2 | 848ab24d6 | Tell who closed an open item by one rule, also after an import (#747) |
+| 2 | 7c4a1d00d | Tell an Agent's own text by a mark of it, not by the last event (#747) |
+| 2 | 1047a3ea6 | Let an Agent's write through where a cell it reads for whose text it was is damaged (#747) |
 | 2 | 8b751c766 | Count every note of a report's period beside the newest eight (#659) |
 | 2 | d39a698bc | Read the versions of a report by cursor, with how many there are (#659) |
 | 2 | dfe6d7dc6 | List the user's decisions by what became of them (#747) |
@@ -311,10 +320,13 @@
 | 1 | 5e27e1909 | Count what waits in Knowledge once, without what is put away, and say beside each list how many are (#659) |
 | 1 | 70d187c42 | Hold in one place whether a Session still supports what was said on it (#659) |
 | 1 | c83064e55 | Read the source of a Knowledge once for its state and the review it causes |
+| 1 | 475431cbe | Note a person's no and a doubt on a rule that lost its convention mark earlier (#659) |
 | 1 | d26a61d4a | Settle only the contradictions a confirmation was given after reading |
 | 1 | 0054f91da | Leave a contradiction of Knowledge to a confirmation that saw it, not to a later use |
 | 1 | 30dbca8b0 | Find the Knowledge a changed Session's state is part of in one statement (#659) |
 | 1 | e86967ee7 | Compare two computers' Knowledge decisions by each item's own status (#659) |
+| 1 | 9f2419c43 | Count every report on a Knowledge record, and inset the report's notes |
+| 1 | 33927aece | Tell an Agent whose text its write takes the place of outside a Session (#747) |
 | 1 | 967b4774d | Say how many versions a Knowledge page has beside its list, not only how many are loaded (#659) |
 | 1 | bafd441a5 | Say on a metadata backfill receipt how many gaps the request did not take (#659) |
 | 1 | bf3571940 | Order two Sessions of the same millisecond by the one recorded first when closing an item (#659) |
@@ -322,6 +334,7 @@
 | 1 | ef9083fa8 | Date the event of an item by the row it changed, so its last event is the last one written (#747) |
 | 1 | e688ef71c | Say when a decision is not marked as self-reported, and pin a step that stays closed after an import (#747) |
 | 1 | b7af5ef49 | Name the Session that closed an open item, and say why when none can be named (#745) |
+| 1 | 215f67cf2 | Keep the user's text that a write replaces, and say so in the receipt |
 | 1 | 906a4223b | Ask which of two rows of the same words stays, and keep what a person answered (#659) |
 | 1 | 02954c194 | Find the project of a linked worktree when it was registered by another name of its folder |
 | 1 | a5324e988 | Give the true number of links in the receipt of a link write |
@@ -339,9 +352,10 @@
 - knowledge-candidates.ts：KnowledgeCandidateService.sourceSessions:c751caf2e9、liveSourceIds:e2c811d592
 - knowledge-context-pages.ts：readPagesById:45b267ef89、readPagesInOrder:b0d6501567
 - knowledge-doubt.ts：KnowledgeDoubtReader.rows:087e9defeb、KnowledgeDoubtReader.contradicted:066c578098
-- knowledge-feedback.ts：recordSessionReport:f2267633d1、insertPersonsReport:6fc32eb71f
+- knowledge-feedback.ts：recordSessionReport:f2267633d1、insertPersonsReport:6fc32eb71f、markedInDoubtIds:098ccb658b
 - knowledge-history-pages.ts：auditRows:e9323c43b1
 - knowledge-page-service.ts：KnowledgePageService.countVersions:acf20d6e44、KnowledgePageService.findPage:7e13ca6606、KnowledgePageService.newSessionRows:61840c3f5f、KnowledgePageService.windowRows:f40c799350、KnowledgePageService.arrivedSessions:5b848fe6a2、KnowledgePageService.changedSourceRows:484c300862、KnowledgePageService.findPageById:d69d95c468、KnowledgePageService.newestSessions:db34a76db2、KnowledgePageService.requestUpdate.write:ffa86713a7、KnowledgePageService.writeVersion:03985a0d18、KnowledgePageService.requestUpdate.write:ec2fa9c55a、KnowledgePageService.contextRows:8b698dbdf9
+- knowledge-service.ts：insertKnowledgeAuditRow:d9bc2aa330、knowledgeRowById:985f0f3c24、KnowledgeService.setKnowledgeConvention.write.countConventions:819d79d4b1、KnowledgeService.setKnowledgeConvention.write:230d4632aa、KnowledgeService.updateKnowledge.write:325e840d85、KnowledgeService.updateKnowledge.write:4a129ac9d7、supersededKnowledge:02855d861f、supersededKnowledge:97f60f9c91、writeConventionMark:1202cd75c4、KnowledgeService.namedKnowledge:df0f3753bd
 - outstanding-cleanup-service.ts：OutstandingCleanupService.listRequests:b94b1c1a4d、OutstandingCleanupService.completedAfterRequest:5953bd6f5c、OutstandingCleanupService.laterSessionPage:1145154ec1、OutstandingCleanupService.submit:2fe2f13878、OutstandingCleanupService.submit:fc3e1e129b、OutstandingCleanupService.listRequestsByCursor:60f6f43880
 - outstanding-item-service.ts：OutstandingItemService.nextStepStatuses:7ad174a5ee、OutstandingItemService.notNeededByActorSession:e25d4d41c3、OutstandingItemService.syncForSessionInTransaction:b320f528a5、OutstandingItemService.transitionPendingInTransaction:525c9ca939、OutstandingItemService.transitionPendingInTransaction:f606932bf0、OutstandingItemService.batchUpdateStatus:efdcee04e1、OutstandingItemService.transitionedByActorSession:09c7f6d96b、OutstandingItemService.updateStatus:efdcee04e1、OutstandingItemService.syncForSessionInTransaction:303c24fb43、OutstandingItemService.explainRejections:b7d0104ac5
 - report-service.ts：ReportReadService.getAgentAutonomousDecisions:291e553b90、*ReportReadService.getReportPeriodMetrics:ba4ddee04c
@@ -359,7 +373,6 @@
 - knowledge-candidate-pages.ts：readCandidatePage:a0a672ccfd
 - knowledge-page-list.ts：KnowledgePageList.citing:77cc3a2aad、KnowledgePageList.requested:45716d8464
 - knowledge-repository.ts：KnowledgeRepository.count.countWhere:030c7b258f
-- knowledge-service.ts：KnowledgeService.setKnowledgeConvention.write.countConventions:819d79d4b1、KnowledgeService.setKnowledgeConvention.write:230d4632aa、KnowledgeService.updateKnowledge.write:325e840d85、KnowledgeService.updateKnowledge.write:4a129ac9d7、supersededKnowledge:02855d861f、supersededKnowledge:97f60f9c91、KnowledgeService.namedKnowledge:df0f3753bd
 - metadata-backfill-service.ts：MetadataBackfillService.hasGap:c564081502、MetadataBackfillService.previewMetadataBackfillByCursor:60f6f43880
 - projector/knowledge-page-state.ts：derivePage:f76c19bcc2
 - projector/session-text.ts：derive:5fb8885d2b
@@ -382,11 +395,12 @@
 | getReportList | 專案清單 | 38 次 | 一次 |
 | getReportList | 專案名稱 | 37 次 | 一次 |
 
-**要登記兩條**（工作檢查）
+**要登記的重問**（工作檢查）
 | 入口 | 查詢 | 舊→新 | 原因 — 分類 |
 |---|---|---|---|
 | searchKnowledgeCompactForAgent | `project-repository.ts#ProjectRepository.readByRootPath:7d0797422e` | 沒有→多問 1 次 | 確認範圍時先用路徑、再用編號各查一次專案，這是原有的做法，`searchKnowledge` 與 `searchKnowledgeForAgent` 早已登記同一條；這次把頁面與總數放進同一個讀取交易，所以才數得到（讀碼）。每次一列、走唯一索引 — 放寬 |
 | decideKnowledgeCandidate | `projector/projector.ts#replaceRows:2a6b78e08d` | 沒有→多問 1 次 | 知識來源狀態（a7ed6cfe9，併入 1896175b6）。接受候選時，新的 Knowledge 和它的來源 Session 都在佇列裡；Session 變了要重算以它為來源的 Knowledge，所以同一筆在一輪裡算兩次（步數差異為量測，兩個來由為讀碼）。同一個查詢在 finalizeSession、setKnowledgeConvention 已各登記 1 次；可以省，見第 12 節 — 必要 |
+| updateSessionTitle、updateSessionSummary、updateSessionWorkSummary、updateSessionVerification、updateSessionMetadata、applyMetadataBackfill；saveSessionEdits | `replaced-text.ts#readCell:e32717163d` | 沒有→多問 1 次；saveSessionEdits 多問 2 次 | 保留人寫的字（7c4a1d00d）。寫入前讀一次文字標記，寫標記時又讀同一格，都在同一筆寫入交易裡，每次依主鍵讀一筆。**便宜可修，先不改**：把讀到的傳下去就省掉 — 登記等於放寬 |
 | finalizeSession | `projector/projector.ts#replaceRows:2a6b78e08d` | 1 次→0 次 | 結案規則（f675c4cff）併入後不再重問；repeats.json 的 1 可以降為 0 — 變好 |
 
 ## 5. packages/storage/bench/scale-answer-costs.json（公式，已提交，仍請核准）
@@ -406,10 +420,41 @@
 | read budget: knowledge.history／稽核筆數（**還沒寫，read-budgets 目前紅 1 項**） | 新增 6×稽核列＋14，列數＝稽核列數 | 第一頁附真正總數，只走索引（併入 aa7c18687）。41、101、201、401、1,001 列量得 260、620、1,220、2,420、6,020 步，全在直線上 — 必要 |
 | read budget: report.presentationHistory／版本數（**還沒寫，read-budgets 目前紅 2 項**） | 新案例：3×版本＋11，列數＝版本數；例外 growth（#659） | 同上。40、100、200、400、1,000 個版本量得 131、311、611、1,211、3,011 步，全在直線上；第二個紅是同一條路徑的頁面預算（列 57、限 18） — 必要 |
 | read budget: knowledgePage.versions／版本數（**還沒寫，read-budgets 目前紅 1 項（一條公式，兩句訊息）**） | 新案例：3×版本＋11，列數＝版本數；例外 growth（#659） | 第一頁附真正總數，只走清單的索引（併入 967b4774d，分支上沒有回報這一項）。20、200 個版本在測試裡量得 71、611 步；分支另報 1、50、500 個版本是 14、161、1,511 步，全在直線上；一頁列得完就不另外數，後續頁也不數 — 必要（執行 +1、步 +3×版本＋11，沒有一項變少） |
+| read budget: knowledge.history／回報筆數（**還沒寫；和稽核筆數同一項測試，紅的項數不變**） | 新增 3×回報＋11，列數＝回報筆數（已撤回的也算） | 第一頁的回報清單附真正總數，只走清單的索引（併入 9f2419c43）。測試裡 40、400 筆量得 131、1,211 步；另外單獨量 0、1、5、50 筆是 12、15、27、162 步（多 1 步：索引後面還有別筆 Knowledge 的列要看一眼才知道結束），排在索引最後的 500 筆是 1,511 步；差的 1 步在容許範圍內。一頁列得完就不另外數，後續頁也不數 — 必要（執行 +1，沒有一項變少） |
 | read budget: outstanding.ids（**還沒寫，read-budgets 目前紅 1 項**） | 10 筆的回應 926→1,361 位元組；預算 54×項目＋760＝1,300，差 61 | 每個 ID 附 `version`，全選後才能核對項目有沒有被改過（併入 88a9f5686）。隨項目數線性增加，不隨歷史增加 — 必要 |
 | session.detail／這筆工作的事件 | 步數不變（10×事件＋11，列數＝事件數）；新增位元組 ≤ 這些事件存的內容 | 原本是「一頁預算」的例外；多讀一欄或別筆的列就會紅 — 變好 |
 | session.detail／工作本身那一列 | 新增 50 步；位元組 ≤ 92×檔案＋600 | 每個檔案的路徑與來源各存一次 — 變好 |
 | session.detail／其餘 | 例外→預算 20 列、5,400 位元組（預算數值不變） | S、M、L 都是 12 列；M、L 都是 1,141 位元組 — 變好 |
+
+**現在對不上、待重訂的公式**（還沒寫；全部併完後重量一次再訂。訂的時候照句子的寫法推，不是把量到的數字填進去）
+
+量測：c326f7a64。共 11 句。
+
+| 句子 | 路徑 | 不符的案例 | 量到－公式算的 | 相差最多的一筆 |
+|---|---|---|---|---|
+| changes of the range | hotspots | 17 | +797～+198,678 | 量到 1,283,285，公式算 1,084,607 |
+| feedback of the ranked Knowledge | recall | 18 | +144～+2,211 | 量到 111,358，公式算 109,147 |
+| exact total of the matches | knowledge.search.compact | 12 | -13,641～+3,127 | 量到 36,646，公式算 50,287 |
+| feedback of each project | timeline | 18 | +55～+803 | 量到 22,234，公式算 21,431 |
+| totals of feedback | timeline | 18 | +55～+806 | 量到 18,244，公式算 17,438 |
+| newest notes of the period | report | 44 | -128,510～-60 | 量到 0，公式算 128,510 |
+| what waits in each project | agentReview.pending | 26 | +2,377～+18,458 | 量到 135,602，公式算 117,144 |
+| the shown Knowledge | attention | 26 | -234～+2,095 | 量到 14,242，公式算 12,147 |
+| reports against the shown Knowledge | attention | 22 | -1,388～-57 | 量到 4,418，公式算 5,806 |
+| count of possibly stale Knowledge | attention | 8 | -117～-56 | 量到 11,497，公式算 11,614 |
+| count of contradicted Knowledge | attention | 8 | +63～+160 | 量到 2,362，公式算 2,202 |
+| feedback of the ranked Knowledge | getContext | 7 | +63～+222 | 量到 9,859，公式算 9,637 |
+
+同一輪另外紅的關卡：
+
+- `knowledge.history: budget gate failed (S: {"rows":{"used":263,"allowed":112}})`
+- `knowledge.history: budget gate failed (M: {"rows":{"used":263,"allowed":112}})`
+- `hotspots (all time): growth gate failed (VM steps 189887 -> 475975 (2.51x, limit 1.25x + 500) from S to M)`
+- `hotspots (all time): aggregated gate failed (counted rows 60448 at S, 155638 at M)`
+- `report (year): growth gate failed (executions 30 -> 40 (limit +2) from S to M)`
+- `report (year): aggregated gate failed (counted rows 4121 at S, 16371 at M)`
+
+負的是量到的比公式少。「newest notes of the period」量到 0，是因為備註的查詢在 18854ba30 改寫，公式還照舊字找，認不到；不是工作消失，要照新句子重寫這條公式。
 
 **這些公式在 GitHub 何時判定。** 「多掃整張事件表」的錯版只有 M 級會紅，S 級看不出來。`scale-bench.yml` 的 `Scale tiers S and M` 每次執行都跑 S 和 M，不能只挑部分案例，也沒有會被跳過的條件。它在這三種情況執行：每個 PR、整合線 `claude/backend-redesign-1.8`（含 `-*`）的每次推送、手動執行。**只推送 `claude/phase4-stack-3` 不會跑**，要手動啟動。這條分支最近一次是 0ffbd3907（手動，2026-12-30），M 級有判定 session.detail；公式是之後的 f2217a79f 才加入，所以還沒有在 GitHub 上判定過，本機 M 級通過。
 
@@ -482,13 +527,18 @@ S 級在 f17cf7b03 上跑；W、M 級與最後一版還要重跑。forbidden 為
 | tests/storage/fixtures/stored-read-allowlist.json | 新檢查；併入 47ed2e1fc 後改 4 處、5f0fadbdb 後 3 處 | 兩處讀取移進有 `json_valid` 防護的共用函式（`snapshotValueSql`、`storedListSql`），總數變少；新的 `SERVER_NOTE_SQL` 讀 3 次事件細節，分辨伺服器自己寫的註記。併入 5f0fadbdb 後再改 3 列：`toKnowledge` 5→4，同一次讀取移到共用的 `parseReview`（1），叫用它的 `knowledgeDoubtOf` 也照規則算 1；實際多讀 0 次 — 必要 |
 | 同上（**還沒寫，stored-read-ratchet 的 parse 項目前是紅的**） | knowledge-doubt.ts 的 toInDoubt 2→1；knowledge-feedback.ts 的 parseReview 1→0、knowledgeDoubtOf 1→2、reviewJsonOf 0→1 | 提交 c83064e55、c35567dcc（併入 6cca06f6f）。總數不變，4 處都用容許壞資料的 `parseStoredObject`；只是解析搬到共用函式 — 必要 |
 | 同上（**還沒寫，parse 項紅**） | knowledge-person-write.ts 的 sentBefore parse 0→2 | stale-write 分支的新功能（併入 88a9f5686），分支上就漏列。重送時以主鍵讀那次操作的一列歷史，認出是不是同一次寫入 — 必要 |
-| 同上（**還沒寫，parse 與 sql 兩項都紅**） | project-data-overwritten.ts 的 hideInTextHistory parse 0→1、sql 0→2，listIn parse 0→1，withSections parse 0→1，hideInTitleHistory sql 1→0；replaced-text.ts 的 authorsOf sql 0→3、unsaid sql 0→2；knowledge-feedback.ts 的 CONVENTION_LOST_SQL sql 0→2 | closing-path 分支的新功能（併入 f675c4cff；提交 215f67cf2、73703319b），分支上就漏列。讀的是修改紀錄裡「誰寫的、換掉什麼」與「慣例為什麼撤下」，只取有問到的 Session 或 Knowledge；CONVENTION_LOST_SQL 先問 `json_valid` — 必要 |
-| tests/storage/adv675-p6-inventory.test.ts（**還沒寫，紅 1 項**） | knowledge-service.ts 的 redactStoredCopy 3→4 | stale-write：認重送時，把存過的內容與這次的內容都遮蔽後再比 — 必要 |
-| 同上（**還沒寫，parse 與 sql 兩項都紅**） | agent-verdicts.ts 的 markWithdrawnBy sql 0→6；project-data-transfer.ts 的 withdrawnFor parse 0→1 | convention-flag 分支的新功能（a1562bbc8、f46c22e4b），分支上就漏列。前者撤銷裁決時以主鍵讀一列歷史，三欄標記加上防壞資料的檢查；後者匯入時每條知識各讀一次撤下標記的原因，用容許壞資料的 `parseStoredObject` — 必要 |
+| 同上（**還沒寫，parse 與 sql 兩項都紅**） | project-data-overwritten.ts 的 hideInTextHistory parse 0→1、sql 0→2，listIn parse 0→1，withSections parse 0→1，hideInTitleHistory sql 1→0；knowledge-feedback.ts 的 CONVENTION_LOST_SQL sql 0→2 | closing-path 分支的新功能（併入 f675c4cff；提交 215f67cf2、73703319b），分支上就漏列。讀的是修改紀錄裡「誰寫的、換掉什麼」與「慣例為什麼撤下」，只取有問到的 Session 或 Knowledge；CONVENTION_LOST_SQL 先問 `json_valid` — 必要 |
+| tests/storage/adv675-p6-inventory.test.ts（**還沒寫，紅 1 項**） | knowledge-service.ts 的 redactStoredCopy 3→2、knowledge-rows.ts 新增 2 處（共 3→4） | stale-write：認重送時，把存過的內容與這次的內容都遮蔽後再比；寫慣例標記的函式搬到新檔（ff52ebbe8），總數不再變 — 必要 |
+| 同上（**還沒寫，parse 與 sql 兩項都紅**） | agent-verdicts.ts 的 markWithdrawnBy sql 0→6；project-data-transfer.ts 的 withdrawalAnswer parse 0→1（原名 withdrawnFor，475431cbe 改名，讀法不變） | convention-flag 分支的新功能（a1562bbc8、f46c22e4b），分支上就漏列。前者撤銷裁決時以主鍵讀一列歷史，三欄標記加上防壞資料的檢查；後者匯入時每條知識各讀一次撤下標記的原因，用容許壞資料的 `parseStoredObject` — 必要 |
 | 同上（**還沒寫，parse 與 sql 兩項都紅**） | decision-left.ts 的 storedLeft parse 0→1、storeDecisionsLeft sql 0→1；query/decision-follow-up.ts 的 readFollowUp parse 0→1、answerOf sql 0→1、partsOf sql 0→1 | decision-state 分支的新功能（併入 64fffc387），分支上就漏列。讀的都是決定留下了哪些未結項的欄（`left_json`）；欄位本身有 `json_valid` 的限制，存不進壞資料；readFollowUp 解析的是同一句 SQL 自己組的結果 — 必要 |
 | 同上（**還沒寫，parse 項紅**） | agent-review-service.ts 的 completionOf 1→0、withKnowledgePages 1→0、touchedPages 0→1 | true-totals 分支（併入 6272b415e）把兩處讀法合成一處，總數變少 — 變好 |
 | 同上（**還沒寫，sql 項紅**） | row-versions.ts 的 readableVersionSql sql 0→2 | broken-version 分支的新功能（併入 6bc71cf62），分支上就漏列。在 SQL 判斷一列的版本讀不讀得出；先問 `json_valid` 才解析，壞資料不會讓寫入失敗 — 必要 |
 | 同上（**還沒寫，parse 與 sql 兩項都紅**） | knowledge-history-pages.ts 的 isObjectSql sql 0→2；session-record-codecs.ts 的 parseChangedFields parse 0→1 | web-totals（併入 967b4774d）：一筆存壞的歷史不再讓整頁讀不出來，照列並標示讀不到。讀的仍是同一列的欄位，不多讀一列；五千個 Session 的 138 個工作量案例，四個 Δ 都是 0 — 必要 |
+| 同上（**還沒寫，parse 與 sql 兩項都紅**） | replaced-text.ts 的 replacedLast sql 0→4、dropTextMarks sql 0→2、moveImportedMarks sql 0→2、textsIn parse 0→2；knowledge-replaced-text.ts 的 historyOf.at parse 0→3；knowledge-page-manual-text.ts 的 textsOf parse 0→1；report-manual-text.ts 的 HOLDS_OVERRIDES sql 0→3 | human-text-kept 的提交（隨 cf303edc0 併入）：Agent 換掉的字是不是人寫的，從修改紀錄判斷並告訴 Agent（#747）。取代先前列的 authorsOf、unsaid。每一處都先問 `json_valid`，或用容許壞資料的讀法 — 必要 |
+| tests/storage/stored-json-shapes.test.ts（**20→21 還沒寫，紅 1 項**） | 知識快照的欄位 19→20（核准前已提交：33927aece）→21 | 快照多記「誰寫的」（writer）與「慣例有沒有放回」（conventionPutBack）（#747、#659） — 必要 |
+| tests/storage/adv675-p6-inventory.test.ts（**還沒寫，同一項目前是紅的**） | knowledge-page-service.ts 的 redactText 4→5 | 請求送來的標題與問題先遮蔽，再和存著的頁面比 — 必要 |
+| tests/storage/version-rank-scan.test.ts（**還沒寫，測試目前是紅的**） | 新增 replaced-text.ts 寫 sessions.request_fingerprint 的 2 處豁免 | 隨文字寫入移動「哪些字是 Agent 寫的」標記，以及遮蔽內容後清掉標記（併入 0f361fa85）。這一欄只屬於這台電腦，沒有匯出檔帶著它，所以不必升版本 — 放寬（多一種豁免） |
+| tests/mcp 的收據上限 | knowledge_updated 991→1,369、knowledge_page_update_requested 702→923、knowledge_page_saved 10,929→11,121、report_summary_saved 667→859、backfill_applied 5,417→5,206（核准前已提交，human-text-kept） | 收據說明這次換掉了使用者寫的字；1,900 那條沒動，仍是綠的 — 必要（四項變大，換一項變小） |
 | tests/scripts/interface-language.test.ts 的 LEFT，packages/core/src/index.ts | 7→8 | 預設知識頁以前的一句題目，只拿來和已存的資料比對，好讓英文畫面顯示英文；網頁分支漏改名單 — 放寬 |
 | runtime-gc 的 sleep 測試 | 比較毫秒→比較 10／20／30 毫秒的先後 | 原測法偶發失敗；不睡、忽略時間、睡太久仍會紅 — 必要 |
 
@@ -504,7 +554,7 @@ S 級在 f17cf7b03 上跑；W、M 級與最後一版還要重跑。forbidden 為
 分支上故意讓匯入跑兩次或多花一倍時間，倍數是 19.4–22.0，會紅；匯出是 4.0–4.5，也會紅。匯出離正常最高只有 18%，三者裡最緊。GitHub 上的倍數還沒量，等下一輪；機器型號不同，倍數可能不同。整庫匯出（`exportTo`）仍是 300 毫秒，沒有改。
 
 ## 9. MCP 啟動載入
-上限 4,450,000 位元組不變；4,496,157→4,296,344，餘 153,656 — 變好。
+上限 4,450,000 位元組不變；4,496,157→4,321,318，餘 128,682 — 變好。
 
 每次併入後的量（更早的合併沒有逐次量）：
 | 併入 | 多 | 之後 | 餘 |
@@ -529,6 +579,10 @@ S 級在 f17cf7b03 上跑；W、M 級與最後一版還要重跑。forbidden 為
 | decision-web 50ec5f117 | 506 | 4,292,674 | 157,326 |
 | search-fold ab866ce16 | 3,000 | 4,295,674 | 154,326 |
 | web-totals 967b4774d | 670 | 4,296,344 | 153,656 |
+| convention-answer cf303edc0（含 human-text-kept 的一部分） | 18,197 | 4,314,541 | 135,459 |
+| human-text-kept 0f361fa85（其餘部分） | −107 | 4,314,434 | 135,566 |
+| web-totals 9f2419c43 | 325 | 4,314,759 | 135,241 |
+| 長文字遮蔽的上限 0f2843bb0（派工會話直接提交） | 6,559 | 4,321,318 | 128,682 |
 
 ## 10. listThreads 第一頁的毫秒（不是登記值，供第 1 節參考）
 同一份合成資料各跑 20 次，資料每次都先變動一次，所以總數不能沿用；格內是中位數／p90。基準不給總數，標「空」的格子回的是空的第一頁：讀取額度用完就停。「同資料再讀」是總數可沿用時。
@@ -569,6 +623,8 @@ S 級在 f17cf7b03 上跑；W、M 級與最後一版還要重跑。forbidden 為
 | 清理請求清單、清理內容、提議清單，以及 9 種 getContext | 「全部幾項」與「看過幾項」各走一次同一段索引 | 合成一次：`COUNT(*)` 與 `COUNT(examined_submission_id)` | 每次約 1,457–1,505 步 | 增加量是量測；能全省下是推論 |
 | 清理提議清單（100 筆） | `SELECT *` 帶出沒用到的版本等欄 | 只列用到的欄 | 800 位元組 | 量測 |
 | 接受候選、設定慣例、完成工作時的重算 | Knowledge 與它的來源 Session 同時在佇列，同一筆算兩次 | 同一輪裡已算過、之後沒再變的就不再算 | 每筆一次重算（約 5 次查詢） | 讀碼 |
+| Agent 更新 Session 的文字、補登資料 | 「哪些字是 Agent 寫的」標記另寫一次 `UPDATE sessions`，每次都帶動這張表的觸發器 | 和同一筆交易裡的 `updated_at` 寫成一次 | 每次寫入約 911 步 | 步數是量測；能合併是讀碼 |
+| Agent 更新 Session 的文字、補登資料（7 個入口） | 同一筆交易裡把 `sessions.request_fingerprint` 讀兩次（saveSessionEdits 三次） | 把第一次讀到的傳給寫標記的那一步 | 每次 1 次主鍵讀取（saveSessionEdits 2 次） | 工作檢查 |
 | 跨專案的決定清單 | 每個專案各問一次分組數 | 合成一句 | P 個專案少 P−1 次查詢 | 讀碼；步數沒量 |
 
 ### 兩個問過的地方

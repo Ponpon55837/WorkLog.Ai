@@ -34,6 +34,8 @@ function expectRedacted(entry: CorpusSample): void {
 function adversarialInputs(length: number): Record<string, string> {
   return {
     "repeated DB_PASSWORD=": repeatTo("DB_PASSWORD=", length, "<"),
+    "already full of markers": repeatTo("[REDACTED:jwt] token=[REDACTED:jwt] ", length),
+    "repeated -xoxb-": repeatTo("-xox" + "b-", length),
     "repeated password=password=": repeatTo("password=", length, "<"),
     "repeated accessToken:": repeatTo("accessToken:", length),
     "repeated quoted password": repeatTo(`password="`, length),
