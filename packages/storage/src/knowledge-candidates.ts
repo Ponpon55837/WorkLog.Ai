@@ -85,6 +85,7 @@ import { REASON_ZH } from "./result-reason-text.js";
 import { asMarkedAt, failStalledRequests, readContext, CANDIDATE_REQUESTS } from "./stalled-requests.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
+import { SESSION_STANDS_SQL } from "./query/validity.js";
 import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { combineRedactionSummaries, redactFields } from "./secret-redaction.js";
@@ -636,7 +637,7 @@ export const CANDIDATE_SELECT = `SELECT ${candidateColumns("c")}, p.name AS proj
 function liveSourceIds(db: DatabaseSync, projectId: string, ids: readonly (string | undefined)[]): Set<string> {
   const live = db.prepare(
     `SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")}
-     WHERE s.id = ? AND s.project_id = ? AND s.voided_at IS NULL`,
+     WHERE s.id = ? AND s.project_id = ? AND ${SESSION_STANDS_SQL("s")}`,
   );
   return new Set([...new Set(ids)].filter((id): id is string => id !== undefined && !!live.get(id, projectId)));
 }

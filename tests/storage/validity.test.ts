@@ -4,11 +4,17 @@ import {
   LIVE_DECISION_SQL,
   LIVE_FEEDBACK_SQL,
   LIVE_LINK_SQL,
+  SESSION_STANDS_SQL,
+  SOURCE_STATE_SQL,
   STARTED_BEFORE_SQL,
   effectiveStart,
   isLiveDecision,
   isLiveLink,
+  sessionStands,
+  sourceStateOf,
 } from "../../packages/storage/src/query/validity.js";
+import { recordedVerification } from "../../packages/storage/src/session-verification.js";
+import { parseVerification } from "../../packages/storage/src/stored-json.js";
 
 const STATES = [null, "", "2026-10-01T00:00:00.000Z", 0] as const;
 
@@ -33,6 +39,57 @@ describe("kept-state definitions", () => {
       ).map((row) => row.id);
       expect(liveIds).toEqual(STATES.flatMap((state, index) => (live(state) ? [index] : [])));
       expect(live(undefined)).toBe(true);
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("a Session something rests on", () => {
+  const VOIDED = [null, "2026-10-01T00:00:00.000Z"];
+  const VERIFICATIONS = [
+    null,
+    "not json",
+    '{"status":"failed"}',
+    '{"status":"failed","gaps":["left out"]}',
+    '{"status":"passed"}',
+    '{"status":"passed","gaps":["left out"]}',
+    '{"status":"not_run"}',
+    '{"status":"retired"}',
+  ];
+  const stored = VOIDED.flatMap((voided_at) =>
+    VERIFICATIONS.map((verification_json) => ({ voided_at, verification_json })),
+  );
+
+  it("has the same standing and state in SQL and in memory, also where it is no longer stored", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, voided_at TEXT, verification_json TEXT);
+        CREATE TABLE claims (id INTEGER PRIMARY KEY, session_id TEXT)`);
+      const session = db.prepare("INSERT INTO sessions VALUES (?, ?, ?)");
+      const claim = db.prepare("INSERT INTO claims VALUES (?, ?)");
+      stored.forEach((row, index) => {
+        session.run(`s${index}`, row.voided_at, row.verification_json);
+        claim.run(index, `s${index}`);
+      });
+      claim.run(stored.length, "deleted");
+      const rows = db
+        .prepare(
+          `SELECT ${SESSION_STANDS_SQL("s")} AS stands, ${SOURCE_STATE_SQL("s")} AS state
+           FROM claims c LEFT JOIN sessions s ON s.id = c.session_id ORDER BY c.id`,
+        )
+        .all() as Array<{ stands: number; state: string | null }>;
+      expect(rows).toEqual(
+        [...stored, undefined].map((row) => ({
+          stands: Number(sessionStands(row)),
+          state:
+            sourceStateOf(row && { ...row, ...recordedVerification(parseVerification(row.verification_json)) }) ?? null,
+        })),
+      );
+      expect(rows.at(-1)).toEqual({ stands: 0, state: "voided" });
+      expect(rows[0]).toEqual({ stands: 1, state: null });
+      expect(rows[2]).toEqual({ stands: 1, state: "verification_failed" });
+      expect(rows[VERIFICATIONS.length + 2]).toEqual({ stands: 0, state: "voided" });
     } finally {
       db.close();
     }

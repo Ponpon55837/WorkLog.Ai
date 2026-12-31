@@ -5,6 +5,7 @@ import type {
   DecisionUnknownReason,
 } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
+import { SESSION_STANDS_SQL } from "./validity.js";
 
 /**
  * How far a part of a decision is from done, in the order in which the largest part answers for the decision. `closed`
@@ -35,7 +36,7 @@ const partsOf = (d: string) => `json_each(COALESCE(${d}.left_json, ${NEVER_SAID}
   LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "a")} ON a.id = e.actor_session_id`;
 
 /** The Session that closed an item no longer stands. */
-const CLOSER_GONE = "e.actor_session_id IS NOT NULL AND (a.id IS NULL OR a.voided_at IS NOT NULL)";
+const CLOSER_GONE = `e.actor_session_id IS NOT NULL AND NOT ${SESSION_STANDS_SQL("a")}`;
 /** A person closed it, or a cleanup review. */
 const REVIEWED = "(e.source = 'web' OR e.cleanup_proposal_id IS NOT NULL)";
 /**

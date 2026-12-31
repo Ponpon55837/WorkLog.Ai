@@ -27,7 +27,7 @@ import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
 import { CONVENTION_MARK_SQL } from "./query/knowledge-index-sql.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
-import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { LIVE_FEEDBACK_SQL, SESSION_STANDS_SQL, SOURCE_STATE_SQL, sessionStands } from "./query/validity.js";
 import { parseStoredObject } from "./stored-json.js";
 
 const DERIVED_KNOWLEDGE_COLUMNS = ["last_confirmed_at", "last_confirmed_session_id", "review_json"] as const;
@@ -110,7 +110,7 @@ export function COUNTED_FEEDBACK_SQL(alias: string): string {
 function VALID_TIME_SQL(alias: string): string {
   return `CASE WHEN ${alias}.session_id IS NULL THEN ${alias}.occurred_at
     ELSE (SELECT finished.completed_at FROM ${throughIndex("sqlite_autoindex_sessions_1", "finished")}
-      WHERE finished.id = ${alias}.session_id AND finished.voided_at IS NULL) END`;
+      WHERE finished.id = ${alias}.session_id AND ${SESSION_STANDS_SQL("finished")}) END`;
 }
 
 /** time(f) of a counted report, NULL for any other: a report whose Session is voided or gone has no valid time. */
@@ -197,7 +197,7 @@ function leansOnSourceSql(knowledge: string): string {
 
 /** `answer` of the voided Session (`source`) that alone supported `knowledge`, else NULL. */
 function ifUnsupported(knowledge: string, answer: string): string {
-  return `(SELECT ${answer} FROM ${sourceOf(knowledge)} AND source.voided_at IS NOT NULL AND ${leansOnSourceSql(knowledge)})`;
+  return `(SELECT ${answer} FROM ${sourceOf(knowledge)} AND NOT ${SESSION_STANDS_SQL("source")} AND ${leansOnSourceSql(knowledge)})`;
 }
 
 /** The Session `knowledge` came from, under `source`. Ends in a WHERE clause. */
@@ -267,10 +267,10 @@ export function KNOWLEDGE_ANSWERS_SQL(knowledge: string): string {
  */
 export function KNOWLEDGE_DOUBT_SQL(knowledge: string): string {
   return `${contradictionReviewSql(knowledge)} AS review_json,
-    (SELECT json_object('state', IIF(source.voided_at IS NULL, 'verification_failed', 'voided'),
-        'unsupported', IIF(source.voided_at IS NOT NULL AND ${leansOnSourceSql(knowledge)}, 1, 0),
+    (SELECT json_object('state', ${SOURCE_STATE_SQL("source")},
+        'unsupported', IIF(NOT ${SESSION_STANDS_SQL("source")} AND ${leansOnSourceSql(knowledge)}, 1, 0),
         'sessionId', source.id, 'at', source.voided_at)
-      FROM ${sourceOf(knowledge)} AND (source.voided_at IS NOT NULL OR ${SESSION_VERIFICATION_SQL("source")} = 'failed')
+      FROM ${sourceOf(knowledge)} AND ${SOURCE_STATE_SQL("source")} IS NOT NULL
     ) AS source_state`;
 }
 
@@ -330,7 +330,7 @@ export function standsInDoubt(
 ): boolean {
   const valid = reports.flatMap((row) => {
     const session = row.session_id ? sessionOf(String(row.session_id)) : undefined;
-    if (row.reversed_at || (row.session_id && (!session || session.voided_at))) return [];
+    if (row.reversed_at || (row.session_id && !sessionStands(session))) return [];
     return [{ row, at: String(session?.completed_at ?? row.occurred_at) }];
   });
   const kinds = new Map<string, Set<string>>();
