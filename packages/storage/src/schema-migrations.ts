@@ -3515,6 +3515,19 @@ const MIGRATIONS: SchemaMigration[] = [
       ),
     sql: (db) => versionedTableSql(db, "session_decisions"),
   },
+  {
+    version: 98,
+    name: "cleanup-evidence-count",
+    // How many Sessions a cleanup verdict was submitted with (`query/cleanup-evidence.ts`): a deletion takes the row of
+    // one, and what is left cannot say that. One deleted before this is not recorded anywhere, so the rows are counted.
+    sql: `ALTER TABLE outstanding_cleanup_proposals ADD COLUMN evidence_count INTEGER NOT NULL DEFAULT 0
+      CHECK (evidence_count >= 0)`,
+    after: (db) =>
+      withoutTableTriggers(db, "outstanding_cleanup_proposals", () =>
+        db.exec(`UPDATE outstanding_cleanup_proposals SET evidence_count = (
+          SELECT COUNT(*) FROM outstanding_cleanup_proposal_evidence e WHERE e.proposal_id = outstanding_cleanup_proposals.id)`),
+      ),
+  },
 ];
 
 /** A versioned table's triggers over the columns it has now, with `vv` beside the stamps. */

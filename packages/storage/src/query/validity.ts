@@ -42,6 +42,20 @@ export function SOURCE_STATE_SQL(alias: string): string {
     WHEN ${SESSION_VERIFICATION_SQL(alias)} = 'failed' THEN 'verification_failed' END`;
 }
 
+/**
+ * stands(group) ⟺ |its rows whose Session stands| = |its rows when it was made| ∧ that is not 0: evidence given together
+ * supports a claim together. Rows alone cannot tell, as a deleted Session takes its row with it. `standing` counts the
+ * first in SQL.
+ */
+export function GROUP_STANDS_SQL(standing: string, original: string): string {
+  return `(${original} > 0 AND ${standing} = ${original})`;
+}
+
+/** `GROUP_STANDS_SQL` for rows in memory; only the test that holds the two together reads it. @internal test-only */
+export function groupStands(sessions: readonly ({ voided_at?: StateValue } | undefined)[], original: number): boolean {
+  return original > 0 && sessions.filter(sessionStands).length === original;
+}
+
 /** `SOURCE_STATE_SQL` for a row in memory; only the test that holds the two together reads it. @internal test-only */
 export function sourceStateOf(
   row: { voided_at?: StateValue; verificationStatus?: ReportVerificationStatus } | undefined,

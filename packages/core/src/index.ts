@@ -384,8 +384,9 @@ export type DecisionFollowUpState = (typeof DECISION_FOLLOW_UP_STATES)[number];
 
 /**
  * Why nobody knows what became of a part: `unsaid` = no save said what is left; `missing` = its item is not here;
- * `voided` = the Session that closed it was voided or deleted; `dropped` = its own Session took it off `nextSteps`;
- * `replaced` = a later Session closed it as not needed, without saying whether it was done.
+ * `voided` = the Session that closed it, or one a cleanup review closed it on, was voided or deleted; `dropped` = its own
+ * Session took it off `nextSteps`; `replaced` = a later Session closed it as not needed, without saying whether it was
+ * done.
  */
 export type DecisionUnknownReason = "unsaid" | "missing" | "voided" | "dropped" | "replaced";
 

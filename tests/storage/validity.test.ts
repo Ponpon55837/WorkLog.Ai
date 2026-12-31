@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import {
+  GROUP_STANDS_SQL,
   LIVE_DECISION_SQL,
   LIVE_FEEDBACK_SQL,
   LIVE_LINK_SQL,
@@ -8,6 +9,7 @@ import {
   SOURCE_STATE_SQL,
   STARTED_BEFORE_SQL,
   effectiveStart,
+  groupStands,
   isLiveDecision,
   isLiveLink,
   sessionStands,
@@ -90,6 +92,33 @@ describe("a Session something rests on", () => {
       expect(rows[0]).toEqual({ stands: 1, state: null });
       expect(rows[2]).toEqual({ stands: 1, state: "verification_failed" });
       expect(rows[VERIFICATIONS.length + 2]).toEqual({ stands: 0, state: "voided" });
+    } finally {
+      db.close();
+    }
+  });
+});
+
+describe("Sessions given as evidence together", () => {
+  it("stand in SQL and in memory only while every one of those given still does", () => {
+    const db = new DatabaseSync(":memory:");
+    try {
+      const read = db.prepare(`WITH ground(id, voided_at) AS (SELECT key, value ->> 'voided_at' FROM json_each(?))
+        SELECT ${GROUP_STANDS_SQL(`(SELECT COUNT(*) FROM ground WHERE ${SESSION_STANDS_SQL("ground")})`, "given.original")} AS stands
+        FROM (SELECT CAST(? AS INTEGER) AS original) given`);
+      const live = { voided_at: null };
+      const voided = { voided_at: "2026-10-01T00:00:00.000Z" };
+      // Every mix of up to ten Sessions, the most a verdict takes, of which `original` were given and the rest deleted.
+      for (let original = 0; original <= 10; original += 1)
+        for (let standing = 0; standing <= original; standing += 1)
+          for (let gone = 0; gone <= original - standing; gone += 1) {
+            const stored = [
+              ...Array.from({ length: standing }, () => live),
+              ...Array.from({ length: original - standing - gone }, () => voided),
+            ];
+            const inSql = (read.get(JSON.stringify(stored), original) as { stands: number }).stands === 1;
+            expect(inSql, `${standing} of ${original}, ${gone} deleted`).toBe(groupStands(stored, original));
+            expect(inSql).toBe(original > 0 && standing === original);
+          }
     } finally {
       db.close();
     }

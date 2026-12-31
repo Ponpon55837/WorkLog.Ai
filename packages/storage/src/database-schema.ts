@@ -415,6 +415,10 @@ export const NAMED_READ_INDEXES = {
     table: "outstanding_cleanup_proposal_evidence",
     sql: "CREATE INDEX idx_outstanding_cleanup_evidence_session ON outstanding_cleanup_proposal_evidence(session_id, project_id)",
   },
+  idx_outstanding_cleanup_evidence_proposal: {
+    table: "outstanding_cleanup_proposal_evidence",
+    sql: "CREATE INDEX idx_outstanding_cleanup_evidence_proposal ON outstanding_cleanup_proposal_evidence(proposal_id, session_id)",
+  },
   // A project's changed paths, the newest first (migration 84).
   idx_path_stats_newest: {
     table: "path_stats",

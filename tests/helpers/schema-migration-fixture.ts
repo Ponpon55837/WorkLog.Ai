@@ -53,6 +53,11 @@ function queueNothing(db: DatabaseSync, version: number, table: string): void {
 
 /** Removes one migration's schema objects; call in descending version order. */
 export function undoSchemaMigration(db: DatabaseSync, version: number): void {
+  if (version === 98) {
+    db.exec("ALTER TABLE outstanding_cleanup_proposals DROP COLUMN evidence_count");
+    db.prepare("DELETE FROM schema_migrations WHERE version = ?").run(version);
+    return;
+  }
   if (version === 97) {
     // The stamping triggers compare every column, so those that name this one are made again without it.
     const written = db

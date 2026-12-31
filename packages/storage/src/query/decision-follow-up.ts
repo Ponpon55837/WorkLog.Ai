@@ -5,6 +5,7 @@ import type {
   DecisionUnknownReason,
 } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
+import { CLEANUP_STANDS_SQL } from "./cleanup-evidence.js";
 import { SESSION_STANDS_SQL } from "./validity.js";
 
 /**
@@ -22,7 +23,8 @@ const STATE_OF_LEVEL: readonly DecisionFollowUpState[] = ["done", "done", "not_n
 const NEVER_SAID = `'{"items":[null]}'`;
 
 /**
- * The parts decision `d` left: each item (`i`) with the event that gave it its status (`e`) and who wrote that (`a`).
+ * The parts decision `d` left: each item (`i`) with the event that gave it its status (`e`) and who wrote that: a
+ * Session (`a`) or a cleanup verdict (`v`).
  * An import keeps one side's status and both sides' events, so an event later than the row is of the side that lost.
  */
 const partsOf = (d: string) => `json_each(COALESCE(${d}.left_json, ${NEVER_SAID}), '$.items') part
@@ -33,10 +35,15 @@ const partsOf = (d: string) => `json_each(COALESCE(${d}.left_json, ${NEVER_SAID}
       SELECT latest.id FROM ${throughIndex("idx_outstanding_item_events_item", "latest")}
       WHERE latest.item_id = i.id AND latest.to_status = i.status AND latest.created_at <= i.updated_at
       ORDER BY latest.created_at DESC, latest.id DESC LIMIT 1)
-  LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "a")} ON a.id = e.actor_session_id`;
+  LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "a")} ON a.id = e.actor_session_id
+  LEFT JOIN ${throughIndex("sqlite_autoindex_outstanding_cleanup_proposals_1", "v")} ON v.id = e.cleanup_proposal_id`;
 
-/** The Session that closed an item no longer stands. */
-const CLOSER_GONE = `e.actor_session_id IS NOT NULL AND NOT ${SESSION_STANDS_SQL("a")}`;
+/**
+ * The Session that closed an item no longer stands, or what a cleanup verdict closed it on. One a person accepted
+ * (`web`, before schema 43) stands on that person.
+ */
+const CLOSER_GONE = `CASE WHEN e.actor_session_id IS NOT NULL THEN NOT ${SESSION_STANDS_SQL("a")}
+    WHEN e.source <> 'web' AND v.id IS NOT NULL THEN NOT ${CLEANUP_STANDS_SQL("v")} ELSE 0 END`;
 /** A person closed it, or a cleanup review. */
 const REVIEWED = "(e.source = 'web' OR e.cleanup_proposal_id IS NOT NULL)";
 /**
@@ -68,7 +75,8 @@ const answerOf = (d: string, largest: string) =>
 
 /**
  * The level of the user's decision `d` now: `max` over what it left, and of nothing left `LEVEL.said`. It is read from
- * the rows each time and never stored. Two seeks an item, and one for the Session that closed it.
+ * the rows each time and never stored. Two seeks an item, and one for the Session that closed it or, for a cleanup verdict, one
+ * and two for each of its at most ten Sessions.
  */
 export function followUpLevelSql(d: string): string {
   return `(SELECT ${answerOf(d, `MAX(${levelOf(d)})`)} FROM ${partsOf(d)})`;
