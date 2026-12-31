@@ -64,14 +64,11 @@ import { automaticLink, putLink, readPairLink, type LinkRow } from "./session-li
 import { LINK_REFUSALS, pairRelation, readSessionLinks, requestedLink } from "./session-links.js";
 import { deleteLocalFacts, EVIDENCE_SUMMARY_FIELD, insertEvent, serverFact } from "./server-facts.js";
 import { isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
+import { sendsChangedFiles, writeChangedFiles, type SentChangedFiles } from "./changed-files-write.js";
 import {
   normalizeChangedFileChanges,
   changedFilePathsFromChanges,
-  mergeChangedFileChanges,
   normalizeChangedFiles,
-  mergeChangedFiles,
-  carryStoredChanges,
-  withStoredProvenance,
   normalizeVerification,
   parseVerification,
   parseWorkSummarySections,
@@ -143,7 +140,7 @@ import {
 } from "./secret-redaction.js";
 import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
-import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
+import { redactChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
 import { syncChangedItems, type OutstandingItemSync } from "./outstanding-item-service.js";
 import { originAndLeft, storeDecisionsLeft } from "./decision-left.js";
 import { decisionQuestions, toldDecisions } from "./decision-questions.js";
@@ -730,16 +727,17 @@ export class SessionRecordService {
     const root = standing.root;
     // Masked on entry, so a resent reference merges with the masked one already stored.
     const sanitizedProvenance = redactChangedFilesProvenance(input.changedFilesProvenance);
+    const sentFiles: SentChangedFiles | undefined = sendsChangedFiles(input)
+      ? {
+          input,
+          root,
+          pathResolver,
+          changes: incomingChangedFileChanges,
+          provenance: sanitizedProvenance.value,
+          redactions: sanitizedProvenance.redactions,
+        }
+      : undefined;
     let provenanceRedactions = sanitizedProvenance.redactions;
-    const leavesChangedFiles =
-      input.changedFiles === undefined &&
-      input.changedFilesProvenance === undefined &&
-      input.changedFileChanges === undefined;
-    const changedFilesMode = input.changedFiles === undefined ? "merge" : input.changedFilesMode;
-    const incomingChangedFiles = [
-      ...(input.changedFiles ?? []),
-      ...changedFilePathsFromChanges(incomingChangedFileChanges),
-    ];
     // The verification is written only where the call sends one, inside the transaction below. A call that sends none
     // leaves the stored value as it is: it is not read again by any rule and not written back.
     let verificationWrite: ReturnType<SessionRecordService["applyVerification"]> | undefined;
@@ -766,28 +764,6 @@ export class SessionRecordService {
             .get(input.sessionId) as SessionRow | undefined;
           if (!held) return { outcome: "not_found", sessionId: input.sessionId };
           const current = toSession(held);
-          const listedChangedFiles = leavesChangedFiles
-            ? { files: current.changedFiles, provenance: current.changedFilesProvenance }
-            : changedFilesMode === "merge"
-              ? mergeChangedFiles(root, current, incomingChangedFiles, sanitizedProvenance.value, pathResolver)
-              : normalizeChangedFiles(root, incomingChangedFiles, sanitizedProvenance.value, pathResolver);
-          const replaces = !leavesChangedFiles && changedFilesMode !== "merge";
-          // A replacing list without statuses keeps the stored ones, as a completion does.
-          const carried =
-            replaces && input.changedFileChanges === undefined
-              ? carryStoredChanges(root, listedChangedFiles, current.changedFileChanges, {}, pathResolver)
-              : undefined;
-          const normalizedChangedFiles = replaces
-            ? withStoredProvenance(
-                carried?.changedFiles ?? listedChangedFiles,
-                input.changedFilesProvenance === undefined ? current.changedFilesProvenance : [],
-              )
-            : listedChangedFiles;
-          const changedFileChanges = leavesChangedFiles
-            ? current.changedFileChanges
-            : changedFilesMode === "merge"
-              ? mergeChangedFileChanges(root, current, incomingChangedFileChanges, pathResolver)
-              : (carried?.changes ?? incomingChangedFileChanges);
           const updatedAt = nowIso();
           const dateContent = holdSessionContent(this.db, input.sessionId);
           let nextCompletedAt = current.completedAt;
@@ -869,38 +845,7 @@ export class SessionRecordService {
               : undefined;
           const nextGit = heldGit && nextGitFacts(heldGit, sentGit);
           const gitChanged = heldGit !== undefined && nextGit !== undefined && !sameStoredGit(heldGit, nextGit);
-          if (!leavesChangedFiles) {
-            const changedFilesConfirmed =
-              normalizedChangedFiles.files.length > 0 ||
-              changedFilesMode !== "merge" ||
-              (input.changedFileChanges?.length ?? 0) > 0 ||
-              isChangedFilesMetadataConfirmed(held.changed_files_json, held.changed_files_confirmed);
-            // Normalizing and merging change the document, so what is stored is masked as well; an untouched list is not.
-            const storedProvenance = redactStoredChangedFilesProvenance(normalizedChangedFiles.provenance);
-            provenanceRedactions = combineRedactionSummaries(provenanceRedactions, storedProvenance.redactions);
-            this.db
-              .prepare(
-                `UPDATE sessions
-           SET changed_files_json = @changedFiles,
-               changed_files_confirmed = @changedFilesConfirmed,
-               changed_files_provenance_json = @changedFilesProvenance,
-               changed_file_changes_json = @changedFileChanges,
-               redaction_count = redaction_count + @redactionCount,
-               ${receiptRevisionAssignment(`voided_at IS NULL AND ${sessionNotInProgressSql("")}`, "completed_at", {
-                 json: "@changedFiles",
-                 confirmed: "@changedFilesConfirmed",
-               })}
-           WHERE id = @id`,
-              )
-              .run({
-                id: input.sessionId,
-                changedFiles: JSON.stringify(normalizedChangedFiles.files),
-                changedFilesConfirmed: changedFilesConfirmed ? 1 : 0,
-                changedFilesProvenance: JSON.stringify(storedProvenance.value),
-                changedFileChanges: JSON.stringify(changedFileChanges),
-                redactionCount: provenanceRedactions.total,
-              });
-          }
+          if (sentFiles) provenanceRedactions = writeChangedFiles(this.db, held, sentFiles);
           if (gitChanged && nextGit) {
             writeStoredGit(this.db, input.sessionId, nextGit);
           }
@@ -994,7 +939,7 @@ export class SessionRecordService {
     );
     if (!("written" in stored)) return stored;
     const { feedback: knowledgeFeedback, conventions, written: session } = stored;
-    const changedFileChangesFollowUp = leavesChangedFiles ? undefined : getChangedFileChangesFollowUp(session);
+    const changedFileChangesFollowUp = sentFiles && getChangedFileChangesFollowUp(session);
     const verificationWritten = verificationWrite as ReturnType<SessionRecordService["applyVerification"]> | undefined;
     const privateTagWarnings = privateTagWarningsOf(verificationWritten?.tags ?? [], "update");
     return {
