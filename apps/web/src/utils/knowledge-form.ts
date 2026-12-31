@@ -1,4 +1,11 @@
-import type { KnowledgeKind, KnowledgeRecord, KnowledgeStatus } from "@work-intelligence/core";
+import {
+  KNOWLEDGE_CONTENT_FIELDS,
+  type KnowledgeContent,
+  type KnowledgeContentField,
+  type KnowledgeKind,
+  type KnowledgeRecord,
+  type KnowledgeStatus,
+} from "@work-intelligence/core";
 import { knowledgeKindLabels, knowledgeStatusLabels } from "./labels";
 import { t } from "../i18n";
 
@@ -76,6 +83,17 @@ export function differingFields(one: KnowledgeEditorForm, other: KnowledgeEditor
 export function changedValues(form: KnowledgeEditorForm, opened: KnowledgeEditorForm): Partial<KnowledgeFormValues> {
   const values = formValues(form);
   return Object.fromEntries(differingFields(form, opened).map((field) => [field, values[field]]));
+}
+
+/** Whether a record says the same as each of `fields` that `wanted` names. */
+export function holdsContent(
+  now: KnowledgeContent | undefined,
+  wanted: Partial<KnowledgeContent>,
+  fields: readonly KnowledgeContentField[] = KNOWLEDGE_CONTENT_FIELDS,
+): boolean {
+  return fields.every(
+    (field) => wanted[field] === undefined || JSON.stringify(now?.[field]) === JSON.stringify(wanted[field]),
+  );
 }
 
 export function knowledgeFieldLabels(): Record<KnowledgeFormField, string> {

@@ -188,6 +188,82 @@ describe("reviewing a decision", () => {
     });
   });
 
+  describe("made Knowledge in one write", () => {
+    const words = { kind: "decision" as const, title: "Rows", body: "Plant in rows.", tags: ["rows"] };
+    const promote = (key: string, more: object = {}, expectedStatus: SessionDecisionReviewStatus = "pending") =>
+      world.store.reviewSessionDecision({
+        ...{ projectRoot: world.root, decisionId, expectedStatus },
+        reviewStatus: "promoted",
+        knowledge: { ...words, idempotencyKey: key, ...more },
+      });
+
+    it("stores the Knowledge and the link to it", () => {
+      const answer = expectOutcome(promote("mine"), "session_decision_reviewed");
+      expect(answer).toMatchObject({
+        duplicate: false,
+        decision: { reviewStatus: "promoted", reviewedBy: "user", knowledgeId: answer.recorded!.knowledge.id },
+        recorded: { duplicate: false, knowledge: { ...words, sessionId } },
+      });
+    });
+
+    it("keeps no Knowledge when the link cannot be stored", () => {
+      world.store.databaseHandle.exec(
+        `CREATE TEMP TRIGGER no_link BEFORE UPDATE ON main.session_decisions
+         BEGIN SELECT RAISE(ABORT, 'Fictional failure.'); END`,
+      );
+      const { untouched } = leaves(() => expect(() => promote("mine")).toThrow("Fictional failure."));
+      expect(untouched).toBe(true);
+      world.store.databaseHandle.exec("DROP TRIGGER no_link");
+      expect(promote("mine")).toMatchObject({ outcome: "session_decision_reviewed", duplicate: false });
+    });
+
+    it("stores neither when somebody reviewed the decision since, and both once that was seen", () => {
+      review("rejected");
+      expect(leaves(() => promote("mine"))).toMatchObject({
+        answer: { outcome: "version_conflict", decision: { reviewStatus: "rejected" } },
+        untouched: true,
+      });
+      expect(promote("mine", {}, "rejected")).toMatchObject({ outcome: "session_decision_reviewed" });
+    });
+
+    it("stores neither when another tab made it Knowledge, and both once that one is archived", () => {
+      const { recorded: theirs } = expectOutcome(promote("theirs"), "session_decision_reviewed");
+      expect(leaves(() => promote("mine"))).toMatchObject({ answer: { outcome: "version_conflict" }, untouched: true });
+      expect(leaves(() => promote("mine", {}, "promoted"))).toMatchObject({
+        answer: { outcome: "decision_promoted" },
+        untouched: true,
+      });
+      elsewhere(world, theirs!.knowledge.id, { status: "archived" });
+      expect(promote("mine", {}, "promoted")).toMatchObject({ outcome: "session_decision_reviewed", duplicate: false });
+    });
+
+    it("stores neither when the source Session is void", () => {
+      world.store.setSessionVoid({ sessionId, voided: true, reason: "Fictional." });
+      expect(leaves(() => promote("mine"))).toMatchObject({ answer: { outcome: "skipped" }, untouched: true });
+    });
+
+    it("is answered as done when its answer was lost, and says so for no other content under its key", () => {
+      promote("mine");
+      expect(leaves(() => promote("mine"))).toMatchObject({
+        answer: { outcome: "session_decision_reviewed", duplicate: true, recorded: { duplicate: true } },
+        untouched: true,
+      });
+      expect(leaves(() => promote("mine", { body: "Plant in circles." }))).toMatchObject({
+        answer: { outcome: "idempotency_conflict" },
+        untouched: true,
+      });
+    });
+
+    it("links the Knowledge an earlier version recorded under the key and left without its decision", () => {
+      const input = { ...words, projectRoot: world.root, idempotencyKey: "mine", sessionId };
+      const { knowledge } = expectOutcome(world.store.recordKnowledge(input, "user"), "knowledge_recorded");
+      expect(promote("mine")).toMatchObject({
+        outcome: "session_decision_reviewed",
+        decision: { knowledgeId: knowledge.id },
+      });
+    });
+  });
+
   it("compares nothing for a caller that says nothing of the review", () => {
     review("rejected");
     expect(review("confirmed")).toMatchObject({ outcome: "session_decision_reviewed", duplicate: false });

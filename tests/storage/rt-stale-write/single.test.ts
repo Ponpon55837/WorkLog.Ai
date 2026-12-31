@@ -10,7 +10,7 @@ import { updateKnowledgeByPersonInputSchema } from "../../../packages/schema/src
 import { WorkIntelligenceStore } from "../../../packages/storage/src/index.js";
 import { importChoosing } from "../../helpers/import-choices.js";
 import { elsewhere, seen, shown } from "../../helpers/stale-write-cases.js";
-import { expectOutcome, recorded, rule, session, type World } from "../../helpers/write-retry-flows.js";
+import { expectOutcome, recorded, session, type World } from "../../helpers/write-retry-flows.js";
 
 let world: World;
 
@@ -93,23 +93,24 @@ describe("an item an Agent's cleanup closed", () => {
 });
 
 describe("a decision that became Knowledge in another tab", () => {
-  it.fails("is told before this tab's Knowledge is kept, or lets that one be linked", () => {
+  it("is told before this tab's Knowledge is kept, or lets that one be linked", () => {
     const source = session(world, "source");
-    const make = (key: string) =>
-      expectOutcome(
-        world.store.recordKnowledge(rule(world, key, { sessionId: source.id }), "user"),
-        "knowledge_recorded",
-      ).knowledge.id;
-    const promote = (knowledgeId: string, expectedStatus: "pending" | "promoted") =>
+    const promote = (key: string, expectedStatus: "pending" | "promoted") =>
       world.store.reviewSessionDecision({
-        ...{ projectRoot: world.root, decisionId: source.decisionIds[0]!, reviewStatus: "promoted", knowledgeId },
-        expectedStatus,
-      } as never);
-    promote(make("theirs"), "pending");
-    const mine = make("mine");
-    expect(promote(mine, "pending")).toMatchObject({ outcome: "version_conflict" });
-    // The screen now says: press again to link it.
-    expect(promote(mine, "promoted")).toMatchObject({ outcome: "session_decision_reviewed" });
+        ...{
+          projectRoot: world.root,
+          decisionId: source.decisionIds[0]!,
+          reviewStatus: "promoted" as const,
+          expectedStatus,
+        },
+        knowledge: { idempotencyKey: key, kind: "decision" as const, title: key, body: "Fictional rule." },
+      });
+    promote("theirs", "pending");
+    expect(promote("mine", "pending")).toMatchObject({ outcome: "version_conflict" });
+    // The screen now says what it found; pressing again is told what comes first.
+    expect(promote("mine", "promoted")).toMatchObject({ outcome: "decision_promoted" });
+    const listed = world.store.searchKnowledge({ projectRoot: world.root });
+    expect(listed).toMatchObject({ items: [{ title: "theirs" }] });
   });
 });
 

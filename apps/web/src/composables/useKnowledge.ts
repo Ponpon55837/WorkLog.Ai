@@ -5,6 +5,7 @@ import type {
   KnowledgeRecord,
   KnowledgeStatus,
   ProjectRecord,
+  ReviewSessionDecisionResult,
   SessionDecisionRecord,
   UpdatedKnowledgeResult,
   UpdateKnowledgeByPersonResult,
@@ -20,6 +21,7 @@ import {
   knowledgeFieldLabels,
   knowledgeFormWords,
   knowledgeFormOf,
+  holdsContent,
   type KnowledgeEditorForm,
 } from "../utils/knowledge-form";
 import { appliesToBreadthNotice } from "../utils/knowledge-trust";
@@ -151,51 +153,47 @@ function closeKnowledgeEditor(): void {
   useKnowledgeEditorStore().forgetConflict();
 }
 
-/** Records the Knowledge of an Agent decision once, then links the decision to it; what failed can be sent again. */
+/** Records the Knowledge of an Agent decision and links the two at once; refused, neither is stored. */
 async function promoteDecision(draft: AgentDecisionDraft, form: KnowledgeEditorForm): Promise<void> {
-  let knowledgeId = draft.knowledgeId;
-  if (!knowledgeId) {
-    const recorded = await useKnowledgeStore().recordKnowledge({
-      projectRoot: draft.project.rootPath,
-      idempotencyKey: draft.idempotencyKey,
-      sessionId: draft.decision.sessionId,
-      ...knowledgeFormWords(form),
-    });
-    if (recorded.outcome !== "knowledge_recorded") {
-      useKnowledgeEditorStore().knowledgeEditorError =
-        recorded.outcome === "not_found" ? t("knowledge.theSourceSessionNoLonger") : recorded.reason;
-      return;
-    }
-    knowledgeId = recorded.knowledge.id;
-    const notice = appliesToBreadthNotice(recorded);
-    if (notice) useToast().showToast(notice);
-    useKnowledgeEditorStore().agentDecisionDraft = { ...draft, knowledgeId };
-  }
-  const reviewed = await useSessionDecisionsStore().reviewDecision({
+  const editor = useKnowledgeEditorStore();
+  const knowledge = { idempotencyKey: draft.idempotencyKey, ...knowledgeFormWords(form) };
+  const answer = await useSessionDecisionsStore().reviewDecision({
     decisionId: draft.decision.id,
     projectRoot: draft.project.rootPath,
     reviewStatus: "promoted",
-    knowledgeId,
+    knowledge,
     expectedStatus: draft.decision.reviewStatus,
   });
-  if (reviewed.outcome === "version_conflict") {
-    // Told of the review it found, the person links the decision by pressing again.
-    useKnowledgeEditorStore().agentDecisionDraft = { ...draft, knowledgeId, decision: reviewed.decision };
-    useKnowledgeEditorStore().knowledgeEditorError = t("knowledge.decisionReviewedSince", {
-      status: decisionReviewLabels[reviewed.decision.reviewStatus],
-    });
+  if (answer.outcome !== "session_decision_reviewed") {
+    editor.knowledgeEditorError = notPromoted(answer);
+    // Told of the review it found, the person links the decision over it by pressing again.
+    if (answer.outcome === "version_conflict") editor.agentDecisionDraft = { ...draft, decision: answer.decision };
     return;
   }
-  if (reviewed.outcome !== "session_decision_reviewed") {
-    useKnowledgeEditorStore().knowledgeEditorError =
-      reviewed.outcome === "decision_promoted"
-        ? t("knowledge.knowledgeCreatedNotLinked", { message: decisionPromotedText(reviewed.decision) })
-        : t("knowledge.knowledgeWasCreatedButThe");
+  if (answer.duplicate && !holdsContent(answer.recorded?.knowledge, knowledge)) {
+    editor.knowledgeEditorError = t("knowledge.decisionKnowledgeDiffers");
     return;
   }
+  const notice = answer.recorded && appliesToBreadthNotice(answer.recorded);
+  if (notice) useToast().showToast(notice);
   useToast().showToast(t("knowledge.knowledgeCreatedAndLinkedTo"));
-  useKnowledgeEditorStore().knowledgeEditorSaving = false;
+  editor.knowledgeEditorSaving = false;
   closeKnowledgeEditor();
+}
+
+function notPromoted(refused: Exclude<ReviewSessionDecisionResult, { outcome: "session_decision_reviewed" }>): string {
+  switch (refused.outcome) {
+    case "version_conflict":
+      return t("knowledge.decisionReviewedSince", { status: decisionReviewLabels[refused.decision.reviewStatus] });
+    case "decision_promoted":
+      return decisionPromotedText(refused.decision);
+    case "idempotency_conflict":
+      return t("knowledge.decisionKnowledgeDiffers");
+    case "not_found":
+      return t("knowledge.theSourceSessionNoLonger");
+    default:
+      return refused.reason ?? t("knowledge.couldNotCreateKnowledge");
+  }
 }
 
 async function saveEdit(item: KnowledgeRecord, form: KnowledgeEditorForm): Promise<void> {

@@ -88,7 +88,7 @@ const WRITES = {
     sends: ["expectedVersionCount"],
     changedFirst: "refused, nothing deleted",
   },
-  recordKnowledge: { basis: NOTHING_READ, changedFirst: ADDS_ONLY },
+  recordKnowledge: { basis: NOTHING_READ, changedFirst: ADDS_ONLY, uncalled: true },
   requestKnowledgeCandidates: { basis: NOTHING_READ, changedFirst: ADDS_ONLY },
   cancelKnowledgeCandidateRequest: { basis: "the request is open", changedFirst: "a finished one is left as it is" },
   decideKnowledgeCandidate: {

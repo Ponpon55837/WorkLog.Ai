@@ -3,6 +3,9 @@ import type { DatabaseSync } from "node:sqlite";
 import type {
   PolicyDecision,
   ProjectDataRow,
+  PromoteDecisionToNewKnowledge,
+  RecordKnowledgeInput,
+  RecordKnowledgeResult,
   ReviewSessionDecisionInput,
   ReviewActor,
   ReviewSessionDecisionResult,
@@ -24,6 +27,7 @@ import { moveAside, readAsStored } from "./outstanding-item-membership.js";
 import { openStatusSql } from "./request-statuses.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { selectList } from "./session-record-codecs.js";
+import type { RecordOrigin } from "./knowledge-service.js";
 
 export interface SessionDecisionDraft {
   text: string;
@@ -140,7 +144,10 @@ function normalizeDecisionText(text: string): string {
 
 interface SessionDecisionDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
+  recordKnowledge(input: RecordKnowledgeInput, origin: RecordOrigin): RecordKnowledgeResult;
 }
+
+type PromotionToNew = Extract<ReviewSessionDecisionInput, PromoteDecisionToNewKnowledge>;
 
 export function toDecision(row: SessionDecisionRow): SessionDecisionRecord {
   return {
@@ -372,6 +379,7 @@ export class SessionDecisionService {
       if (!row || row.origin !== "agent_autonomous") {
         return { outcome: "not_found", decisionId: input.decisionId };
       }
+      if ("knowledge" in input) return this.promoteToNew(row, input, policy);
       if (input.reviewStatus === "promoted") {
         const knowledge = this.db
           .prepare("SELECT id FROM knowledge WHERE id = ? AND project_id = ? AND session_id = ?")
@@ -390,7 +398,7 @@ export class SessionDecisionService {
       }
       const refused = this.reviewRefused(row, input.expectedStatus);
       if (refused) return refused;
-      return this.storeReview(row.id, input.reviewStatus, nextKnowledgeId ?? null);
+      return this.storeReview(row.id, input.reviewStatus, nextKnowledgeId);
     });
   }
 
@@ -412,5 +420,30 @@ export class SessionDecisionService {
       .prepare(`SELECT ${decisionColumns("d")} FROM session_decisions d WHERE d.id = ?`)
       .get(decisionId) as SessionDecisionRow;
     return { outcome: "session_decision_reviewed", decision: toDecision(updated), duplicate: false };
+  }
+
+  /**
+   * Records the Knowledge of a decision and links it, in the caller's write transaction. Sent again, it finds the
+   * decision linked to the Knowledge of its key, and `recordKnowledge` tells whether that was made of the same content.
+   */
+  private promoteToNew(
+    row: SessionDecisionRow,
+    input: PromotionToNew,
+    decision: PolicyDecision,
+  ): ReviewSessionDecisionResult {
+    const stored =
+      row.reviewed_by === "user" &&
+      this.db
+        .prepare("SELECT 1 FROM knowledge WHERE id = ? AND project_id = ? AND idempotency_key = ?")
+        .get(row.knowledge_id, row.project_id, input.knowledge.idempotencyKey) !== undefined;
+    const refused = stored ? undefined : this.reviewRefused(row, input.expectedStatus);
+    if (refused) return refused;
+    const recorded = this.dependencies.recordKnowledge(
+      { ...input.knowledge, projectRoot: input.projectRoot, sessionId: row.session_id },
+      { actor: "user", decision },
+    );
+    if (recorded.outcome !== "knowledge_recorded") return recorded;
+    if (stored) return { outcome: "session_decision_reviewed", decision: toDecision(row), duplicate: true, recorded };
+    return { ...this.storeReview(row.id, "promoted", recorded.knowledge.id), recorded };
   }
 }

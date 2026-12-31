@@ -136,7 +136,7 @@ describe("two tabs on one project's repository URL", () => {
 });
 
 describe("two tabs on one decision", () => {
-  it("answers the review found, and writes none over it", async () => {
+  function decided(): string {
     const finalized = store.finalizeSession({
       projectRoot: root,
       idempotencyKey: "decided",
@@ -151,12 +151,44 @@ describe("two tabs on one decision", () => {
       },
     });
     if (finalized.outcome !== "finalized") throw new Error("Expected a Session.");
-    const { id } = store.getSessionDetail(finalized.session.id)!.decisions![0]!;
-    const review = (body: object) => send("PATCH", `/api/session-decisions/${id}/review`, body);
+    return store.getSessionDetail(finalized.session.id)!.decisions![0]!.id;
+  }
+  const reviewing = (id: string) => (body: object) => send("PATCH", `/api/session-decisions/${id}/review`, body);
+
+  it("answers the review found, and writes none over it", async () => {
+    const review = reviewing(decided());
     await review({ reviewStatus: "rejected", expectedStatus: "pending" });
     expect(await review({ reviewStatus: "confirmed", expectedStatus: "pending" })).toMatchObject({
       status: 200,
       body: { outcome: "version_conflict", decision: { reviewStatus: "rejected" } },
     });
+  });
+
+  const knowledge = { idempotencyKey: "made", kind: "decision", title: "Rows", body: "Plant in rows." };
+
+  it("takes the Knowledge to record with the review, and answers both", async () => {
+    const review = reviewing(decided());
+    expect(await review({ reviewStatus: "promoted", knowledge, expectedStatus: "pending" })).toMatchObject({
+      status: 200,
+      body: { outcome: "session_decision_reviewed", recorded: { knowledge: { title: "Rows" } } },
+    });
+  });
+
+  it.each([
+    ["both an id and a record", { knowledgeId: "k-1", knowledge, expectedStatus: "pending" }, "knowledgeId"],
+    ["neither", { expectedStatus: "pending" }, "knowledgeId"],
+    ["a record without the review shown", { knowledge }, "expectedStatus"],
+    [
+      "a record that names its Session",
+      { knowledge: { ...knowledge, sessionId: "s-1" }, expectedStatus: "pending" },
+      "knowledge",
+    ],
+  ])("refuses a promotion with %s", async (_with, body, field) => {
+    const answer = await reviewing(decided())({ reviewStatus: "promoted", ...body });
+    expect(answer).toMatchObject({
+      status: 400,
+      body: { details: { fieldErrors: { [field]: [expect.any(String)] } } },
+    });
+    expect(store.searchKnowledge({ projectRoot: root })).toMatchObject({ items: [{ id: rule.id }] });
   });
 });

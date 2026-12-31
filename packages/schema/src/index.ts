@@ -1465,9 +1465,24 @@ export const reviewSessionDecisionInputSchema = z.discriminatedUnion("reviewStat
     .object({
       ...sessionDecisionReviewFields,
       reviewStatus: z.literal("promoted"),
-      knowledgeId: z.string().trim().min(1).max(200),
+      knowledgeId: z.string().trim().min(1).max(200).optional(),
+      /** Recorded and linked in one transaction, from the decision's own project and Session. */
+      knowledge: recordKnowledgeFields
+        .omit({ projectRoot: true, sessionId: true, supersedesId: true, review: true })
+        .strict()
+        .optional(),
     })
-    .strict(),
+    .strict()
+    .transform(({ knowledgeId, knowledge, expectedStatus, ...input }, context) => {
+      if (knowledgeId && !knowledge) return { ...input, knowledgeId, ...(expectedStatus ? { expectedStatus } : {}) };
+      if (knowledge && !knowledgeId && expectedStatus) return { ...input, knowledge, expectedStatus };
+      const [field, message] =
+        knowledge && !knowledgeId
+          ? ["expectedStatus", "knowledge goes with expectedStatus."]
+          : ["knowledgeId", "Send either knowledgeId or knowledge."];
+      context.addIssue({ code: "custom", path: [field], message });
+      return z.NEVER;
+    }),
 ]);
 
 const AGENT_SAVE_SOURCE_INPUT_MAX = 200;

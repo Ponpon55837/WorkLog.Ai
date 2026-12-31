@@ -1,6 +1,6 @@
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
-import { KNOWLEDGE_CONTENT_FIELDS, KNOWLEDGE_WRITE_BASIS } from "@work-intelligence/core";
+import { KNOWLEDGE_WRITE_BASIS } from "@work-intelligence/core";
 import type {
   DecideKnowledgeCandidateInput,
   DecideKnowledgeCandidateResult,
@@ -12,14 +12,11 @@ import type {
   KnowledgeKind,
   KnowledgeRecord,
   KnowledgeSearchResult,
-  KnowledgeSeen,
   KnowledgeVersionConflictResult,
   KnowledgeStatus,
   CancelKnowledgeCandidateRequestResult,
   RequestKnowledgeCandidatesResult,
-  RecordKnowledgeInput,
   PendingReason,
-  RecordKnowledgeResult,
   SetKnowledgeConventionResult,
   UpdateKnowledgeByPersonInput,
   UpdateKnowledgeByPersonResult,
@@ -27,6 +24,7 @@ import type {
   SetKnowledgeConventionInput,
 } from "@work-intelligence/core";
 import { errorMessage } from "../utils/format";
+import { holdsContent } from "../utils/knowledge-form";
 import { createOperationIds } from "../utils/operation-ids";
 import { useApi } from "../composables/useApi";
 import { nextCursorOf, useCursorPages } from "../composables/useCursorPages";
@@ -54,13 +52,10 @@ type KnowledgeHistoryList = "history" | "feedback";
 
 /** Whether a record still holds what an update asked of it: each field it sent, and the words it confirmed. */
 function holdsUpdate(now: KnowledgeRecord, input: Omit<OnScreen<UpdateKnowledgeByPersonInput>, "shownAt">): boolean {
-  const asked: Partial<KnowledgeSeen> = input;
-  const same = (field: keyof KnowledgeSeen, wanted: Partial<KnowledgeSeen>) =>
-    JSON.stringify(now[field]) === JSON.stringify(wanted[field]);
   return (
-    KNOWLEDGE_CONTENT_FIELDS.every((field) => asked[field] === undefined || same(field, asked)) &&
+    holdsContent(now, input) &&
     (!input.confirm ||
-      (Boolean(now.lastConfirmedAt) && KNOWLEDGE_WRITE_BASIS.confirm.every((field) => same(field, input.basedOn))))
+      (Boolean(now.lastConfirmedAt) && holdsContent(now, input.basedOn, KNOWLEDGE_WRITE_BASIS.confirm)))
   );
 }
 
@@ -240,9 +235,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
         ),
         (now) => Boolean(now.conventionConfirmedAt) === input.confirmed,
       ),
-  });
-  const recordKnowledgeMutation = useWrite("recordKnowledge", {
-    send: (write, input: RecordKnowledgeInput) => write(input),
   });
   const requestKnowledgeCandidatesMutation = useWrite("requestKnowledgeCandidates", {
     send: (write, input: KnowledgeCandidateRequestInput) => write(input.projectRoot),
@@ -424,10 +416,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     return await setConventionMutation.mutateAsync(input);
   }
 
-  async function recordKnowledge(input: RecordKnowledgeInput): Promise<RecordKnowledgeResult> {
-    return await recordKnowledgeMutation.mutateAsync(input);
-  }
-
   async function loadKnowledgeHistory(knowledgeId: string, projectRoot: string): Promise<KnowledgeRecord | undefined> {
     historyKnowledgeId.value = knowledgeId;
     historyProjectRoot.value = projectRoot;
@@ -543,7 +531,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     retryKnowledge,
     updateKnowledge,
     setKnowledgeConvention,
-    recordKnowledge,
     openedKnowledge,
     openedKnowledgePending,
     knowledgeHistory,

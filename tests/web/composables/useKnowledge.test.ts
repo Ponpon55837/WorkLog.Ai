@@ -12,14 +12,13 @@ const editor: Record<string, unknown> = {
     project: { rootPath: "/orchard" },
   },
 };
-const recordKnowledge = vi.fn();
 const reviewDecision = vi.fn();
 const updateKnowledge = vi.fn();
 const showToast = vi.fn();
 const project = { id: "p-1", rootPath: "/orchard" };
 
 vi.mock("../../../apps/web/src/stores/knowledge", () => ({
-  useKnowledgeStore: () => ({ recordKnowledge, updateKnowledge }),
+  useKnowledgeStore: () => ({ updateKnowledge }),
 }));
 vi.mock("../../../apps/web/src/stores/knowledge-editor", () => ({ useKnowledgeEditorStore: () => editor }));
 vi.mock("../../../apps/web/src/stores/session-decisions", () => ({
@@ -36,12 +35,12 @@ vi.mock("pinia", async (importOriginal) => ({
 const { useKnowledgeActions } = await import("../../../apps/web/src/composables/useKnowledge");
 
 describe("useKnowledge saving a decision as Knowledge", () => {
-  it("shows why the store refused the write and leaves the decision unreviewed", async () => {
-    recordKnowledge.mockResolvedValue({ outcome: "idempotency_conflict", reason: "Key already held." });
+  it("shows why the store refused the write and keeps the draft", async () => {
+    reviewDecision.mockResolvedValue({ outcome: "skipped", reason: "The source Session is void." });
     await useKnowledgeActions().saveKnowledge();
-    expect(editor.knowledgeEditorError).toBe("Key already held.");
+    expect(editor.knowledgeEditorError).toBe("The source Session is void.");
     expect(editor.knowledgeEditorSaving).toBe(false);
-    expect(reviewDecision).not.toHaveBeenCalled();
+    expect(editor.knowledgeEditorCreating).toBe(true);
   });
 });
 

@@ -7,7 +7,6 @@ export interface AgentDecisionDraft {
   decision: SessionDecisionRecord;
   project: ProjectRecord;
   idempotencyKey: string;
-  knowledgeId?: string;
 }
 
 function emptyForm(): KnowledgeEditorForm {

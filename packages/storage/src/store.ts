@@ -1071,6 +1071,7 @@ export class AgentStore {
     );
     this.sessionDecisions = new SessionDecisionService(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),
+      recordKnowledge: (input, origin) => this.knowledgeService.recordKnowledge(input, origin),
     });
     this.sessionDecisionList = new SessionDecisionList(this.db, {
       checkProjectRoot: (projectRoot) => this.checkProjectRoot(projectRoot),

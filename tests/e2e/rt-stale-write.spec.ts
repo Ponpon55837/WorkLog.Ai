@@ -176,7 +176,7 @@ test.describe("on Today, a refused person sees what changed", () => {
   });
 });
 
-test.fail("a decision somebody else made Knowledge leaves no second Knowledge behind", async ({ page, request }) => {
+test("a decision somebody else made Knowledge leaves no second Knowledge behind", async ({ page, request }) => {
   const place = await garden(request);
   const sessionId = await work(request, place, {
     decisions: [{ text: `Plant ${place.tag} in rows`, origin: "agent_autonomous" }],
@@ -204,9 +204,9 @@ test.fail("a decision somebody else made Knowledge leaves no second Knowledge be
     const listed = await request.get(`/api/knowledge?projectId=${place.id}`);
     return ((await listed.json()) as { items: Knowledge[] }).items.map(({ title }) => title);
   };
-  // It says to press again to link it, and pressing again is refused as well.
-  await editor.getByRole("button", { name: tt("knowledge.finishSourceLink") }).click();
-  await expect(editor.locator(".ui-flash")).toContainText("封存");
+  // Pressing again is refused as well.
+  await editor.getByRole("button", { name: tt("knowledge.createAndLinkKnowledge") }).click();
+  await expect(editor.locator(".ui-flash")).toContainText(tt("knowledge.decisionPromotedByUser"));
   expect(await titles()).toEqual([`Theirs ${place.tag}`]);
 });
 

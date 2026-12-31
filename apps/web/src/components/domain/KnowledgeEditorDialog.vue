@@ -201,13 +201,7 @@ async function requestClose(): Promise<void> {
           undecided.length ? t('knowledge.differencesRemaining', { count: undecided.length }) : undefined
         "
       >
-        {{
-          knowledgeEditorCreating
-            ? agentDecisionDraft?.knowledgeId
-              ? t("knowledge.finishSourceLink")
-              : t("knowledge.createAndLinkKnowledge")
-            : t("common.saveChanges")
-        }}
+        {{ knowledgeEditorCreating ? t("knowledge.createAndLinkKnowledge") : t("common.saveChanges") }}
       </UiButton>
     </template>
   </UiDialog>

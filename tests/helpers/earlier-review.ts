@@ -20,7 +20,7 @@ export function reviewAsEarlier(
   ).run(
     input.reviewStatus,
     new Date().toISOString(),
-    input.reviewStatus === "promoted" ? input.knowledgeId : null,
+    "knowledgeId" in input ? input.knowledgeId : null,
     input.decisionId,
   );
   return { outcome: "session_decision_reviewed", decision: result.decision, duplicate: false };

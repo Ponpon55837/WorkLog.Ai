@@ -772,10 +772,30 @@ export type ReviewSessionDecisionInput = {
   projectRoot: string;
   /** The review the person's screen showed. Without it nothing is compared. */
   expectedStatus?: SessionDecisionReviewStatus;
-} & ({ reviewStatus: "confirmed" | "rejected" } | { reviewStatus: "promoted"; knowledgeId: string });
+} & (
+  | { reviewStatus: "confirmed" | "rejected" }
+  | { reviewStatus: "promoted"; knowledgeId: string }
+  | PromoteDecisionToNewKnowledge
+);
+
+/** Records the Knowledge and links the decision to it in one transaction: both are stored, or neither. */
+export interface PromoteDecisionToNewKnowledge {
+  reviewStatus: "promoted";
+  /** Its project and source Session are the decision's. */
+  knowledge: Omit<RecordKnowledgeInput, "projectRoot" | "sessionId" | "supersedesId" | "review">;
+  expectedStatus: SessionDecisionReviewStatus;
+}
 
 export type ReviewSessionDecisionResult =
-  | { outcome: "session_decision_reviewed"; decision: SessionDecisionRecord; duplicate: boolean }
+  | {
+      outcome: "session_decision_reviewed";
+      decision: SessionDecisionRecord;
+      duplicate: boolean;
+      /** What recording the Knowledge sent along answered. */
+      recorded?: RecordedKnowledgeResult;
+    }
+  /** Why the Knowledge sent along was not recorded; nothing was written. */
+  | Exclude<RecordKnowledgeResult, RecordedKnowledgeResult>
   /** Somebody else reviewed it since; nothing was written. */
   | { outcome: "version_conflict"; decision: SessionDecisionRecord }
   /** It became Knowledge that is in force, which another verdict would leave without its decision; nothing was written. */
