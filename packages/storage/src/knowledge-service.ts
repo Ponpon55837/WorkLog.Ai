@@ -1263,14 +1263,14 @@ export class KnowledgeService {
    * Restoring a replaced item would leave two active versions of one rule. Asked under the write lock, because the
    * successor may have been recorded since the caller last looked.
    */
-  private restoreRefused(row: KnowledgeRow, input: UpdateKnowledgeInput): UpdateKnowledgeResult | undefined {
-    if (input.status !== "active" || row.status === "active") return undefined;
-    const successor = this.successorInForce(row.id, row.project_id);
+  private restoreRefused(current: KnowledgeRecord, input: UpdateKnowledgeInput): UpdateKnowledgeResult | undefined {
+    if (input.status !== "active" || current.status === "active") return undefined;
+    const successor = this.successorInForce(current.id, current.projectId);
     if (!successor) return undefined;
     return {
       outcome: "rejected",
       reason: "superseded_by_active",
-      knowledgeId: row.id,
+      knowledgeId: current.id,
       successorId: successor.id,
     };
   }
@@ -1346,12 +1346,17 @@ export class KnowledgeService {
     /** The Agent review verdict behind the update, already judged. */
     verdictId?: VerdictId,
   ): UpdateKnowledgeResult {
-    return this.storeUpdate<never>(input, actor, verdictId, () => undefined);
+    return this.storeUpdate(input, actor, verdictId, (current) => this.restoreRefused(current, input));
   }
 
   /** A person's update, which also says what their screen showed and which operation it is. */
   public updateKnowledgeByPerson(input: UpdateKnowledgeByPersonInput): UpdateKnowledgeByPersonResult {
-    return this.storeUpdate(input, "user", input.operationId, (current) => this.personsUnwritten(current, input));
+    return this.storeUpdate(
+      input,
+      "user",
+      input.operationId,
+      (current) => this.personsUnwritten(current, input) ?? this.restoreRefused(current, input),
+    );
   }
 
   private storeUpdate<Unwritten>(
@@ -1375,7 +1380,7 @@ export class KnowledgeService {
       }
 
       const current = toKnowledge(row);
-      const refused = unwritten(current) ?? this.restoreRefused(row, input);
+      const refused = unwritten(current);
       if (refused) return refused;
 
       const updatedAt = nowIso();
