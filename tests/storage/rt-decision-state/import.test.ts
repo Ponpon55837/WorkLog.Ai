@@ -213,6 +213,21 @@ describe("L, as before #747: one import after another", () => {
   });
 });
 
+describe("L, as before #747: a step put back after an import settled a chosen copy of it", () => {
+  it.fails("is open work again, as on the computer that let it go", () => {
+    const [a, b] = pair();
+    save(a, { nextSteps: [WEB] });
+    take(b, fileOf(a));
+    a.store.updateOutstandingItemStatus(itemOf(a, WEB), "completed", "web");
+    save(b, { nextSteps: [] });
+    take(a, fileOf(b), "file");
+    for (const pc of [a, b]) save(pc, { nextSteps: [WEB] });
+    const status = (pc: Pc) => pc.db.prepare("SELECT status FROM outstanding_items WHERE text = ?").get(WEB)!.status;
+    expect(status(b)).toBe("pending");
+    expect(status(a)).toBe("pending");
+  });
+});
+
 describe("one item two computers closed", () => {
   it("is closed by whom the side that stays says, whatever the file's later event says", () => {
     const [a, b] = pair();

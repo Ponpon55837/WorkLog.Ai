@@ -374,7 +374,7 @@ Web 使用的 REST `GET /api/sessions` 維持完整分頁資料，不會套用 M
 
 - `open`：至少一筆還沒做，`left` 列出是哪一筆（`itemId` 與前 300 字）。
 - `unknown`：分不出來，`left` 的 `reason` 寫明原因：`unsaid`（存檔時沒交代，或之後清單多出待辦卻沒重新交代）、`missing`（找不到那筆未結項）、`voided`（把它結掉的工作已作廢或刪除）、`dropped`（它只是離開了清單）、`replaced`（被後來的工作取代）。不要當成做完。
-- `done`：留下的都做完了。`selfReported: true` 表示只有 Agent 說做完：存檔時說沒剩下，沒有後來的工作佐證。
+- `done`：留下的都做完了。`selfReported: true` 表示只有 Agent 說做完：存檔時說沒剩下，沒有後來的工作佐證。一個決定裡有的部分只有 Agent 說做完、有的部分有佐證時，不標 `selfReported`。
 - `not_needed`：留下的都已結束，其中有不需要做的。
 - `rule`：以後的工作也要照做的規則，而且沒有別的沒做。
 

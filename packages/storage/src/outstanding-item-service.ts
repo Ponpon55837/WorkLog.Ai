@@ -409,7 +409,8 @@ function moveItem(
 ): string {
   const { updatedAt } = prepared(
     db,
-    `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")} WHERE id = ? RETURNING updated_at AS updatedAt`,
+    `UPDATE outstanding_items SET status = ?, updated_at = ${advancedAtSql("outstanding_items", "@now")}
+     WHERE id = ? RETURNING updated_at AS updatedAt`,
   ).get({ now: at }, to, item.id) as { updatedAt: string };
   appendEvent(db, item.id, item.projectId, item.from, to, source, actorSessionId, updatedAt);
   return updatedAt;
