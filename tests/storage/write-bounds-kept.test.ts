@@ -151,7 +151,7 @@ describe("write bounds: an old value kept in a new row", () => {
         expect(stored).toMatchObject({ title: "Renamed rule", ...columns });
         const read = store.getKnowledgeHistory({ knowledgeId, projectRoot: root }) as KnowledgeHistoryQueryResult;
         const [change] = read.history.items;
-        expect([change!.before!.title, change!.after.title]).toEqual(["Rule", "Renamed rule"]);
+        expect([change!.before!.title, change!.after?.title]).toEqual(["Rule", "Renamed rule"]);
         const since = new Date(Date.now() - 1_000).toISOString();
         store.updateKnowledge({ projectRoot: root, knowledgeId, confirm: true } as never, "agent");
         const { knowledgeService } = store as unknown as { knowledgeService: KnowledgeService };

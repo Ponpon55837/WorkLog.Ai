@@ -84,15 +84,18 @@ describe("GET /api/import/history", () => {
       return { id, name, rootPath: join(root, name) };
     };
     const [kept, gone] = [project("kept"), project("gone")];
-    const session = (projectRoot: string, title: string) =>
-      source.finalizeSession({
+    const session = (projectRoot: string, title: string) => {
+      const saved = source.finalizeSession({
         projectRoot,
         idempotencyKey: title,
         title,
         summary: `${title} was synthetic work.`,
         workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
         handoffContent: `Synthetic handoff of ${title}.`,
-      }).session.id;
+      });
+      if (!("session" in saved)) throw new Error("Expected saved.");
+      return saved.session.id;
+    };
     const [differs, alone] = [session(kept.rootPath, "Differs"), session(kept.rootPath, "Alone")];
     session(gone.rootPath, "Went with its project");
     const bundle = source.exportProjectData(everyProject(source));
