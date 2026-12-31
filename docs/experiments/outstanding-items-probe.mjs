@@ -799,7 +799,7 @@ function cleanupMetrics(db) {
 // ---------------------------------------------------------------------------------------------------------------
 async function loadRelatedTools() {
   try {
-    const relevance = await import("../../packages/storage/dist/outstanding-item-relevance.js");
+    const relevance = await import("../../packages/core/dist/outstanding-item-relevance.js");
     const searchText = await import("../../packages/storage/dist/search-text.js");
     const applies = await import("../../packages/storage/dist/applies-to-match.js");
     if (typeof searchText.parseQueryWords !== "function" || typeof searchText.normalizePath !== "function") return null;

@@ -54,6 +54,8 @@ import {
   readingZone,
   resolveCalendarRange,
   shownProject,
+  foldForSearch,
+  missingTerms,
   withShownProjectName,
   type CalendarRange,
   type CalendarRangeIssue,
@@ -229,7 +231,7 @@ function shortenTitle(title: string, limit: number): string {
 }
 
 function contextTerms(focus: ContextFocus): string[] {
-  const text = [focus.task, ...(focus.paths ?? [])].filter(Boolean).join(" ").toLocaleLowerCase();
+  const text = foldForSearch([focus.task, ...(focus.paths ?? [])].filter(Boolean).join(" "));
   const ignored = new Set(["apps", "packages", "tests", "src", "dist", "test", "spec", "the", "and", "for"]);
   return [...new Set(text.match(/[\p{L}\p{M}\p{N}_-]+/gu) ?? [])].filter(
     (term) => term.length > 1 && !ignored.has(term),
@@ -246,8 +248,7 @@ function taskPairTerms(focus: ContextFocus, exact: readonly string[]): string[] 
 }
 
 function matchCount(text: string, terms: readonly string[]): number {
-  const normalized = text.toLocaleLowerCase();
-  return terms.reduce((count, term) => count + (normalized.includes(term) ? 1 : 0), 0);
+  return terms.length - missingTerms(terms, [text]).length;
 }
 
 function hasFocus(focus: ContextFocus): boolean {

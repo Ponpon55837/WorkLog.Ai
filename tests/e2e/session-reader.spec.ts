@@ -309,7 +309,7 @@ test("starts the title where the design does, and keeps it there as the window w
   const sessionId = await seed(request, `title-${info.project.name}`, ["Follow the title up"]);
   const readings = [
     { path: `/sessions?session=${sessionId}`, area: ".ui-side-panel", title: ".session-panel__title" },
-    { path: "/sessions/outstanding", area: ".workbench__reader", title: ".outstanding-reader__title" },
+    { path: "/sessions/outstanding", area: ".workbench__reader", title: ".list-reader__title" },
   ];
   for (const [width, gutter] of [
     [1024, 32],

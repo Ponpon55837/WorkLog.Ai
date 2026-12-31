@@ -7,6 +7,7 @@
     "paths": {
       "@work-intelligence/core": ["../../packages/core/src/index.ts"],
       "@work-intelligence/core/day-boundaries": ["../../packages/core/src/day-boundaries.ts"],
+      "@work-intelligence/core/fold-for-search": ["../../packages/core/src/fold-for-search.ts"],
       "@work-intelligence/core/instant": ["../../packages/core/src/instant.ts"],
       "@work-intelligence/core/whole-characters": ["../../packages/core/src/whole-characters.ts"],
       "@work-intelligence/project-policy": ["../../packages/project-policy/src/index.ts"],

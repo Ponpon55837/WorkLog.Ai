@@ -87,7 +87,7 @@ const QUERIES: readonly Query[] = [
     { q: '"', words: [] },
     { q: 'quoted"', words: ["quoted"] },
     { q: "\u0130X", words: ["i\u0307x"] },
-    { q: "ας", words: ["ας"] },
+    { q: "ας", words: ["ασ"] },
     { q: '"end start"', words: ["end start"] },
     { q: "zone 時", words: ["zone", "時"] },
     { q: "zone z", words: ["zone", "z"] },

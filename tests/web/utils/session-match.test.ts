@@ -38,4 +38,14 @@ describe("findSessionMatch", () => {
   it("falls back to the events note when no field the list carries has the word", () => {
     expect(findSessionMatch(session, "stacktrace", visible)).toEqual({ kind: "events" });
   });
+
+  it("reads a text as the search does, whatever the case of its letters", () => {
+    const greek = { ...session, title: "ΟΔΟΣ", summary: "ΝΕΟΣ ΔΡΟΜΟΣ" };
+    expect(findSessionMatch(greek, "οδος", [greek.title])).toBeUndefined();
+    expect(findSessionMatch(greek, "δρομος", [greek.title])).toEqual({
+      kind: "excerpt",
+      field: "summary",
+      text: "ΝΕΟΣ ΔΡΟΜΟΣ",
+    });
+  });
 });

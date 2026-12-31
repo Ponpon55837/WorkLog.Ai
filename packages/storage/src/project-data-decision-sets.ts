@@ -1,6 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ProjectDataImportConflictCategory, ProjectDataRow } from "@work-intelligence/core";
-import { rankBy } from "./outstanding-item-matching.js";
+import { rankBy, type ProjectDataImportConflictCategory, type ProjectDataRow } from "@work-intelligence/core";
 import {
   applyMembership,
   byWinner,

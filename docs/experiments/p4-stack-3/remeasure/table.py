@@ -12,40 +12,35 @@ def rd(f):
     return o
 h=rd(S+'work.log');b=rd(HERE+'base-work.txt')
 N={'executions':'執行','rows':'列','bytes':'位元組','vmSteps':'步','changes':'寫入','lockExecutions':'鎖內執行','lockVmSteps':'鎖內步'}
-Rp='報告總數改讀整段期間，跨期清單附真正總數，最新註記另讀並附真正總數（第 8 組、d1f6706dc、8b751c766）｜必要'
-Pg='更新請求改為逐筆保存，讀頁時查等待中的請求（第 5 組）｜必要'
-Ck='每個 Session 附上建立位置（第 11 組）｜必要'
-At='Agent 清單第一頁開始附真正總數，多一次 COUNT（4ea04ddd2）｜必要'
-Lk='報告來源附接續編號（899f2d605）；只在該頁有接續時才查整份，步 13,135→4,040｜必要'
-G='原因未查｜待查'
-Hs='附上全部檔案或資料夾有幾個：依檔案時多數一次索引，依期間或資料夾時從同一份分組數（併入 aa7c18687）｜必要'
-V='只讀畫面用到的欄位，不再讀 vv、walk_seq 等欄，回應不變｜變好（量測）'
-W='每次改內容多記一次「這台改了幾次」（匯入 core，schema 96）｜必要（讀碼）'
-Cx='頁面多帶「等待中的請求」欄位，每次固定 +10～30 位元組；仍低於登記值（第 5 組）｜必要（讀碼）'
-R={'report fixed-source context page':Lk,'listThreads (first page)':'第一頁回真正總數，改從連結兩端數（步 368,410→135,384）；執行次數反而下降（第 2–4 組）｜必要','listSessionsForAgent (all projects, Agent budget)':At+'；要數完所有專案的 Session','searchKnowledgeCompactForAgent (200 x 30 x 1,000-char appliesTo, page of 100)':At,
-'searchKnowledgePages (words in page text)':'搜尋頁面附總數與來源待確認標記（第 6 組）｜必要',
-'listKnowledgePages (staleness)':'每頁查等待請求並給精確筆數（第 5、13 組）｜必要','getAttention (mixed sources)':'更新請求改從請求表找頁面（第 5 組）｜必要（推論）',
-'agentReview (200 possibly stale Knowledge: snapshot, first context page)':Ck,'getFileHistory (3 paths)':Ck,'daily: Session continued and read by an Agent':Ck+'；延續工作另查一次連結',
-'daily: Knowledge page saved':'存檔逐筆結清請求，版本順序多查一次最大時間（第 5、14 組）｜必要','daily: Agent review':'接受 Knowledge 前確認來源沒作廢（第 13 組）；位元組比登記少｜必要（推論）',
-'daily: Knowledge candidates':'寫入前確認來源 Session 沒作廢（第 13 組）｜必要（推論）','daily: Knowledge kept':'同上，直接記錄也確認來源（第 13 組）；步數 +0.05%｜必要（推論）',
-'recall evaluator (snapshot + MCP recall/context)':'樣本頁面的請求已先結清，寫入變少（樣本改變，a9e5d905a）；步數 +0.01%｜必要（推論）',
-'searchKnowledge (200 x 30 x 1,000-char appliesTo, 8 near-miss words)':'兩段文字的編號改成一次往前掃完（16c264b60）｜變好',
-'searchKnowledge (staleness, Knowledge newer than 5,000 Sessions, project-wide breadth)':'同上｜變好'}
-def reason(c):
-    if c.startswith(('getSessionDetail','getSessionProjection')) or c=='listSessionDecisions (pending)': return V
-    if c in ('daily: evidence and diagrams','daily: Session edits'): return W+'；附圖或改圖時另算一次整組圖表的內容'
-    if c=='daily: metadata backfill': return W+'；收據另附沒收進這次請求的缺口數，建立請求時少掃一次（bafd441a5）'
-    if c in ('daily: next steps and their cleanup','daily: reminder hidden and shown again'): return W
-    if c.startswith('daily:') and c in R: return R[c]+'；'+W
-    if c in R:return R[c]
-    if c.startswith('getContext'):return Cx
-    if c.startswith('compareBackup'):return '新資料表在兩邊各多算一列（第 5 組，migration 94）｜必要（讀碼）'
-    if c=='report Agent context later page':return Lk
-    if '500 pending decisions' in c:return '位元組與列數等於基準（登記早已過期）；步數比基準多 0.2%，因為多一欄的列要多走一格｜必要（位元組為量測，步數原因為推論）'
-    if c.startswith('getHotspots'):return Hs
-    if c.startswith('getReport') or 'report written' in c or 'what a period' in c or c=='report Agent context budget':return Rp
-    if 'nowledgePageContext' in c or 'more Knowledge pages' in c:return Pg
-    return G
+# Which commit changed what a case does, measured at every product commit, and what each brought. A change no line of
+# whys.tsv explains leaves its case 待查; the class is worked out from the numbers, never written by hand.
+SWEEP=json.load(open(HERE+'sweep.json'))
+WHYS=[l.rstrip('\n').split('\t') for l in open(HERE+'whys.tsv')]
+FOUR=('executions','rows','bytes','vmSteps')
+def why(commit,c): return next((w for k,r,w in WHYS if commit.startswith(k) and re.search(r,c)),None)
+def moved(c): return SWEEP.get(c,{'steps':[]})['steps']
+def signed(d): return ' '.join(f'{N[m]} {v:+,}' for m,v in d.items() if v and m in FOUR)
+def reason(c,ms):
+    against=[[int(n)-int(l) for m in FOUR if m in ms for n,l in (h[(c,m)],) if n.isdigit() and l.isdigit()]]
+    net=collections.Counter()
+    for _,d in moved(c): net.update({m:v for m,v in d.items() if m in FOUR})
+    against.append([v for v in net.values() if v])
+    unseen=[k for k,d in moved(c) if d.get('vmSteps',0)<0 and '步數算不到' in (why(k,c) or '')]
+    every=[v for ds in against for v in ds]
+    better=every and all(v<=0 for v in every) and not unseen
+    parts=[];small=collections.Counter();few=0;unknown=not moved(c)
+    for k,d in moved(c):
+        w=why(k,c);shown={m:v for m,v in d.items() if m in FOUR}
+        if w is None: unknown=True
+        if w and set(shown)<={'vmSteps'} and abs(shown.get('vmSteps',0))<max(3,abs(net['vmSteps'])/20) and len(moved(c))>2:
+            small.update(shown);few+=1;continue
+        if shown: parts.append(f"{k} {w or '原因未查'}：{signed(shown)}")
+    if few: parts.append(f'其餘 {few} 個提交合計：{signed(small) or "互相抵銷"}')
+    down=[N[m] for m in FOUR if net[m]<0];up=[N[m] for m in FOUR if net[m]>0]
+    kind='待查' if unknown else '變好' if better else '必要'
+    trade='' if unknown or better else f"；{'、'.join(up)}變多，換{'、'.join(down)}變少" if up and down else ''
+    if unseen and not unknown: trade+='；步數變少的部分是工作移進 JS，不算變好'
+    return '；'.join(parts) or '原因未查',kind+trade
 cases=collections.OrderedDict()
 for k in h: cases.setdefault(k[0],{})[k[1]]=1
 A=[];B=[]
@@ -63,8 +58,9 @@ o=[]
 p=o.append
 p('## 1. packages/storage/bench/work-baseline.json');p(f'量測：{at("work")}，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。\n')
 p('### 1a 這次改變的案例');p('| 案例 | 舊→新 | 原因｜分類 |');p('|---|---|---|')
-for c,ch in A: 
-    r=reason(c).replace('｜','；',0); p(f"| {c} | {'；'.join(ch)} | {r.replace('｜',' — ')} |")
+kinds=collections.Counter()
+for c,ch in A:
+    r,k=reason(c,cases[c]); kinds[k[:2]]+=1; p(f"| {c} | {'；'.join(ch)} | {r} — {k} |")
 NEW={'listSessionDecisions (every status, two words)':'決定清單照字搜尋（6ddc022f2）','getReportPage year':'報告頁（第 8 組）',"getReportList year (each list's first page)":'各清單第一頁合計','getReportList year (evidence of a rare text)':'找罕見字要讀完整段期間'}
 for c,why in NEW.items():
     m=re.search(re.escape(c)+r': executions (\d+), rows (\d+), bytes (\d+), vmSteps (\d+)',open(S+'work.log').read())
@@ -110,5 +106,4 @@ known=(r'FAIL (regression|stale record): .*: \w+ \S+ against the ledger',r'FAIL 
 for f in ('work.log','scale.log'):
     for l in open(S+f):
         if l.startswith('FAIL') and not any(re.match(k,l) for k in known): print('UNLISTED',f,l.strip()[:300])
-for c,_ in A:
-    if reason(c) is G or reason(c)==G: print('NO REASON',c)
+print('kinds',dict(kinds))

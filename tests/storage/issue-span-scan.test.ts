@@ -1,10 +1,6 @@
 // The one forward scan of two texts' issue numbers against the pairwise comparison it stands for, by what it reads.
 import { describe, expect, it } from "vitest";
-import {
-  issueSpansIn,
-  mergedIssueSpansIn,
-  spansOverlap,
-} from "../../packages/storage/src/outstanding-item-relevance.js";
+import { issueSpansIn, mergedIssueSpansIn, spansOverlap } from "../../packages/core/src/outstanding-item-relevance.js";
 import { randomFrom } from "../helpers/random-text.js";
 
 type Span = readonly [number, number];
