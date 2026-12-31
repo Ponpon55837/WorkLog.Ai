@@ -16,3 +16,5 @@
 | L4 | 改規則的權利跟著最新那份走，或加「選哪一邊」步驟；不可跳過 |
 | L5 | T8 在 T4 之後 |
 先後：T6 與 T4 前段（狀態、候選、圖）現在開；T4 後段（影響查詢、結案者）等 human-text-kept；T5、T7 等 human-text-kept 與 stale-write；T8、T9 最後。
+
+補（12-31，實作找到）：採用檔案較新內容時（adoptedProgress）同樣停在檔案位置那一刻沒擔保、沒被引用的第一筆；models/page-instant.mjs 已加這一步，遺失 0，直接越過的錯版會紅。
