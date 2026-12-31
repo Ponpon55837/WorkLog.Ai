@@ -451,6 +451,8 @@ describe("the upgrade that records which rows are listed", () => {
         "[1]",
         '{"a":1}',
         "7",
+        '{"nextSteps":null}',
+        JSON.stringify({ nextSteps: list, scope: null }),
       ]);
       clone.run(sessionId, `clone-${index}`, summary, template);
       for (let item = 0, count = pick([0, 1, 2, 3, 5]); item < count; item += 1) {

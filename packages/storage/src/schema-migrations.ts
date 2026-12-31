@@ -964,6 +964,7 @@ WITH unread AS MATERIALIZED (
         WHERE section.key IN ('outcomes', 'scope', 'decisions', 'verification', 'nextSteps')
           AND CASE section.type
               WHEN 'array' THEN EXISTS (SELECT 1 FROM json_each(section.value) AS item WHERE item.type <> 'text')
+              WHEN 'null' THEN 0
               ELSE 1
             END
       )
