@@ -7,8 +7,7 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { maintainDatabase, repairStoredTimes } from "../../packages/storage/src/database-maintenance.js";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { DamagedWorlds } from "../helpers/damaged-cell.js";
-import { MAINTAIN, REDACT, REPAIR, RESTORE } from "../helpers/damaged-cell-known.js";
-import { onFile, seeded, tryOnEveryColumn, type KnownColumns } from "../helpers/damaged-cell-lifecycle.js";
+import { onFile, seeded, tryOnEveryColumn } from "../helpers/damaged-cell-lifecycle.js";
 
 let worlds: DamagedWorlds;
 beforeAll(() => {
@@ -24,13 +23,10 @@ const run = (path: string, sql: string) => {
 };
 const FIRST = "WHERE rowid = (SELECT MIN(rowid) FROM sessions)";
 
-const WORK: ReadonlyArray<
-  readonly [title: string, work: (databasePath: string, directory: string) => void, known: KnownColumns]
-> = [
+const WORK: ReadonlyArray<readonly [title: string, work: (databasePath: string, directory: string) => void]> = [
   [
     "runs the maintenance",
     (databasePath, directory) => maintainDatabase({ databasePath, backup: { directory: join(directory, "backups") } }),
-    MAINTAIN,
   ],
   [
     "masks a secret that was stored",
@@ -38,7 +34,6 @@ const WORK: ReadonlyArray<
       run(databasePath, `UPDATE sessions SET title = 'key ghp_${"D".repeat(36)}' ${FIRST}`);
       redactDatabase({ databasePath, apply: true, backup: { directory: join(directory, "backups") } });
     },
-    REDACT,
   ],
   [
     "repairs a stored time",
@@ -50,7 +45,6 @@ const WORK: ReadonlyArray<
         backup: { directory: join(directory, "backups") },
       });
     },
-    REPAIR,
   ],
   [
     "restores a backup",
@@ -65,10 +59,9 @@ const WORK: ReadonlyArray<
         initializeStaging: (staging) => initializeWorkIntelligenceDatabase(staging, ":memory:"),
       });
     },
-    RESTORE,
   ],
 ];
 
-for (const [title, work, known] of WORK) {
-  tryOnEveryColumn(title, { open, run: ({ db }) => onFile(db, work, (path) => new DatabaseSync(path)) }, known);
+for (const [title, work] of WORK) {
+  tryOnEveryColumn(title, { open, run: ({ db }) => onFile(db, work, (path) => new DatabaseSync(path)) });
 }

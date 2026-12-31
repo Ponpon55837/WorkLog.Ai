@@ -10,7 +10,7 @@ import crypto from "node:crypto";
 import { copyFileSync } from "node:fs";
 import { constants, type DatabaseSync } from "node:sqlite";
 import { buildProjections } from "./build-projections.js";
-import { WriteWorlds, type Call, type WriteEntry, type WriteWorld } from "./write-world.js";
+import { DERIVED, WriteWorlds, type Call, type WriteEntry, type WriteWorld } from "./write-world.js";
 
 /** `table.column` */
 export type Column = string;
@@ -72,12 +72,31 @@ export const MARK = "damaged-7f3a";
 export const DAMAGES = ["not JSON", "null", "a text", "the other container", "members of another type"] as const;
 export type Damage = (typeof DAMAGES)[number];
 
-/** The bad text in place of `text`, or none where the damage says nothing about such a value. */
-export function damaged(text: string, damage: Damage): string {
+/** The columns that may hold no value and whose JSON `null` an import reads as that (`NULL_COLUMNS` there). */
+const NULL_IS_NONE: ReadonlySet<Column> = new Set([
+  "agent_review_requests.completion_pages_json",
+  "knowledge.convention_withdrawal_json",
+  "knowledge.review_json",
+  "knowledge_audit.before_json",
+  "session_decisions.left_json",
+  "session_verification_updates.previous_json",
+  "sessions.verification_json",
+  "work_events.details_json",
+]);
+/** Whether the text is no damage but says that there is nothing; a call then only has to stand it. */
+export const isNone = (column: Column, damage: Damage) => damage === "null" && NULL_IS_NONE.has(column);
+
+/** What a bad text is compared with: the same value written otherwise, so that the row was changed too, and no value. */
+export type Compared = "respelled" | "empty";
+
+/** The text in place of `text`. */
+export function damaged(text: string, damage: Damage | Compared): string {
+  if (damage === "respelled") return `${text} `;
   if (damage === "not JSON") return `{${MARK}`;
   if (damage === "null") return "null";
   if (damage === "a text") return JSON.stringify(MARK);
   const value = JSON.parse(text) as object;
+  if (damage === "empty") return Array.isArray(value) ? "[]" : "{}";
   const other = { [MARK]: MARK };
   if (damage === "the other container") return JSON.stringify(Array.isArray(value) ? other : [MARK]);
   if (Array.isArray(value)) {
@@ -216,6 +235,9 @@ async function touched(db: DatabaseSync, call: () => Promise<unknown>): Promise<
 /** What the cell of one row became, and where. */
 export interface Hit {
   readonly rowid: number | string;
+  /** The row before, and its text. */
+  readonly record: Readonly<Record<string, unknown>>;
+  readonly was: string;
   readonly text: string;
 }
 
@@ -239,7 +261,7 @@ export class DamagedWorlds {
       for (let used = 0; used < ADDED_IDS; used += 1) crypto.randomUUID();
       return entry.given?.(w);
     };
-    return this.worlds.open({ ...entry, given });
+    return this.worlds.open({ ...entry, given }, { isAlone: true });
   }
 
   public close(): void {
@@ -269,23 +291,44 @@ export const keyOf = (table: string) => (table === "projection_state" ? "name" :
  * Damages the cell of the first row that holds a value, or of the last, and says what it now holds: nothing where no row
  * has a value, or where the schema refuses the text.
  */
-export function damageCell(db: DatabaseSync, column: Column, damage: Damage, which: "first" | "last"): Hit | undefined {
+export function damageCell(
+  db: DatabaseSync,
+  column: Column,
+  damage: Damage | Compared,
+  which: "first" | "last",
+): Hit | undefined {
   const [table, name] = parts(column);
   const key = keyOf(table);
   const cell = db
     .prepare(
-      `SELECT ${key} AS rowid, ${name} AS text FROM ${table} WHERE ${name} IS NOT NULL
+      `SELECT ${key} AS damaged_row, * FROM ${table} WHERE ${name} IS NOT NULL
         ORDER BY ${key} ${which === "last" ? "DESC" : ""} LIMIT 1`,
     )
     .get();
   if (!cell) return undefined;
-  const rowid = cell.rowid as Hit["rowid"];
-  const text = damaged(String(cell.text), damage);
+  const rowid = cell.damaged_row as Hit["rowid"];
+  const was = String(cell[name]);
+  const text = damaged(was, damage);
   try {
     db.prepare(`UPDATE ${table} SET ${name} = ? WHERE ${key} = ?`).run(text, rowid);
   } catch (error) {
     if (/CHECK constraint failed/u.test(String(error))) return undefined;
     throw error;
   }
-  return { rowid, text };
+  return { rowid, record: cell, was, text };
+}
+
+/** Whether any record holds `text`; a derived row is no place to keep it. */
+export function keeps(db: DatabaseSync, text: string): boolean {
+  const columns = db
+    .prepare(
+      `SELECT m.name AS "table", p.name AS name FROM sqlite_schema AS m JOIN pragma_table_info(m.name) AS p
+        WHERE m.type = 'table' AND m.name NOT GLOB '*_fts*'`,
+    )
+    .all();
+  return columns.some(
+    ({ table, name }) =>
+      !DERIVED.test(String(table)) &&
+      db.prepare(`SELECT 1 FROM "${table}" WHERE instr("${name}", ?) LIMIT 1`).get(text) !== undefined,
+  );
 }

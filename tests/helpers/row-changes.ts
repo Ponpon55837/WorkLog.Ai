@@ -9,6 +9,10 @@ const CLOCKS =
 const HISTORY =
   /^(projects|open_sessions|session_path_sets|void_audit|knowledge_audit|outstanding_item_events|session_(summary|work_summary|verification)_updates|agent_review_submissions|outstanding_cleanup_submissions)$/u;
 
+/** Counters that every write moves on, what is made from them, and the counts of an import or a statistic. */
+export const COUNTED =
+  / walk_seq$|^knowledge_pages source_marks_json$|^(graph_file_totals|project_data_import_audits) /u;
+
 export type Rows = ReadonlyMap<string, Record<string, unknown>>;
 
 /** Every row that is neither derived nor a log, by table and key. */

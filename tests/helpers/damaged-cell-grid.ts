@@ -1,44 +1,27 @@
 /*
- * The grid column × damage × entry. An entry is tried only on the columns SQLite says it touches; by default each of
- * those pairs gets one damage of one row, the next pair the next damage. `DAMAGED_CELLS=every` tries all five damages of
- * the first row and of the last, and then every line of the list of known faults has to be met. `DAMAGED_CELLS_OUT`
- * names a file that gets one line for each cell.
+ * The grid column × damage × row × entry. An entry is tried only on the columns SQLite says it touches. By default that is
+ * one damage of one row for each of those pairs, the next pair the next damage, and every cell of the known faults;
+ * `DAMAGED_CELLS=every` tries all five damages of the first row and of the last.
  */
-import { appendFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
-  DAMAGES,
   DamagedWorlds,
   MARK,
   damageCell,
+  isNone,
   jsonColumns,
+  keeps,
   keyOf,
   parts,
   type Column,
+  type Compared,
   type Damage,
   type Hit,
 } from "./damaged-cell.js";
+import { plain, tryCells, type Cell, type Row } from "./damaged-cell-known.js";
+import { changesBetween, COUNTED, rowsOf } from "./row-changes.js";
 import { DERIVED, type Answer, type Call, type WriteEntry } from "./write-world.js";
-
-/**
- * What one bad text did to a call:
- *   throws       it failed with no name of its own, where the whole database answers
- *   hides        records other than the damaged one are no longer in the answer
- *   overwrites   nothing in the database keeps the bad text any more, though the call keeps a good one
- */
-export type Fault = "throws" | "hides" | "overwrites";
-interface Found {
-  readonly fault: Fault;
-  /** The answer that failed, or the records that are missed. */
-  readonly what: unknown;
-}
-/** `column fault` → its finding, and the entries that show it. */
-export type Known = Readonly<Record<string, readonly [finding: string, entries: readonly string[]]>>;
-
-type Which = "first" | "last";
-const EVERY = process.env.DAMAGED_CELLS === "every";
-const CHOICES = (["first", "last"] as const).flatMap((which) => DAMAGES.map((damage) => ({ damage, which })));
 
 /** Texts a write replaces whatever they say: the service makes them again, or the call names new files. */
 const REPLACED: ReadonlySet<Column> = new Set([
@@ -50,30 +33,20 @@ const REPLACED: ReadonlySet<Column> = new Set([
   "sessions.changed_files_provenance_json",
   "sessions.request_fingerprint",
 ]);
+/** Columns whose missing text is "not known" to every reader already, which is the right answer for a bad one too. */
+const NOT_KNOWN: ReadonlySet<Column> = new Set(["knowledge_pages.review_basis_json", "sessions.request_fingerprint"]);
+/** What differs rightly: the print of what a request asks about, and the Sessions it asks about because a list is missing. */
+const RIGHTLY_ANOTHER = / (source_)?fingerprint$|^metadata_backfill_requests source_session_ids_json$/u;
 const isReplaced = (column: Column) => REPLACED.has(column) || column.endsWith(".vv") || DERIVED.test(column);
 
 const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/gu;
 const idsIn = (value: unknown): ReadonlySet<string> => new Set(JSON.stringify(value ?? null).match(UUID));
 
-/** A failure the call does not name: a status of 500, or an Agent's plain text. */
-function isUnnamed({ failed, body }: Answer): boolean {
-  if (!failed || typeof body !== "object" || body === null) return failed;
-  return "status" in body && Number(body.status) >= 500;
-}
-
-/** Whether any record holds `text`; a derived row is no place to keep it. */
-function keeps(db: DatabaseSync, text: string): boolean {
-  const columns = db
-    .prepare(
-      `SELECT m.name AS "table", p.name AS name FROM sqlite_schema AS m JOIN pragma_table_info(m.name) AS p
-        WHERE m.type = 'table' AND m.name NOT GLOB '*_fts*'`,
-    )
-    .all();
-  return columns.some(
-    ({ table, name }) =>
-      !DERIVED.test(String(table)) &&
-      db.prepare(`SELECT 1 FROM "${table}" WHERE instr("${name}", ?) LIMIT 1`).get(text) !== undefined,
-  );
+/** How a failure without a name of its own reads: a status of 500, or an Agent's plain text. "" for any other answer. */
+function unnamedFailure({ failed, body }: Answer): string {
+  if (!failed) return "";
+  if (typeof body !== "object" || body === null) return plain(String(body));
+  return "status" in body && Number(body.status) >= 500 ? `status ${String(body.status)}` : "";
 }
 
 /** Whether the row still stands while its bad text is nowhere any more. */
@@ -84,94 +57,123 @@ function isOverwritten(db: DatabaseSync, column: Column, { rowid, text }: Hit): 
   return row !== undefined && row.text !== text && !keeps(db, MARK);
 }
 
-interface Cell {
-  readonly column: Column;
-  readonly damage: Damage;
-  readonly which: Which;
+/** What a call answers and leaves on one database. */
+interface Outcome {
+  readonly answer: Answer;
+  readonly left: ReturnType<typeof rowsOf>;
+  /** The records that the row of the bad text names. */
+  readonly own: ReadonlySet<string>;
+  readonly isLost: boolean;
 }
 
-class Grid {
-  private readonly worlds = new DamagedWorlds();
+/** Whether the call says that it did not do its work: by its status, or a page's check by a warning. */
+const isDeclined = ({ failed, refused, body }: Answer) =>
+  failed || refused || JSON.stringify(body).includes('"progress_stale"');
 
-  public close(): void {
-    this.worlds.close();
-  }
+/** What is wrong in an answer beside a bad text. */
+function saidWrongly({ answer, own }: Outcome, whole: Outcome, empty: Outcome): string[] {
+  const said = JSON.stringify(answer.body);
+  if (said === JSON.stringify(whole.answer.body)) return [];
+  const named = idsIn(answer.body);
+  const missed = [...idsIn(whole.answer.body)].filter((id) => !named.has(id) && !own.has(id));
+  return [
+    ...(missed.length > 0 ? [`misses ${missed.length} other records`] : []),
+    ...(said === JSON.stringify(empty.answer.body) ? ["answers as if it was empty"] : []),
+    ...(said.includes(MARK) && !said.includes("unreadable") ? ["gives the bad text as a value"] : []),
+  ];
+}
+
+/** One entry on the seeded database, whole and with one bad text. */
+class Subject {
+  private readonly compared = new Map<string, Outcome>();
+
+  public constructor(
+    private readonly worlds: DamagedWorlds,
+    private readonly entry: WriteEntry,
+    private readonly call: Call,
+  ) {}
 
   /** The JSON columns the call reads or writes. */
-  public async columnsOf(entry: WriteEntry, call: Call): Promise<Column[]> {
-    const { reads, writes } = await this.worlds.touchedBy(entry, call);
+  public async columns(): Promise<Column[]> {
+    const { reads, writes } = await this.worlds.touchedBy(this.entry, this.call);
     return jsonColumns(this.worlds.open().user.databaseHandle).filter((name) => reads.has(name) || writes.has(name));
   }
 
-  public async whole(entry: WriteEntry, call: Call): Promise<Answer> {
-    return call(this.worlds.open(entry), entry);
+  public onWhole(): Promise<Outcome> {
+    return this.outcome();
   }
 
-  /** What the call does with one bad text, or nothing where no row can hold it. */
-  public async faults(whole: Answer, entry: WriteEntry, call: Call, cell: Cell): Promise<Found[] | undefined> {
-    const w = this.worlds.open(entry);
+  /** What is wrong with the call beside the bad text, "" for nothing; none where no row can hold the text. */
+  public async resultOf({ column, damage, row }: Cell): Promise<string | undefined> {
+    const outcome = await this.outcome({ column, damage, row });
+    if (!outcome) return undefined;
+    const failure = unnamedFailure(outcome.answer);
+    if (failure) return `throws ${failure}`;
+    if (isDeclined(outcome.answer) || isNone(column, damage) || NOT_KNOWN.has(column)) return "";
+    const whole = await this.on("respelled", column, row);
+    const moved = changesBetween(whole.left, outcome.left).filter(
+      (change) => change !== parts(column).join(" ") && !COUNTED.test(change) && !RIGHTLY_ANOTHER.test(change),
+    );
+    return [
+      ...saidWrongly(outcome, whole, await this.on("empty", column, row)),
+      ...(moved.length > 0 ? [`leaves another ${moved.join(", ")}`] : []),
+      ...(outcome.isLost ? ["loses the bad text"] : []),
+    ].join("; ");
+  }
+
+  /** The call beside a text it can read. */
+  private async on(compared: Compared, column: Column, row: Row): Promise<Outcome> {
+    const key = `${column} ${row} ${compared}`;
+    const known = this.compared.get(key) ?? (await this.outcome({ column, damage: compared, row }))!;
+    this.compared.set(key, known);
+    return known;
+  }
+
+  private async outcome(): Promise<Outcome>;
+  private async outcome(cell: Cell<Damage | Compared>): Promise<Outcome | undefined>;
+  private async outcome(cell?: Cell<Damage | Compared>): Promise<Outcome | undefined> {
+    const w = this.worlds.open(this.entry);
     const db = w.user.databaseHandle;
-    const [table, name] = parts(cell.column);
-    const before = db.prepare(`SELECT ${keyOf(table)} AS damaged_row, * FROM ${table} WHERE ${name} IS NOT NULL`).all();
-    const hit = damageCell(db, cell.column, cell.damage, cell.which);
-    if (!hit) return undefined;
-    const damaged = before.find((row) => row.damaged_row === hit.rowid)!;
-    const answer = await call(w, entry);
-    const found: Found[] = [];
-    if (isUnnamed(answer)) found.push({ fault: "throws", what: answer.body });
-    if (!answer.failed) {
-      const own = idsIn(damaged);
-      const left = idsIn(answer.body);
-      const missed = [...idsIn(whole.body)].filter((id) => !left.has(id) && !own.has(id));
-      if (missed.length > 0) found.push({ fault: "hides", what: missed });
-    }
-    if (isOverwritten(db, cell.column, hit) && (await this.isKeptOtherwise(entry, call, String(damaged[name]))))
-      found.push({ fault: "overwrites", what: hit.text });
-    return found;
+    const hit = cell && damageCell(db, cell.column, cell.damage, cell.row);
+    if (cell && !hit) return undefined;
+    const answer = await this.call(w, this.entry);
+    return {
+      answer,
+      left: rowsOf(db),
+      own: idsIn(hit?.record),
+      isLost:
+        cell !== undefined &&
+        !answer.failed &&
+        isOverwritten(db, cell.column, hit!) &&
+        (await this.isKeptOtherwise(hit!)),
+    };
   }
 
-  /** Whether the call, on the whole database, leaves `text` where it can be found; one that never does is asked to replace it. */
-  private async isKeptOtherwise(entry: WriteEntry, call: Call, text: string): Promise<boolean> {
-    const w = this.worlds.open(entry);
-    await call(w, entry);
-    return keeps(w.user.databaseHandle, text);
+  /** Whether the call, on the whole database, leaves the text where it can be found; one that never does is asked to replace it. */
+  private async isKeptOtherwise({ was }: Hit): Promise<boolean> {
+    const w = this.worlds.open(this.entry);
+    await this.call(w, this.entry);
+    return keeps(w.user.databaseHandle, was);
   }
 }
 
-const log = (line: object) => {
-  if (process.env.DAMAGED_CELLS_OUT) appendFileSync(process.env.DAMAGED_CELLS_OUT, `${JSON.stringify(line)}\n`);
-};
-
-/** One test for each entry: its faults are the known ones, no more and (when every cell is tried) no fewer. */
-export function tryDamagedCells(
-  entries: Readonly<Record<string, WriteEntry>>,
-  callOf: (name: string) => Call,
-  known: Known,
-): void {
-  let grid: Grid;
+/** One test for each entry: its faults are those of the list, each with the very result that stands there. */
+export function tryDamagedCells(entries: Readonly<Record<string, WriteEntry>>, callOf: (name: string) => Call): void {
+  let worlds: DamagedWorlds;
   beforeAll(() => {
-    grid = new Grid();
+    worlds = new DamagedWorlds();
   });
-  afterAll(() => grid.close());
+  afterAll(() => worlds.close());
 
-  const expected = (name: string) => Object.keys(known).filter((fault) => known[fault]![1].includes(name));
   it.for(Object.entries(entries).map(([name, entry], index) => ({ name, entry, index })))(
     "$name with one bad text",
-    { timeout: 600_000 },
+    { timeout: 1_200_000 },
     async ({ name, entry, index }) => {
-      const call = callOf(name);
-      const whole = await grid.whole(entry, call);
-      expect(isUnnamed(whole), JSON.stringify(whole.body)).toBe(false);
-      const met = new Set<string>();
-      for (const [at, column] of (await grid.columnsOf(entry, call)).entries()) {
-        for (const { damage, which } of EVERY ? CHOICES : [CHOICES[(index + at) % CHOICES.length]!]) {
-          const found = await grid.faults(whole, entry, call, { column, damage, which });
-          log({ name, column, damage, which, found });
-          for (const { fault } of found ?? []) met.add(`${column} ${fault}`);
-        }
-      }
-      if (EVERY) expect([...met].sort()).toEqual(expected(name).sort());
-      else expect([...met].filter((fault) => !expected(name).includes(fault))).toEqual([]);
+      const subject = new Subject(worlds, entry, callOf(name));
+      const { answer } = await subject.onWhole();
+      expect(unnamedFailure(answer), JSON.stringify(answer.body)).toBe("");
+      const which = { rows: ["first", "last"], start: index } as const;
+      await tryCells(name, await subject.columns(), which, (cell) => subject.resultOf(cell));
     },
   );
 }

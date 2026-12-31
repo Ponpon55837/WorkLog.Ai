@@ -1,14 +1,16 @@
-/* The reads of the MCP server and of the REST router; the writes are those of `write-side-effects.ts` and `rest-write-entries.ts`. */
+/* The reads of the MCP server and of the REST router, and writes sent again; the other writes are those of `write-side-effects.ts` and `rest-write-entries.ts`. */
+import { knowledgeContentOf, type KnowledgeContent } from "../../packages/core/src/index.js";
+import { SESSION_WRITES } from "./rest-write-entries.js";
 import type { WriteEntry, WriteWorld } from "./write-world.js";
 
-type Reads = Readonly<Record<string, WriteEntry>>;
+type Entries = Readonly<Record<string, WriteEntry>>;
 
 const PAGE = { limit: 50 };
 const inProject: WriteEntry = { input: ({ root }) => ({ projectRoot: root }) };
 const listed: WriteEntry = { input: ({ root }) => ({ projectRoot: root, ...PAGE }) };
 const MONTH = { period: "month", date: "2026-09-20" };
 
-export const MCP_READS: Reads = {
+export const MCP_READS: Entries = {
   work_get_project_status: inProject,
   work_get_session: { input: ({ ids }) => ({ sessionId: ids.first }) },
   work_list_outstanding_cleanup_requests: inProject,
@@ -48,7 +50,7 @@ const ofSession = ofId("sessionId", "first");
 const REPORT = "period=month&date=2026-09-20&timeZone=UTC";
 
 /** A route with the query it is asked with. */
-export const REST_READS: Reads = {
+export const REST_READS: Entries = {
   "GET /api/backfill/metadata-requests": none,
   "GET /api/backfill/metadata-requests/:requestId/context": ofId("requestId", "backfill"),
   "GET /api/backfill/metadata/preview": none,
@@ -151,3 +153,66 @@ export const REST_READS_OUTSIDE: Readonly<Record<string, string>> = {
   "GET /api/system/status": "reads the computer",
   "GET /api/usage/projects": "reads the logs of Agents",
 };
+
+const newRule = ({ root }: WriteWorld) => ({
+  projectRoot: root,
+  idempotencyKey: "k",
+  kind: "gotcha" as const,
+  title: "Gate",
+  body: "Shut.",
+});
+const rejection = ({ ids }: WriteWorld, seen: string) => ({
+  requestId: ids.review!,
+  idempotencyKey: "v",
+  verdicts: [
+    { itemKind: "decision" as const, itemId: ids.decision!, seen, verdict: "reject" as const, reason: "Not so." },
+  ],
+});
+const newTitle = ({ root }: WriteWorld, basedOn: string) => ({
+  projectRoot: root,
+  title: "Changed",
+  basedOn: JSON.parse(basedOn) as KnowledgeContent,
+  operationId: "30000000-0000-4000-8000-000000000001",
+});
+const stored = <Result extends { outcome: string }>(result: Result, outcome: string): void => {
+  if (result.outcome !== outcome) throw new Error(result.outcome);
+};
+
+/** Writes that were stored and are sent once more, since their answer never came: it is made from what they left. */
+export const MCP_SENT_AGAIN: Entries = {
+  "work_record_knowledge sent again": {
+    given: (w) => stored(w.user.recordKnowledge(newRule(w), "agent"), "knowledge_recorded"),
+    input: newRule,
+  },
+  "work_submit_agent_review_verdicts sent again": {
+    given: (w) => {
+      const read = w.user.getAgentReviewContext({ requestId: w.ids.review! });
+      if (read.outcome !== "agent_review_context") throw new Error(read.outcome);
+      const seen = read.items.find(({ id }) => id === w.ids.decision)!.seen!;
+      stored(w.user.submitAgentReviewVerdicts(rejection(w, seen)), "agent_review_verdicts_submitted");
+      return { seen };
+    },
+    input: (w) => rejection(w, w.found.seen!),
+  },
+};
+export const REST_SENT_AGAIN: Entries = {
+  "PATCH /api/knowledge/:knowledgeId sent again": {
+    given: (w) => {
+      const read = w.user.getKnowledgeHistory({ projectRoot: w.root, knowledgeId: w.ids.rule!, view: "current" });
+      if (read.outcome !== "knowledge_current") throw new Error(read.outcome);
+      const basedOn = JSON.stringify(knowledgeContentOf(read.knowledge));
+      const change = { ...newTitle(w, basedOn), knowledgeId: w.ids.rule! };
+      stored(w.user.updateKnowledgeByPerson(change), "knowledge_updated");
+      return { basedOn };
+    },
+    input: (w) => ({ params: { knowledgeId: w.ids.rule }, body: newTitle(w, w.found.basedOn!) }),
+  },
+};
+
+/** The permanent deletions; a call of these takes half a second, so they have a test file of their own. */
+const isDeletion = ([route]: readonly [string, WriteEntry]) =>
+  route === "DELETE /api/projects/:projectId" || route === "DELETE /api/sessions/:sessionId";
+export const DELETIONS: Entries = Object.fromEntries(Object.entries(SESSION_WRITES).filter(isDeletion));
+export const OTHER_SESSION_WRITES: Entries = Object.fromEntries(
+  Object.entries(SESSION_WRITES).filter((write) => !isDeletion(write)),
+);

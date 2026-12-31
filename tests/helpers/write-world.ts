@@ -318,14 +318,15 @@ export class WriteWorlds {
     copyFileSync(this.path, `${this.path}.seed`);
   }
 
-  /** The database as it was seeded, opened by both processes, with what the entry still needs. */
-  public open(entry: WriteEntry): WriteWorld {
+  /** The database as it was seeded, opened by both processes (or by one that is both), with what the entry still needs. */
+  public open(entry: WriteEntry, { isAlone = false } = {}): WriteWorld {
     this.closeStores();
     for (const suffix of ["", "-wal", "-shm"]) rmSync(`${this.path}${suffix}`, { force: true });
     copyFileSync(`${this.path}.seed`, this.path);
     this.nextId = 0x1_0000;
     vi.setSystemTime(NOW + 60 * MINUTE);
-    const world = { ...this.seeded, store: this.openStore(), user: this.openStore(), found: {} };
+    const store = this.openStore();
+    const world = { ...this.seeded, store, user: isAlone ? store : this.openStore(), found: {} };
     const w = { ...world, found: entry.given?.(world) ?? {} };
     vi.setSystemTime(NOW + 61 * MINUTE);
     this.nextId = 0x2_0000;
