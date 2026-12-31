@@ -3,10 +3,10 @@ import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import {
   MAX_OUTSTANDING_ITEM_BATCH_SIZE,
+  OUTSTANDING_ITEM_CLOSED_BY,
   type BatchUpdateOutstandingItemStatusInput,
   type ListOutstandingItemsInput,
   type OutstandingItem,
-  type OutstandingItemClosedBy,
   type OutstandingItemListQueryResult,
   type OutstandingItemStatus,
 } from "@work-intelligence/core";
@@ -27,7 +27,7 @@ type OutstandingChunkedResult = {
   failure?: Error;
 };
 
-const NON_SOURCE_CLOSERS: OutstandingItemClosedBy[] = ["later_session", "user", "cleanup_review", "migration"];
+const NON_SOURCE_CLOSERS = OUTSTANDING_ITEM_CLOSED_BY.filter((closedBy) => closedBy !== "source_session");
 
 /** The API names the offending ids when it rejects a whole batch for invalid or conflicting items. */
 function rejectedItemIds(error: unknown): string[] {

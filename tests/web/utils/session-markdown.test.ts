@@ -88,10 +88,15 @@ describe("sessionMarkdown", () => {
   });
 
   it("says after each next step where it stands, with the original words", () => {
-    const nextSteps = ["Done step", "Dropped step", "Replaced step", "Open step", "Old step"];
+    const nextSteps = ["Done step", "Dropped step", "Open step", "Old step"];
     const markdown = sessionMarkdown({
       ...detail({ workSummary: { outcomes: ["Shipped"], scope: [], decisions: [], verification: [], nextSteps } }),
-      nextStepStatuses: ["completed", "not_needed", "superseded", "pending", "unknown"],
+      nextStepStatuses: [
+        { status: "completed" },
+        { status: "not_needed" },
+        { status: "pending" },
+        { status: "unknown" },
+      ],
     });
 
     expect(markdown).toContain(
@@ -99,7 +104,6 @@ describe("sessionMarkdown", () => {
         `## ${t("session.nextUp")}`,
         `- Done step — ${t("common.completedStatus")}`,
         `- Dropped step — ${t("common.noLongerNeeded")}`,
-        `- Replaced step — ${t("common.noLongerNeeded")} · ${t("outstanding.closedByLaterSession")}`,
         `- Open step — ${t("outstanding.notDone")}`,
         `- Old step — ${t("session.nextStepStatusUnknown")}`,
       ].join("\n"),

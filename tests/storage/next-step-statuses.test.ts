@@ -53,7 +53,8 @@ function close(id: string, status: "completed" | "not_needed"): void {
 }
 
 const itemId = (text: string) => items().find((item) => item.text === text)!.id;
-const statuses = (sessionId: string) => store.getSessionDetail(sessionId)!.nextStepStatuses;
+const statuses = (sessionId: string) =>
+  store.getSessionDetail(sessionId)!.nextStepStatuses!.map(({ status }) => status);
 
 describe("the status of each next step in a Session's detail", () => {
   it("says what became of each item and keeps the words and their order", () => {
@@ -62,7 +63,7 @@ describe("the status of each next step in a Session's detail", () => {
     close(itemId(DROPPED), "not_needed");
     finalize(["Write the fictional chapter."], { supersededOutstandingItemIds: [itemId(REPLACED)] });
 
-    expect(statuses(sessionId)).toEqual(["completed", "not_needed", "superseded", "pending"]);
+    expect(statuses(sessionId)).toEqual(["completed", "not_needed", "not_needed", "pending"]);
     expect(store.getSessionDetail(sessionId)!.session.workSummary!.nextSteps).toEqual([DONE, DROPPED, REPLACED, OPEN]);
   });
 
@@ -102,7 +103,7 @@ describe("the status of each next step in a Session's detail", () => {
 
     const detail = store.getSessionDetail(sessionId)!;
     expect(detail.nextStepStatuses).toHaveLength(detail.session.workSummary!.nextSteps.length);
-    expect(detail.nextStepStatuses!.at(-1)).toBe("completed");
+    expect(detail.nextStepStatuses!.at(-1)).toMatchObject({ status: "completed", closedBy: "user" });
   });
 
   it("answers an empty list for a Session with no next steps", () => {

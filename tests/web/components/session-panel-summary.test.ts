@@ -24,8 +24,11 @@ function detail(session: Partial<WorkSessionRecord>, nextStepStatuses?: NextStep
   } as SessionDetail;
 }
 
-function withNextSteps(nextSteps: string[], statuses: NextStepStatus[]): SessionDetail {
-  return detail({ workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps } }, statuses);
+function withNextSteps(nextSteps: string[], statuses: NextStepStatus["status"][]): SessionDetail {
+  return detail(
+    { workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps } },
+    statuses.map((status) => ({ status })),
+  );
 }
 
 /** The execution status above the list reads "Completed" too, so the labels are counted by their own element. */
@@ -50,15 +53,14 @@ afterEach(() => {
 describe("SessionPanelSummary next steps", () => {
   it("writes each item's status in words beside the original text", async () => {
     const html = await render(
-      withNextSteps(["Done step", "Replaced step", "Old step"], ["completed", "superseded", "unknown"]),
+      withNextSteps(["Done step", "Dropped step", "Old step"], ["completed", "not_needed", "unknown"]),
     );
 
     for (const text of [
       "Done step",
       t("common.completedStatus"),
-      "Replaced step",
+      "Dropped step",
       t("common.noLongerNeeded"),
-      t("outstanding.closedByLaterSession"),
       "Old step",
       t("session.nextStepStatusUnknown"),
     ]) {

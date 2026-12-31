@@ -181,6 +181,7 @@
     "SessionDetail.events",
     "SessionDetail.evidence",
     "SessionDetail.knowledge",
+    "SessionDetail.nextStepStatuses",
     "SessionDetail.rawSnapshots",
     "SessionDetail.verificationHistory",
     "SessionDetail.voidHistory",

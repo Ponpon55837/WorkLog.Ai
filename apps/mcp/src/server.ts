@@ -392,6 +392,8 @@ export function agentOutstandingItem(item: OutstandingItem): AgentOutstandingIte
     sourceSessionCompletedAt: _completedAt,
     projectId: _projectId,
     projectName: _projectName,
+    closedBySession: _closedBySession,
+    closedByReview: _closedByReview,
     updatedAt,
     ...rest
   } = item;

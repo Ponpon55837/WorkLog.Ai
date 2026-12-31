@@ -156,7 +156,9 @@ describe("outstanding items store", () => {
     store.status = "not_needed";
     store.closedFilter = "hide_source_session";
     await vi.waitFor(() =>
-      expect(latestListRequest()?.url.searchParams.get("closedBy")).toBe("later_session,user,cleanup_review,migration"),
+      expect(latestListRequest()?.url.searchParams.get("closedBy")).toBe(
+        "self_reported,later_session,user,cleanup_review,migration,unknown",
+      ),
     );
 
     store.closedFilter = "all";

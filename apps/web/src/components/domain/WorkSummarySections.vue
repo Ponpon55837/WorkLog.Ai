@@ -40,7 +40,7 @@ function statusOf(section: keyof WorkSummarySections, index: number): NextStepSt
 
 function markOf(section: keyof WorkSummarySections, index: number) {
   if (section === "verification") return props.failed ? PhXCircleFill : PhCheck;
-  if (section === "nextSteps") return statusOf(section, index) === "completed" ? PhCheckSquare : PhSquare;
+  if (section === "nextSteps") return statusOf(section, index)?.status === "completed" ? PhCheckSquare : PhSquare;
   return PhDotOutlineFill;
 }
 </script>
