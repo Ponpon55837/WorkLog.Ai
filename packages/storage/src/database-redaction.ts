@@ -24,6 +24,7 @@ import { finishDeletion } from "./projector/maintenance.js";
 import { redactStoredDiagramSource } from "./diagram-source-redaction.js";
 import { REDACTABLE_FIELDS, redactStoredColumn } from "./project-data-export.js";
 import { holdEveryDrawing } from "./finalize-drawings.js";
+import { dropTextMarks } from "./replaced-text.js";
 import { dropFirstCodes } from "./row-versions.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { hiddenBlocks, type HiddenBlock } from "./session-text-writes.js";
@@ -483,6 +484,7 @@ export function hideSessionCopies(
   }
   // Also where only its own columns held the words: a file with what was hidden is then asked about, never known.
   dropFirstCodes(database, "sessions", { id: sessionId });
+  dropTextMarks(database, sessionId);
   return changed;
 }
 
@@ -1091,6 +1093,7 @@ function applyToDatabase(
       : undefined;
     for (const [sessionId, added] of sessionCounts) {
       if (added > 0) updateCount?.run(added, sessionId);
+      if (sessionColumns.has("request_fingerprint")) dropTextMarks(database, sessionId);
     }
   }
 

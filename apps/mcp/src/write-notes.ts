@@ -19,8 +19,7 @@ import {
 const READ_IT = "The Session's history keeps it: read it (work_get_session), put back what still holds, tell the user.";
 const SET_AGAIN = "Tell the user: only they can set it again, in the Web UI.";
 const NOTES = {
-  text_replaced: `This write replaced the user's text in these fields (author unknown: perhaps theirs). ${READ_IT}`,
-  text_replaced_unknown: `This write replaced text in these fields that may be the user's. ${READ_IT}`,
+  text_replaced: `This write replaced text in these fields that may be the user's. ${READ_IT}`,
   convention_withdrawn: `This write withdrew the user's project convention on this Knowledge. ${SET_AGAIN}`,
   convention_stays_withdrawn: `The user's project convention on this Knowledge stays withdrawn: taking the contradiction back does not restore it. ${SET_AGAIN}`,
   closed_items_stay:
@@ -36,7 +35,7 @@ const RECORD_NOTES = NOTE_CODES.filter((code) => code !== "closed_items_stay");
 
 /** The contract's half of the notes: what every one of these writes does, and where it says what this one did. */
 export const NOTES_CONTRACT = " `notes`: what this write also changed; do what each says.";
-export const WRITE_NOTES_CONTRACT = `${NOTES_CONTRACT} \`replaced\`: fields whose text was not yours.`;
+export const WRITE_NOTES_CONTRACT = `${NOTES_CONTRACT} \`replaced\`: fields whose text may be the user's.`;
 
 /** Every text field a write can replace (`ReplacedText.field`). */
 const REPLACED_FIELDS = [
@@ -52,7 +51,6 @@ const REPLACED_FIELDS = [
 
 export const REPLACED_ITEM = {
   field: oneOf(...REPLACED_FIELDS),
-  author: oneOf("unknown"),
 } as const satisfies Shape;
 /** A note names at most this many Knowledge items and counts the rest. */
 const NAMED_KNOWLEDGE = 3;
@@ -84,8 +82,7 @@ type Told = SessionSideEffects & {
   voided?: boolean;
 };
 
-export const replacedItems = ({ replaced = [] }: Told) =>
-  replaced.map(({ field, author }) => ({ field, ...(author ? { author } : {}) }));
+export const replacedItems = ({ replaced = [] }: Told) => replaced.map(({ field }) => ({ field }));
 
 export function notesOf(told: Told) {
   const {
@@ -96,10 +93,8 @@ export function notesOf(told: Told) {
     closedStay = 0,
     voided = false,
   } = told;
-  const byUser = replaced.some(({ author }) => author === undefined);
   const holds: Record<NoteCode, boolean> = {
-    text_replaced: byUser,
-    text_replaced_unknown: replaced.length > 0 && !byUser,
+    text_replaced: replaced.length > 0,
     convention_withdrawn: conventionsWithdrawn.length > 0,
     convention_stays_withdrawn: conventionsStillWithdrawn.length > 0,
     closed_items_stay: closedStay > 0,

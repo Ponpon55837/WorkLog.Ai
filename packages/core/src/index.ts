@@ -2882,12 +2882,10 @@ export interface DecisionQuestions {
   placesAllChanged?: number[];
 }
 
-/** A text field of a Session that an Agent's write replaced and someone else wrote. */
+/** A text field of a Session that an Agent's write replaced, where nothing here proves the text to be an Agent's. */
 export interface ReplacedText {
   /** `title`, `summary`, `workSummary.<section>` or `verification`. */
   field: string;
-  /** Absent for the user. */
-  author?: "unknown";
 }
 
 /** What a write of an Agent did to a Session beside what it was asked, as far as it depends on what the Session held. */

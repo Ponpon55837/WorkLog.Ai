@@ -1036,7 +1036,7 @@ export class SessionRecordService {
     const storedSummary = held.summary ?? "";
     let applied;
     let hidden: HiddenBlock[];
-    let effects: SessionSideEffects = {};
+    let next: string;
     if (mode === "append") {
       // The field will hold the stored text and the sent one: a selected block may begin in the stored text.
       const head = `${storedSummary.trim()}\n\n`;
@@ -1044,13 +1044,16 @@ export class SessionRecordService {
       if ("reason" in checked) return refuse(checked.reason);
       applied = redactAppendedText(head, sent, checked.blocks.get("summary"));
       hidden = hiddenBlocks("summary", [head + sent], checked.blocks.get("summary"));
+      next = applied.value;
     } else {
       applied = redactUpdatedText(sent, sentBlocks?.get("summary"));
       if (!editor && leavesTagsAsText(input.privateSelection, [applied])) return refuse("version_required");
       hidden = hiddenBlocks("summary", [sent], sentBlocks?.get("summary"));
-      const change = { field: "summary", previous: storedSummary, next: unhidden(sent, applied, hidden) };
-      effects = keepReplacedText(this.db, input.sessionId, [change], source, createdAt);
+      next = unhidden(sent, applied, hidden);
     }
+    const adds = mode === "append";
+    const change = { field: "summary", previous: storedSummary, next, stored: applied.value, adds };
+    const effects = keepReplacedText(this.db, input.sessionId, [change], source, createdAt);
     this.db
       .prepare("UPDATE sessions SET summary = ?, redaction_count = redaction_count + ? WHERE id = ?")
       .run(applied.value, applied.redactions.total, input.sessionId);
@@ -1186,7 +1189,6 @@ export class SessionRecordService {
                 fingerprint,
                 redactions: applied.redactions,
                 ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
-                source,
                 ...applied.effects,
               }),
               createdAt,
@@ -1235,7 +1237,8 @@ export class SessionRecordService {
     let redactions = applied.redactions;
     let effects: SessionSideEffects = {};
     if (!duplicate) {
-      const change = { field: "title", previous: current.title, next: unhidden(sent, applied, hidden), noted: true };
+      const next = unhidden(sent, applied, hidden);
+      const change = { field: "title", previous: current.title, next, stored: title, noted: true };
       effects = keepReplacedText(this.db, sessionId, [change], source, updatedAt);
       // The note copies two values already stored or about to be: each stays its own string of the details, and the
       // summary names no title, so no stored string is put together from both. A copy authorises nothing.
@@ -1338,7 +1341,7 @@ export class SessionRecordService {
     );
     // The document with nothing selected: what each item was before this write hid anything in it.
     const asSent = hidden.length > 0 ? redactUpdatedValue(merged).value : appliedWorkSummary;
-    const changes = sectionChanges(storedWorkSummary, asSent);
+    const changes = sectionChanges(storedWorkSummary, asSent, appliedWorkSummary);
     const effects = keepReplacedText(this.db, sessionId, changes, source, createdAt);
     this.db
       .prepare("UPDATE sessions SET work_summary_json = ?, redaction_count = redaction_count + ? WHERE id = ?")
@@ -1527,7 +1530,6 @@ export class SessionRecordService {
                 fingerprint,
                 redactions: applied.redactions,
                 ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
-                source,
                 ...applied.effects,
               }),
               createdAt,
@@ -1745,7 +1747,6 @@ export class SessionRecordService {
                 fingerprint,
                 redactions,
                 ...(privateTagWarnings ? { warnings: privateTagWarnings } : {}),
-                source,
               }),
               createdAt: at,
             });

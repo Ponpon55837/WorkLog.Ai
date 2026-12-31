@@ -146,12 +146,12 @@ MCP 回應是一張回條：只有代碼、旗標、計數與 id，不回顯 Age
 
 `replaced` 與 `notes` 說這次寫入在請求之外還改了什麼，都只在有東西要說時出現：
 
-- `replaced.items` 是被換掉、而且不是 Agent 自己寫的欄位：`title`、`summary`、`workSummary.<段落>`、`verification`。`author: "unknown"` 表示看不出是誰寫的（1.8 之前更新過，或從另一台電腦匯入）。原本的文字留在 Session 的歷史，用 `work_get_session` 讀取：文字在 `events` 裡 `details.previous`，驗證在 `verificationHistory`。搜尋找不到被換掉的文字。
-- `notes.items` 每項有 `code` 與 `say`，`say` 是可以直接照做的一句話。`text_replaced`：換掉了使用者寫的字（可能也有作者不明的欄位）；`text_replaced_unknown`：換掉的字全都作者不明；`held`：從 `nextSteps` 拿掉的項目仍待處理，因為是使用者加的，或正在整理待審。
+- `replaced.items` 是被換掉、而且這台電腦無法證明是 Agent 自己寫的欄位：`title`、`summary`、`workSummary.<段落>`、`verification`。原本的文字留在 Session 的歷史，用 `work_get_session` 讀取：文字在 `events` 裡 `details.previous`，驗證在 `verificationHistory`。搜尋找不到被換掉的文字。
+- `notes.items` 每項有 `code` 與 `say`，`say` 是可以直接照做的一句話。`text_replaced`：換掉的字可能是使用者寫的；`held`：從 `nextSteps` 拿掉的項目仍待處理，因為是使用者加的，或正在整理待審。
 - `voided`：這筆 Session 已作廢，寫入有保存，但不會出現在任何清單。標題、摘要、工作摘要、metadata、關聯與重送的 finalize 都照常寫入並附這一句；證據、圖表、Knowledge 與未結項結案仍要先還原。
 - `convention_withdrawn`：這次寫入讓使用者設的專案慣例被取消（回報 `contradictedKnowledgeIds`、把完成時間改到較晚，或還原一筆含反駁的 Session）；`convention_stays_withdrawn`：這次收回了反駁（改報 `appliedKnowledgeIds`，或作廢那筆 Session），但慣例不會自己回來。兩者都帶 `knowledgeIds`（最多 3 筆，其餘在 `more`），只有使用者能在網頁重新設定。重送同一個 finalize 時，使用者已重新設定的不再說。
 - 放不下時先留 `notes`，依上面的順序；`notes.omitted`、`replaced.omitted` 是沒列出的數量。
-- 判斷只看「換手」：Agent 改自己寫的字、或寫入的內容與原本相同，都不出現。用同一個 `idempotencyKey` 重送時，`replaced` 與第一次相同。
+- 每次 Agent 寫入後，這台電腦記下每個欄位的指紋；下次寫入時欄位還是那份內容，才算 Agent 自己寫的。之後被人改過、被匯入換過，或這個版本之前寫的，都當成可能是使用者的，留一份並列出。只在原本的文字後面附加，或寫入的內容與原本相同，不會列出。用同一個 `idempotencyKey` 重送時，`replaced` 與第一次相同。
 
 更新摘要、工作摘要、標題與 metadata 的回條也有這兩個欄位；`work_apply_metadata_backfill` 的 `replaced` 是 `{ "verification": [位置] }`。
 

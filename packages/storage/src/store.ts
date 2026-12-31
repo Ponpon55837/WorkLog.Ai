@@ -325,7 +325,14 @@ import {
   type LeftOutNow,
   type RequestedLink,
 } from "./finalize-first-write.js";
-import { keepReplacedText, sectionChanges, verificationChange, type TextSource } from "./replaced-text.js";
+import {
+  judgeText,
+  noteReplacedText,
+  readTextMarks,
+  sectionChanges,
+  verificationChange,
+  type TextSource,
+} from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { linkRefusal } from "./session-links.js";
 import { pairedLinks } from "./query/link-candidates.js";
@@ -3031,7 +3038,8 @@ export class AgentStore {
           ? undefined
           : earliestObservedStart(completedAt, context.observedStartedAt, startRecordStart);
       const resolvedStart = resolveStartedAtWithSource(input.startedAt, input.events, completedAt, observedCandidate);
-      useSessionText(rewritten ? asUpdate! : asNew);
+      const asStored = asUpdate ?? asNew;
+      useSessionText(asStored);
       const contradiction = findFinalizeRequestContradiction(input, (normalizedWorkSummary?.nextSteps.length ?? 0) > 0);
       if (contradiction) return contradiction;
       // A selection is made against a revision of the start record it completes. A new record has none to match.
@@ -3190,8 +3198,13 @@ export class AgentStore {
       // Normalizing reorders and merges references, so the document to be stored is masked as well.
       const storedProvenance = redactStoredChangedFilesProvenance(normalizedChangedFiles.provenance);
       const writtenRedactions = combineRedactionSummaries(redactions, storedProvenance.redactions);
+      // The text with nothing selected: an item is the row it was, and a field the text it was, by the words sent.
+      const unhidden =
+        selection.blocks.size > 0 ? this.maskSessionText(input, text, { selected: new Map() }) : asStored;
+      const { kept: replaced, marks } = this.judgeFinalized(rewritten, unhidden, asStored);
       const written: FinalizeLogEntry = {
         fingerprint,
+        marks,
         redactions: writtenRedactions,
         warnings: privateTagWarnings,
         first: {
@@ -3230,23 +3243,9 @@ export class AgentStore {
       const dateContent = rewritten && holdSessionContent(this.db, rewritten.id);
       const checkGrown = beginFinalizeCheck(this.db, rewritten?.id, sessionColumns);
       let effects: SessionSideEffects = {};
-      // The text with nothing selected: an item is the row it was, and a field the text it was, by the words sent.
-      let unhidden: MaskedSessionText | undefined;
       if (rewritten) {
         sessionId = rewritten.id;
-        unhidden = selection.blocks.size > 0 ? this.maskSessionText(input, text, { selected: new Map() }) : asUpdate!;
-        effects = keepReplacedText(
-          this.db,
-          sessionId,
-          [
-            { field: "title", previous: rewritten.title, next: unhidden.title.value },
-            { field: "summary", previous: rewritten.summary, next: unhidden.summary.value },
-            ...sectionChanges(rewritten.workSummary, unhidden.workSummary.value as Partial<WorkSummarySections>),
-            ...verificationChange(rewritten.verification, unhidden.verification?.value),
-          ],
-          "agent",
-          createdAt,
-        );
+        effects = noteReplacedText(this.db, sessionId, replaced, createdAt);
         this.db
           .prepare(
             `UPDATE sessions SET
@@ -3329,7 +3328,7 @@ export class AgentStore {
             hiddenBlocks(field, selectionItems.get(field) ?? [], blocks),
           )
         : [];
-      const asSent = normalizedWorkSummary && (unhidden?.workSummary.value as typeof normalizedWorkSummary);
+      const asSent = normalizedWorkSummary && (unhidden.workSummary.value as typeof normalizedWorkSummary);
       const persistedDecisions: SessionDecisionDraft[] = sanitizedDecisionTexts.map((text, position) => ({
         text,
         origin: normalizedDecisionInputs[position]?.origin ?? "unspecified",
@@ -3449,6 +3448,7 @@ export class AgentStore {
       dateContent?.(createdAt);
       const entry = this.keepFirstWrite(sessionId, written, {
         ...written,
+        marks: hidden.length > 0 ? undefined : marks,
         ...effects,
         redactions: diagramRedactions
           ? combineRedactionSummaries(writtenRedactions, diagramRedactions)
@@ -3944,6 +3944,21 @@ export class AgentStore {
       else if (standing) blocked.set(id, standing);
     }
     return { done, blocked };
+  }
+
+  /** What a finalize replaces of the record it completes, and the marks of the text it stores (`replaced-text.ts`). */
+  private judgeFinalized(
+    rewritten: WorkSessionRecord | undefined,
+    unhidden: MaskedSessionText,
+    stored: MaskedSessionText,
+  ) {
+    const sections = (text: MaskedSessionText) => text.workSummary.value as Partial<WorkSummarySections>;
+    return judgeText(rewritten ? readTextMarks(this.db, rewritten.id) : {}, [
+      { field: "title", previous: rewritten?.title, next: unhidden.title.value, stored: stored.title.value },
+      { field: "summary", previous: rewritten?.summary, next: unhidden.summary.value, stored: stored.summary.value },
+      ...sectionChanges(rewritten?.workSummary, sections(unhidden), sections(stored)),
+      ...verificationChange(rewritten?.verification, unhidden.verification?.value, stored.verification?.value),
+    ]);
   }
 
   /**

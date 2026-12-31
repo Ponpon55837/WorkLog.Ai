@@ -15,7 +15,7 @@ import {
 } from "@work-intelligence/core";
 import { hashDatabase } from "./query/cursor-codec.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
-import type { TextSource } from "./replaced-text.js";
+import type { TextMarks } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { ONE_MARKER, ruledItems, type SelectedBlocks } from "./secret-redaction.js";
 
@@ -133,9 +133,9 @@ export interface UpdateLogEntry {
   legacy?: string;
   redactions?: RedactionSummary;
   warnings?: PrivateTagWarnings;
-  /** Who made the update; absent in a row written before 1.8 kept it. */
-  source?: TextSource;
   replaced?: SessionSideEffects["replaced"];
+  /** Only in the cell of a Session (`replaced-text.ts`). */
+  marks?: TextMarks;
 }
 
 const ENTRY_MARK = "wiUpdateLog";
