@@ -17,6 +17,8 @@ interface Kind {
   context: string;
   /** How many index seeks find a project's newest request. */
   seeks: number;
+  /** The walks of that seek whose rows may end their index: one count of its items, or a cleanup's two. */
+  walks: number;
   /** Which of two requests of one time is newer: the greater id, or for a cleanup the one received later, as listed. */
   tie: string;
   make(store: WorkIntelligenceStore, root: string): string;
@@ -40,6 +42,7 @@ const KINDS: Record<string, Kind> = {
     none: "not_found",
     context: "agent_review_context",
     seeks: 1,
+    walks: 1,
     tie: "z-received-first",
     make: (store, projectRoot) => made(store.requestAgentReview({ projectRoot })),
     byProject: (store, projectRoot) => store.getAgentReviewContext({ projectRoot }),
@@ -50,6 +53,7 @@ const KINDS: Record<string, Kind> = {
     none: "no_open_request",
     context: "outstanding_cleanup_context",
     seeks: 1,
+    walks: 2,
     tie: "a-received-second",
     make: (store, projectRoot) => made(store.requestOutstandingCleanup({ projectRoot })),
     byProject: (store, projectRoot) => store.getOutstandingCleanupContext({ projectRoot }),
@@ -60,6 +64,7 @@ const KINDS: Record<string, Kind> = {
     none: "not_found",
     context: "knowledge_candidate_context",
     seeks: requestStatuses("knowledge_candidate_requests").length,
+    walks: 1,
     tie: "z-received-first",
     make: (store, projectRoot) => made(store.requestKnowledgeCandidates(projectRoot)),
     byProject: (store, projectRoot) => store.getKnowledgeCandidateContext({ projectRoot }),
@@ -243,7 +248,7 @@ describe.each(Object.entries(KINDS))("the %s request a read by project takes", (
     // One step more or less for each walk whose rows end their index, which a random id decides. The two counts of a
     // cleanup request's items walk one index, so theirs come together.
     const added = seeks().map((steps, at) => Math.abs((steps ?? 0) - (short[at] ?? 0)));
-    expect(Math.max(...added)).toBeLessThanOrEqual(2);
+    expect(Math.max(...added)).toBeLessThanOrEqual(kind.walks);
   });
 });
 

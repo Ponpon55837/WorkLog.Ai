@@ -1,8 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { knowledgeOfSession } from "../../packages/storage/src/knowledge-feedback.js";
 import { attentionPage } from "../helpers/attention-pages.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { closeMachines, Machine, startClock, tick } from "../helpers/feedback-machine.js";
+import { observeReads } from "../helpers/observe-reads.js";
 import { withholdStaleness } from "../helpers/staleness-pending.js";
 
 const PATH = "src/hive/frame.ts";
@@ -79,6 +81,16 @@ describe("a rule whose source Session is voided", () => {
 
     m.setVoided(other, false);
     expect([told(m, rule), m.waiting()]).toEqual([MARKED, 0]);
+  });
+
+  it("is found once by its source, whose report of it is one more tie, in one statement a changed Session", () => {
+    const { m, source, rule } = world();
+    const other = m.rule();
+    for (const id of [rule, other]) m.report(source, id, "applied");
+    const { result, reads } = observeReads(m.db, () => knowledgeOfSession(m.db, source));
+    expect(result.sort()).toEqual([rule, other].sort());
+    expect(reads).toHaveLength(1);
+    expect(knowledgeOfSession(m.db, m.session())).toEqual([]);
   });
 
   it("waits again once the confirmation that supported it is taken back", () => {
