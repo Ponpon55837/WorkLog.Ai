@@ -164,6 +164,7 @@ import type {
   RecordKnowledgeResult,
   KeepKnowledgeForkResult,
   KnowledgeForkQueryResult,
+  SetKnowledgeConventionInput,
   SetKnowledgeConventionResult,
   ReportExportFormat,
   ReportExportResult,
@@ -254,6 +255,8 @@ import type {
   UpdateSessionWorkSummaryInput,
   UpdateSessionWorkSummaryResult,
   UpdateSessionVerificationResult,
+  UpdateKnowledgeByPersonInput,
+  UpdateKnowledgeByPersonResult,
   UpdateKnowledgeInput,
   UpdateKnowledgeResult,
   VerificationSummary,
@@ -2444,11 +2447,11 @@ export class AgentStore {
     return this.knowledgeService.updateKnowledge(input, actor, verdictId);
   }
 
-  public setKnowledgeConvention(input: {
-    projectRoot: string;
-    knowledgeId: string;
-    confirmed: boolean;
-  }): SetKnowledgeConventionResult {
+  public updateKnowledgeByPerson(input: UpdateKnowledgeByPersonInput): UpdateKnowledgeByPersonResult {
+    return this.knowledgeService.updateKnowledgeByPerson(input);
+  }
+
+  public setKnowledgeConvention(input: SetKnowledgeConventionInput): SetKnowledgeConventionResult {
     return this.knowledgeService.setKnowledgeConvention(input);
   }
 

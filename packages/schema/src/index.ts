@@ -1902,9 +1902,29 @@ function refineKnowledgeUpdate(value: z.infer<typeof updateKnowledgeInputSchemaB
 
 export const updateKnowledgeInputSchema = updateKnowledgeInputSchemaBase.superRefine(refineKnowledgeUpdate);
 
+/**
+ * The content a person's screen showed, sent back as it was read: not trimmed and without the limits of new text, so a
+ * record stored under older limits can still be written.
+ */
+const knowledgeContentSchema = z.object({
+  kind: knowledgeKindSchema,
+  title: z.string(),
+  body: z.string(),
+  tags: z.array(z.string()),
+  references: z.array(z.string()),
+  status: knowledgeStatusSchema,
+  appliesTo: z.array(z.string()),
+});
+
+const knowledgePersonWriteFields = {
+  basedOn: knowledgeContentSchema.optional(),
+  operationId: z.uuid().optional(),
+};
+
 /** A person's update: it also says which contradictions their screen showed. An Agent says it with `review.seen`. */
 export const updateKnowledgeByPersonInputSchema = updateKnowledgeInputSchemaBase
   .extend({
+    ...knowledgePersonWriteFields,
     seenContradictions: z.array(z.string().trim().min(1).max(200)).max(KNOWLEDGE_REVIEW_SESSIONS_MAX).optional(),
   })
   .superRefine(refineKnowledgeUpdate);
@@ -1913,6 +1933,7 @@ export const setKnowledgeConventionInputSchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000),
   knowledgeId: storedRecordIdSchema,
   confirmed: z.boolean(),
+  ...knowledgePersonWriteFields,
 });
 
 export const knowledgeForkQuerySchema = z.object({

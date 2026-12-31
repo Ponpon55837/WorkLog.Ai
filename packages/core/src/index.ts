@@ -1468,6 +1468,32 @@ export interface RecordedKnowledgeResult {
   redactions?: RedactionSummary;
 }
 
+/** Every field an edit of a Knowledge record can change, as an audit names them: what a person reads and judges. */
+export const KNOWLEDGE_CONTENT_FIELDS = ["kind", "title", "body", "tags", "references", "status", "appliesTo"] as const;
+export type KnowledgeContentField = (typeof KNOWLEDGE_CONTENT_FIELDS)[number];
+export type KnowledgeContent = Pick<KnowledgeRecord, KnowledgeContentField>;
+
+export function knowledgeContentOf(record: KnowledgeContent): KnowledgeContent {
+  const { kind, title, body, tags, references, status, appliesTo } = record;
+  return { kind, title, body, tags, references, status, appliesTo };
+}
+
+/** What a person's write of a Knowledge record says of itself. */
+export interface KnowledgePersonWrite {
+  /** The content their screen showed. Without it nothing is compared. */
+  basedOn?: KnowledgeContent;
+  /** A UUID of this one operation, sent again when its answer was lost. It becomes the id of its audit row. */
+  operationId?: string;
+}
+
+/** The record no longer holds what the write was based on; nothing was written. */
+export interface KnowledgeVersionConflictResult {
+  outcome: "version_conflict";
+  reason: string;
+  /** The record as it is now. */
+  knowledge: KnowledgeRecord;
+}
+
 export interface UpdateKnowledgeInput {
   projectRoot: string;
   knowledgeId: string;
@@ -1499,9 +1525,17 @@ export interface UpdatedKnowledgeResult {
 /** Why a record cannot be marked as a project convention now. */
 export type KnowledgeConventionRefusal = "not_active" | "needs_review" | "convention_limit_reached";
 
+export interface SetKnowledgeConventionInput extends KnowledgePersonWrite {
+  projectRoot: string;
+  knowledgeId: string;
+  confirmed: boolean;
+}
+
 export type SetKnowledgeConventionResult =
   | {
       outcome: "knowledge_updated";
+      /** This operation was stored before; the record is as it is now. */
+      duplicate?: true;
       knowledge: KnowledgeRecord;
       conventionCount: number;
       /** Present only while `possiblyStale` could not be told. */
@@ -1509,6 +1543,8 @@ export type SetKnowledgeConventionResult =
     }
   | { outcome: "not_found"; knowledgeId: string }
   | { outcome: "rejected"; reason: KnowledgeConventionRefusal; knowledgeId: string }
+  | KnowledgeVersionConflictResult
+  | ReplayConflictResult
   | KnowledgeSkippedResult;
 
 /** The replacements of one Knowledge item, for the user who decides which of them holds. */
@@ -1557,6 +1593,18 @@ export type UpdateKnowledgeResult =
   | KnowledgeRestoreRejectedResult
   | KnowledgeVerdictRefusedResult
   | KnowledgeSkippedResult;
+
+export interface UpdateKnowledgeByPersonInput extends UpdateKnowledgeInput, KnowledgePersonWrite {}
+
+/** This operation was stored before; the record is as it is now. */
+export interface StoredBeforeResult extends UpdatedKnowledgeResult {
+  duplicate: true;
+}
+
+/** What a person's write is answered besides what every update is. */
+export type KnowledgePersonWriteAnswer = StoredBeforeResult | KnowledgeVersionConflictResult | ReplayConflictResult;
+
+export type UpdateKnowledgeByPersonResult = UpdateKnowledgeResult | KnowledgePersonWriteAnswer;
 
 export interface KnowledgeSessionNotFoundResult {
   outcome: "not_found";
