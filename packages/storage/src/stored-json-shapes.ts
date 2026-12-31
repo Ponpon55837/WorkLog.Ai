@@ -55,10 +55,11 @@ const KNOWLEDGE_PAGE_SECTIONS: StoredJsonShape = {
     props: { heading: { names: { maxLength: 120 } }, sourceSessionIds: { item: reference }, sourcedThrough: time },
   },
 };
-/** `storedAgentReviewPagesSchema`. */
-const AGENT_REVIEW_PAGES: StoredJsonShape = {
+const AGENT_REVIEW_PAGE_LIST: StoredJsonShape = {
   item: { props: { reasons: { item: oneOf(AGENT_REVIEW_PAGE_REASONS) } } },
 };
+/** `storedAgentReviewPagesSchema`: the list with its total, or alone. */
+const AGENT_REVIEW_PAGES: StoredJsonShape = { props: { items: AGENT_REVIEW_PAGE_LIST }, ...AGENT_REVIEW_PAGE_LIST };
 /** `storedAgentReviewResultsSchema`. */
 const AGENT_REVIEW_RESULTS: StoredJsonShape = {
   item: {

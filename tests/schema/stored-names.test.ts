@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { AGENT_REVIEW_PAGE_REASONS } from "../../packages/core/src/index.js";
 import {
   databaseBackupFileNameSchema,
   insightQuestionsSchema,
   storedKnowledgePageSectionsSchema,
+  storedAgentReviewPagesSchema,
   storedKnowledgeReviewSchema,
   storedShapeOf,
   verificationSchema,
@@ -25,7 +27,10 @@ describe("the shape a stored JSON schema gives its masking", () => {
     expect(storedShapeOf(storedKnowledgePageSectionsSchema)?.item?.props?.sourcedThrough).toEqual({
       names: { format: "datetime" },
     });
-    // A union, a record, a pattern and a plain string are text, even with an enum inside.
+    // A list or an object: each form has its own names.
+    const reasons = { props: { reasons: { item: { names: { oneOf: [...AGENT_REVIEW_PAGE_REASONS] } } } } };
+    expect(storedShapeOf(storedAgentReviewPagesSchema)).toEqual({ item: reasons, props: { items: { item: reasons } } });
+    // Any other union, a record, a pattern and a plain string are text, even with an enum inside.
     expect(storedShapeOf(workSummaryInputSectionsSchema)).toBeUndefined();
     expect(storedShapeOf(insightQuestionsSchema)).toBeUndefined();
     expect(storedShapeOf(databaseBackupFileNameSchema)).toBeUndefined();

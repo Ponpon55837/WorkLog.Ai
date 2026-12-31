@@ -752,7 +752,7 @@ describe("Agent review verdicts", () => {
 
     const closing = submitted(fixture, request.id, [], "submit-2", true);
     expect(closing.request).toMatchObject({ status: "completed", appliedCount: 1, openCount: 1, omittedCount: 0 });
-    expect(closing.completion).toEqual({ knowledgePages: [] });
+    expect(closing.completion).toEqual({ knowledgePages: [], total: 0 });
     expect(fixture.store.listSessionDecisions({ projectRoot: fixture.root })).toMatchObject({ pendingCount: 1 });
   });
 

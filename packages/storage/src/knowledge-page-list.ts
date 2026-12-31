@@ -230,23 +230,29 @@ export class KnowledgePageList {
 
   /**
    * The first `limit` pages an Agent review touches: those that cite one of the Sessions, by slug, then those that wait.
-   * While the state cannot be read, only the requested pages, as `waiting`.
+   * While the state cannot be read, only the requested pages, as `waiting`. `total` counts them all; absent as that of
+   * `waiting`.
    */
   public ofReview(
     projectId: string,
     sessionIds: ReadonlySet<string>,
     limit: number,
-  ): { pages: ReviewPage[]; state: Completeness } {
+  ): { pages: ReviewPage[]; total?: number; state: Completeness } {
     return this.reading([projectId], (standing) => {
       const { readable, state } = standing;
       const citing = readable ? this.citing(projectId, sessionIds, limit) : [];
       const cited = new Set(citing.map(({ slug }) => slug));
-      const waiting = this.waitingIn(standing, projectId, limit).items.filter(({ slug }) => !cited.has(slug));
+      const waits = this.waitingIn(standing, projectId, limit);
+      const waiting = waits.items.filter(({ slug }) => !cited.has(slug));
       const pages = [
         ...citing.map(({ slug, title, waits }) => ({ slug, title, cites: true, waits: waits === 1 })),
         ...waiting.map(({ slug, title }) => ({ slug, title, cites: false, waits: true })),
       ];
-      return { pages: pages.slice(0, limit), state };
+      if (waits.total === undefined) return { pages: pages.slice(0, limit), state };
+      const { total: citingTotal, waiting: citingWaiting } = citing[0] ?? { total: 0, waiting: 0 };
+      // No page of a project that is not tracked counts as waiting, though one that cites may.
+      const total = citingTotal + Math.max(0, waits.total - citingWaiting);
+      return { pages: pages.slice(0, limit), total, state };
     });
   }
 
@@ -290,16 +296,24 @@ export class KnowledgePageList {
     };
   }
 
+  /** Each row with how many pages cite one of the Sessions, and how many of those wait. */
   private citing(projectId: string, sessionIds: ReadonlySet<string>, limit: number) {
     return this.db
       .prepare(
-        `SELECT DISTINCT k.slug, k.title,
-           ${WAITS} AS waits
-         FROM ${byIdList("idx_knowledge_page_sources_session", "c")} ON c.session_id = ids.value
-           ${PAGE_OF("c.page_id")}
-         WHERE k.project_id = ? AND k.version > 0 ORDER BY k.slug LIMIT ?`,
+        `SELECT slug, title, waits, COUNT(*) OVER () AS total, SUM(waits) OVER () AS waiting
+         FROM (SELECT DISTINCT k.slug, k.title, ${WAITS} AS waits
+           FROM ${byIdList("idx_knowledge_page_sources_session", "c")} ON c.session_id = ids.value
+             ${PAGE_OF("c.page_id")}
+           WHERE k.project_id = ? AND k.version > 0)
+         ORDER BY slug LIMIT ?`,
       )
-      .all(idListJson(sessionIds), projectId, limit) as Array<{ slug: string; title: string; waits: number }>;
+      .all(idListJson(sessionIds), projectId, limit) as Array<{
+      slug: string;
+      title: string;
+      waits: number;
+      total: number;
+      waiting: number;
+    }>;
   }
 
   /** The requested pages from the requests: a seek per project, its pending requests, and each page's row, sorted. */

@@ -96,9 +96,11 @@ describe("saveSessionEditsInputSchema", () => {
 });
 
 describe("storedAgentReviewPagesSchema", () => {
-  it("reads the pages a request stored, each with the reasons it was named for", () => {
+  it("reads the pages a request stored, each with the reasons it was named for, with their total or without", () => {
     const pages = [{ slug: "a", title: "A", reasons: [] }];
     expect(storedAgentReviewPagesSchema.parse(pages)).toEqual(pages);
+    expect(storedAgentReviewPagesSchema.parse({ total: 13, items: pages })).toEqual({ total: 13, items: pages });
+    expect(storedAgentReviewPagesSchema.safeParse({ items: pages }).success).toBe(false);
     expect(
       storedAgentReviewPagesSchema.safeParse([{ slug: "a", title: "A", reasons: ["no_such_reason"] }]).success,
     ).toBe(false);
