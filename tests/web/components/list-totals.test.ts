@@ -191,6 +191,24 @@ const PLACES: Record<string, Place> = {
       return render(KnowledgeRecordHistory, { knowledgeId: "k" });
     },
   },
+  "versions of a Knowledge page": {
+    title: () => t("knowledge.versionHistory"),
+    note: (shown, count) => t("attention.shownOf", { shown, count }),
+    show(listed, total) {
+      held.stores.pages = store({
+        openPage: { version: listed },
+        versions: some(listed, (at) => ({ id: `v${at}`, version: at + 1, createdAt: AT, author: "agent" })),
+        versionsLoading: false,
+        versionsError: "",
+        versionsTotal: total,
+        shownVersionId: "",
+        hasOlderVersions: total === undefined || listed < total,
+        olderVersionsLoading: false,
+        olderVersionsError: "",
+      });
+      return render(KnowledgePageHistory);
+    },
+  },
 };
 
 /** The changes of one record as the page shows them. */
@@ -199,20 +217,6 @@ async function changeTexts(...changes: object[]): Promise<string> {
   const items = changes.map((change, at) => ({ id: `c${at}`, action: "updated", occurredAt: AT, ...change }));
   Object.assign(held.stores.knowledge!, { knowledgeHistory: items });
   return render(KnowledgeRecordHistory, { knowledgeId: "k" });
-}
-
-function pageVersions(listed: number, older: boolean): Promise<string> {
-  held.stores.pages = store({
-    openPage: { version: listed },
-    versions: some(listed, (at) => ({ id: `v${at}`, version: at + 1, createdAt: AT, author: "agent" })),
-    versionsLoading: false,
-    versionsError: "",
-    shownVersionId: "",
-    hasOlderVersions: older,
-    olderVersionsLoading: false,
-    olderVersionsError: "",
-  });
-  return render(KnowledgePageHistory);
 }
 
 describe.each(["zh-TW", "en-US"] as const)("the number of a list in %s", (language) => {
@@ -237,15 +241,6 @@ describe.each(["zh-TW", "en-US"] as const)("the number of a list in %s", (langua
     }
     const unknown = await show(20, undefined);
     expect(headingCount(unknown, title())).toBeUndefined();
-  });
-
-  it("versions of a Knowledge page, which nothing counts", async () => {
-    const whole = await pageVersions(3, false);
-    expect(headingCount(whole, t("knowledge.versionHistory"))).toBe("3");
-    expect(whole).not.toContain("knowledge-page-versions-more");
-    const part = await pageVersions(20, true);
-    expect(headingCount(part, t("knowledge.versionHistory"))).toBeUndefined();
-    expect(part).toContain(t("ui.shownOfMore", { shown: "20" }));
   });
 
   it("a request takes 500 of the work without metadata, and says how many it leaves", async () => {

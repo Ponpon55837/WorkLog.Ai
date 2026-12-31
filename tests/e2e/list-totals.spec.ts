@@ -19,6 +19,8 @@ const USED: Sizes = { none: 0, full: 20, over: 21, many: 45 };
 const LINKS: Sizes = { none: 0, full: 50, over: 51, many: 105 };
 /** Saving a Knowledge is its first change. */
 const CHANGES: Sizes = { none: 1, full: 100, over: 101, many: 520 };
+/** Writing a Knowledge page is its first version. */
+const VERSIONS: Sizes = { none: 1, full: 50, over: 51, many: 120 };
 const LINKED_PROJECT = "Fictional linked quay";
 const FILES_PER_WORK = 10;
 const MINUTE = 60_000;
@@ -27,6 +29,7 @@ let server: OwnServer;
 const projects = {} as Record<Size, { id: string; name: string; root: string }>;
 const linked = {} as Record<Size, string>;
 const knowledge = {} as Record<Size, string>;
+const pages = {} as Record<Size, string>;
 let linkRoot = "";
 
 const openStore = () =>
@@ -46,6 +49,26 @@ function changeKnowledge(store: WorkIntelligenceStore, id: string, at: number): 
     "agent",
   );
   if (saved.outcome !== "knowledge_updated") throw new Error(`Could not change it: ${saved.outcome}.`);
+}
+
+/** A Knowledge page saved so many times. */
+function writePage(store: WorkIntelligenceStore, slug: string, source: string, versions: number): string {
+  store.requestKnowledgePageUpdate({ projectRoot: linkRoot, slug, title: slug, question: "How does the tide run?" });
+  const sections = (at: number) => [
+    { heading: "Tide", content: `Made-up tide note ${at}.`, sourceSessionIds: [source] },
+  ];
+  const saved = store.saveKnowledgePage({
+    projectRoot: linkRoot,
+    slug,
+    idempotencyKey: `list-totals-${slug}`,
+    sections: sections(1),
+  });
+  if (saved.outcome !== "knowledge_page_saved") throw new Error(`Could not save ${slug}: ${saved.outcome}.`);
+  for (let at = 2; at <= versions; at += 1) {
+    const edited = store.updateKnowledgePage({ pageId: saved.page.id, sections: sections(at) });
+    if (edited.outcome !== "knowledge_page_updated") throw new Error(`Could not edit ${slug}: ${edited.outcome}.`);
+  }
+  return saved.page.id;
 }
 
 /** Conversations of an Agent about one project, each with a tool only it used. */
@@ -125,6 +148,7 @@ test.beforeAll(async () => {
       if (!("knowledge" in saved)) throw new Error(`Could not save a Knowledge: ${saved.outcome}.`);
       knowledge[size] = saved.knowledge.id;
       for (let at = 1; at < CHANGES[size]; at += 1) changeKnowledge(store, knowledge[size], at);
+      pages[size] = writePage(store, `tide-${size}`, linked[size], VERSIONS[size]);
     }
   } finally {
     store.close();
@@ -267,6 +291,27 @@ for (const size of SIZES) {
     if (CHANGES[size] > CHANGES.full)
       await expect(page.getByTestId("knowledge-history-shown")).toHaveText(shownOf(CHANGES.full, CHANGES[size]));
     else await expect(page.getByTestId("knowledge-history-more")).toHaveCount(0);
+  });
+
+  test(`the versions of a Knowledge page say how many there are, and grow: ${size}`, async ({ page }) => {
+    const total = VERSIONS[size];
+    const answer = await read<{ total: number }>(page, `knowledge-pages/${pages[size]}/versions`);
+    expect(answer.total).toBe(total);
+    await page.goto(`${server.url}/knowledge/pages?knowledgePage=${pages[size]}`);
+    const history = page.getByTestId("knowledge-page-history");
+    const heading = history.locator("summary");
+    await expect(heading).toContainText(count(total));
+    await heading.click();
+    const more = page.getByTestId("knowledge-page-versions-more");
+    for (let shown = VERSIONS.full; shown < total; shown += VERSIONS.full) {
+      await expect(page.getByTestId("knowledge-page-versions-shown")).toHaveText(shownOf(shown, total));
+      await more.focus();
+      await page.keyboard.press("Enter");
+      await expect(history.locator("[data-version-id]").nth(shown)).toBeFocused();
+      await expect(heading).toContainText(count(total));
+    }
+    await expect(history.locator("[data-version-id]")).toHaveCount(total);
+    await expect(more).toHaveCount(0);
   });
 }
 

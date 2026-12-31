@@ -114,8 +114,7 @@ describe("page version list and by-ID read", () => {
   it("lists summaries without section text and resumes from the cursor", () => {
     const { f, pageId } = pageWithVersions(120);
     const first = listed(f.store.listKnowledgePageVersions(pageId, { limit: 50 }));
-    // No total on the list: it grows with the page's history, and only the delete confirmation reads it, on its own.
-    expect(first).not.toHaveProperty("versionCount");
+    expect(first.total).toBe(120);
     expect(f.store.countKnowledgePageVersions(pageId)).toEqual({
       outcome: "knowledge_page_version_count",
       pageId,
@@ -131,6 +130,7 @@ describe("page version list and by-ID read", () => {
     let state = first.completeness;
     for (let cursor = cursorOf(state); cursor !== undefined; cursor = cursorOf(state)) {
       const next = listed(f.store.listKnowledgePageVersions(pageId, { cursor, limit: 100 }));
+      expect(next).not.toHaveProperty("total");
       seen.push(...next.versions);
       state = next.completeness;
     }
@@ -189,11 +189,33 @@ describe("page version list and by-ID read", () => {
     expect(budgetViolation("knowledgePage.versions", 50, totals)).toBeUndefined();
   });
 
-  it("counts the page's versions only when asked, as rows, also when an import skipped numbers", () => {
+  it("counts the page's versions once, beside a first page that is not all of them", () => {
+    const counts = (pageId: string, f: ReturnType<typeof fixture>, cursor?: string) => {
+      const { value, totals } = withReadProbe(f.db, () =>
+        f.store.listKnowledgePageVersions(pageId, cursor === undefined ? {} : { cursor }),
+      );
+      return { list: listed(value), counted: [...totals.bySql.keys()].filter((sql) => /COUNT\(/i.test(sql)).length };
+    };
+    for (const [versions, counted] of [
+      [1, 0],
+      [50, 0],
+      [51, 1],
+      [500, 1],
+    ] as const) {
+      const { f, pageId } = pageWithVersions(versions);
+      const first = counts(pageId, f);
+      expect([first.list.total, first.counted], `${versions} versions`).toEqual([versions, counted]);
+      const cursor = cursorOf(first.list.completeness);
+      if (cursor === undefined) continue;
+      const later = counts(pageId, f, cursor);
+      expect([later.list.total, later.counted], `${versions} versions, page 2`).toEqual([undefined, 0]);
+    }
+  });
+
+  it("counts the page's versions as rows, also when an import skipped numbers", () => {
     const { f, owner, pageId } = pageWithVersions(60);
-    const { totals } = withReadProbe(f.db, () => f.store.listKnowledgePageVersions(pageId));
-    for (const sql of totals.bySql.keys()) expect(sql).not.toMatch(/COUNT\(/i);
     f.db.prepare("DELETE FROM knowledge_page_versions WHERE id = 'rv-30'").run();
+    expect(listed(f.store.listKnowledgePageVersions(pageId)).total).toBe(59);
     expect(f.store.countKnowledgePageVersions(pageId)).toMatchObject({ versionCount: 59 });
     expect(f.store.countKnowledgePageVersions("00000000-0000-0000-0000-000000000000").outcome).toBe("not_found");
     f.store.updateProject(owner.id, { status: "ignored" });
@@ -322,7 +344,7 @@ describe("page version list snapshot", () => {
 
   const CURSOR_CHECK = /SELECT version FROM knowledge_page_versions WHERE walk_seq = \?/;
 
-  it("reads a later page's cursor check and its rows in one transaction, and a first page in none", () => {
+  it("reads a later page's cursor check and its rows in one transaction, and a first page with its count", () => {
     const { f, pageId } = pageWithVersions(30);
     const first = listed(f.store.listKnowledgePageVersions(pageId, { limit: 10 }));
     const cursor = cursorOf(first.completeness);
@@ -332,7 +354,11 @@ describe("page version list snapshot", () => {
       true,
       true,
     ]);
-    expect(inTransaction(f.db, both, () => f.store.listKnowledgePageVersions(pageId, { limit: 10 }))).toEqual([false]);
+    const counted = new RegExp(`${LIST_STATEMENT.source}|COUNT\\(`);
+    expect(inTransaction(f.db, counted, () => f.store.listKnowledgePageVersions(pageId, { limit: 10 }))).toEqual([
+      true,
+      true,
+    ]);
   });
 });
 
@@ -359,6 +385,24 @@ describe.skipIf(!VM_STEPS)(
       expect(largeSteps, `12 versions ${smallSteps}, 200 versions ${largeSteps}`).toBeLessThanOrEqual(
         smallSteps + perRow,
       );
+    });
+
+    it("counts in steps that grow by a few for each version, and by none for another page's", () => {
+      const countSteps = ({ f, pageId }: ReturnType<typeof pageWithVersions>) => {
+        f.store.countKnowledgePageVersions(pageId);
+        const steps = [...vmStepsOf(f.db, () => f.store.countKnowledgePageVersions(pageId))];
+        return steps.find(([sql]) => /COUNT\(/i.test(sql))![1];
+      };
+      const [one, fifty, many] = [pageWithVersions(1), pageWithVersions(50), pageWithVersions(500)];
+      const steps = [one, fifty, many].map(countSteps) as [number, number, number];
+      const perVersion = (steps[1] - steps[0]) / 49;
+      expect(perVersion, `1, 50, 500 versions: ${steps.join(", ")}`).toBeLessThanOrEqual(4);
+      expect(steps[2] - steps[0]).toBe(perVersion * 499);
+      const other = many.f.db.prepare("SELECT * FROM knowledge_pages WHERE id = ?").get(many.pageId)!;
+      copyRows(many.f.db, "knowledge_pages", other)({ id: "other", slug: "other" });
+      many.f.db.prepare("UPDATE knowledge_page_versions SET page_id = 'other' WHERE version > 50").run();
+      // One step more than a page alone in the table: the walk ends on the other page's first row.
+      expect(countSteps(many)).toBeLessThanOrEqual(steps[1] + 1);
     });
 
     it("does not grow with the version total or the cursor's depth on a later page", () => {

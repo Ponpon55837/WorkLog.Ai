@@ -20,6 +20,7 @@ const {
   versions,
   versionsLoading,
   versionsError,
+  versionsTotal,
   shownVersionId,
   hasOlderVersions,
   olderVersionsLoading,
@@ -38,7 +39,7 @@ const newVersions = useFirstNewRow(
 const listed = computed(() =>
   listCount({
     listed: versions.value.length,
-    total: undefined,
+    total: versionsTotal.value,
     complete: !versionsLoading.value && !versionsError.value && !hasOlderVersions.value,
   }),
 );
@@ -98,7 +99,7 @@ defineExpose({ reveal });
       v-if="hasOlderVersions && !versionsLoading"
       name="knowledge-page-versions"
       :shown="versions.length"
-      :total="null"
+      :total="listed.count"
       :has-more="hasOlderVersions"
       :loading="olderVersionsLoading"
       @more="loadMore"

@@ -2,6 +2,7 @@ import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, ref, watch } from "vue";
 import type {
+  CountedPage,
   KnowledgePageListResult,
   KnowledgePageRecord,
   KnowledgePageVersionListResult,
@@ -13,7 +14,7 @@ import type {
 } from "@work-intelligence/core";
 import { ApiError } from "../api/client";
 import { useApi } from "../composables/useApi";
-import { useCursorPages, type CursorPage } from "../composables/useCursorPages";
+import { useCursorPages } from "../composables/useCursorPages";
 import { confirmAction } from "../composables/useConfirm";
 import { markedName } from "../utils/record-mark";
 import { useToast } from "../composables/useToast";
@@ -66,13 +67,13 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     enabled: () => Boolean(readingPageId.value),
     query: ({ signal }) => useApi().client.listKnowledgePageVersions(readingPageId.value!, {}, signal),
   });
-  const firstVersionPage = computed<CursorPage<KnowledgePageVersionSummary> | undefined>(() => {
+  const firstVersionPage = computed<CountedPage<KnowledgePageVersionSummary> | undefined>(() => {
     const result = versionsQuery.data.value;
     return result?.outcome === "knowledge_page_version_list"
-      ? { items: result.versions, completeness: result.completeness }
+      ? { items: result.versions, completeness: result.completeness, total: result.total }
       : undefined;
   });
-  const olderVersions = useCursorPages<KnowledgePageVersionSummary>({
+  const olderVersions = useCursorPages<KnowledgePageVersionSummary, CountedPage<KnowledgePageVersionSummary>>({
     key: () => [...queryKeys.knowledge.pageVersions, readingPageId.value ?? ""],
     firstPage: () => firstVersionPage.value,
     loadPage: async (cursor, signal) => {
@@ -95,6 +96,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
   const newDataCount = computed(() => pages.value.filter((page) => page.status === "has_new_data").length);
   const openPage = computed(() => pages.value.find((page) => page.id === readingPageId.value) ?? null);
   const versions = olderVersions.items;
+  const versionsTotal = computed(() => olderVersions.first.value?.total);
   const currentVersionId = computed(
     () => versions.value.find((version) => version.version === openPage.value?.version)?.id,
   );
@@ -385,6 +387,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     openPage,
     versions,
     currentVersionId,
+    versionsTotal,
     hasOlderVersions: olderVersions.hasMore,
     olderVersionsLoading: olderVersions.loading,
     olderVersionsError: olderVersions.error,

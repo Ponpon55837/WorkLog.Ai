@@ -1883,6 +1883,7 @@ describe("Work Intelligence REST API", () => {
         { id: expect.any(String), version: 1, title: expect.any(String), author: "web", createdAt: expect.any(String) },
       ],
       completeness: { state: "complete" },
+      total: 1,
     });
     // The summary switch of 1.7 is gone; a caller that still sends it gets the same list.
     const legacy = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions?view=summary&limit=1`);
@@ -1923,8 +1924,8 @@ describe("Work Intelligence REST API", () => {
     expect(newest.body).toMatchObject({ isCurrent: true, previousVersionId: both.body.versions[1]!.id });
     const oldest = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/versions/${both.body.versions[1]!.id}`);
     expect(oldest.body).not.toHaveProperty("previousVersionId");
-    // The delete confirmation's count is its own read; the list carries none.
-    expect(both.body).not.toHaveProperty("versionCount");
+    // The number the list's first page gives is the one the delete confirmation reads on its own.
+    expect(both.body).toMatchObject({ total: 2 });
     const counted = await requestJson(baseUrl, `/api/knowledge-pages/${pageId}/version-count`);
     expect(counted).toMatchObject({
       status: 200,

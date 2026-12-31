@@ -4668,6 +4668,8 @@ export type KnowledgePageVersionListResult =
       pageId: string;
       versions: KnowledgePageVersionSummary[];
       completeness: Completeness;
+      /** Every stored version, beside the first page only: a row count, as in `KnowledgePageVersionCountResult`. */
+      total?: number;
     }
   | { outcome: "not_found"; pageId: string; reason: string }
   | { outcome: "invalid_cursor"; reason: string }
