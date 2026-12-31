@@ -427,9 +427,9 @@ describe("what happens to an item it left", () => {
     const { store, db, owner, save, followUpOf, itemOf } = left();
     const evidence = save([], []);
     db.prepare("UPDATE outstanding_items SET updated_at = '2999-01-01T00:00:00.000Z' WHERE text = ?").run(AGENT);
-    for (const status of ["completed", "pending"] as const) {
-      store.updateOutstandingItemStatus(itemOf(AGENT), status, "web");
-    }
+    save([], ["Give every list its total"], { supersededOutstandingItemIds: [itemOf(AGENT)] });
+    expect(followUpOf()!.state).toBe("unknown");
+    store.updateOutstandingItemStatus(itemOf(AGENT), "pending", "web");
     const made = store.createOutstandingCleanupRequest({ projectId: owner.id, idempotencyKey: "ask" });
     if (made.outcome !== "outstanding_cleanup_request_created") throw new Error(made.outcome);
     store.submitOutstandingCleanupProposals({

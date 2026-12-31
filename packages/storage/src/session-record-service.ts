@@ -134,7 +134,8 @@ import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, redactStoredChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
 import type { OutstandingItemSync } from "./outstanding-item-service.js";
-import { decisionQuestions, originAndLeft, storeDecisionsLeft, toldDecisions } from "./decision-left.js";
+import { originAndLeft, storeDecisionsLeft } from "./decision-left.js";
+import { decisionQuestions, toldDecisions } from "./decision-questions.js";
 import { hideSessionCopies } from "./database-redaction.js";
 import { keptCopy, runSessionWrite } from "./stored-value-limits.js";
 import {
