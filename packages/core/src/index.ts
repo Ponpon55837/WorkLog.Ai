@@ -1513,10 +1513,25 @@ export interface KnowledgeStaleness {
 export const KNOWLEDGE_AUDIT_ACTIONS = ["created", "updated", "archived", "restored"] as const;
 export type KnowledgeAuditAction = (typeof KNOWLEDGE_AUDIT_ACTIONS)[number];
 
+/**
+ * What became of the convention mark a restored item had lost with its archive: back, or why not. `text_changed`: the
+ * text is not, or cannot be shown to be, the one that was marked.
+ */
+export const KNOWLEDGE_CONVENTION_PUT_BACKS = [
+  "restored",
+  "text_changed",
+  "not_active",
+  "needs_review",
+  "convention_limit_reached",
+] as const;
+export type KnowledgeConventionPutBack = (typeof KNOWLEDGE_CONVENTION_PUT_BACKS)[number];
+
 /** An item as its history keeps it after a change. */
 export interface KnowledgeSnapshot extends KnowledgeRecord {
   /** Who wrote it; absent on a change of its state alone and on one from before this was kept. */
   writer?: KnowledgeConventionActor;
+  /** What a person's restore was answered of the mark, so that the same restore sent again is answered the same. */
+  conventionPutBack?: KnowledgeConventionPutBack;
 }
 
 export interface KnowledgeAuditRecord {
@@ -1662,6 +1677,8 @@ export interface UpdatedKnowledgeResult {
   knowledge: KnowledgeRecord;
   /** The fields an Agent's update replaced whose text may be the user's; the item's history keeps it. */
   replaced?: ReplacedText[];
+  /** On a person's restore of an item that had lost its convention mark, unless a person had taken the mark away. */
+  convention?: KnowledgeConventionPutBack;
   /** Present only while `possiblyStale` could not be told. */
   completeness?: PendingCompleteness;
   redactions?: RedactionSummary;
@@ -1672,7 +1689,7 @@ export interface UpdatedKnowledgeResult {
 }
 
 /** Why a record cannot be marked as a project convention now. */
-export type KnowledgeConventionRefusal = "not_active" | "needs_review" | "convention_limit_reached";
+export type KnowledgeConventionRefusal = Exclude<KnowledgeConventionPutBack, "restored" | "text_changed">;
 
 export interface SetKnowledgeConventionInput extends KnowledgePersonWrite {
   projectRoot: string;
@@ -5654,11 +5671,8 @@ export type OverturnAgentReviewResult =
       reviewedKnowledge?: {
         knowledge: KnowledgeRecord;
         action: "confirmation_withdrawn" | "restored" | "unchanged";
-        /**
-         * With `restored`, when the archive had withdrawn a convention mark: whether the mark is back, or why not.
-         * `text_changed`: the text is not, or cannot be shown to be, the one that was marked.
-         */
-        convention?: "restored" | "text_changed" | KnowledgeConventionRefusal;
+        /** With `restored`, when the archive had withdrawn a convention mark. */
+        convention?: KnowledgeConventionPutBack;
         /** Present only when what later work says of the record could not be told in full. */
         completeness?: PendingCompleteness;
       };

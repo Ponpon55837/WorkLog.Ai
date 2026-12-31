@@ -58,8 +58,10 @@ import { basisOf, sameContent, sentBefore, staleWrite, type StoredOperation } fr
 import {
   conventionEffects,
   conventionRefusal,
+  conventionToPutBack,
   countConventions,
   lostToDoubt,
+  putBackMark,
   storeConventionChange,
   withdrawConvention,
   writeConventionMark,
@@ -104,7 +106,13 @@ import type { ReadScope } from "./read-scope.js";
 import { combineRedactionSummaries, redactFields, redactText } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
 import { knowledgeRevision } from "./agent-decision-order.js";
-import { judgeDirectWrite, personStanding, recordDirectVerdict, type VerdictId } from "./agent-verdicts.js";
+import {
+  judgeDirectWrite,
+  personStanding,
+  recordDirectVerdict,
+  type VerdictId,
+  type WithdrawnMark,
+} from "./agent-verdicts.js";
 import {
   COUNTED_FEEDBACK_SQL,
   IN_DOUBT_SQL,
@@ -1199,17 +1207,20 @@ export class KnowledgeService {
     input: UpdateKnowledgeByPersonInput,
   ): KnowledgePersonWriteAnswer | undefined {
     const sent = sentBefore(this.db, current.id, input, (stored) => askedAs(stored, input));
-    if (sent !== "stored") return sent ?? staleWrite(current, input, basisOf(input));
+    if (!sent) return staleWrite(current, input, basisOf(input));
+    if ("outcome" in sent) return sent;
+    const { conventionPutBack: convention } = sent.after;
     return this.trustedOnceCommitted<StoredBeforeResult>({
       outcome: "knowledge_updated",
       duplicate: true,
       knowledge: current,
+      ...(convention ? { convention } : {}),
     });
   }
 
   /**
-   * Writes what an update leaves behind: the confirmation it carries, its audit entry and the verdict it was. Answers
-   * with the text of the user it may have replaced.
+   * Writes what an update leaves behind: the confirmation it carries, the mark it puts back, its audit entry and the
+   * verdict it was. Answers with the text of the user it may have replaced and what became of the mark.
    */
   private auditEdited(
     input: UpdateKnowledgeInput,
@@ -1224,8 +1235,10 @@ export class KnowledgeService {
       /** The contradictions the reader was shown, when the caller says. */
       shown: readonly string[] | undefined;
       actor: KnowledgeConventionActor;
+      /** The mark a person's restore may put back. */
+      lostMark: WithdrawnMark | undefined;
     },
-  ): Pick<UpdatedKnowledgeResult, "replaced"> {
+  ): Pick<UpdatedKnowledgeResult, "replaced" | "convention"> {
     const { current, before, next, changedFields, updatedAt, actor } = edit;
     const replaced = actor === "agent" ? replacedKnowledgeText(this.db, before, next, input) : [];
     const id = judged.verdictId ?? randomUUID();
@@ -1234,14 +1247,17 @@ export class KnowledgeService {
       this.confirmEdited(next, id, updatedAt, edit.shown);
       confirmed.push("lastConfirmedAt", ...(current.review && !next.review ? ["review"] : []));
     }
+    const convention = edit.lostMark && putBackMark(this.db, next, edit.lostMark);
+    if (convention === "restored") writeConventionMark(this.db, next);
     this.insertKnowledgeAudit({
       id,
       knowledge: next,
       before,
       action: actionOf(current, next),
-      changedFields: [...changedFields, ...confirmed],
+      changedFields: [...changedFields, ...confirmed, ...(convention === "restored" ? ["convention"] : [])],
       occurredAt: updatedAt,
       writer: actor,
+      ...(convention ? { conventionPutBack: convention } : {}),
     });
     this.recordVerdictOf(judged, {
       projectId: next.projectId,
@@ -1251,7 +1267,7 @@ export class KnowledgeService {
       reason: input.review && redactText(input.review.reason.trim()).value,
       at: updatedAt,
     });
-    return replaced.length > 0 ? { replaced } : {};
+    return { ...(replaced.length > 0 ? { replaced } : {}), ...(convention ? { convention } : {}) };
   }
 
   /**
@@ -1282,6 +1298,8 @@ export class KnowledgeService {
       "user",
       input.operationId,
       (current) => this.personsUnwritten(current, input) ?? this.restoreRefused(current, input),
+      (current) =>
+        input.status === "active" && current.status !== "active" ? conventionToPutBack(this.db, current) : undefined,
     );
   }
 
@@ -1292,6 +1310,8 @@ export class KnowledgeService {
     verdictId: VerdictId | undefined,
     /** Asked in the write transaction: the answer when nothing is to be stored. */
     unwritten: (current: KnowledgeRecord) => Unwritten | undefined,
+    /** Asked before anything is stored: the mark that goes back with the update. */
+    lostMarkOf: (current: KnowledgeRecord) => WithdrawnMark | undefined = () => undefined,
   ): UpdateKnowledgeResult | Unwritten {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {
@@ -1321,19 +1341,22 @@ export class KnowledgeService {
         ...(conventionWithdrawn ? ["convention"] : []),
       ];
 
+      const lostMark = lostMarkOf(current);
+
       this.storeEdited(next);
       this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
       const compared = actor === "agent" && (input.review !== undefined || verdictId !== undefined);
       const shown = shownToReader(current, input, compared);
-      const edit = { current, before: cleanCurrent, next, changedFields, updatedAt, shown, actor };
-      const replaced = this.auditEdited(input, judged, edit);
+      const edit = { current, before: cleanCurrent, next, changedFields, updatedAt, shown, actor, lostMark };
+      // First what a restored item replaces: its mark leaves its place to the one put back.
       const predecessorConventions = this.settleReplaced(current, next, updatedAt);
+      const said = this.auditEdited(input, judged, edit);
 
       const updated = this.trustedOnceCommitted<UpdatedKnowledgeResult>({
         outcome: "knowledge_updated",
         knowledge: next,
         redactions,
-        ...replaced,
+        ...said,
         ...codedWarnings<KnowledgeWarningCode>([
           ...((conventionWithdrawn && actor === "agent") || predecessorConventions > 0
             ? [["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING] as const]
@@ -1436,8 +1459,8 @@ export class KnowledgeService {
       ({ after, changedFields }) =>
         changedFields.includes("convention") && Boolean(after.conventionConfirmedAt) === input.confirmed,
     );
-    const stale =
-      sent === "stored" ? undefined : (sent ?? staleWrite(current, input, KNOWLEDGE_WRITE_BASIS.convention));
+    if (sent && "outcome" in sent) return sent;
+    const stale = sent ? undefined : staleWrite(current, input, KNOWLEDGE_WRITE_BASIS.convention);
     if (stale) return stale;
     if (sent || input.confirmed === Boolean(current.conventionConfirmedAt)) {
       return this.trustedOnceCommitted({

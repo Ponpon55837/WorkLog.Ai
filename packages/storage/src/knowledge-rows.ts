@@ -4,6 +4,7 @@ import type {
   KnowledgeAuditAction,
   KnowledgeAuditRecord,
   KnowledgeConventionActor,
+  KnowledgeConventionPutBack,
   KnowledgeRecord,
 } from "@work-intelligence/core";
 import { prepared } from "./prepared-statements.js";
@@ -21,6 +22,7 @@ export interface KnowledgeAuditInput {
   occurredAt: string;
   /** Who wrote the text of `knowledge`; none for a change that writes none. */
   writer?: KnowledgeConventionActor;
+  conventionPutBack?: KnowledgeConventionPutBack;
 }
 
 /** A record as an audit row keeps it: without what each read works out from its source and its other reports. */
@@ -42,7 +44,11 @@ export function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditI
     projectId: input.knowledge.projectId,
     action: input.action,
     ...(input.before ? { before: storedSnapshot(input.before) } : {}),
-    after: { ...storedSnapshot(input.knowledge), ...(input.writer ? { writer: input.writer } : {}) },
+    after: {
+      ...storedSnapshot(input.knowledge),
+      ...(input.writer ? { writer: input.writer } : {}),
+      ...(input.conventionPutBack ? { conventionPutBack: input.conventionPutBack } : {}),
+    },
     changedFields: [...new Set(input.changedFields)],
     occurredAt: input.occurredAt,
   };

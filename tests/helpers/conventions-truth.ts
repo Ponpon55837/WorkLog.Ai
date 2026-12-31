@@ -16,6 +16,8 @@ export interface RuleTruth {
   changes: number;
   /** The mark the last archive took, on the computer where the rule was archived; the history of the rule says it. */
   took: GivenMark | undefined;
+  /** The mark the last archive that took one took; a rule archived again without its mark lost it before. */
+  lost: GivenMark | undefined;
   /** The time of the mark the rule has here. */
   mark: string | undefined;
   /** Here the rule was archived or replaced under its mark, and no person has said anything of the mark since. */
@@ -52,7 +54,7 @@ export class ComputerTruth {
 
   record(id: string, text: string, replaces?: string): void {
     this.rules.set(id, {
-      ...{ text, own: true, replaces, changes: 1, took: undefined },
+      ...{ text, own: true, replaces, changes: 1, took: undefined, lost: undefined },
       ...{ mark: undefined, archivedUnderMark: false, had: false, no: false, doubt: false },
     });
     if (replaces) this.archiveBehind(id);
@@ -111,12 +113,13 @@ export class ComputerTruth {
   /** What a person sees after `restore`: the mark is back, or why it is not; nothing when there is nothing to say. */
   restore(id: string): PutBack | undefined {
     const rule = this.activate(id);
-    return rule.archivedUnderMark || rule.doubt ? this.answered(id) : undefined;
+    return rule.archivedUnderMark || rule.doubt ? this.answered(id, rule.lost) : undefined;
   }
 
   /** The overturn of the archive that took `took`, also where the rule never had a mark on this computer. */
   overturn(id: string): PutBack | undefined {
-    return this.activate(id).took ? this.answered(id) : undefined;
+    const { took } = this.activate(id);
+    return took && this.answered(id, took);
   }
 
   report(session: string, rule: string): void {
@@ -146,20 +149,20 @@ export class ComputerTruth {
     return rule;
   }
 
-  private answered(id: string): PutBack | undefined {
-    const { took, text, no, doubt } = this.rules.get(id)!;
+  private answered(id: string, taken: GivenMark | undefined): PutBack | undefined {
+    const { text, no, doubt } = this.rules.get(id)!;
     if (no) return undefined;
     if (doubt) return this.reported(id) ? "needs_review" : undefined;
-    if (took?.text !== text) return "text_changed";
+    if (taken?.text !== text) return "text_changed";
     if (this.reported(id)) return "needs_review";
     if (this.full()) return "convention_limit_reached";
-    this.give(id, took.at);
+    this.give(id, taken.at);
     return "restored";
   }
 
   private takeBy(rule: RuleTruth): void {
     const took = rule.mark === undefined ? undefined : { at: rule.mark, text: rule.text };
-    Object.assign(rule, { own: false, changes: rule.changes + 1, took });
+    Object.assign(rule, { own: false, changes: rule.changes + 1, took, lost: took ?? rule.lost });
   }
 
   private archiveBehind(id: string): void {
@@ -172,8 +175,8 @@ export class ComputerTruth {
 function mergedRule(mine: RuleTruth | undefined, sent: RuleTruth, takesNewer: boolean): RuleTruth {
   if (!mine) return { ...sent };
   if (!takesNewer || sent.changes <= mine.changes) return { ...mine };
-  const { text, own, replaces, changes, took } = sent;
-  const merged = { ...mine, text, own, replaces, changes, took };
+  const { text, own, replaces, changes, took, lost } = sent;
+  const merged = { ...mine, text, own, replaces, changes, took, lost };
   // A mark goes with a text a person marked on either computer. Whether the rule is shown is settled for all at once.
   if (own && text !== mine.text && sent.mark === undefined) merged.mark = undefined;
   return merged;

@@ -3,13 +3,14 @@ import { conventionAnswer, KNOWLEDGE_CONVENTION_LIMIT } from "@work-intelligence
 import type {
   KnowledgeConventionActor,
   KnowledgeConventionAnswer,
+  KnowledgeConventionPutBack,
   KnowledgeConventionRefusal,
   KnowledgeConventionWithdrawalReason,
   KnowledgeRecord,
   SessionSideEffects,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import type { WithdrawnMark } from "./agent-verdicts.js";
+import { markLostToArchive, type WithdrawnMark } from "./agent-verdicts.js";
 import { throughIndex } from "./database-schema.js";
 import { conventionsInDoubt, IN_DOUBT_SQL } from "./knowledge-feedback.js";
 import { insertKnowledgeAuditRow, knowledgeRowById } from "./knowledge-rows.js";
@@ -98,31 +99,53 @@ export function writeConventionMark(db: DatabaseSync, record: KnowledgeRecord): 
   );
 }
 
+/** The mark a person's restore of `archived` may put back; `undefined` when there is nothing to say of one. */
+export function conventionToPutBack(db: DatabaseSync, archived: KnowledgeRecord): WithdrawnMark | undefined {
+  const { id, conventionWithdrawal: lost } = archived;
+  const answer = lost && conventionAnswer(lost);
+  if (answer === "doubt") return {};
+  if (answer !== "consequence" || (lost?.reason !== "archived" && lost?.reason !== "superseded")) return undefined;
+  return markLostToArchive(db, id) ?? {};
+}
+
 /**
- * In the caller's write transaction: the mark an archive withdrew, with its own time, on a record restored from that
- * archive. `undefined` when the person took the mark away on this computer, whose own history the archive (made on
- * another one) does not know.
+ * Gives `record`, active again and not yet stored so, the mark it lost, with its own time. `undefined` when a person
+ * took the mark away on this computer, whose own history an archive made on another one does not know, or when a doubt
+ * did that no longer stands: only a person marks it again.
  */
+export function putBackMark(
+  db: DatabaseSync,
+  record: KnowledgeRecord,
+  { confirmedAt, title, body }: WithdrawnMark,
+): KnowledgeConventionPutBack | undefined {
+  // The mark supports the rule again, so a voided source is no reason to leave it out.
+  const { review, ...supported } = record;
+  const doubted = review !== undefined && review.reason !== "source_voided";
+  const answer = record.conventionWithdrawal && conventionAnswer(record.conventionWithdrawal);
+  if (answer === "person") return undefined;
+  if (answer === "doubt") return doubted ? "needs_review" : undefined;
+  if (!confirmedAt || record.title !== title || record.body !== body) return "text_changed";
+  const refused = conventionRefusal(db, doubted ? record : supported);
+  if (refused) return refused;
+  record.conventionConfirmedAt = confirmedAt;
+  delete record.conventionWithdrawal;
+  return "restored";
+}
+
+/** In the caller's write transaction: `putBackMark` on a record that an overturn restored. */
 export function putBackConvention(
   db: DatabaseSync,
   projectId: string,
   knowledgeId: string,
   mark: WithdrawnMark,
-): "restored" | "text_changed" | KnowledgeConventionRefusal | undefined {
+): KnowledgeConventionPutBack | undefined {
   const row = knowledgeRowById(db, knowledgeId);
   if (row?.project_id !== projectId) return undefined;
   const before = toKnowledge(row);
-  if (before.conventionWithdrawal?.reason === "unmarked") return undefined;
-  const { confirmedAt, title, body } = mark;
-  if (!confirmedAt || before.title !== title || before.body !== body) return "text_changed";
-  // The mark supports the rule again, so a voided source is no reason to leave it out.
-  const { review, ...supported } = before;
-  const refused = conventionRefusal(db, review?.reason === "source_voided" ? supported : before);
-  if (refused) return refused;
-  const after: KnowledgeRecord = { ...before, conventionConfirmedAt: confirmedAt };
-  delete after.conventionWithdrawal;
-  storeConventionChange(db, before, after, nowIso());
-  return "restored";
+  const after = { ...before };
+  const said = putBackMark(db, after, mark);
+  if (said === "restored") storeConventionChange(db, before, after, nowIso());
+  return said;
 }
 
 /** The one check of who may be a convention, for a person who marks a record and for a mark that is put back. */

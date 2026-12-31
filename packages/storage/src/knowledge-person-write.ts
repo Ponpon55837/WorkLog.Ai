@@ -6,6 +6,7 @@ import {
   type KnowledgePersonWrite,
   type KnowledgeRecord,
   type KnowledgeSeen,
+  type KnowledgeSnapshot,
   type KnowledgeVersionConflictResult,
   type ReplayConflictResult,
   type UpdateKnowledgeInput,
@@ -16,7 +17,7 @@ import { withKnowledgeDefaults } from "./session-record-codecs.js";
 
 /** What the audit row of an operation says it stored. */
 export interface StoredOperation {
-  after: KnowledgeRecord;
+  after: KnowledgeSnapshot;
   changedFields: readonly string[];
 }
 
@@ -55,7 +56,7 @@ export function staleWrite(
 }
 
 /**
- * What the operation of this key stored, which is its audit row: "stored" when it was this write of this record,
+ * What the operation of this key stored, which is its audit row, when it was this write of this record,
  * a refusal when the key stands for another, `undefined` when it is new.
  */
 export function sentBefore(
@@ -63,17 +64,17 @@ export function sentBefore(
   knowledgeId: string,
   { operationId }: KnowledgePersonWrite,
   asked: (stored: StoredOperation) => boolean,
-): "stored" | ReplayConflictResult | undefined {
+): StoredOperation | ReplayConflictResult | undefined {
   if (!operationId) return undefined;
   const row = prepared(
     db,
     "SELECT knowledge_id, after_json, changed_fields_json FROM knowledge_audit WHERE id = ?",
   ).get(operationId) as { knowledge_id: string; after_json: string; changed_fields_json: string } | undefined;
   if (!row) return undefined;
-  const stored = {
-    after: withKnowledgeDefaults(JSON.parse(row.after_json) as KnowledgeRecord),
+  const stored: StoredOperation = {
+    after: withKnowledgeDefaults(JSON.parse(row.after_json) as KnowledgeSnapshot),
     changedFields: JSON.parse(row.changed_fields_json) as string[],
   };
-  if (row.knowledge_id === knowledgeId && asked(stored)) return "stored";
+  if (row.knowledge_id === knowledgeId && asked(stored)) return stored;
   return { outcome: "idempotency_conflict", reason: REASON_ZH.knowledgeKeyOfAnotherWrite };
 }
