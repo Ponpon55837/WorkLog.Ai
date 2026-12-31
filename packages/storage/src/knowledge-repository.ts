@@ -24,8 +24,8 @@ import {
 import { searchedPageFields, type SearchCount } from "./list-search-page.js";
 import type { SearchedText } from "./session-text-predicate.js";
 import { createPageInfo } from "./pagination.js";
-import { storedListSql } from "./cites-sessions.js";
 import { holdsWordSql } from "./search-fold.js";
+import { listHoldsWordSql, listWordParameters } from "./stored-list-word.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { prepared } from "./prepared-statements.js";
 import { knowledgeColumns } from "./session-record-codecs.js";
@@ -115,16 +115,18 @@ interface KnowledgeRepositoryDependencies {
 }
 
 const SEARCHED_TEXTS = ["title", "body"] as const;
-/** Each a JSON array, searched by its values: JSON writes a quote or a backslash in a value as two characters. */
+/** Each a JSON array, searched by its values. */
 const SEARCHED_LISTS = ["tags_json", "references_json", "applies_to_json"] as const;
 const SEARCHED_COLUMNS = [...SEARCHED_TEXTS, ...SEARCHED_LISTS];
 const HOLDS_WORD_SQL = [
   ...SEARCHED_TEXTS.map((column) => holdsWordSql(`k.${column}`)),
-  ...SEARCHED_LISTS.map(
-    (column) =>
-      `EXISTS (SELECT 1 FROM json_each(${storedListSql(`k.${column}`)}) listed WHERE ${holdsWordSql("listed.value")})`,
-  ),
+  ...SEARCHED_LISTS.map((column) => listHoldsWordSql(`k.${column}`)),
 ].join(" OR ");
+/** The parameters of `HOLDS_WORD_SQL`, in its order. */
+const wordParameters = (term: string): string[] => [
+  ...SEARCHED_TEXTS.map(() => term),
+  ...SEARCHED_LISTS.flatMap(() => listWordParameters(term)),
+];
 /** octet_length reads the record header, so the text is measured without being loaded. */
 const SEARCHED_BYTES = SEARCHED_COLUMNS.map((column) => `COALESCE(octet_length(k.${column}), 0)`).join(" + ");
 
@@ -506,7 +508,7 @@ export class KnowledgeRepository {
       const charge = searched === "every" ? "" : `${LIST_SEARCH_CHARGE_FUNCTION}(${SEARCHED_BYTES}) AND`;
       const termClauses = terms.map(() => `CASE WHEN ${charge} (${HOLDS_WORD_SQL}) THEN 1 ELSE 0 END`);
       clauses.push(`(${termClauses.join(" AND ")})`);
-      for (const term of terms) parameters.push(...SEARCHED_COLUMNS.map(() => term));
+      for (const term of terms) parameters.push(...wordParameters(term));
     }
     return { where: clauses.join(" AND ") || "1", parameters, terms, warnings, pending };
   }
