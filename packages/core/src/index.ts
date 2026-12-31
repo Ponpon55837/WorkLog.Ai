@@ -1447,6 +1447,37 @@ export interface KnowledgeConventionWithdrawal {
   reason: KnowledgeConventionWithdrawalReason;
 }
 
+/**
+ * What a withdrawal says of the mark: a `person` wants none, a `doubt` waits for a person, and a `consequence` of
+ * something else says nothing of it, so the mark may come back with what it went with.
+ */
+export type KnowledgeConventionAnswer = "person" | "doubt" | "consequence";
+
+const ANSWER_BY_REASON: Record<KnowledgeConventionWithdrawalReason, KnowledgeConventionAnswer> = {
+  unmarked: "person",
+  needs_review: "doubt",
+  archived: "consequence",
+  superseded: "consequence",
+  agent_edit: "consequence",
+  import_cap: "consequence",
+  import_changed: "consequence",
+};
+/** A person's withdrawal is their answer whatever the reason; of the others the reason tells. */
+const ANSWER_BY_ACTOR: Record<KnowledgeConventionActor, KnowledgeConventionAnswer | "by_reason"> = {
+  user: "person",
+  agent: "by_reason",
+  system: "by_reason",
+};
+
+const answerIn = <Word extends string, Answer>(table: Record<Word, Answer>, word: string | undefined) =>
+  word !== undefined && Object.hasOwn(table, word) ? table[word as Word] : "person";
+
+/** The one reading of a withdrawal. A word only a newer version knows, from its file, brings no mark back by itself. */
+export function conventionAnswer(withdrawal: Partial<Record<"by" | "reason", string>>): KnowledgeConventionAnswer {
+  const answer = answerIn(ANSWER_BY_ACTOR, withdrawal.by);
+  return answer === "by_reason" ? answerIn(ANSWER_BY_REASON, withdrawal.reason) : answer;
+}
+
 export const KNOWLEDGE_STALENESS_REASONS = ["applies_to_changed", "broad_applies_to"] as const;
 export type KnowledgeStalenessReason = (typeof KNOWLEDGE_STALENESS_REASONS)[number];
 
