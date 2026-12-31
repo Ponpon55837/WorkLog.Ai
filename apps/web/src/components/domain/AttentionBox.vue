@@ -17,6 +17,7 @@ import UiFlash from "../ui/UiFlash.vue";
 import AttentionPointer from "./AttentionPointer.vue";
 import UiLoadMore from "../ui/UiLoadMore.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
+import { useHeldRow } from "../../composables/useHeldRow";
 import { useAttentionStore } from "../../stores/attention";
 import { useProjectsStore } from "../../stores/projects";
 import {
@@ -80,6 +81,7 @@ const { projects } = storeToRefs(useProjectsStore());
 
 const box = ref<HTMLElement | null>(null);
 const filtersToggled = ref(false);
+useHeldRow(box, ".workbench__body");
 
 // The two choices stay folded; what they narrow to is said in words, so a folded filter still shows.
 const filtered = computed(() => kind.value !== "" || view.value !== "visible");

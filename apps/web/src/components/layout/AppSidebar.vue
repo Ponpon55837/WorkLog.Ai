@@ -3,22 +3,16 @@ import { computed } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { PhArrowsClockwise, PhDotsThreeCircle, PhGearSix } from "@phosphor-icons/vue";
 import UiActionMenu from "../ui/UiActionMenu.vue";
-import UiCounter from "../ui/UiCounter.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import type { SelectOption } from "../ui/types";
 import { manageRouteNames, navItems, navTarget, type NavItem } from "./navigation";
 import { t, type MessageKey } from "../../i18n";
 
-const props = withDefaults(
-  defineProps<{
-    /** Badges: what waits under Work history (open items) and under Work knowledge (decisions and candidates). */
-    counts?: Partial<Record<string, number>>;
-    refreshing?: boolean;
-    /** What has gone wrong; marks Manage, which is otherwise unmarked. */
-    trouble?: string;
-  }>(),
-  { counts: () => ({}) },
-);
+defineProps<{
+  refreshing?: boolean;
+  /** What has gone wrong; marks Manage, which is otherwise unmarked. */
+  trouble?: string;
+}>();
 const emit = defineEmits<{ refresh: [] }>();
 
 const PRIMARY: readonly { name: string; label: MessageKey }[] = [
@@ -73,11 +67,7 @@ function choose(value: string): void {
       :key="item.name"
       :to="navTarget(item)"
       :data-testid="`nav-${item.name}`"
-      :title="
-        item.name === 'knowledge' && props.counts[item.name]
-          ? t('layout.knowledgeCounted', { count: props.counts[item.name]! })
-          : item.label
-      "
+      :title="item.label"
       :class="[
         'app-sidebar__item',
         { 'is-active': item.active, 'app-sidebar__item--wide': item.name === 'graph' || item.name === 'reports' },
@@ -86,12 +76,6 @@ function choose(value: string): void {
     >
       <component :is="item.icon" :size="24" :weight="item.weight" aria-hidden="true" />
       <span class="app-sidebar__label">{{ item.shortLabel }}</span>
-      <UiCounter
-        v-if="props.counts[item.name]"
-        :class="['app-sidebar__counter', { 'app-sidebar__counter--long': props.counts[item.name]! > 99 }]"
-        :count="props.counts[item.name]!"
-        tone="attention"
-      />
     </RouterLink>
     <div class="app-sidebar__refresh">
       <UiIconButton
@@ -191,18 +175,6 @@ function choose(value: string): void {
   color: inherit;
 }
 
-.app-sidebar__counter {
-  position: absolute;
-  top: 2px;
-  left: calc(50% + 6px);
-}
-
-/* Three digits reach the rail's edge: they end there instead of beside the icon. */
-.app-sidebar__counter--long {
-  right: calc(-1 * var(--space-1));
-  left: auto;
-}
-
 .app-sidebar__refresh {
   display: flex;
   justify-content: center;
@@ -232,10 +204,6 @@ function choose(value: string): void {
     /* The row fits a tablet, and has the full room of the wide window from 1200px on. */
     padding: 0 clamp(0px, 1vw, var(--space-3));
     font-size: var(--text-md);
-  }
-
-  .app-sidebar__counter {
-    position: static;
   }
 
   .app-sidebar__refresh {
