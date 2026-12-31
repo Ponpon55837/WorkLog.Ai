@@ -1,5 +1,5 @@
 # 第四階段第三次疊合：登記總表（初稿）
-版本 9c75992ea478389adf163b82400730b3cbf20be5，基準 036b0724c。已併入匯入選擇與 core、備份分組、文件分支、#724 匯入英文、結案缺口的測試與讀檔形式、主幹「同一句話」（fb948129d）、介面用字（ff50d69a3）、網頁覆蓋率、來源狀態、清單總數、Agent 讀取缺口、決定清單、慣例標記、small-gaps、網頁核准項、決定後續（64fffc387）、讀不出的版本（6bc71cf62）、依據還算不算數（8fd8fd8b7）、匯入差異的同名資料（911ca15f7）、知識頁同一時刻的新工作（34d62040b）、清單與報告的真正總數（aa7c18687）。之後的修正只重跑受影響的節。登記檔都還沒寫。
+版本 b6016810aad5d3c27f378692c92e6aad68a88e1b，基準 036b0724c。已併入匯入選擇與 core、備份分組、文件分支、#724 匯入英文、結案缺口的測試與讀檔形式、主幹「同一句話」（fb948129d）、介面用字（ff50d69a3）、網頁覆蓋率、來源狀態、清單總數、Agent 讀取缺口、決定清單、慣例標記、small-gaps、網頁核准項、決定後續（64fffc387）、讀不出的版本（6bc71cf62）、依據還算不算數（8fd8fd8b7）、匯入差異的同名資料（911ca15f7）、知識頁同一時刻的新工作（34d62040b）、清單與報告的真正總數（aa7c18687）、決定後續的匯入讀取（779a034f1）、匯入差異的標示（7dfa14e9f）。之後的修正只重跑受影響的節。登記檔都還沒寫。
 
 分類：**變好**＝數字下降；**必要**＝換來正確總數或新功能；**放寬**＝上限變大或多一個例外；**待查**＝原因還沒查清，先不要核准。
 
@@ -17,7 +17,7 @@
 工作量登記（work-baseline.json）一律以 Node 26.15.1 量。0c1dee7ef 用 Node 24.24.0 量會多 160 行紅字（158 行是「沒有量到步數」），同時少掉 46 行真正的步數差異，兩份紅字不能互相比對；已寫進 docs/testing.md。
 
 ## 1. packages/storage/bench/work-baseline.json
-量測：9c75992ea，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。
+量測：b6016810a，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。
 
 ### 1a 這次改變的案例
 | 案例 | 舊→新 | 原因｜分類 |
@@ -171,7 +171,7 @@
 | L | sqlite_autoindex_knowledge_waiting_1 | 389120→401408 | +3.2% |
 
 ## 3. packages/storage/bench/call-sites/（measured.json、ledger.json、maintenance.json）
-量測：9c75992ea。
+量測：b6016810a。
 
 | 要登記幾條 | 要移除幾條 |
 |---|---|
@@ -224,7 +224,8 @@
 - query/spanning-sessions.ts：countSpanning:d092300632
 - query/thread-reads.ts：readThreadSessions:2b425dfb06
 - query/thread-starts.ts：readThreadStarts:1f4dd51a9a、hasFewLinks:83c4f877fe、linkedSessionsByCompleted:d61331d294、linkedSessionsByCompleted:fce196812a、linkedSessionsByCompleted:2c59fa569e、linkedSessions:bb43daf893
-- report-lists.ts：ReportListReader.sum:a54a585c47、ReportListReader.pendingDecisions.page:60f6f43880、ReportListReader.pendingDecisions.page:684634f688、ReportListReader.pendingDecisions.total:7581442f72、ReportListReader.decisionsOf:3073886631
+- report-decisions.ts：ReportDecisionReader.pending.page:60f6f43880、ReportDecisionReader.pending.page:684634f688、ReportDecisionReader.pending.total:7581442f72、ReportDecisionReader.decisionsOf:3073886631
+- report-period-reads.ts：sumOfSessions:a54a585c47
 - report-presentation-history.ts：readPresentationHistoryPage:e085b7ab21
 - report-service.ts：ReportReadService.getReportPeriodMetrics:3d3a6b75f1、ReportReadService.getReportNotes:2b4723f1b8、ReportReadService.getReportNotes:36dcccc7b7、ReportReadService.getAgentAutonomousDecisions:fa146f816f
 - report-synthesis-service.ts：ReportSynthesisService.summaryVersions:5a966a4cf6、ReportSynthesisService.listReportSummaries.count:030c7b258f
@@ -385,8 +386,8 @@
 | knowledge.search.compact／符合筆數（新案例） | 新增 26×檢查的 Knowledge＋4×比對的欄位＋2×符合＋31，聚合列數＝符合筆數；例外 growth、aggregated（#659） | Agent 搜尋 Knowledge 的第一頁開始附真正總數，要把該專案每筆有效的 Knowledge 比對一次（併入 cc1b997aa）；S、M 各 7 種形狀，公式與實測相差 0 步；M 級整個讀取 16,989（S）→49,739 步、1.67 毫秒 — 放寬（隨專案的 Knowledge 筆數成長，2 萬筆約 90 萬步） |
 | read budget: knowledge.list／頁面的 Knowledge（**還沒寫，read-budgets 目前紅 2 項**） | 每列 48→58、固定 33→53 | 每列多答來源工作的狀態，以及它是否只靠作廢的來源支持（併入 6cca06f6f）。固定多的 20 步裡，14 步來自 6cca06f6f、6 步來自 evidence-stands（併入 8fd8fd8b7，來源是否算數改用同一個判斷）。每頁 5 筆多 70 步、10 筆多 120 步，都與新公式相符 — 必要 |
 | hotspots (date range)／changes of the range（**還沒寫，hotspot-projection 目前紅 2 項**） | 檔案 26→40、rankChanges 5→10、固定 42→176 | 排名旁邊附全部檔案數（併入 aa7c18687）：分組先存成一份，再數、再排。200 到 2,000 個 Session、1,001 到 8,001 個檔案的 6 種組合，照新數字算都一步不差 — 必要 |
-| read budget: knowledge.history／稽核筆數（**還沒寫，read-budgets 目前紅 1 項**） | 新增 6×稽核列＋20，列數＝稽核列數 | 第一頁附真正總數，只走索引（併入 aa7c18687）。40 與 400 筆兩點量得 260、2,420 步；寫入前要用更多形狀重量 — 必要（只有兩點） |
-| read budget: report.presentationHistory／版本數（**還沒寫，read-budgets 目前紅 2 項**） | 新案例：3×版本＋11，列數＝版本數；例外 growth（#659） | 同上。40 與 400 個版本量得 131、1,211 步；第二個紅是同一條路徑的頁面預算（列 57、限 18） — 必要（只有兩點） |
+| read budget: knowledge.history／稽核筆數（**還沒寫，read-budgets 目前紅 1 項**） | 新增 6×稽核列＋14，列數＝稽核列數 | 第一頁附真正總數，只走索引（併入 aa7c18687）。41、101、201、401、1,001 列量得 260、620、1,220、2,420、6,020 步，全在直線上 — 必要 |
+| read budget: report.presentationHistory／版本數（**還沒寫，read-budgets 目前紅 2 項**） | 新案例：3×版本＋11，列數＝版本數；例外 growth（#659） | 同上。40、100、200、400、1,000 個版本量得 131、311、611、1,211、3,011 步，全在直線上；第二個紅是同一條路徑的頁面預算（列 57、限 18） — 必要 |
 | session.detail／這筆工作的事件 | 步數不變（10×事件＋11，列數＝事件數）；新增位元組 ≤ 這些事件存的內容 | 原本是「一頁預算」的例外；多讀一欄或別筆的列就會紅 — 變好 |
 | session.detail／工作本身那一列 | 新增 50 步；位元組 ≤ 92×檔案＋600 | 每個檔案的路徑與來源各存一次 — 變好 |
 | session.detail／其餘 | 例外→預算 20 列、5,400 位元組（預算數值不變） | S、M、L 都是 12 列；M、L 都是 1,141 位元組 — 變好 |
@@ -474,7 +475,7 @@ S 級在 f17cf7b03 上跑；W、M 級與最後一版還要重跑。forbidden 為
 分支上故意讓匯入跑兩次或多花一倍時間，倍數是 19.4–22.0，會紅；匯出是 4.0–4.5，也會紅。匯出離正常最高只有 18%，三者裡最緊。GitHub 上的倍數還沒量，等下一輪；機器型號不同，倍數可能不同。整庫匯出（`exportTo`）仍是 300 毫秒，沒有改。
 
 ## 9. MCP 啟動載入
-上限 4,450,000 位元組不變；4,496,157→4,433,033，餘 16,967 — 變好。
+上限 4,450,000 位元組不變；4,496,157→4,427,034，餘 22,966 — 變好。
 
 每次併入後的量（更早的合併沒有逐次量）：
 | 併入 | 多 | 之後 | 餘 |
@@ -488,6 +489,8 @@ S 級在 f17cf7b03 上跑；W、M 級與最後一版還要重跑。forbidden 為
 | import-link-ends 911ca15f7 | 91 | 4,426,651 | 23,349 |
 | page-same-instant 34d62040b | 562 | 4,427,213 | 22,787 |
 | true-totals aa7c18687 | 5,820 | 4,433,033 | 16,967 |
+| decision-state 779a034f1、import-readable 7dfa14e9f | 0 | 4,433,033 | 16,967 |
+| （拆分：Agent 報告不再載入網頁的各份清單） | −5,999 | 4,427,034 | 22,966 |
 
 ## 10. listThreads 第一頁的毫秒（不是登記值，供第 1 節參考）
 同一份合成資料各跑 20 次，資料每次都先變動一次，所以總數不能沿用；格內是中位數／p90。基準不給總數，標「空」的格子回的是空的第一頁：讀取額度用完就停。「同資料再讀」是總數可沿用時。
