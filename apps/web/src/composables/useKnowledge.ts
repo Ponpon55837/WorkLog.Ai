@@ -1,5 +1,5 @@
 import { storeToRefs } from "pinia";
-import { contradictionsShown, knowledgeContentOf } from "@work-intelligence/core";
+import { contradictionsShown, knowledgeSeenOf } from "@work-intelligence/core";
 import type {
   KnowledgeAuditRecord,
   KnowledgeRecord,
@@ -16,6 +16,7 @@ import { useSessionDecisionsStore } from "../stores/session-decisions";
 import { useKnowledgeEditorStore, type AgentDecisionDraft } from "../stores/knowledge-editor";
 import { errorMessage } from "../utils/format";
 import {
+  changedValues,
   knowledgeFieldLabels,
   knowledgeFormWords,
   knowledgeFormOf,
@@ -65,7 +66,7 @@ async function patchKnowledge(
       knowledgeId: item.id,
       projectRoot: project.rootPath,
       ...changes,
-      basedOn: knowledgeContentOf(item),
+      basedOn: knowledgeSeenOf(item),
     });
     if (result.outcome === "knowledge_updated") return result;
     if (result.outcome === "version_conflict" && onNewer) onNewer(result.knowledge);
@@ -149,11 +150,6 @@ function closeKnowledgeEditor(): void {
   useKnowledgeEditorStore().forgetConflict();
 }
 
-/** The status shown can be one nobody chose (a newer version hides the item), so only a changed one is sent. */
-function statusChange(item: KnowledgeRecord, status: KnowledgeStatus): Pick<KnowledgeChanges, "status"> {
-  return status === item.status ? {} : { status };
-}
-
 /** Records the Knowledge of an Agent decision once, then links the decision to it; what failed can be sent again. */
 async function promoteDecision(draft: AgentDecisionDraft, form: KnowledgeEditorForm): Promise<void> {
   let knowledgeId = draft.knowledgeId;
@@ -199,16 +195,18 @@ async function promoteDecision(draft: AgentDecisionDraft, form: KnowledgeEditorF
 }
 
 async function saveEdit(item: KnowledgeRecord, form: KnowledgeEditorForm): Promise<void> {
-  const change = statusChange(item, form.status);
-  const saved = await patchKnowledge(item, { ...knowledgeFormWords(form), ...change }, (latest) => {
-    useKnowledgeEditorStore().knowledgeEditorNewer = latest;
-  });
-  if (!saved) return;
-  useToast().showToast(
-    change.status === "archived" ? t("knowledge.knowledgeUpdatedAndArchived") : t("knowledge.knowledgeUpdated"),
-  );
-  const notice = appliesToBreadthNotice(saved);
-  if (notice) useToast().showToast(notice);
+  const changes = changedValues(form, knowledgeFormOf(item));
+  if (Object.keys(changes).length) {
+    const saved = await patchKnowledge(item, changes, (latest) => {
+      useKnowledgeEditorStore().knowledgeEditorNewer = latest;
+    });
+    if (!saved) return;
+    useToast().showToast(
+      changes.status === "archived" ? t("knowledge.knowledgeUpdatedAndArchived") : t("knowledge.knowledgeUpdated"),
+    );
+    const notice = appliesToBreadthNotice(saved);
+    if (notice) useToast().showToast(notice);
+  }
   useKnowledgeEditorStore().knowledgeEditorSaving = false;
   closeKnowledgeEditor();
 }
@@ -267,7 +265,7 @@ async function setKnowledgeConvention(item: KnowledgeRecord, confirmed: boolean)
       knowledgeId: item.id,
       projectRoot: project.rootPath,
       confirmed,
-      basedOn: knowledgeContentOf(item),
+      basedOn: knowledgeSeenOf(item),
     });
     if (result.outcome === "knowledge_updated") {
       showToast(confirmed ? t("knowledge.conventionSetDone") : t("knowledge.conventionUnsetDone"));

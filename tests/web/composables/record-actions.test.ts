@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeRecord, WorkSessionRecord } from "@work-intelligence/core";
-import { knowledgeContentOf } from "../../../packages/core/src/index.js";
+import { knowledgeSeenOf } from "../../../packages/core/src/index.js";
 import { useRecordVoid } from "../../../apps/web/src/composables/useRecordVoid.js";
 import { useSessionLinks } from "../../../apps/web/src/composables/useSessionLinks.js";
 import { useKnowledgeRecordAction } from "../../../apps/web/src/composables/useKnowledgeRecordAction.js";
@@ -267,7 +267,7 @@ describe("useKnowledgeRecordAction", () => {
         knowledgeId: "k-1",
         projectRoot: "/orchard",
         ...change,
-        basedOn: knowledgeContentOf(record as KnowledgeRecord),
+        basedOn: knowledgeSeenOf(record as KnowledgeRecord),
       }),
     );
   });
@@ -285,7 +285,7 @@ describe("useKnowledgeRecordAction", () => {
         knowledgeId: "k-1",
         projectRoot: "/orchard",
         confirmed,
-        basedOn: knowledgeContentOf(item),
+        basedOn: knowledgeSeenOf({ ...item, conventionConfirmedAt }),
       }),
     );
   });

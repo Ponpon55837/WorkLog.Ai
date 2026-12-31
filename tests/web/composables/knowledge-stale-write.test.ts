@@ -4,7 +4,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeRecord, ProjectListRecord, UpdateKnowledgeByPersonInput } from "@work-intelligence/core";
-import { knowledgeContentOf } from "../../../packages/core/src/index.js";
+import { knowledgeSeenOf } from "../../../packages/core/src/index.js";
 import { useDraftCopy } from "../../../apps/web/src/composables/useDraftCopy.js";
 import { useKnowledgeActions } from "../../../apps/web/src/composables/useKnowledge.js";
 import { useKnowledgeEditorConflict } from "../../../apps/web/src/composables/useKnowledgeEditorConflict.js";
@@ -28,6 +28,7 @@ const item = {
   appliesTo: ["src/gate.ts"],
   status: "active",
   updatedAt: "2030-01-01T00:00:00.000Z",
+  conventionWithdrawal: { at: "2030-01-01T00:00:00.000Z", by: "user", reason: "unmarked" },
 } as KnowledgeRecord;
 const { projectName: _named, ...unnamed } = item;
 const latest = {
@@ -75,6 +76,7 @@ const WRITES = [
     name: "save the form",
     run: () => {
       if (!actions().knowledgeEditor.value) actions().openKnowledgeEditor(item);
+      actions().knowledgeEditorForm.value.title = "Gate, renamed";
       return actions().saveKnowledge();
     },
   },
@@ -87,7 +89,7 @@ describe.each(WRITES)("$name", ({ name, run }) => {
     await run();
     const [first, second] = sent();
     const status = name === "restore" ? "archived" : "active";
-    expect(first!.basedOn).toEqual(knowledgeContentOf({ ...item, status }));
+    expect(first!.basedOn).toEqual(knowledgeSeenOf({ ...item, status }));
     expect(first!.operationId).toMatch(/^[0-9a-f-]{36}$/);
     expect(second!.operationId, "a second one, after an answer, is another operation").not.toBe(first!.operationId);
   });
@@ -128,8 +130,26 @@ describe("the Knowledge editor over a record that changed", () => {
 
     answers = [conflict()];
     await editor.saveKnowledge();
-    expect(sent()[1]!.basedOn, "still what the writer has seen").toEqual(knowledgeContentOf(item));
+    expect(sent()[1]!.basedOn, "still what the writer has seen").toEqual(knowledgeSeenOf(item));
     expect(editor.knowledgeEditorForm.value).toEqual(draft);
+  });
+
+  it("sends the fields its writer changed, and no other", async () => {
+    const editor = actions();
+    editor.openKnowledgeEditor(item);
+    Object.assign(editor.knowledgeEditorForm.value, { title: " Gate, renamed ", tags: "gate, wall" });
+    answers = [updated()];
+    await editor.saveKnowledge();
+    const { operationId: _id, basedOn: _seen, projectRoot: _root, knowledgeId, ...changes } = sent()[0]!;
+    expect([knowledgeId, changes]).toEqual([item.id, { title: "Gate, renamed", tags: ["gate", "wall"] }]);
+  });
+
+  it("closes without a request when nothing was changed", async () => {
+    const editor = actions();
+    editor.openKnowledgeEditor(item);
+    editor.knowledgeEditorForm.value.body += "\n";
+    await editor.saveKnowledge();
+    expect([sent(), editor.knowledgeEditorOpen.value, showToast.mock.calls]).toEqual([[], false, []]);
   });
 
   it("asks for a choice in every field that differs, also one the writer never touched", async () => {
@@ -145,11 +165,8 @@ describe("the Knowledge editor over a record that changed", () => {
 
     answers = [updated()];
     await editor.saveKnowledge();
-    expect(sent().at(-1)).toMatchObject({
-      title: "Gate, renamed",
-      body: latest.body,
-      basedOn: knowledgeContentOf(latest),
-    });
+    expect(sent().at(-1)).toMatchObject({ title: "Gate, renamed", basedOn: knowledgeSeenOf(latest) });
+    expect(sent().at(-1), "the latest body was taken, so none is sent").not.toHaveProperty("body");
     expect(editor.knowledgeEditorOpen.value).toBe(false);
   });
 
@@ -163,7 +180,7 @@ describe("the Knowledge editor over a record that changed", () => {
     expect([editor.viewed.value, editor.undecided.value]).toEqual([false, []]);
     answers = [conflict()];
     await editor.saveKnowledge();
-    expect(sent().at(-1)!.basedOn).toEqual(knowledgeContentOf(item));
+    expect(sent().at(-1)!.basedOn).toEqual(knowledgeSeenOf(item));
   });
 
   it("starts over when the record changed again while its writer was choosing", async () => {

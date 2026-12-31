@@ -46,7 +46,17 @@ describe("useKnowledge saving a decision as Knowledge", () => {
 });
 
 describe("useKnowledge saving an edited Knowledge item", () => {
-  const item = { id: "k-1", projectId: "p-1", status: "archived" };
+  const item = {
+    id: "k-1",
+    projectId: "p-1",
+    kind: "gotcha",
+    title: "Port",
+    body: "Use port 1",
+    tags: [],
+    references: [],
+    appliesTo: [],
+    status: "archived",
+  };
   const form = { kind: "gotcha", title: "Port", body: "Use port 2", tags: "", references: "", appliesTo: "" };
   const edit = async (status: string) => {
     Object.assign(editor, {

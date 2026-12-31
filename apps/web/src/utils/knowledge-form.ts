@@ -60,11 +60,22 @@ export function knowledgeFormWords(form: KnowledgeEditorForm) {
   };
 }
 
+type KnowledgeFormValues = ReturnType<typeof knowledgeFormWords> & Pick<KnowledgeEditorForm, "status">;
+
+function formValues(form: KnowledgeEditorForm): KnowledgeFormValues {
+  return { ...knowledgeFormWords(form), status: form.status };
+}
+
 /** The fields in which two forms would store something else. */
 export function differingFields(one: KnowledgeEditorForm, other: KnowledgeEditorForm): KnowledgeFormField[] {
-  const sent = (form: KnowledgeEditorForm) => ({ ...knowledgeFormWords(form), status: form.status });
-  const [first, second] = [sent(one), sent(other)];
+  const [first, second] = [formValues(one), formValues(other)];
   return KNOWLEDGE_FORM_FIELDS.filter((field) => JSON.stringify(first[field]) !== JSON.stringify(second[field]));
+}
+
+/** What a save of the form stores: only what its writer changed, so it writes over nothing they left alone. */
+export function changedValues(form: KnowledgeEditorForm, opened: KnowledgeEditorForm): Partial<KnowledgeFormValues> {
+  const values = formValues(form);
+  return Object.fromEntries(differingFields(form, opened).map((field) => [field, values[field]]));
 }
 
 export function knowledgeFieldLabels(): Record<KnowledgeFormField, string> {

@@ -140,9 +140,9 @@ describe("useKnowledgeActions editor", () => {
     const actions = useKnowledgeActions();
     actions.openKnowledgeEditor(item);
     expect(actions.knowledgeEditorForm.value).toMatchObject({ tags: "a, b", references: "r", appliesTo: "x" });
-    Object.assign(actions.knowledgeEditorForm.value, { title: " Port 2 ", tags: "a, b\n a ,", appliesTo: "y\ny" });
+    Object.assign(actions.knowledgeEditorForm.value, { title: " Port 2 ", tags: "a, c\n a ,", appliesTo: "y\ny" });
     await actions.saveKnowledge();
-    expect(write.mock.calls[0]![0]).toMatchObject({ title: "Port 2", tags: ["a", "b"], appliesTo: ["y"] });
+    expect(write.mock.calls[0]![0]).toMatchObject({ title: "Port 2", tags: ["a", "c"], appliesTo: ["y"] });
     expect(actions.knowledgeEditor.value).toBeNull();
     expect(actions.knowledgeEditorSaving.value).toBe(false);
     expect(lastToast()).toEqual([t("knowledge.knowledgeUpdated")]);
