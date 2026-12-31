@@ -454,7 +454,7 @@ export const FINALIZE_RECEIPT_GUIDE = [
   ]),
 ].join("\n");
 
-type Candidate = Record<string, string | number | true | undefined>;
+type Candidate = Record<string, string | number | true | readonly string[] | undefined>;
 
 /**
  * Fills the lists from what the limit leaves. Lists in the order given, each list's candidates in the order the store

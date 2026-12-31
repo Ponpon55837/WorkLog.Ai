@@ -236,7 +236,7 @@ import type { DisplayLanguage } from "../../../scripts/entry/display-language.mj
 import { serverLanguage } from "./server-language.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
 import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
-import { WRITE_NOTES_CONTRACT } from "./write-notes.js";
+import { NOTES_CONTRACT, WRITE_NOTES_CONTRACT } from "./write-notes.js";
 import { McpStoreAccess, type McpStartupFailure, type StoreResolution } from "./store-access.js";
 import {
   toSessionLinkReceipt,
@@ -1670,7 +1670,8 @@ export function createWorkIntelligenceMcpServer(
   registerStoreTool("work_void_session", {
     title: "Void or restore a work session",
     description:
-      "Void a Session that was recorded by mistake or as a test (voided: true, with a reason), or restore it (voided: false). This is reversible and audited: the Session stays readable with work_get_session, but leaves Session lists, reports, the graph, context, and recall. Sensitive values in reasons are masked. The receipt has session.voidedAt while void; duplicate: nothing written. Only void when the user asks or confirms; never void to hide real but unwanted work. Non-tracked projects are skipped quietly.",
+      "Void a Session that was recorded by mistake or as a test (voided: true, with a reason), or restore it (voided: false). This is reversible and audited: the Session stays readable with work_get_session, but leaves Session lists, reports, the graph, context, and recall. Sensitive values in reasons are masked. The receipt has session.voidedAt while void; duplicate: nothing written. Only void when the user asks or confirms; never void to hide real but unwanted work. Non-tracked projects are skipped quietly." +
+      NOTES_CONTRACT,
     inputShape: setSessionVoidInputSchemaBase.shape,
     schema: setSessionVoidInputSchema,
     validationNotes: ["voided=true requires a non-empty reason; voided=false may omit it."],

@@ -3459,7 +3459,7 @@ export class AgentStore {
             items,
             notNeeded,
             held: listed.held,
-            knowledge: knowledgeFeedback.warningItems,
+            knowledge: knowledgeFeedback,
             pages: knowledgePagesAcknowledged,
           }),
         },
@@ -3910,7 +3910,7 @@ export class AgentStore {
 
   /** Reads how what the first call left out stands now; nothing left out, nothing read. */
   private leftOutNow(input: FinalizeSessionInput, entry: FinalizeLogEntry, record: WorkSessionRecord): LeftOutNow {
-    const { resolved, superseded, links, knowledge } = leftOut(input, entry.first, record);
+    const { resolved, superseded, links, knowledge, conventions } = leftOut(input, entry.first, record);
     const items = this.outstandingItems.explainRejections(record.projectId, {
       unresolvedIds: resolved.ids,
       unsupersededIds: superseded.ids,
@@ -3926,7 +3926,7 @@ export class AgentStore {
       knowledge: this.knowledgeService.namedKnowledge(
         record.projectId,
         record.id,
-        knowledge.map(({ id }) => id),
+        [...knowledge, ...conventions].map(({ id }) => id),
       ),
     };
   }

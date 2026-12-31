@@ -179,6 +179,8 @@ function everything(overrides: Record<string, unknown> = {}): Result {
       message: WIDE,
     },
     verificationGapsHint: WIDE,
+    conventionsWithdrawn: Array.from({ length: 4 }, (_, index) => UUID(30 + index)),
+    conventionsStillWithdrawn: [UUID(40)],
     replaced: Array.from({ length: 8 }, (_, index) => ({
       field: "workSummary.verification",
       ...(index % 2 ? { author: "unknown" } : {}),
@@ -189,6 +191,8 @@ function everything(overrides: Record<string, unknown> = {}): Result {
     ...overrides,
   } as unknown as Result;
 }
+
+const NO_NOTES = { replaced: undefined, conventionsWithdrawn: undefined, conventionsStillWithdrawn: undefined };
 
 const SERVER = {
   restartRequired: false,
@@ -215,7 +219,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
           "continued": 208,
           "knowledgeToReview": 73,
           "nextStepsFlags": 50,
-          "notes": 228,
+          "notes": 466,
           "originUnsaid": 92,
           "placesAllChanged": 92,
           "related": 208,
@@ -265,7 +269,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       return items.length + omitted;
     };
     expect(total(text.replaced)).toBe(8);
-    expect(total(text.notes)).toBe(1);
+    expect(total(text.notes)).toBe(3);
     expect(total(text.unresolved)).toBe(881);
     expect(total(text.continued)).toBe(17);
     expect(total(text.related)).toBe(12);
@@ -301,13 +305,12 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     const { items: named, omitted = 0 } = told.text.replaced as { items: unknown[]; omitted?: number };
     expect(named).toEqual(plain.replaced!.slice(0, named.length));
     expect(named.length + omitted).toBe(8);
-    expect((told.text.notes as { items: Array<{ code: string }> }).items.map(({ code }) => code)).toEqual([
-      "text_replaced",
-      "held",
-    ]);
+    const notes = told.text.notes as { items: Array<{ code: string }>; omitted: number };
+    expect(notes.items.map(({ code }) => code)).toEqual(["text_replaced", "convention_withdrawn"]);
+    expect(notes.omitted).toBe(2);
     const { text, measured } = holds(
       "finalized, ordinary record, every list full",
-      toFinalizeReceipt(read, { ...plain, replaced: undefined }, {}),
+      toFinalizeReceipt(read, { ...plain, ...NO_NOTES }, {}),
     );
     const unresolved = text.unresolved as { items: Array<{ id: string }>; omitted: number };
     // 681 of the 881 ids left out are too wide to show; the others are shown in the store's order until room ends.
@@ -524,7 +527,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
         { resolvedOutstandingItemIds: ["ok-1", UNKNOWN_ID, UUID(5)], supersededOutstandingItemIds: [UUID(6), "other"] },
         everything({
           session: session({ verification: { status: "passed" } }),
-          replaced: undefined,
+          ...NO_NOTES,
           outstandingItemWarnings: {
             unresolvedIds: [UNKNOWN_ID, UUID(5)],
             unsupersededIds: ["other"],

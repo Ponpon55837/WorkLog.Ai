@@ -5,6 +5,7 @@ import {
   TIMESTAMP_WARNING_CODES,
   type KeyConflictCause,
   type GitRejectionCode,
+  type SessionSideEffects,
 } from "@work-intelligence/core";
 import type { AgentStore } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
@@ -54,7 +55,7 @@ import {
   type Shape,
   everyCode,
 } from "./receipt-shape.js";
-import { WRITE_NOTES, putReplaced } from "./write-notes.js";
+import { WRITE_NOTES, notesLeaf, putNotes, putReplaced } from "./write-notes.js";
 
 type MetadataResult = ReturnType<AgentStore["updateSessionMetadata"]>;
 type SummaryResult = ReturnType<AgentStore["updateSessionSummary"]>;
@@ -99,7 +100,7 @@ function putUpdated(
   receipt: Pick<Receipt<typeof UPDATED>, "put">,
   result: Pick<
     Extract<MetadataResult, { outcome: "updated" }>,
-    "session" | "redactions" | "privateTagWarnings" | "replaced"
+    "session" | "redactions" | "privateTagWarnings" | keyof SessionSideEffects
   >,
   held?: number,
 ): void {
@@ -392,6 +393,7 @@ const VOID_SHAPES = {
     outcome: oneOf("session_void_updated"),
     duplicate: BOOL,
     session: SESSION,
+    notes: notesLeaf(["convention_withdrawn", "convention_stays_withdrawn"]),
     redactions: REDACTIONS,
     server: SERVER,
   },
@@ -407,6 +409,7 @@ export function toSessionVoidReceipt(result: VoidResult, around: ReceiptSurround
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
   putSession(receipt, result.session);
+  putNotes(receipt, result);
   putRedactions(receipt, result.redactions);
   putServer(receipt, around.server);
   return receipt.value;

@@ -35,6 +35,8 @@ export interface FirstWrite {
   knowledge?: ReportPlaces;
   /** Reports the record took back before this call completed it: a withdrawal never ends, so no later call saves them. */
   corrected?: ReportPlaces;
+  /** Conventions it took the mark from (`contradicted`), and those a report it took back left without (`applied`). */
+  conventions?: ReportPlaces;
   pages?: readonly number[];
   resolved?: readonly RefusedItem[];
   superseded?: readonly RefusedItem[];

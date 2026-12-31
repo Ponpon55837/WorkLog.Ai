@@ -618,26 +618,38 @@ describe("work_update_session_work_summary", () => {
 
 describe("work_void_session", () => {
   it("writes every leaf at its widest, and no text of the record", () => {
+    const rules = Array.from({ length: 12 }, (_, index) => String(index).padStart(64, "k"));
     const result = {
       outcome: "session_void_updated",
       duplicate: false,
       session: WIDEST_SESSION,
+      conventionsWithdrawn: rules,
+      conventionsStillWithdrawn: rules,
       redactions: EVERY_KIND,
     } as const;
+    const named = { say: expect.any(String), knowledgeIds: rules.slice(0, 3), more: 9 };
     expect(made("work_void_session", toSessionVoidReceipt(result, AROUND))).toEqual({
       outcome: "session_void_updated",
       duplicate: false,
       session: WIDEST_SESSION_RECEIPT,
+      notes: {
+        items: [
+          { code: "convention_withdrawn", ...named },
+          { code: "convention_stays_withdrawn", ...named },
+        ],
+      },
       redactions: EVERY_KIND,
       server: SERVER,
     });
-    // Exactly the widest answer: every leaf is at its width but the codes, whose widest member excludes another key.
+    // Exactly the widest answer: every leaf is at its width but the codes, whose widest member excludes another key,
+    // and the two counts of one digit.
     const bound = SESSION_RECEIPT_BOUNDS.work_void_session.session_void_updated;
     const [text] = textResult(toSessionVoidReceipt(result, AROUND)).content;
     const idOmitted = `,"idOmitted":"too_wide"`.length;
     const structured = JSON.stringify(textResult(toSessionVoidReceipt(result, AROUND)).structuredContent).length;
     const partial = `,"partiallyVerified":true`.length;
-    expect(bound - structured).toBe(idOmitted + partial + 2 * ("in_progress".length - "not_run".length));
+    const counts = 2 * ("9999999".length - "9".length);
+    expect(bound - structured).toBe(idOmitted + partial + 2 * ("in_progress".length - "not_run".length) + counts);
     expect(text!.text.length).toBeLessThan(structured);
   });
 

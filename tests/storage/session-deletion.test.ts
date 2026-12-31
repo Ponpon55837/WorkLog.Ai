@@ -275,6 +275,7 @@ describe("Session title update", () => {
       field: "title",
       previous: "Synthetic session-title",
       next: "Corrected synthetic title",
+      source: "agent",
     });
     expect(store.updateSessionTitle({ sessionId, title: "Corrected synthetic title" })).toMatchObject({
       outcome: "title_updated",

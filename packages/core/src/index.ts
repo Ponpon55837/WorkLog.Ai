@@ -1164,7 +1164,12 @@ export interface SetEvidenceVoidInput {
 }
 
 export type SetSessionVoidResult =
-  | { outcome: "session_void_updated"; duplicate: boolean; session: WorkSessionRecord; redactions?: RedactionSummary }
+  | (SessionSideEffects & {
+      outcome: "session_void_updated";
+      duplicate: boolean;
+      session: WorkSessionRecord;
+      redactions?: RedactionSummary;
+    })
   | { outcome: "not_found"; sessionId: string }
   | (Refused & { outcome: "skipped"; sessionId: string; projectStatus: PolicyStatus; reason: string });
 
@@ -2875,6 +2880,10 @@ export interface ReplacedText {
 /** What a write of an Agent did to a Session beside what it was asked, as far as it depends on what the Session held. */
 export interface SessionSideEffects {
   replaced?: readonly ReplacedText[];
+  /** Knowledge the user marked as a project convention, whose mark the write took away by putting it in doubt. */
+  conventionsWithdrawn?: readonly string[];
+  /** Knowledge whose mark a doubt took away: the write took back such a doubt, and the mark does not come back. */
+  conventionsStillWithdrawn?: readonly string[];
 }
 
 export interface FinalizedSessionResult extends DecisionQuestions, SessionSideEffects {

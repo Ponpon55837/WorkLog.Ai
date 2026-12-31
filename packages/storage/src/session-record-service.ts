@@ -166,8 +166,8 @@ import {
 } from "./session-decision-service.js";
 import { findTransientNextSteps } from "./transient-next-steps.js";
 import type { KnowledgeFeedbackResult } from "./knowledge-service.js";
-import { reportedKnowledgeIds } from "./knowledge-feedback.js";
-import { withdrawConventionsInDoubt } from "./knowledge-service.js";
+import { lostConventionsOf, reportedKnowledgeIds } from "./knowledge-feedback.js";
+import { conventionEffects, withdrawConventionsInDoubt } from "./knowledge-service.js";
 import { throughIndex } from "./database-schema.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { SESSION_PART_SQL } from "./query/session-parts.js";
@@ -735,7 +735,9 @@ export class SessionRecordService {
     const askedGit =
       headBefore !== undefined ||
       (commitRead !== undefined && !(commitRead.ok && commitRead.commit.given !== undefined));
-    type Written = UpdateSessionMetadataResult | { feedback: KnowledgeFeedbackResult; written: WorkSessionRecord };
+    type Written =
+      | UpdateSessionMetadataResult
+      | { feedback: KnowledgeFeedbackResult; conventions: SessionSideEffects; written: WorkSessionRecord };
     const asked = { decision, identity: { sessionId: input.sessionId } };
     const stored = runSessionWrite(this.db, input.sessionId, (checked) =>
       writeFor(
@@ -958,9 +960,12 @@ export class SessionRecordService {
             input,
           );
           // A report's time is its Session's completion, so a moved completion can leave a contradiction unsettled.
-          if (nextCompletedAt !== current.completedAt) {
-            withdrawConventionsInDoubt(this.db, reportedKnowledgeIds(this.db, [input.sessionId]), updatedAt);
-          }
+          const unsettled =
+            nextCompletedAt === current.completedAt
+              ? []
+              : withdrawConventionsInDoubt(this.db, reportedKnowledgeIds(this.db, [input.sessionId]), updatedAt);
+          const { conventionsWithdrawn = [], conventionsStillWithdrawn = [] } = feedback.conventions;
+          const conventions = conventionEffects([...conventionsWithdrawn, ...unsettled], conventionsStillWithdrawn);
           this.touchSession(input.sessionId, updatedAt);
           dateContent(updatedAt);
           this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(updatedAt, project.id);
@@ -969,12 +974,12 @@ export class SessionRecordService {
           if (!session) {
             throw new Error("Session metadata was updated but could not be loaded.");
           }
-          return { feedback, written: session };
+          return { feedback, conventions, written: session };
         }),
       ),
     );
     if (!("written" in stored)) return stored;
-    const { feedback: knowledgeFeedback, written: session } = stored;
+    const { feedback: knowledgeFeedback, conventions, written: session } = stored;
     const changedFileChangesFollowUp = leavesChangedFiles ? undefined : getChangedFileChangesFollowUp(session);
     const verificationWritten = verificationWrite as ReturnType<SessionRecordService["applyVerification"]> | undefined;
     const privateTagWarnings = privateTagWarningsOf(verificationWritten?.tags ?? [], "update");
@@ -999,6 +1004,7 @@ export class SessionRecordService {
       ...(knowledgeFeedback.counts ? { knowledgeFeedback: knowledgeFeedback.counts } : {}),
       ...(completionOmitted ? { gitOmitted: completionOmitted } : {}),
       ...verificationWritten?.effects,
+      ...conventions,
     };
   }
 
@@ -1871,6 +1877,7 @@ export class SessionRecordService {
       const reasonResult = redactText(requireVoidReason(input.voided, input.reason) ?? "");
       const reason = reasonResult.value || undefined;
       const duplicate = voided === input.voided;
+      let conventions: SessionSideEffects = {};
       if (!duplicate) {
         const occurredAt = nowIso();
         const dateContent = holdSessionContent(this.db, input.sessionId);
@@ -1890,14 +1897,23 @@ export class SessionRecordService {
           );
         dateContent(occurredAt);
         this.insertVoidAudit("session", input.sessionId, input.sessionId, projectId, input.voided, reason, occurredAt);
-        withdrawConventionsInDoubt(this.db, reportedKnowledgeIds(this.db, [input.sessionId]), occurredAt);
+        conventions = conventionEffects(
+          withdrawConventionsInDoubt(this.db, reportedKnowledgeIds(this.db, [input.sessionId]), occurredAt),
+          input.voided ? lostConventionsOf(this.db, input.sessionId) : [],
+        );
         this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(occurredAt, projectId);
       }
       const session = this.dependencies.getSessionById(input.sessionId);
       if (!session) {
         throw new Error("Session void state was updated but the Session could not be loaded.");
       }
-      return { outcome: "session_void_updated", duplicate, session, redactions: reasonResult.redactions };
+      return {
+        outcome: "session_void_updated",
+        duplicate,
+        session,
+        redactions: reasonResult.redactions,
+        ...conventions,
+      };
     });
   }
 

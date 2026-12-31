@@ -367,6 +367,26 @@ export function markedInDoubtIds(db: DatabaseSync, knowledgeIds: readonly string
   ).map(({ id }) => id);
 }
 
+/** Whether the mark of a convention was taken away by a doubt and is not set again. */
+export const CONVENTION_LOST_SQL = (knowledge: string) =>
+  `(COALESCE(${knowledge}.convention_confirmed_at, '') = ''
+    AND CASE WHEN json_valid(${knowledge}.convention_withdrawal_json)
+             THEN json_extract(${knowledge}.convention_withdrawal_json, '$.reason') = 'needs_review' ELSE 0 END)`;
+
+/** The Knowledge that the Session contradicts, whose convention mark a doubt took away: voiding brings none back. */
+export function lostConventionsOf(db: DatabaseSync, sessionId: string): string[] {
+  return (
+    db
+      .prepare(
+        `SELECT k.id FROM ${throughIndex("idx_knowledge_feedback_session_occurred", "f")}
+         CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_1", "k")} ON k.id = f.knowledge_id
+         WHERE f.session_id = ? AND f.kind = 'contradicted' AND f.reversed_at IS NULL AND ${CONVENTION_LOST_SQL("k")}
+         ORDER BY f.occurred_at, f.rowid`,
+      )
+      .all(sessionId) as Array<{ id: string }>
+  ).map(({ id }) => id);
+}
+
 /* ------------------------------------------------------------------------------------------------------- writing */
 
 /** Now, or the first free millisecond after it: a person's report is named by its time, so two never share one. */

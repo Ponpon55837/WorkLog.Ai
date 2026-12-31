@@ -109,7 +109,7 @@ export interface ListOutcomes {
   readonly items: FinalizeItemRefusals;
   readonly notNeeded: NotNeededItems;
   readonly held: number | undefined;
-  readonly knowledge: KnowledgeFeedbackResult["warningItems"];
+  readonly knowledge: KnowledgeFeedbackResult;
   readonly pages: readonly string[];
 }
 
@@ -117,12 +117,15 @@ export interface ListOutcomes {
 export function listFacts(request: Request, outcomes: ListOutcomes): FirstWrite {
   const { links, items, notNeeded, held, knowledge, pages } = outcomes;
   const refused = (code: KnowledgeFeedbackResult["warningItems"][number]["code"]) =>
-    knowledge.filter((item) => item.code === code).map((item) => item.id);
-  const reports = (outcome: "not_found" | "already_corrected"): ReportPlaces | undefined => {
-    const applied = positionsOf(request.appliedKnowledgeIds, refused(`applied_${outcome}`));
-    const contradicted = positionsOf(request.contradictedKnowledgeIds, refused(`contradicted_${outcome}`));
+    knowledge.warningItems.filter((item) => item.code === code).map((item) => item.id);
+  const places = (appliedIds: readonly string[], contradictedIds: readonly string[]): ReportPlaces | undefined => {
+    const applied = positionsOf(request.appliedKnowledgeIds, appliedIds);
+    const contradicted = positionsOf(request.contradictedKnowledgeIds, contradictedIds);
     return applied.length + contradicted.length > 0 ? { applied, contradicted } : undefined;
   };
+  const reports = (outcome: "not_found" | "already_corrected") =>
+    places(refused(`applied_${outcome}`), refused(`contradicted_${outcome}`));
+  const { conventionsWithdrawn = [], conventionsStillWithdrawn = [] } = knowledge.conventions;
   // An item this Session closed before (by its start record) is told as superseded, never also as refused.
   const own = new Set(notNeeded.supersededIds);
   const unsuperseded = items.unsupersededIds.filter((id) => !own.has(id));
@@ -135,6 +138,7 @@ export function listFacts(request: Request, outcomes: ListOutcomes): FirstWrite 
     held,
     knowledge: reports("not_found"),
     corrected: reports("already_corrected"),
+    conventions: places(conventionsStillWithdrawn, conventionsWithdrawn),
     pages: positionsOf(request.maintainedKnowledgePages, pages),
   };
 }
@@ -186,19 +190,24 @@ export function leftOut(request: Request, kept: FirstWrite | undefined, record: 
     links: [...links.values()],
     knowledge: reportsAt(request, first?.knowledge),
     corrected: reportsAt(request, first?.corrected),
+    conventions: reportsAt(request, first?.conventions),
   };
 }
 
 /** For the call that writes: everything left out stands as it was just found, so nothing is read again. */
 function asKept(request: Request, first: FirstWrite | undefined, record: WorkSessionRecord): LeftOutNow {
-  const { resolved, superseded, knowledge } = leftOut(request, first, record);
+  const { resolved, superseded, knowledge, conventions } = leftOut(request, first, record);
   const requested = requestedLinks(request);
   const refusals = (first?.links ?? []).map((kept) => [requested[kept[0]]!.id, linkRefusalOf(kept)] as const);
   return {
     items: [...resolved.reasons, ...superseded.reasons],
     hasNextSteps: true,
     links: { done: new Set(), blocked: new Map(refusals) },
-    knowledge: { done: new Set(), blocked: new Map(knowledge.map(({ id }) => [id, { code: "not_found" }])) },
+    knowledge: {
+      done: new Set(),
+      blocked: new Map(knowledge.map(({ id }) => [id, { code: "not_found" }])),
+      conventionLost: new Set(conventions.map(({ id }) => id)),
+    },
   };
 }
 
@@ -232,6 +241,16 @@ function referencesLeftOut<List extends FinalizeReferenceReason["list"], Refusal
   return refused
     .filter(({ id }) => !now.done.has(id))
     .map(({ id, list }) => ({ id, list, ...(now.blocked.get(id) ?? { code: "not_saved" as const }) }));
+}
+
+/** The conventions of one of the request's lists that the call left without their mark, while they are without it. */
+function conventionsLost(list: ReturnType<typeof reportsAt>[number]["list"]) {
+  return (request: Request, { first }: FinalizeLogEntry, record: WorkSessionRecord, now: LeftOutNow) =>
+    some(
+      leftOut(request, first, record)
+        .conventions.filter((report) => report.list === list && now.knowledge.conventionLost.has(report.id))
+        .map(({ id }) => id),
+    );
 }
 
 const distinct = (ids: readonly string[] | undefined): string[] => [...new Set(ids ?? [])];
@@ -291,6 +310,8 @@ const ANSWER: {
   redactions: (_request, { redactions }) => redactions ?? { total: 0, byKind: {} },
   privateTagWarnings: (_request, { warnings }) => warnings,
   replaced: (_request, { replaced }) => replaced,
+  conventionsWithdrawn: conventionsLost("contradictedKnowledgeIds"),
+  conventionsStillWithdrawn: conventionsLost("appliedKnowledgeIds"),
   gitOmitted: (_request, { first }, record) => (record.commitSha === undefined ? first?.gitOmitted : undefined),
   changedFileChangesSource: (_request, { first }) =>
     first?.observedChanges === undefined ? undefined : { serverObservedGit: first.observedChanges },

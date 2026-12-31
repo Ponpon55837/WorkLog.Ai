@@ -66,7 +66,7 @@ import {
   type Leaf,
   type Shape,
 } from "./receipt-shape.js";
-import { WRITE_NOTES, putNotes } from "./write-notes.js";
+import { notesLeaf, putNotes } from "./write-notes.js";
 
 // The receipts of the writes that take a list. Each is counts and, for what needs a look, code → positions: a position
 // is the 0-based index in the list the request sent, so nothing the request holds is sent back. Only an id the server
@@ -686,9 +686,11 @@ export const NOTICE_KEYS = {
   changedFileChangesFollowUp: "written",
   redactions: "written",
   replaced: "written",
+  conventionsWithdrawn: "written",
   // The sentences of timestampWarningCodes.
   timestampWarnings: "restated",
-  // An update of a batch takes no appliedKnowledgeIds or contradictedKnowledgeIds.
+  // An update of a batch takes no appliedKnowledgeIds or contradictedKnowledgeIds, so it takes back no report.
+  conventionsStillWithdrawn: "unreachable",
   knowledgeWarningItems: "unreachable",
   knowledgeFeedback: "unreachable",
 } as const satisfies Record<keyof MetadataBackfillNotice, "written" | "restated" | "unreachable">;
@@ -714,7 +716,7 @@ const BACKFILL_SHAPES = {
     changedFileChangesFollowUp: oneUpdate([FOLLOW_UP]),
     // The one text field an update of a batch writes.
     replaced: oneUpdate(["verification"]),
-    notes: WRITE_NOTES.notes,
+    notes: notesLeaf(["text_replaced", "text_replaced_unknown", "convention_withdrawn"]),
     redactions: REDACTIONS,
     request: BACKFILL_REQUEST_AFTER,
     remaining: COUNT,
@@ -811,7 +813,11 @@ export function toBackfillApplyReceipt(
   receipt.put("privateTagWarnings", groupBy(shape.privateTagWarnings, tags));
   receipt.put("changedFileChangesFollowUp", groupBy(shape.changedFileChangesFollowUp, followUps));
   receipt.put("replaced", groupBy(shape.replaced, replaced));
-  putNotes(receipt, { replaced: result.notices.flatMap((notice) => notice.replaced ?? []) });
+  putNotes(receipt, {
+    replaced: result.notices.flatMap((notice) => notice.replaced ?? []),
+    // A moved completion can bring back a contradiction (one Knowledge is withdrawn once).
+    conventionsWithdrawn: result.notices.flatMap((notice) => notice.conventionsWithdrawn ?? []),
+  });
   putRedactions(receipt, totalRedactions(result.notices));
   if (result.request) putRequestAfter(receipt, result.request);
   if (result.remainingItems) {
