@@ -19,7 +19,7 @@ const TABLES = `
   CREATE TABLE knowledge (id, project_id, session_id, created_at, updated_at, applies_to_json, supersedes_id,
     convention_confirmed_at, status DEFAULT 'active');
   CREATE TABLE knowledge_feedback (knowledge_id, session_id, kind, occurred_at);
-  CREATE TABLE knowledge_candidates (project_id, status);
+  CREATE TABLE knowledge_candidates (project_id, session_id, status);
   CREATE TABLE knowledge_pages (id, slug, project_id, created_at, covered_through_completed_at,
     covered_through_session_id, reviewed_through_revision DEFAULT 0);
   CREATE TABLE knowledge_page_update_requests (page_id, answered_by);
@@ -80,6 +80,9 @@ const page = (id: string, created: number, covered: number, reviewed = 0) =>
 const decision = (id: string, source: string, position: number, origin = "agent_autonomous") =>
   insert("session_decisions", { id, session_id: source, position, origin, review_status: "pending" });
 
+const candidate = (source: string | null, status = "proposed") =>
+  insert("knowledge_candidates", { project_id: "a", session_id: source, status });
+
 const item = (source: string, text: string, position: number, status = "pending") =>
   insert("outstanding_items", { project_id: "a", source_session_id: source, text, status, position });
 
@@ -131,8 +134,11 @@ beforeEach(() => {
   decision("d-third", "s2", 1);
   decision("d-voided", "s4", 0);
   decision("d-person", "s3", 0, "user_confirmed");
-  insert("knowledge_candidates", { project_id: "a", status: "proposed" });
-  insert("knowledge_candidates", { project_id: "a", status: "rejected" });
+  candidate("s1");
+  candidate("s4");
+  // Its Session was deleted: nobody took back what it said.
+  candidate(null);
+  candidate("s1", "rejected");
   page("p-waits", 1, 2);
   page("p-covered", 1, 3);
   item("s1", "old", 0);
@@ -331,7 +337,7 @@ describe("the reminders", () => {
   });
 
   it("are what the counts of the Agent review add up", () => {
-    expect(agentReviewTruth(db)).toEqual({ ids: ["a"], facts: { decisions: 3, candidates: 1, knowledge: 4 } });
+    expect(agentReviewTruth(db)).toEqual({ ids: ["a"], facts: { decisions: 3, candidates: 2, knowledge: 4 } });
     const truth = agentReviewTruth(db);
     expect(forbidden(truth, { facts: { ...truth.facts, knowledge: 2 } })).toEqual(["forbidden:fact_wrong"]);
   });
