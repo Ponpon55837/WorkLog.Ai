@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { shownReminders } from "../helpers/attention-pages.js";
-import { at, section, setup } from "../helpers/page-machines.js";
+import { again, at, section, setup } from "../helpers/page-machines.js";
 
 /** Below, and above, every id a store gives. */
 const LEAST = "00000000-0000-4000-8000-000000000000";
@@ -97,5 +97,77 @@ describe("work of the instant a Knowledge page is reviewed through (#659)", () =
 
     here.finalize(["src/a.ts"], POSITION);
     expect(reminder()).toBeDefined();
+  });
+});
+
+describe("a file with the same page, reviewed further on another machine (#659)", () => {
+  /** There reviewed a day on; here a Session of `POSITION` arrived that the file does not have. */
+  function reviewedFurther(id: string, files = ["src/z.ts"]) {
+    const { open, a } = reviewedThrough(id);
+    const [here, there] = [open(), open()];
+    const next = there.finalize(["src/y.ts"], at(12));
+    there.mark();
+    expect(there.row()).toMatchObject({ i: next });
+    const arrived = here.finalize(files, POSITION);
+    return { here, there, next, arrived, a };
+  }
+
+  it.each([GREATEST, LEAST])("leaves what nobody saw of that instant waiting, on either side of the id %s", (id) => {
+    const { here, there, arrived } = reviewedFurther(id);
+    expect(here.state()).toBe("has_new_data/1");
+    const position = here.row();
+    const file = there.dump();
+
+    here.load(file);
+
+    expect(here.row()).toMatchObject({ c: position.c, i: position.i });
+    expect(listed(here)).toContain(arrived);
+    expect(apart(here)).toBe(0);
+    again(here, file);
+  });
+
+  it("moves on once it has been seen here", () => {
+    const { here, there, next } = reviewedFurther(GREATEST);
+    here.mark();
+
+    here.load(there.dump());
+
+    expect(here.row()).toMatchObject({ i: next });
+    expect(here.state()).toBe("fresh/0");
+  });
+
+  it("moves on where the file vouches for it", () => {
+    const { here, there, next } = reviewedFurther(GREATEST);
+    there.load(here.dump());
+    there.drain();
+
+    here.load(there.dump());
+
+    expect(here.row()).toMatchObject({ i: next });
+    expect([here.state(), apart(here)]).toEqual(["fresh/0", 0]);
+  });
+
+  it("moves on past work of a moment before", () => {
+    const { open } = reviewedThrough(GREATEST);
+    const [here, there] = [open(), open()];
+    const next = there.finalize(["src/y.ts"], at(12));
+    there.mark();
+    here.finalize(["src/z.ts"], new Date(Date.parse(POSITION) - 1).toISOString());
+
+    here.load(there.dump());
+
+    expect(here.row()).toMatchObject({ i: next });
+    expect(apart(here)).toBe(1);
+  });
+
+  it("is not held by a cited Session of that instant, which the page's sources account for", () => {
+    const { here, there, next } = reviewedFurther(GREATEST);
+    // The position's own Session is cited; its new files make it received again here.
+    here.mark();
+    here.setFiles(GREATEST, ["src/b.ts", "src/c.ts"]);
+
+    here.load(there.dump());
+
+    expect(here.row()).toMatchObject({ i: next });
   });
 });

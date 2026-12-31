@@ -81,10 +81,26 @@ export function vouchedBy(
   };
 }
 
-/** Formula 1: how far the same content moves this machine's position, along the Sessions after it by key. */
-export function advancedPosition(after: OrderedWorld, position: PagePoint, vouched: Vouched): PagePoint {
+/**
+ * Formula 1: how far the same content moves this machine's position, along the Sessions after it by key. It stays while
+ * `∃ x <= p : t(x) = t(p) ∧ e > r ∧ x ∉ cited ∧ ¬vouched(x)`: x waits by its instant alone (`arrivalWaits`), so from a
+ * later position it would count as older work, seen by nobody. Cost: the Sessions of the instant and those passed.
+ */
+export function advancedPosition(
+  after: OrderedWorld,
+  basis: ReviewBasis,
+  position: PagePoint,
+  revision: number,
+  vouched: Vouched,
+): PagePoint {
+  const cited = new Set(basis.cited);
+  const next = runEnd(after.byKey, (s) => atOrBefore(s, position));
+  for (let index = next - 1; after.byKey[index]?.completedAt === position.completedAt; index -= 1) {
+    const session = after.byKey[index]!;
+    if (session.revision > revision && !cited.has(session.id) && !vouched(session)) return position;
+  }
   let last: ProgressSession | undefined;
-  for (let index = runEnd(after.byKey, (s) => atOrBefore(s, position)); index < after.byKey.length; index += 1) {
+  for (let index = next; index < after.byKey.length; index += 1) {
     const session = after.byKey[index]!;
     if (!vouched(session)) break;
     last = session;
