@@ -3203,8 +3203,7 @@ export class AgentStore {
       const storedProvenance = redactStoredChangedFilesProvenance(normalizedChangedFiles.provenance);
       const writtenRedactions = combineRedactionSummaries(redactions, storedProvenance.redactions);
       // The text with nothing selected: an item is the row it was, and a field the text it was, by the words sent.
-      const unhidden =
-        selection.blocks.size > 0 ? this.maskSessionText(input, text, { selected: new Map() }) : asStored;
+      const unhidden = this.unhiddenText(input, text, selection.blocks.size > 0, asStored);
       const { kept: replaced, marks } = this.judgeFinalized(rewritten, unhidden, asStored);
       const written: FinalizeLogEntry = {
         fingerprint,
@@ -3949,6 +3948,10 @@ export class AgentStore {
       else if (standing) blocked.set(id, standing);
     }
     return { done, blocked };
+  }
+
+  private unhiddenText(input: FinalizeSessionInput, text: FinalizeText, hides: boolean, asStored: MaskedSessionText) {
+    return hides ? this.maskSessionText(input, text, { selected: new Map() }) : asStored;
   }
 
   /** What a finalize replaces of the record it completes, and the marks of the text it stores (`replaced-text.ts`). */

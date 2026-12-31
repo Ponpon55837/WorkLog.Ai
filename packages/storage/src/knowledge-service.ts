@@ -33,7 +33,6 @@ import type {
   RecordedKnowledgeResult,
   RecordKnowledgeInput,
   RecordKnowledgeResult,
-  ReplacedText,
   KeepKnowledgeForkResult,
   KnowledgeForkQueryResult,
   SetKnowledgeConventionResult,
@@ -1317,7 +1316,7 @@ export class KnowledgeService {
       shown: readonly string[] | undefined;
       actor: KnowledgeConventionActor;
     },
-  ): ReplacedText[] {
+  ): Pick<UpdatedKnowledgeResult, "replaced"> {
     const { current, before, next, changedFields, updatedAt, actor } = edit;
     const replaced = actor === "agent" ? replacedKnowledgeText(this.db, before, next) : [];
     const id = judged.verdictId ?? randomUUID();
@@ -1343,7 +1342,7 @@ export class KnowledgeService {
       reason: input.review && redactText(input.review.reason.trim()).value,
       at: updatedAt,
     });
-    return replaced;
+    return replaced.length > 0 ? { replaced } : {};
   }
 
   /**
@@ -1403,7 +1402,7 @@ export class KnowledgeService {
         outcome: "knowledge_updated",
         knowledge: next,
         redactions,
-        ...(replaced.length > 0 ? { replaced } : {}),
+        ...replaced,
         ...codedWarnings<KnowledgeWarningCode>([
           ...((conventionWithdrawn && actor === "agent") || predecessorConventions > 0
             ? [["convention_withdrawn", CONVENTION_WITHDRAWN_WARNING] as const]

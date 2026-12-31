@@ -152,6 +152,12 @@ export function dropTextMarks(db: DatabaseSync, sessionId: string): void {
   ).run(sessionId);
 }
 
+/** The same of each Session, in a database whose Sessions may be from before the cell. */
+export function dropTextMarksOf(db: DatabaseSync, columns: ReadonlySet<string>, sessionIds: Iterable<string>): void {
+  if (!columns.has("request_fingerprint")) return;
+  for (const sessionId of sessionIds) dropTextMarks(db, sessionId);
+}
+
 /** The note that keeps `previous`: its summary is a fixed sentence, so a search finds none of the replaced words. */
 const replacedTextNote = (field: string, previous: unknown) =>
   serverFact({
