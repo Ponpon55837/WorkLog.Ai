@@ -29,12 +29,21 @@ import DatedRow from "./DatedRow.vue";
 import GrowingListFoot from "./GrowingListFoot.vue";
 import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import UserDecisionReader from "./UserDecisionReader.vue";
-import { t } from "../../i18n";
+import { t, type MessageKey } from "../../i18n";
 
 /** What the user decided and what became of it. The states are the server's; nothing here sets one. */
 const emit = defineEmits<{ openSession: [sessionId: string] }>();
 
 const FILTERS: readonly UserDecisionFilter[] = [...DECISION_FOLLOW_UP_STATES, "all", "unspecified"];
+const EMPTY_TITLES: Record<UserDecisionFilter, MessageKey> = {
+  open: "followUp.empty.open",
+  unknown: "followUp.empty.unknown",
+  done: "followUp.empty.done",
+  not_needed: "followUp.empty.not_needed",
+  rule: "followUp.empty.rule",
+  all: "followUp.empty.all",
+  unspecified: "followUp.empty.unspecified",
+};
 
 const store = useUserDecisionsStore();
 const { active, state, projectId, from, to, rows, decisions, counts, settled, foot, loading, loaded, error } =
@@ -85,7 +94,7 @@ const noneAtAll = computed(
 );
 const emptyTitle = computed(() => {
   if (noneAtAll.value) return t("followUp.empty.all");
-  return t(narrowed.value ? "followUp.empty.filtered" : `followUp.empty.${state.value}`);
+  return t(narrowed.value ? "followUp.empty.filtered" : EMPTY_TITLES[state.value]);
 });
 
 function filterLabel(filter: UserDecisionFilter): string {

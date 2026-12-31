@@ -11,6 +11,8 @@ import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
 const LEFT = "匯出檔的欄位還沒換成分";
 const DECISION = "金額一律用分儲存";
 const CLOSER = "匯出檔改用分";
+const RULE = "錯誤訊息寫清楚怎麼修";
+const UNMARKED = "按鈕排成兩欄";
 const MANY = 1_000;
 const STATES = { open: "open", unknown: "unknown", done: "done", not_needed: "notNeeded", rule: "rule" } as const;
 
@@ -100,9 +102,9 @@ function seedOfEach(name: string): Project {
       decisions: [
         left(DECISION),
         settled("匯出檔檔名帶日期"),
-        rule("錯誤訊息寫清楚怎麼修"),
+        rule(RULE),
         { text: "舊檔案先留著", origin: "user_requested" },
-        "按鈕排成兩欄",
+        UNMARKED,
         left("運費另外算", 1),
       ],
       nextSteps: [LEFT, "看要不要改運費"],
@@ -202,7 +204,7 @@ test("the numbers of the menu are the server's, add up to all of them, and each 
   await stateMenu(page).selectOption("unspecified");
   await expect(rows(page)).toHaveCount(unspecifiedOriginCount);
   await page.reload();
-  await expect(rows(page).filter({ hasText: "按鈕排成兩欄" })).toHaveCount(1);
+  await expect(rows(page).filter({ hasText: UNMARKED })).toHaveCount(1);
 });
 
 test("a thousand decisions load to 500, the total stands, and another state starts at the top", async ({ page }) => {
@@ -326,11 +328,11 @@ test("a slow answer of one state never replaces the state chosen after it", asyn
   await stateMenu(page).selectOption("unknown");
   await asked;
   await stateMenu(page).selectOption("rule");
-  await expect(rows(page)).toContainText("錯誤訊息寫清楚怎麼修");
+  await expect(rows(page)).toContainText(RULE);
   release();
   await page.waitForTimeout(500);
   await expect(rows(page)).toHaveCount(1);
-  await expect(rows(page)).toContainText("錯誤訊息寫清楚怎麼修");
+  await expect(rows(page)).toContainText(RULE);
 });
 
 test("a decision whose state was not read is listed as the others are and cannot be told", async ({ page }) => {
