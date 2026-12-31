@@ -12,6 +12,7 @@
 |---|---|---|---|
 | searchKnowledgeCompactForAgent | `project-repository.ts#ProjectRepository.readByRootPath:7d0797422e` | 沒有→多問 1 次 | 確認範圍時先用路徑、再用編號各查一次專案，這是原有的做法，`searchKnowledge` 與 `searchKnowledgeForAgent` 早已登記同一條；這次把頁面與總數放進同一個讀取交易，所以才數得到（讀碼）。每次一列、走唯一索引 — 放寬 |
 | decideKnowledgeCandidate | `projector/projector.ts#replaceRows:2a6b78e08d` | 沒有→多問 1 次 | 併入第二批分支後才出現，還沒查是哪一條。同一個查詢在 finalizeSession、setKnowledgeConvention 已各登記 1 次 — 待查 |
+| finalizeSession | `projector/projector.ts#replaceRows:2a6b78e08d` | 1 次→0 次 | 結案規則（f675c4cff）併入後不再重問；repeats.json 的 1 可以降為 0 — 變好 |
 
 ## 5. packages/storage/bench/scale-answer-costs.json（公式，已提交，仍請核准）
 | 案例／查詢 | 舊→新 | 原因 — 分類 |
