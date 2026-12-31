@@ -389,6 +389,12 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_outstanding_item_events_actor ON outstanding_item_events(actor_session_id, to_status, created_at, id)
         WHERE source = 'agent' AND from_status = 'pending'`,
   },
+  // The child key of an event's foreign key to the cleanup verdict it applied (migration 66).
+  idx_outstanding_item_events_cleanup_proposal: {
+    table: "outstanding_item_events",
+    sql: `CREATE INDEX idx_outstanding_item_events_cleanup_proposal ON outstanding_item_events(cleanup_proposal_id)
+        WHERE cleanup_proposal_id IS NOT NULL`,
+  },
   idx_outstanding_cleanup_requests_date: {
     table: "outstanding_cleanup_requests",
     sql: `CREATE INDEX idx_outstanding_cleanup_requests_date
@@ -582,6 +588,11 @@ export const NAMED_READ_INDEXES = {
     table: "sessions",
     sql: `CREATE INDEX idx_sessions_agent_client_project
       ON sessions(agent_client, project_id, (voided_at IS NULL), completed_at DESC, walk_seq DESC)`,
+  },
+  // The child key of a candidate's foreign key to the Session it came from (migration 66).
+  idx_knowledge_candidates_session: {
+    table: "knowledge_candidates",
+    sql: "CREATE INDEX idx_knowledge_candidates_session ON knowledge_candidates(session_id) WHERE session_id IS NOT NULL",
   },
   idx_knowledge_candidates_project_status: {
     table: "knowledge_candidates",

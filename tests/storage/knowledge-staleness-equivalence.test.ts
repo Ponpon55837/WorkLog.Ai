@@ -163,6 +163,12 @@ describe("Knowledge staleness index equivalence", () => {
       return result.knowledge;
     };
 
+    const stored = (knowledge: KnowledgeRecord, appliesTo: string[]): KnowledgeRecord => {
+      const write = store.databaseHandle.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?");
+      write.run(JSON.stringify(appliesTo), knowledge.id);
+      return { ...knowledge, appliesTo };
+    };
+
     const early = [
       record(rootA, ["src/hive/**"]),
       record(rootA, ["src/hive/*.ts", "docs/readme.md"]),
@@ -172,7 +178,8 @@ describe("Knowledge staleness index equivalence", () => {
       record(rootA, ["queen.ts"]),
       record(rootA, ["src/hive"]),
       record(rootA, ["feature-*/index.ts", "src/feature-*/index.ts"]),
-      record(rootA, [`${rootA}/src/hive/queen.ts`]),
+      // As an earlier version stored one: a write refuses an absolute path now.
+      stored(record(rootA, ["src/a.ts"]), [`${rootA}/src/hive/queen.ts`]),
       record(rootA, ["Apiary/src/drone/"]),
       record(rootA, ["SRC\\Hive\\Drone.ts"]),
       record(rootA, ["src/hive/queen.ts", "src/hive/queen.ts", "  "]),

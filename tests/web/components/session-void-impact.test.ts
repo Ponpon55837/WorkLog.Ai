@@ -14,6 +14,7 @@ const empty: Impact = {
   pages: { items: [], total: 0 },
   reports: { items: [], count: 0 },
   knowledge: { items: [], total: 0 },
+  candidates: 0,
   outstandingItems: { pending: 0, closed: 0 },
 };
 
@@ -62,6 +63,16 @@ describe("what cites the Session about to be voided", () => {
     expect(await render({ impact: empty, failed: false })).toContain(t("session.voidImpactNone"));
   });
 
+  it("says how many candidates stop waiting, and nothing of none", async () => {
+    const html = await render({ impact: { ...empty, candidates: 3 }, failed: false });
+    expect(html).toContain(t("session.voidImpactCandidates", { count: 3 }));
+    expect(html).not.toContain(t("session.voidImpactNone"));
+    expect(html).not.toContain(t("session.voidImpactShowList"));
+    expect(await render({ impact: cited, failed: false })).not.toContain(
+      t("session.voidImpactCandidates", { count: 0 }),
+    );
+  });
+
   it("summarises the citations and links to each", async () => {
     const html = await render({ impact: cited, failed: false });
 
@@ -80,6 +91,12 @@ describe("what cites the Session about to be voided", () => {
     expect(html).toContain('href="/knowledge/list?knowledge=k1"');
     expect(html).not.toContain(t("session.voidImpactSummary", { pages: 0, reports: 0 }));
     expect(html).not.toContain(t("session.voidImpactTruncated"));
+    expect(html).not.toContain(t("session.voidImpactReplaced", { title: "Fictional older rule" }));
+    const replaced = { id: "k0", title: "Fictional older rule" };
+    const listed = { items: [{ ...knowledge.items[0]!, replaced }], total: 1 };
+    expect(await render({ impact: { ...empty, knowledge: listed }, failed: false })).toContain(
+      t("session.voidImpactReplaced", { title: "Fictional older rule" }),
+    );
     expect(await render({ impact: { ...empty, knowledge: { ...knowledge, total: 51 } }, failed: false })).toContain(
       t("session.voidImpactTruncated"),
     );

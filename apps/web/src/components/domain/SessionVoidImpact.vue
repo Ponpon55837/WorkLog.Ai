@@ -50,7 +50,7 @@ function reportLocation(report: VoidImpactReport) {
   <div class="void-impact" data-testid="void-impact">
     <p v-if="failed" class="void-impact__line">{{ t("session.voidImpactFailed") }}</p>
     <UiSkeleton v-else-if="!impact" variant="text" :count="1" :label="t('session.voidImpactLoading')" />
-    <p v-else-if="!cited && impact.knowledge.total === 0" class="void-impact__line">
+    <p v-else-if="!cited && impact.knowledge.total === 0 && impact.candidates === 0" class="void-impact__line">
       {{ t("session.voidImpactNone") }}
     </p>
     <template v-else>
@@ -64,6 +64,9 @@ function reportLocation(report: VoidImpactReport) {
       </p>
       <p v-if="impact.knowledge.total > 0" class="void-impact__line">
         {{ t("session.voidImpactKnowledge", { count: impact.knowledge.total }) }}
+      </p>
+      <p v-if="impact.candidates > 0" class="void-impact__line">
+        {{ t("session.voidImpactCandidates", { count: impact.candidates }) }}
       </p>
       <UiDisclosure v-if="listed" :title="t('session.voidImpactShowList')">
         <ul class="void-impact__list">
@@ -83,6 +86,9 @@ function reportLocation(report: VoidImpactReport) {
           </li>
           <li v-for="item in impact.knowledge.items" :key="item.id">
             <RouterLink :to="knowledgeRoute(undefined, item.id)" @click="emit('navigate')">{{ item.title }}</RouterLink>
+            <span v-if="item.replaced" class="void-impact__meta">{{
+              t("session.voidImpactReplaced", { title: item.replaced.title })
+            }}</span>
           </li>
         </ul>
         <p v-if="truncated" class="void-impact__meta">{{ t("session.voidImpactTruncated") }}</p>

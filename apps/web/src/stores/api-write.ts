@@ -69,6 +69,7 @@ const SHOWN_BY = {
     { key: queryKeys.agentReview.root },
     { key: queryKeys.attention.list },
     { key: queryKeys.knowledge.candidates },
+    { key: queryKeys.sessions.voidImpact },
   ],
   page: [
     ...everywhere,

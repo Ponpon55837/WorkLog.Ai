@@ -2,6 +2,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   REPORT_SECTION_KEYS,
   REPORT_SOURCE_SESSION_LIMIT,
+  type KnowledgeReview,
   type SessionDeletionImpactResult,
   type SessionVoidImpactResult,
   type SessionVoidItems,
@@ -13,14 +14,16 @@ import {
 import { importedReportBlocksSchema } from "@work-intelligence/schema";
 import { citesSessionsSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
+import { countProposedFrom } from "./knowledge-candidate-pages.js";
+import { REPLACED_SQL } from "./knowledge-feedback.js";
 import { forkMarks } from "./knowledge-forks.js";
-import { APPLIED_ITEMS_SQL } from "./query/closing-event.js";
+import { APPLIED_ITEMS_SQL, HANGING_ITEMS_SQL } from "./query/closing-event.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { REPORT_GROUP_COLUMNS, reportGroupUnreplaced, type ReportGroup } from "./report-versions.js";
 import { redactText } from "./secret-redaction.js";
 import type { SessionAdmission } from "./session-record-service.js";
 import { REPORT_BLOCK_COLUMNS } from "./stored-json-shapes.js";
-import { parseJson } from "./stored-json.js";
+import { parseJson, parseStoredObject } from "./stored-json.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface VoidImpactDependencies {
@@ -48,8 +51,8 @@ const PROJECT_REPORTS_SQL = `SELECT r.id, r.project_id, r.period, r.range_from, 
   WHERE r.project_id = ? OR r.project_id IS NULL`;
 
 /**
- * The published Knowledge pages and the current, visible reports that cite a Session, and the Knowledge that came from it,
- * read from the facts in one read transaction. It writes nothing and takes no part in the void.
+ * The published Knowledge pages and the current, visible reports that cite a Session, and the Knowledge and candidates that came
+ * from it, read from the facts in one read transaction. It writes nothing and takes no part in the void.
  */
 export function readSessionVoidImpact(
   db: DatabaseSync,
@@ -71,14 +74,18 @@ export function readSessionVoidImpact(
       pages: { items: pages.slice(0, VOID_IMPACT_LIST_LIMIT), total: pages.length },
       reports,
       knowledge: knowledgeFrom(db, sessionId),
+      candidates: countProposedFrom(db, sessionId),
       outstandingItems: sessionVoidItems(db, sessionId),
     };
   });
 }
 
 /**
- * pending(S) = |{i of S : status(i) = pending}|; closed(S) = |{i not of S : status(i) ≠ pending ∧ applied(S, i)}|
- * (`closing-event.ts`): an item opened again, or closed by someone else since, is not S's doing any more.
+ * pending(S) = |{i of S : status(i) = pending}|
+ * closed(S)  = |{i not of S : status(i) ≠ pending ∧ (applied(S, i) ∨ hangs(S, i))}| (`closing-event.ts`)
+ *
+ * An item opened again, or closed by someone else since, is not S's doing any more. Whether S itself is voided is in
+ * neither count, so the preview, the void and one sent again say the same.
  */
 export function sessionVoidItems(db: DatabaseSync, sessionId: string): SessionVoidItems {
   return db
@@ -86,10 +93,14 @@ export function sessionVoidItems(db: DatabaseSync, sessionId: string): SessionVo
       `SELECT
          (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_session", "own")}
           WHERE own.source_session_id = ? AND own.status = 'pending') AS pending,
-         (SELECT COUNT(DISTINCT i.id) FROM ${APPLIED_ITEMS_SQL}
-            AND i.source_session_id <> e.actor_session_id AND i.status <> 'pending') AS closed`,
+         (SELECT COUNT(*) FROM (
+            SELECT i.id FROM ${APPLIED_ITEMS_SQL}
+              AND i.source_session_id <> e.actor_session_id AND i.status <> 'pending'
+            UNION
+            SELECT i.id FROM ${HANGING_ITEMS_SQL}
+              AND i.source_session_id <> piece.session_id AND i.status <> 'pending')) AS closed`,
     )
-    .get(sessionId, sessionId) as { pending: number; closed: number };
+    .get(sessionId, sessionId, sessionId) as { pending: number; closed: number };
 }
 
 /** The Knowledge that a permanent deletion leaves without its source, and so without a mark that the source is voided. */
@@ -105,13 +116,19 @@ export function readSessionDeletionImpact(db: DatabaseSync, sessionId: string): 
 function knowledgeFrom(db: DatabaseSync, sessionId: string): SourcedKnowledge {
   const from = `FROM ${throughIndex("idx_knowledge_session_active", "k")} WHERE k.session_id = ? AND k.status = 'active'`;
   const listed = db
-    .prepare(`SELECT k.id, k.title ${from} ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?`)
-    .all(sessionId, VOID_IMPACT_LIST_LIMIT) as Array<{ id: string; title: string }>;
+    .prepare(
+      `SELECT k.id, k.title, ${REPLACED_SQL("k")} AS replaced
+       ${from} ORDER BY k.updated_at DESC, k.walk_seq DESC LIMIT ?`,
+    )
+    .all(sessionId, VOID_IMPACT_LIST_LIMIT) as Array<{ id: string; title: string; replaced: string | null }>;
   const marks = forkMarks(
     db,
     listed.map(({ id }) => id),
   );
-  const items = listed.map((item) => (marks.has(item.id) ? { ...item, forked: true as const } : item));
+  const items = listed.map(({ id, title, replaced: stored }) => {
+    const replaced = parseStoredObject<NonNullable<KnowledgeReview["replaced"]>>(stored);
+    return { id, title, ...(marks.has(id) ? { forked: true as const } : {}), ...(replaced ? { replaced } : {}) };
+  });
   const { total } = db.prepare(`SELECT COUNT(*) AS total ${from}`).get(sessionId) as { total: number };
   return { items, total };
 }

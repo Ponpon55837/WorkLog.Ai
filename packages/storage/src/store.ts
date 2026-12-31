@@ -334,9 +334,9 @@ import {
   judgeText,
   noteReplacedText,
   overUnreadable,
-  readTextMarks,
   replacesDecisions,
   sectionChanges,
+  textMarksIn,
   verificationChange,
   type TextSource,
 } from "./replaced-text.js";
@@ -2814,7 +2814,7 @@ export class AgentStore {
       const writtenRedactions = combineRedactionSummaries(redactions, storedProvenance.redactions);
       // The text with nothing selected: an item is the row it was, and a field the text it was, by the words sent.
       const unhidden = this.unhiddenText(input, text, selection.blocks.size > 0, asStored);
-      const { kept: replaced, marks } = this.judgeFinalized(rewritten, unhidden, createdAt);
+      const { kept: replaced, marks } = this.judgeFinalized(stored, unhidden, createdAt);
       const written: FinalizeLogEntry = {
         fingerprint,
         marks,
@@ -3574,7 +3574,8 @@ export class AgentStore {
    * nobody can read kept as events, and the marks of its text (`replaced-text.ts`). `text` is as
    * the call would store it with nothing hidden.
    */
-  private judgeFinalized(rewritten: WorkSessionRecord | undefined, text: MaskedSessionText, at: string) {
+  private judgeFinalized(stored: StandingCall, text: MaskedSessionText, at: string) {
+    const rewritten = stored?.record;
     const unreadable = rewritten && keepUnreadable(this.db, rewritten.id, SESSION_CELL_FIELDS, "agent", at);
     const changes = [
       { field: "title", previous: rewritten?.title, next: text.title.value },
@@ -3588,7 +3589,7 @@ export class AgentStore {
         unreadable?.get("verification"),
       ),
     ];
-    return judgeText(rewritten ? readTextMarks(this.db, rewritten.id) : {}, changes, "agent");
+    return judgeText(stored ? textMarksIn(stored.row) : {}, changes, "agent");
   }
 
   /**

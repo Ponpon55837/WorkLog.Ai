@@ -26,6 +26,9 @@ import { newest, placeAnswer } from "./cached-records";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
+/** Ten times the slowest read of any list measured, 1.9 s with 100,000 Sessions while something was written every 300 ms. */
+const ARRIVAL_WAIT_MS = 20_000;
+
 /** A page asked for from outside the list (a link, the command menu), judged once the list has been read again. */
 interface PageArrival {
   pageId: string;
@@ -216,24 +219,41 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     arrival.value = { pageId, fromSearch: true, ...(section ? { section } : {}) };
   }
 
+  /**
+   * Reads the list again; false when that has not ended in time. Every read begun meanwhile takes the place of the one
+   * before, so the list is idle only once a read begun after this call has ended, whatever is asked for after it.
+   */
+  async function listReadAgain(): Promise<boolean> {
+    void listQuery.refetch();
+    let stop = (): void => undefined;
+    let late: ReturnType<typeof setTimeout> | undefined;
+    const ended = new Promise<boolean>((resolve) => {
+      stop = watch(listQuery.asyncStatus, (status) => status === "idle" && resolve(true), { flush: "sync" });
+      late = setTimeout(resolve, ARRIVAL_WAIT_MS, false);
+    });
+    const inTime = await ended;
+    stop();
+    clearTimeout(late);
+    return inTime;
+  }
+
   /** Reads the list again, then says where the page asked for opens, or that it is not there. */
   async function settleArrival(): Promise<void> {
     const wanted = arrival.value;
     if (!wanted || !listEnabled.value || !scopeReady.value || openPageId.value !== wanted.pageId) return;
     const root = projectRoot.value;
-    await listQuery.refetch();
-    // Another refresh may have replaced that request; wait for the one in flight.
-    while (listQuery.asyncStatus.value === "loading") await listQuery.refresh();
+    const read = await listReadAgain();
     const moved = openPageId.value !== wanted.pageId || projectRoot.value !== root || !listEnabled.value;
     if (arrival.value !== wanted || moved) return;
     arrival.value = null;
+    const { showToast } = useToast();
+    if (!read) return showToast(t("format.knowledgePageUnchecked"), "danger");
     const state = listQuery.state.value;
     // A failed read says nothing about the page; the list shows the failure itself.
     if (state.status !== "success") return;
     // A skipped read is an answer: the project has stopped being tracked, so it lists no page.
     const page =
       state.data.outcome === "knowledge_pages" ? state.data.items.find((item) => item.id === wanted.pageId) : undefined;
-    const { showToast } = useToast();
     if (!page) {
       const reason = t(wanted.fromSearch ? "format.knowledgePageGone" : "format.knowledgePageNotListed");
       unopened.value = reason;

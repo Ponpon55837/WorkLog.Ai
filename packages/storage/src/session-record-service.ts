@@ -58,8 +58,11 @@ import {
   replacesDecisions,
   sectionChanges,
   sectionsAsSent,
+  readTextMarks,
+  textMarksIn,
   toldAgain,
   verificationChange,
+  type MarkedRow,
   type TextSource,
 } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
@@ -443,18 +446,19 @@ export class SessionRecordService {
     updatedAt: string,
     facts: () => GitFacts = () => ({}),
   ) {
-    const row = this.db
-      .prepare("SELECT verification_json, commit_sha, git_branch, checkout FROM sessions WHERE id = ?")
-      .get(sessionId) as
-      | {
-          verification_json: string | null;
-          commit_sha: string | null;
-          git_branch: string | null;
-          checkout: string | null;
-        }
-      | undefined;
+    const row = stillThere(
+      this.db
+        .prepare(
+          "SELECT id, verification_json, commit_sha, git_branch, checkout, request_fingerprint FROM sessions WHERE id = ?",
+        )
+        .get(sessionId) as
+        | (MarkedRow &
+            Pick<SessionRow, "id" | "verification_json"> &
+            Record<"commit_sha" | "git_branch" | "checkout", string | null>)
+        | undefined,
+    );
     const unreadable = keepUnreadable(this.db, sessionId, ["verification"], source, updatedAt).get("verification");
-    const previous = unreadable ? undefined : parseVerification(row?.verification_json ?? null);
+    const previous = unreadable ? undefined : parseVerification(row.verification_json);
     const result = redactUpdatedValue(
       normalizeVerification(verification),
       storedShape("sessions", "verification_json"),
@@ -464,10 +468,10 @@ export class SessionRecordService {
     const unchanged = sameVerification(previous, next);
     const effects =
       unchanged && source === "agent"
-        ? toldAgain(this.db, sessionId, ["verification"])
+        ? toldAgain(this.db, sessionId, textMarksIn(row), ["verification"])
         : keepReplacedText(
             this.db,
-            sessionId,
+            row,
             overUnreadable(verificationChange(previous, next), unreadable),
             source,
             updatedAt,
@@ -482,7 +486,7 @@ export class SessionRecordService {
         .run(JSON.stringify(next), result.redactions.total, next.status === "in_progress" ? 0 : 1, sessionId);
       this.touchSession(sessionId, updatedAt);
       this.insertVerificationUpdate(sessionId, source, previous, next, updatedAt);
-      if (row && completes(previous, next)) {
+      if (completes(previous, next)) {
         const held = { commitSha: row.commit_sha, branch: row.git_branch, checkout: row.checkout };
         sessionCompleted(this.db, sessionId, held, facts(), updatedAt);
       }
@@ -640,9 +644,10 @@ export class SessionRecordService {
     prepared(this.db, "UPDATE sessions SET updated_at = ? WHERE id = ?").run(at, sessionId);
   }
 
-  private readSessionRow(sessionId: string): SessionRow | undefined {
-    return this.db.prepare(`SELECT ${sessionColumns("s")} FROM sessions s WHERE s.id = ?`).get(sessionId) as
-      SessionRow | undefined;
+  private readSessionRow(sessionId: string): (SessionRow & MarkedRow) | undefined {
+    return this.db
+      .prepare(`SELECT ${sessionColumns("s", ["request_fingerprint"])} FROM sessions s WHERE s.id = ?`)
+      .get(sessionId) as (SessionRow & MarkedRow) | undefined;
   }
 
   public hasConfirmedChangedFilesForSession(sessionId: string): boolean {
@@ -1027,7 +1032,7 @@ export class SessionRecordService {
     }
     const adds = mode === "append";
     const change = { field: "summary", previous: storedSummary, next, adds };
-    const effects = keepReplacedText(this.db, input.sessionId, [change], source, createdAt);
+    const effects = keepReplacedText(this.db, held, [change], source, createdAt);
     this.db
       .prepare("UPDATE sessions SET summary = ?, redaction_count = redaction_count + ? WHERE id = ?")
       .run(applied.value, applied.redactions.total, input.sessionId);
@@ -1090,7 +1095,7 @@ export class SessionRecordService {
       redactions: logged?.redactions ?? printed.redactions,
       ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
       ...(source === "agent" && printed.value === session.summary
-        ? toldAgain(this.db, input.sessionId, ["summary"])
+        ? toldAgain(this.db, input.sessionId, readTextMarks(this.db, input.sessionId), ["summary"])
         : {}),
     };
   }
@@ -1205,17 +1210,19 @@ export class SessionRecordService {
     source: TextSource,
     updatedAt: string,
   ) {
-    const current = this.db.prepare("SELECT title FROM sessions WHERE id = ?").get(sessionId) as { title: string };
+    const current = this.db
+      .prepare("SELECT id, title, request_fingerprint FROM sessions WHERE id = ?")
+      .get(sessionId) as unknown as MarkedRow & { id: string; title: string };
     const applied = redactUpdatedText(sent, selected.get("title"));
     const title = applied.value;
     const duplicate = current.title === title;
     const hidden = hiddenBlocks("title", [sent], selected.get("title"));
     let redactions = applied.redactions;
-    let effects = duplicate && source === "agent" ? toldAgain(this.db, sessionId, ["title"]) : {};
+    let effects = duplicate && source === "agent" ? toldAgain(this.db, sessionId, textMarksIn(current), ["title"]) : {};
     if (!duplicate) {
       const next = unhidden(sent, applied, hidden);
       const change = { field: "title", previous: current.title, next, noted: true };
-      effects = keepReplacedText(this.db, sessionId, [change], source, updatedAt);
+      effects = keepReplacedText(this.db, current, [change], source, updatedAt);
       // The note copies two values already stored or about to be: each stays its own string of the details, and the
       // summary names no title, so no stored string is put together from both. A copy authorises nothing.
       const eventDetails = redactStoredValue(
@@ -1319,7 +1326,7 @@ export class SessionRecordService {
     // The document with nothing selected: what each item was before this write hid anything in it.
     const asSent = hidden.length > 0 ? redactUpdatedValue(merged).value : appliedWorkSummary;
     const changes = overUnreadable(sectionChanges(storedWorkSummary, asSent), unreadable);
-    const effects = keepReplacedText(this.db, sessionId, changes, source, createdAt);
+    const effects = keepReplacedText(this.db, held, changes, source, createdAt);
     this.db
       .prepare("UPDATE sessions SET work_summary_json = ?, redaction_count = redaction_count + ? WHERE id = ?")
       .run(JSON.stringify(appliedWorkSummary), redactions.total, sessionId);
@@ -1423,7 +1430,12 @@ export class SessionRecordService {
       ...(logged?.warnings ? { privateTagWarnings: logged.warnings } : {}),
       ...(source === "agent"
         ? {
-            ...toldAgain(this.db, input.sessionId, sectionsAsSent(printed.value, appliedWorkSummary)),
+            ...toldAgain(
+              this.db,
+              input.sessionId,
+              readTextMarks(this.db, input.sessionId),
+              sectionsAsSent(printed.value, appliedWorkSummary),
+            ),
             ...this.leftOpen(session, printed.value),
           }
         : {}),

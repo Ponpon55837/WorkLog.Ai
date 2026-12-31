@@ -49,12 +49,12 @@ describe("what the import history says of one import", () => {
     const said = async (projects: number, alone: number) =>
       (await lines({ ...none, deletedHere: { sessions: projects }, deletedAlone: { sessions: alone } }))[0];
     const here = "permanently deleted on this computer";
-    expect(await said(12, 2)).toBe(`Not imported: 12 records of projects ${here}, 2 records deleted by themselves.`);
-    expect(await said(1, 1)).toBe(`Not imported: 1 record of a project ${here}, 1 record deleted by itself.`);
+    expect(await said(12, 2)).toBe(`Not imported: 12 records of projects ${here}, 2 records deleted individually.`);
+    expect(await said(1, 1)).toBe(`Not imported: 1 record of a project ${here}, 1 record deleted individually.`);
     expect(await said(1, 0)).toBe(`Not imported: 1 record of a project ${here}.`);
     expect(await said(1200, 0)).toBe(`Not imported: 1,200 records of projects ${here}.`);
-    expect(await said(0, 1)).toBe("Not imported: 1 record deleted by itself on this computer.");
-    expect(await said(0, 2)).toBe("Not imported: 2 records deleted by themselves on this computer.");
+    expect(await said(0, 1)).toBe("Not imported: 1 record deleted individually on this computer.");
+    expect(await said(0, 2)).toBe("Not imported: 2 records deleted individually on this computer.");
   });
 
   it("nothing for an import that left out none, or did not record it", async () => {

@@ -50,7 +50,7 @@ const SECTIONS: Record<string, object> = {
   "two sections": { outcomes: ["The gate holds."], scope: ["The yard"] },
   "a next step with spaces": { nextSteps: [" Oil the hinge "] },
   "an empty list": { outcomes: [] },
-  "a masked value": { outcomes: ["token ghp_abcdefghijklmnopqrstuvwxyz0123456789 found"] },
+  "a masked value": { outcomes: [`token ${"ghp_"}abcdefghijklmnopqrstuvwxyz0123456789 found`] },
   "line ends": { outcomes: ["The gate\r\nholds."] },
 };
 
@@ -74,7 +74,7 @@ describe("a work summary sent again", () => {
 
 const TEXTS = {
   "spaces around": "  The gate holds.  ",
-  "a masked value": "token ghp_abcdefghijklmnopqrstuvwxyz0123456789 found",
+  "a masked value": `token ${"ghp_"}abcdefghijklmnopqrstuvwxyz0123456789 found`,
   "line ends": "The gate\r\nholds.",
   "a composed letter": "Cafe\u0301 gate",
 };

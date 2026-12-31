@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick, watch } from "vue";
 import { refresh, startAppRefreshEvents } from "../../../apps/web/src/composables/useAppRefresh.js";
+import { t } from "../../../apps/web/src/i18n/index.js";
 import { useAttentionStore } from "../../../apps/web/src/stores/attention.js";
 import { useDashboardStore } from "../../../apps/web/src/stores/dashboard.js";
 import { attentionRoute } from "../../../apps/web/src/utils/attention.js";
@@ -532,6 +533,34 @@ describe("attention view state", () => {
     await expect(store.setPreference(input)).rejects.toMatchObject({ status: 409 });
     expect(store.saving).toBe(false);
     expect(store.result?.total).toBe(1);
+  });
+  it("snoozes the reminder about one record, taken by its source in one read", async () => {
+    const reminder = { id: "r", kind: "decision", sourceId: "d-60", sourceRevision: "a".repeat(64) };
+    let answer: unknown = page([reminder]);
+    harness.setResponder(({ method }) =>
+      method === "PATCH"
+        ? { outcome: "attention_preference", preference: { revision: 1, state: "snoozed" } }
+        : typeof answer === "number"
+          ? jsonResponse({ code: "internal_error" }, answer)
+          : answer,
+    );
+    const store = useAttentionStore();
+    const snooze = async () => {
+      harness.calls.length = 0;
+      const found = await store.snoozeSource("decision", "p", "d-60").catch((error: Error) => error.message);
+      return [found, ...harness.calls.map(({ method, url }) => `${method} ${url.pathname}${url.search}`)];
+    };
+    const read = "GET /api/attention?projectId=p&kind=decision&sourceId=d-60";
+    expect(await snooze()).toEqual([true, read, "PATCH /api/attention/preferences"]);
+    // Put away already, or nothing that waits.
+    answer = page([]);
+    expect(await snooze()).toEqual([false, read]);
+    answer = { outcome: "skipped", projectStatus: "paused", reason: "Paused." };
+    expect(await snooze()).toEqual([false, read]);
+    answer = { outcome: "invalid_cursor", reason: "data_changed" };
+    expect(await snooze()).toEqual([t("attention.loadFailed"), read]);
+    answer = 500;
+    expect((await snooze()).slice(1)).toEqual([read]);
   });
   it("remembers when each project's newest open Agent request with decisions was made", async () => {
     const request = (projectId: string, requestedAt: string, decisionCount: number) => ({

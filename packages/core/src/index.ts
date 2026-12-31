@@ -1270,7 +1270,10 @@ export interface SetEvidenceVoidInput {
 export interface SessionVoidItems {
   /** Its own items still to do: they leave the pending list with it, and come back when it is restored. */
   pending: number;
-  /** Items of other Sessions it was the last to close, closed still: voiding it does not open them again. */
+  /**
+   * Items of other Sessions that are closed on its word, an item once: it was the last to close them, or a cleanup
+   * review closed them on evidence it is part of. Voiding it leaves them closed, by a closer that stands no more.
+   */
   closed: number;
 }
 
@@ -1306,8 +1309,8 @@ export interface VoidImpactReport {
 
 /** The active Knowledge that came from a Session: at most 50 items, `total` holds them all. */
 export interface SourcedKnowledge {
-  /** `forked`: on an undecided fork. */
-  items: Array<Pick<KnowledgeRecord, "id" | "title"> & { forked?: true }>;
+  /** `forked`: on an undecided fork. `replaced`: what its review will name once the Session is voided. */
+  items: Array<Pick<KnowledgeRecord, "id" | "title"> & { forked?: true } & Pick<KnowledgeReview, "replaced">>;
   total: number;
 }
 
@@ -1322,6 +1325,8 @@ export type SessionVoidImpactResult =
       pages: { items: VoidImpactPage[]; total: number };
       reports: { items: VoidImpactReport[]; count: number };
       knowledge: SourcedKnowledge;
+      /** The Knowledge candidates that came from it and wait: they wait no more until it is restored. */
+      candidates: number;
       outstandingItems: SessionVoidItems;
     }
   | SetSessionVoidResult;
@@ -3058,13 +3063,15 @@ export interface GrantedProject {
 
 /**
  * The `cause` of a skipped answer: why a folder that could name a tracked project does not, or `session_voided`, a
- * voided Session that takes no attachment until it is restored (its project is recorded).
+ * voided Session that takes no attachment until it is restored, or `path_outside_project`, a stored appliesTo entry that
+ * no new Knowledge takes (their project is recorded).
  */
 export const REFUSAL_CAUSES = [
   "ambiguous_checkout",
   "worktree_not_followed",
   "project_changed",
   "session_voided",
+  "path_outside_project",
 ] as const;
 export type RefusalCause = (typeof REFUSAL_CAUSES)[number];
 

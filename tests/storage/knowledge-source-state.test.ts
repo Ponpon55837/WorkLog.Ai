@@ -223,6 +223,30 @@ describe("a rule whose source Session is voided", () => {
     expect(m.current(rule).review).not.toHaveProperty("replaced");
   });
 
+  it("is named with what it replaced before the void, as its review names it after", () => {
+    const { m, source, rule: plain } = world();
+    const old = m.rule();
+    const rule = m.rule({ sessionId: source, supersedesId: old });
+    const foretold = () => {
+      const impact = m.store.getSessionVoidImpact(source);
+      if (impact.outcome !== "session_void_impact") throw new Error(impact.outcome);
+      return new Map(impact.knowledge.items.map((item) => [item.id, item.replaced]));
+    };
+    const before = foretold();
+    expect(before).toEqual(
+      new Map([
+        [rule, { id: old, title: "Fictional rule" }],
+        [plain, undefined],
+      ]),
+    );
+    m.setVoided(source, true);
+    for (const [id, replaced] of before) expect(m.current(id).review?.replaced).toEqual(replaced);
+    m.setVoided(source, false);
+    // Active again, it is no longer what this one replaced.
+    m.db.prepare("UPDATE knowledge SET status = 'active' WHERE id = ?").run(old);
+    expect(foretold().get(rule)).toBeUndefined();
+  });
+
   it("tells an Agent review what it replaced, and a new title of that rule leaves the verdict as it was", () => {
     const { m, source } = world();
     const old = m.rule();

@@ -125,6 +125,7 @@ import {
   type ProjectDataIssueWords,
 } from "./project-data-issue-text.js";
 export { projectDataValueTooDeep, projectDataValueTooLong, type ProjectDataIssueWords };
+import { insideProject } from "./repository-path-schema.js";
 import { NAMED_KEY_LIMIT } from "./unrecognized-keys.js";
 import {
   AGENT_DECISIONS_PAGE_LIMIT,
@@ -177,7 +178,8 @@ export {
   type UnrecognizedKeys,
 } from "./unrecognized-keys.js";
 export { FILE_HISTORY_SESSION_LIMIT, fileHistoryQuerySchema, fileHistoryQuerySchemaBase } from "./file-history.js";
-export { isRepositoryRelativePath, repositoryPathSchema } from "./repository-path.js";
+export { isRepositoryRelativePath } from "./repository-path.js";
+export { outsideProjectMessage, repositoryPathSchema } from "./repository-path-schema.js";
 export { relatedWorkQuerySchema } from "./related-work.js";
 export {
   DESKTOP_BACKEND_ACTIVITIES,
@@ -625,12 +627,12 @@ export const updateSessionWorkSummaryInputSchema = updateSessionWorkSummaryInput
   },
 );
 
-const recallPathsSchema = z.array(z.string().trim().min(1).max(MAX_CHANGED_PATH_LENGTH)).max(20);
+const queryPathSchema = z.string().trim().min(1).max(MAX_CHANGED_PATH_LENGTH);
 
 export const contextQuerySchema = z.object({
   projectRoot: z.string().trim().min(1).max(1_000).optional(),
   task: z.string().trim().min(1).max(500).optional(),
-  paths: recallPathsSchema.optional(),
+  paths: z.array(insideProject(queryPathSchema)).max(20).optional(),
   linkedSessionIds: z
     .array(z.string().trim().min(1).max(200))
     .max(20)
@@ -819,7 +821,8 @@ const recallDateRangeFields = {
 
 export const recallQuerySchemaBase = z.object({
   q: z.string().trim().min(1).max(500).optional(),
-  paths: recallPathsSchema.optional(),
+  // Also takes an absolute path, which the search cuts at the project root.
+  paths: z.array(queryPathSchema).max(20).optional(),
   projectRoot: z.string().trim().min(1).max(1_000).optional(),
   limit: z.number().int().min(1).max(30).optional(),
   types: z
@@ -1411,7 +1414,7 @@ export const attachEvidenceInputSchema = z.object({
 export const knowledgeKindSchema = z.enum(KNOWLEDGE_KINDS);
 export const knowledgeStatusSchema = z.enum(KNOWLEDGE_STATUSES);
 
-const appliesToEntrySchema = z.string().trim().min(1).max(MAX_APPLIES_TO_ENTRY_LENGTH);
+const appliesToEntrySchema = insideProject(z.string().trim().min(1).max(MAX_APPLIES_TO_ENTRY_LENGTH));
 
 // An update may keep an entry already stored above the wildcard bound, so editing other fields never fails on it.
 const knowledgeAppliesToSchema = z

@@ -364,10 +364,11 @@ describe("the paths passed over before they are compared", () => {
     ];
     const stored = files.flatMap((file) => spell.map((each) => each(file)));
     const sessions = Array.from({ length: Math.ceil(stored.length / 20) }, (_, s) => w.session(s, ["seed.ts"]));
-    // Straight into the facts: an import holds such spellings, a finalize takes them apart.
+    // Straight into the facts, as the rules below: an import holds such spellings, a write takes them apart or refuses.
     const write = w.db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?");
     sessions.forEach((id, s) => write.run(JSON.stringify(stored.slice(20 * s, 20 * s + 20)), id));
-    for (const rule of rules) for (const each of spell) w.rule([each(rule)]);
+    const patterns = w.db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id = ?");
+    for (const rule of rules) for (const each of spell) patterns.run(JSON.stringify([each(rule)]), w.rule(["none"]));
     w.rule(["src/a.ts", "**"]);
     w.rule(["src/a.ts", "docs/**"]);
     settle(w.db, SESSION_PATHS);

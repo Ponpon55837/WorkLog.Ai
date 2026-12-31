@@ -158,32 +158,43 @@ export function judgeText(
   return { kept, marks: Object.fromEntries(after) };
 }
 
-/** The cell `sessions.request_fingerprint`, whose entry the marks are a part of. */
-function readCell(db: DatabaseSync, sessionId: string) {
-  const row = db.prepare("SELECT request_fingerprint AS cell FROM sessions WHERE id = ?").get(sessionId) as {
-    cell: string | null;
-  };
-  return row.cell === null ? {} : readUpdateLogEntry(row.cell);
+/** The part of a Session's row the marks are in: the cell of the call that wrote it, whose entry they are a part of. */
+export interface MarkedRow {
+  request_fingerprint: string | null;
 }
 
-/** An entry that cannot be read is left out: it proves nothing. */
+const entryIn = ({ request_fingerprint: cell }: MarkedRow) => (cell === null ? {} : readUpdateLogEntry(cell));
+
+/** The marks in a row already read. An entry that cannot be read is left out: it proves nothing. */
+export const textMarksIn = (row: MarkedRow): TextMarks =>
+  Object.fromEntries(Object.entries(entryIn(row).marks ?? {}).filter(([, mark]) => typeof mark === "string"));
+
+/** The marks, for a caller that has not read the Session's row. */
 export const readTextMarks = (db: DatabaseSync, sessionId: string): TextMarks =>
-  Object.fromEntries(
-    Object.entries(readCell(db, sessionId).marks ?? {}).filter(([, mark]) => typeof mark === "string"),
+  textMarksIn(
+    db.prepare("SELECT request_fingerprint FROM sessions WHERE id = ?").get(sessionId) as unknown as MarkedRow,
   );
 
 /**
- * Keeps the print and the outcomes the cell has: a repeat of the call that wrote the Session is known by them. A cell
- * nobody can read is left as it is, and without marks every text may be a person's.
+ * Moves the marks of `row` as `judge` says. It keeps the print and the outcomes: a repeat of that call is known by them.
+ * A cell nobody can read is left as it is, and without marks every text may be a person's.
  */
-function moveTextMarks(db: DatabaseSync, sessionId: string, before: TextMarks, marks: TextMarks): void {
-  if (JSON.stringify(marks) === JSON.stringify(before)) return;
-  const { legacy, ...entry } = readCell(db, sessionId);
-  if (legacy !== undefined) return;
-  db.prepare("UPDATE sessions SET request_fingerprint = ? WHERE id = ?").run(
-    updateLogEntryOf({ ...entry, marks }),
-    sessionId,
-  );
+function moveTextMarks(
+  db: DatabaseSync,
+  sessionId: string,
+  row: MarkedRow,
+  judge: (before: TextMarks) => ReturnType<typeof judgeText>,
+): TextChange[] {
+  const before = textMarksIn(row);
+  const { kept, marks } = judge(before);
+  const { legacy, ...entry } = entryIn(row);
+  if (legacy === undefined && JSON.stringify(marks) !== JSON.stringify(before)) {
+    db.prepare("UPDATE sessions SET request_fingerprint = ? WHERE id = ?").run(
+      updateLogEntryOf({ ...entry, marks }),
+      sessionId,
+    );
+  }
+  return kept;
 }
 
 /** Once words of the Session are hidden: a mark of a short text could tell them, so none is left. */
@@ -225,23 +236,25 @@ export function noteReplacedText(
 
 /**
  * Inside the transaction of an update, before it keeps anything itself: moves the marks, and keeps what an Agent's
- * write replaces. A person's write replaces what its editor showed them.
+ * write replaces. A person's write replaces what its editor showed them. `session` is the row as this transaction read
+ * it, with no write of its marks since.
  */
 export function keepReplacedText(
   db: DatabaseSync,
-  sessionId: string,
+  session: MarkedRow & { id: string },
   changes: readonly TextChange[],
   source: TextSource,
   at: string,
 ): SessionSideEffects {
   if (changes.length === 0) return {};
-  const before = readTextMarks(db, sessionId);
-  const { kept, marks } = judgeText(before, changes, source);
-  moveTextMarks(db, sessionId, before, marks);
-  return noteReplacedText(db, sessionId, kept, at);
+  const kept = moveTextMarks(db, session.id, session, (before) => judgeText(before, changes, source));
+  return noteReplacedText(db, session.id, kept, at);
 }
 
-type StoredTexts = Record<"id" | "title" | "summary" | "work_summary_json" | "verification_json", string | null>;
+type StoredTexts = MarkedRow & { id: string } & Record<
+    "title" | "summary" | "work_summary_json" | "verification_json",
+    string | null
+  >;
 
 /** What each text field of a stored Session holds, as the write that stored it compared it. */
 const textsIn = (row: StoredTexts) =>
@@ -261,15 +274,21 @@ const textsIn = (row: StoredTexts) =>
 export function moveImportedMarks(db: DatabaseSync, sessionIds: Iterable<string>): void {
   const rows = db
     .prepare(
-      `SELECT s.id, s.title, s.summary, s.work_summary_json, s.verification_json
+      `SELECT s.id, s.title, s.summary, s.work_summary_json, s.verification_json, s.request_fingerprint
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
        WHERE CASE WHEN json_valid(s.request_fingerprint) THEN json_type(s.request_fingerprint, '$.marks') END = 'object'`,
     )
     .all(idListJson(sessionIds)) as unknown as StoredTexts[];
   for (const row of rows) {
-    const [id, before, texts] = [row.id!, readTextMarks(db, row.id!), textsIn(row)];
-    const stands = Object.keys(before).map((field) => ({ field, previous: texts.get(field), next: texts.get(field) }));
-    moveTextMarks(db, id, before, judgeText(before, stands, "import").marks);
+    const texts = textsIn(row);
+    moveTextMarks(db, row.id, row, (before) => {
+      const stands = Object.keys(before).map((field) => ({
+        field,
+        previous: texts.get(field),
+        next: texts.get(field),
+      }));
+      return judgeText(before, stands, "import");
+    });
   }
 }
 
@@ -304,15 +323,19 @@ function replacedLast(db: DatabaseSync, sessionId: string): string[] | undefined
 
 /**
  * told(f) of the last write, for a call of an Agent that finds each of `fields` as it sends it: a call sent again, whose
- * answer was lost. With no write between the two the answer is the one the first had.
+ * answer was lost. With no write between the two the answer is the one the first had. `marks` are the Session's now.
  *
  *   told(f) ⟺ ∃ history event of f, an Agent's, at the time of the Session's last write ∧ ¬quiet(f)
  *
  * A verification has its own history, whose last row of that time is that event. An event of a whole document nobody
  * could read is one of each of its sections. O(events of that instant).
  */
-export function toldAgain(db: DatabaseSync, sessionId: string, fields: readonly string[]): SessionSideEffects {
-  const marks = readTextMarks(db, sessionId);
+export function toldAgain(
+  db: DatabaseSync,
+  sessionId: string,
+  marks: TextMarks,
+  fields: readonly string[],
+): SessionSideEffects {
   const written = new Set(replacedLast(db, sessionId) ?? fields);
   if (fields.includes(VERIFICATION) && reverifiedLastByAgent(db, sessionId)) written.add(VERIFICATION);
   const replaced = fields

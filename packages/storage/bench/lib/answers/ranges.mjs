@@ -28,6 +28,9 @@ const NEWEST_NOTES = 8;
 /** A note `e` an Agent wrote: every seeded note the server wrote says so in `origin`. */
 const AGENT_NOTE = "e.type IN ('note', 'closing') AND e.origin IS NOT 'server'";
 
+/** A note the server wrote, which is told from an Agent's after its kind. */
+const SERVER_NOTE = "e.type IN ('note', 'closing') AND e.origin IS 'server'";
+
 /** The files of most changes a report lists. */
 const REPORT_FILES = 5;
 
@@ -306,32 +309,34 @@ function decisionFacts(db, [start, end]) {
  * The notes an Agent wrote in the period, which the report counts, and what the newest of them are found through. The
  * newest listed Sessions are read, each from its last event back to the first note that is no newer than the notes
  * already kept, and set the time the rest is sought from. A note the server wrote is an event of another kind.
+ * They are all counted only when the list of the newest is full, so `counted…` is 0 without that.
  * @param {DatabaseSync} db
  * @param {[start: string, end: string]} period
+ * @param {{ projects: number, sessions: number, events: number }} read
  * @returns {AnswerFacts}
  */
-function noteFacts(db, [start, end]) {
+function noteFacts(db, [start, end], { projects, sessions, events: periodEvents }) {
   const period = `FROM sessions s WHERE s.project_id IN ${TRACKED} AND s.voided_at IS NULL
     AND s.completed_at >= ?1 AND s.completed_at < ?2`;
   const listed = db
     .prepare(`SELECT s.id ${period} ORDER BY s.completed_at DESC, s.walk_seq DESC LIMIT ${LISTED_SESSIONS}`)
     .all(start, end);
   const events = db.prepare(
-    `SELECT e.occurred_at AS at, e.type, ${AGENT_NOTE} AS byAgent FROM work_events e
+    `SELECT e.occurred_at AS at, ${AGENT_NOTE} AS byAgent, ${SERVER_NOTE} AS byServer FROM work_events e
       WHERE e.session_id = ? ORDER BY e.occurred_at DESC, e.rowid DESC`,
   );
   /** @type {string[]} */
   let kept = [];
-  let closingNotes = 0;
+  let serverNotes = 0;
   let otherEvents = 0;
   let refusedNotes = 0;
   for (const { id } of listed) {
-    for (const { at, type, byAgent } of events.all(/** @type {string} */ (id))) {
+    for (const { at, byAgent, byServer } of events.all(/** @type {string} */ (id))) {
       if (!byAgent) {
         otherEvents += 1;
+        serverNotes += Number(byServer);
         continue;
       }
-      if (type === "closing") closingNotes += 1;
       if (kept.length === NEWEST_NOTES && String(at) <= /** @type {string} */ (kept.at(-1))) {
         refusedNotes += 1;
         break;
@@ -340,31 +345,31 @@ function noteFacts(db, [start, end]) {
     }
   }
   const from = kept.length === NEWEST_NOTES ? /** @type {string} */ (kept.at(-1)) : "";
-  /** The events of the period's Sessions from that time on. @param {string} kind */
-  const newest = (kind) =>
+  /** The events of the period's Sessions from a time on. @param {string} since @param {string} [kind] */
+  const eventsSince = (since, kind = "1") =>
     countOf(
       db,
       `SELECT COUNT(*) FROM work_events e
-        WHERE e.occurred_at >= ?3 ${kind} AND e.session_id IN (SELECT s.id ${period})`,
+        WHERE e.occurred_at >= ?3 AND ${kind} AND e.session_id IN (SELECT s.id ${period})`,
       start,
       end,
-      from,
+      since,
     );
+  const notes = eventsSince("", AGENT_NOTE);
+  const full = kept.length === NEWEST_NOTES;
   return {
-    notes: countOf(
-      db,
-      `SELECT COUNT(*) FROM work_events e
-        WHERE ${AGENT_NOTE} AND e.session_id IN (SELECT s.id ${period})`,
-      start,
-      end,
-    ),
+    notes,
     listedSessions: listed.length,
-    closingNotes,
     otherEvents,
     refusedNotes,
     keptNotes: kept.length,
-    newestEvents: newest(""),
-    newestNotes: newest(`AND ${AGENT_NOTE}`),
+    newestEvents: eventsSince(from),
+    newestNotes: eventsSince(from, AGENT_NOTE),
+    serverNotesRead: serverNotes + eventsSince(from, SERVER_NOTE),
+    countedProjects: full ? projects : 0,
+    countedSessions: full ? sessions : 0,
+    countedEvents: full ? periodEvents : 0,
+    countedNotes: full ? notes : 0,
   };
 }
 
@@ -378,8 +383,9 @@ function reportFacts(db, { range, previousRange }) {
   const [start, end] = instantsOf(range);
   const current = periodFacts(db, range);
   const previous = periodFacts(db, previousRange);
+  const hotspots = hotspotFacts(db, { ...range, limit: REPORT_FILES });
   return {
-    ...hotspotFacts(db, { ...range, limit: REPORT_FILES }),
+    ...hotspots,
     sessions: current.sessions,
     events: current.events,
     workedProjects: current.projects,
@@ -389,7 +395,7 @@ function reportFacts(db, { range, previousRange }) {
     previousProjects: previous.projects,
     dayAfter: dayAfterCount(db, end),
     ...decisionFacts(db, [start, end]),
-    ...noteFacts(db, [start, end]),
+    ...noteFacts(db, [start, end], { ...current, projects: hotspots.projects }),
   };
 }
 
@@ -463,6 +469,7 @@ export function rangeShapes(store, refs, { days, empty, judged }) {
     { shape: "a week of 20,000", ...report(store, { period: "week", date: "2020-06-16" }) },
     { shape: "one day", ...report(store, { period: "day", date: "2025-07-09" }) },
     { shape: "the control Sessions", ...report(store, { period: "month", date: days.passed }) },
+    { shape: "the year of the control Sessions", ...report(store, { period: "year", date: days.passed }) },
     { shape: "failed Sessions", ...report(store, { period: "day", date: days.failed }) },
     { shape: "a Session of many files", ...report(store, { period: "day", date: days.broad }) },
   ];
