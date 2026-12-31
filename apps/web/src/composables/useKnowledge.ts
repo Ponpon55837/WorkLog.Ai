@@ -12,7 +12,7 @@ import { useKnowledgeStore, type KnowledgeChanges } from "../stores/knowledge";
 import { useProjectsStore } from "../stores/projects";
 import { useSessionsStore } from "../stores/sessions";
 import { useSessionDecisionsStore } from "../stores/session-decisions";
-import { useKnowledgeEditorStore } from "../stores/knowledge-editor";
+import { useKnowledgeEditorStore, type AgentDecisionDraft, type KnowledgeEditorForm } from "../stores/knowledge-editor";
 import { errorMessage } from "../utils/format";
 import { appliesToBreadthNotice } from "../utils/knowledge-trust";
 import { ownEntry } from "../utils/own-entry";
@@ -153,6 +153,67 @@ function statusChange(item: KnowledgeRecord, status: KnowledgeStatus): Pick<Know
   return status === item.status ? {} : { status };
 }
 
+/** Records the Knowledge of an Agent decision once, then links the decision to it; what failed can be sent again. */
+async function promoteDecision(draft: AgentDecisionDraft, form: KnowledgeEditorForm): Promise<void> {
+  let knowledgeId = draft.knowledgeId;
+  if (!knowledgeId) {
+    const recorded = await useKnowledgeStore().recordKnowledge({
+      projectRoot: draft.project.rootPath,
+      idempotencyKey: draft.idempotencyKey,
+      sessionId: draft.decision.sessionId,
+      kind: form.kind,
+      title: form.title.trim(),
+      body: form.body.trim(),
+      tags: splitKnowledgeValues(form.tags),
+      references: splitKnowledgeValues(form.references),
+      appliesTo: splitKnowledgeValues(form.appliesTo),
+    });
+    if (recorded.outcome !== "knowledge_recorded") {
+      useKnowledgeEditorStore().knowledgeEditorError =
+        recorded.outcome === "not_found" ? t("knowledge.theSourceSessionNoLonger") : recorded.reason;
+      return;
+    }
+    knowledgeId = recorded.knowledge.id;
+    const notice = appliesToBreadthNotice(recorded);
+    if (notice) useToast().showToast(notice);
+    useKnowledgeEditorStore().agentDecisionDraft = { ...draft, knowledgeId };
+  }
+  const reviewed = await useSessionDecisionsStore().reviewDecision({
+    decisionId: draft.decision.id,
+    projectRoot: draft.project.rootPath,
+    reviewStatus: "promoted",
+    knowledgeId,
+  });
+  if (reviewed.outcome !== "session_decision_reviewed") {
+    useKnowledgeEditorStore().knowledgeEditorError = t("knowledge.knowledgeWasCreatedButThe");
+    return;
+  }
+  useToast().showToast(t("knowledge.knowledgeCreatedAndLinkedTo"));
+  useKnowledgeEditorStore().knowledgeEditorSaving = false;
+  closeKnowledgeEditor();
+}
+
+async function saveEdit(item: KnowledgeRecord, form: KnowledgeEditorForm): Promise<void> {
+  const change = statusChange(item, form.status);
+  const saved = await patchKnowledge(item, {
+    kind: form.kind,
+    title: form.title.trim(),
+    body: form.body.trim(),
+    tags: splitKnowledgeValues(form.tags),
+    references: splitKnowledgeValues(form.references),
+    appliesTo: splitKnowledgeValues(form.appliesTo),
+    ...change,
+  });
+  if (!saved) return;
+  useToast().showToast(
+    change.status === "archived" ? t("knowledge.knowledgeUpdatedAndArchived") : t("knowledge.knowledgeUpdated"),
+  );
+  const notice = appliesToBreadthNotice(saved);
+  if (notice) useToast().showToast(notice);
+  useKnowledgeEditorStore().knowledgeEditorSaving = false;
+  closeKnowledgeEditor();
+}
+
 async function saveKnowledge(): Promise<void> {
   const item = useKnowledgeEditorStore().knowledgeEditor;
   const creating = useKnowledgeEditorStore().knowledgeEditorCreating;
@@ -166,66 +227,8 @@ async function saveKnowledge(): Promise<void> {
   useKnowledgeEditorStore().knowledgeEditorSaving = true;
   useKnowledgeEditorStore().knowledgeEditorError = "";
   try {
-    if (creating && draft) {
-      let knowledgeId = draft.knowledgeId;
-      if (!knowledgeId) {
-        const recorded = await useKnowledgeStore().recordKnowledge({
-          projectRoot: draft.project.rootPath,
-          idempotencyKey: draft.idempotencyKey,
-          sessionId: draft.decision.sessionId,
-          kind: form.kind,
-          title: form.title.trim(),
-          body: form.body.trim(),
-          tags: splitKnowledgeValues(form.tags),
-          references: splitKnowledgeValues(form.references),
-          appliesTo: splitKnowledgeValues(form.appliesTo),
-        });
-        if (recorded.outcome !== "knowledge_recorded") {
-          useKnowledgeEditorStore().knowledgeEditorError =
-            recorded.outcome === "not_found" ? t("knowledge.theSourceSessionNoLonger") : recorded.reason;
-          return;
-        }
-        knowledgeId = recorded.knowledge.id;
-        const notice = appliesToBreadthNotice(recorded);
-        if (notice) useToast().showToast(notice);
-        useKnowledgeEditorStore().agentDecisionDraft = { ...draft, knowledgeId };
-      }
-      const reviewed = await useSessionDecisionsStore().reviewDecision({
-        decisionId: draft.decision.id,
-        projectRoot: draft.project.rootPath,
-        reviewStatus: "promoted",
-        knowledgeId,
-      });
-      if (reviewed.outcome !== "session_decision_reviewed") {
-        useKnowledgeEditorStore().knowledgeEditorError = t("knowledge.knowledgeWasCreatedButThe");
-        return;
-      }
-      useToast().showToast(t("knowledge.knowledgeCreatedAndLinkedTo"));
-      useKnowledgeEditorStore().knowledgeEditorSaving = false;
-      closeKnowledgeEditor();
-      return;
-    }
-
-    if (!item) return;
-    const change = statusChange(item, form.status);
-    const saved = await patchKnowledge(item, {
-      kind: form.kind,
-      title: form.title.trim(),
-      body: form.body.trim(),
-      tags: splitKnowledgeValues(form.tags),
-      references: splitKnowledgeValues(form.references),
-      appliesTo: splitKnowledgeValues(form.appliesTo),
-      ...change,
-    });
-    if (saved) {
-      useToast().showToast(
-        change.status === "archived" ? t("knowledge.knowledgeUpdatedAndArchived") : t("knowledge.knowledgeUpdated"),
-      );
-      const notice = appliesToBreadthNotice(saved);
-      if (notice) useToast().showToast(notice);
-      useKnowledgeEditorStore().knowledgeEditorSaving = false;
-      closeKnowledgeEditor();
-    }
+    if (creating && draft) await promoteDecision(draft, form);
+    else if (item) await saveEdit(item, form);
   } catch (error) {
     useKnowledgeEditorStore().knowledgeEditorError = errorMessage(
       error,
