@@ -294,6 +294,12 @@ describe("a later write of the same Session", () => {
       [user(TOTALS, FINISHED)],
       ["done"],
     ],
+    [
+      "whatever white space and full stop it was written with",
+      [user(TOTALS, FINISHED), user("Show the  true total on every list", { places: [open(0)] })],
+      [user(TOTALS)],
+      ["open"],
+    ],
     ["not of other words", [user(TOTALS, FINISHED), user("Another.", { places: [open(0)] })], [user(TOTALS)], ["done"]],
   ])(
     "keeps what each place of a decision left where a write lists it fewer times: %s",
@@ -305,6 +311,20 @@ describe("a later write of the same Session", () => {
       expect(list.items.map(({ followUp }) => followUp!.state)).toEqual(states);
     },
   );
+
+  it("keeps what is said since of the place that stays, whatever a reviewed one off the list had left", () => {
+    const { store, db, owner, save, patch, stateOf } = world();
+    const byAgent = (sent: Sent) => ({ ...user(TOTALS, sent), origin: "agent_autonomous" as const });
+    const id = save([byAgent(FINISHED), byAgent({ places: [open(0)] })], [WEB]);
+    // Both are reviewed, so the one a shorter list leaves out keeps its row.
+    for (const row of db.prepare("SELECT id FROM session_decisions").all()) {
+      const input = { projectRoot: owner.root, decisionId: String(row.id), reviewStatus: "confirmed" as const };
+      expect(store.reviewSessionDecision(input).outcome).toBe("session_decision_reviewed");
+    }
+    patch(id, { decisions: [user(TOTALS, FINISHED)] });
+    patch(id, { decisions: [user(TOTALS)] });
+    expect(stateOf()).toBe("done");
+  });
 
   it("doubts one that was off the list while a step came, where it is back with what it said", () => {
     const { store, owner, save, patch, db, stateOf } = world();
@@ -401,6 +421,24 @@ describe("what happens to an item it left", () => {
       proposals: [{ itemId: itemOf(AGENT), status, reason: "Checked.", evidenceSessionIds: [evidence] }],
     });
     expect(followUpOf()).toEqual({ state, parts: [{ state, itemId: itemOf(AGENT), text: AGENT }] });
+  });
+
+  it("is what a cleanup review made of an item whose own time is ahead of the clock", () => {
+    const { store, db, owner, save, followUpOf, itemOf } = left();
+    const evidence = save([], []);
+    db.prepare("UPDATE outstanding_items SET updated_at = '2999-01-01T00:00:00.000Z' WHERE text = ?").run(AGENT);
+    for (const status of ["completed", "pending"] as const) {
+      store.updateOutstandingItemStatus(itemOf(AGENT), status, "web");
+    }
+    const made = store.createOutstandingCleanupRequest({ projectId: owner.id, idempotencyKey: "ask" });
+    if (made.outcome !== "outstanding_cleanup_request_created") throw new Error(made.outcome);
+    store.submitOutstandingCleanupProposals({
+      requestId: made.request.id,
+      idempotencyKey: "review",
+      examinedItemIds: [itemOf(AGENT)],
+      proposals: [{ itemId: itemOf(AGENT), status: "not_needed", reason: "Checked.", evidenceSessionIds: [evidence] }],
+    });
+    expect(followUpOf()!.state).toBe("not_needed");
   });
 
   it("is not known to be done once the Session that closed it is voided or deleted", () => {

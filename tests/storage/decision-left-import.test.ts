@@ -139,6 +139,19 @@ describe("what is left of a decision, in a file", () => {
     expect(ends).toEqual(both({ asked: [0, [], []], alike: true, says: [open, open] }));
   });
 
+  it("asks nothing where one of two items in the same words stands here under the ID of the file", () => {
+    const ends = inBothOrders(() => {
+      const [a, b] = pair();
+      save(a, { decisions: [user(leaves(0))], nextSteps: [WEB] });
+      take(b, fileOf(a));
+      for (const pc of [a, b]) save(pc, { decisions: [user(leaves(0, 1))], nextSteps: [WEB, AGENT] });
+      const asked = [take(b, fileOf(a)), take(a, fileOf(b))];
+      return { asked, alike: stored(a).join() === stored(b).join(), says: [says(a), says(b)] };
+    });
+    const open = [`open: ${WEB}: ${AGENT}`];
+    expect(ends).toEqual(both({ asked: [[], []], alike: true, says: [open, open] }));
+  });
+
   it("is told where only that differs, with the words of the items", () => {
     const [a, b] = pair();
     save(a, { decisions: [user()], nextSteps: [WEB, AGENT] });
@@ -239,6 +252,11 @@ describe("a file from before a decision could say what is left", () => {
   it.each<[string, WorkSummaryDecisionInput[], string[]]>([
     ["once where it stands twice here", [user()], [`open: ${WEB}`]],
     ["as often as here", [user(), user()], ["done", `open: ${WEB}`]],
+    [
+      "as often as here, after another one",
+      [user({}, "Another decision."), user(), user()],
+      ["unknown: unsaid", "done", `open: ${WEB}`],
+    ],
     ["not at all", [user({}, "Another decision.")], ["unknown: unsaid"]],
   ])("keeps what every place of a decision left where it lists it %s", (_what, decisions, state) => {
     const [a, b] = pair();
