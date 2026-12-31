@@ -144,27 +144,18 @@ export const useAttentionStore = defineStore("attention", () => {
     await preferenceMutation.mutateAsync(input);
   }
   /**
-   * Snoozes the reminder that points at one record, found by reading on through its kind in its project, a list that
-   * groups nothing; false when no reminder is listed for it, as after it was snoozed or hidden.
+   * Snoozes the reminder that points at one record; false when none is listed for it, as after it was snoozed or hidden.
    */
   async function snoozeSource(kind: AttentionKind, project: string, sourceId: string): Promise<boolean> {
-    let cursor: string | undefined;
-    do {
-      const page = await useApi().client.getAttention({ projectId: project, kind, cursor, limit: BATCH });
-      if (page.outcome === "skipped") return false;
-      if (page.outcome !== "attention") throw new Error(t("attention.loadFailed"));
-      const item = page.items.find(
-        (entry): entry is AttentionItem => !isAttentionItemGroup(entry) && entry.sourceId === sourceId,
-      );
-      if (item) {
-        const { sourceRevision, preference } = item;
-        const expectedRevision = preference?.revision ?? 0;
-        await setPreference({ projectId: project, kind, sourceId, sourceRevision, expectedRevision, action: "snooze" });
-        return true;
-      }
-      cursor = nextCursorOf(page.completeness);
-    } while (cursor);
-    return false;
+    const found = await useApi().client.getAttention({ projectId: project, kind, sourceId });
+    if (found.outcome === "skipped") return false;
+    if (found.outcome !== "attention") throw new Error(t("attention.loadFailed"));
+    const [item] = found.items;
+    if (!item || isAttentionItemGroup(item)) return false;
+    const { sourceRevision, preference } = item;
+    const expectedRevision = preference?.revision ?? 0;
+    await setPreference({ projectId: project, kind, sourceId, sourceRevision, expectedRevision, action: "snooze" });
+    return true;
   }
   /** Reads the list again with one batch more, or asks again for the rows that could not be read. */
   async function loadMore(): Promise<void> {

@@ -16,6 +16,7 @@ import type { DatabaseSync } from "node:sqlite";
 import {
   ATTENTION_KINDS,
   ATTENTION_ROW_LIMIT,
+  COMPLETE,
   KEYSET_CURSOR_SHAPES,
   type AttentionCursorRefusal,
   type AttentionEntry,
@@ -256,7 +257,8 @@ class AttentionReading {
   }
 
   public page(): AttentionPage | AttentionCursorRefusal {
-    const { view = "visible", projectId, kind, cursor } = this.query;
+    const { view = "visible", projectId, kind, cursor, sourceId } = this.query;
+    if (kind !== undefined && sourceId !== undefined) return this.one(kind, sourceId);
     const spec = view === "visible" ? WAITING : PUT_AWAY;
     const { limit, maxLimit = spec.maxLimit } = this.extent;
     const filter = keysetFilterOf({ view, projectId, kind });
@@ -280,6 +282,17 @@ class AttentionReading {
       items: this.entries(page.items.flatMap(({ row }) => row ?? [])),
       completeness: page.completeness,
       ...this.totals(cursor === undefined ? this.away?.rows : undefined),
+    };
+  }
+
+  /** The list as it is for one record, by the keys of its rows: the length of the list costs nothing. */
+  private one(kind: AttentionKind, sourceId: string): AttentionPage {
+    const rows = this.known.failed.has(kind) ? [] : [...this.sources.current(kind, [sourceId]).values()];
+    const away = this.putAwayAmong(rows);
+    return {
+      items: this.entries(rows.filter((row) => !away.has(attentionItemId(row)))),
+      completeness: COMPLETE,
+      ...this.totals(undefined),
     };
   }
 

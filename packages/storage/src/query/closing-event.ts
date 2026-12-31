@@ -5,7 +5,7 @@ import type {
   SessionVerificationFilter,
 } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
-import { CLEANUP_STANDS_SQL } from "./cleanup-evidence.js";
+import { CLEANUP_HANGS_ON_SQL, CLEANUP_STANDS_SQL } from "./cleanup-evidence.js";
 import { SESSION_STANDS_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
 
 /*
@@ -16,6 +16,7 @@ import { SESSION_STANDS_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
  *   closedBy(i)   = the one kind all of cur(i) are of, else `unknown`
  *   closer(i)     = the one Session all of cur(i) name, where closedBy(i) is a kind that names one, else none
  *   applied(S,i)  ⟺ ∃ e ∈ cur(i) : e is S's, as an Agent
+ *   hangs(S,i)    ⟺ ∃ e ∈ cur(i) : e rests on a cleanup verdict that S is evidence of, whose other evidence all stands
  *   reopened(S,i) ⟺ i is pending ∧ ∃ w ∈ cur(i) : w is a person's ∧ S closed i before w
  */
 
@@ -112,6 +113,14 @@ export function readClosing(text: string | null | undefined): ItemClosing {
 export const APPLIED_ITEMS_SQL = `${throughIndex("idx_outstanding_item_events_actor", "e")}
   CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = e.item_id
   WHERE e.actor_session_id = ? AND e.source = 'agent' AND e.from_status = 'pending' AND ${currentEventSql("e")}`;
+
+/** The closed items `i` with hangs(S, i), a row for each event; the evidence S is (`piece`) drives the read. Binds the id of S. */
+export const HANGING_ITEMS_SQL = `${throughIndex("idx_outstanding_cleanup_evidence_session", "piece")}
+  CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_cleanup_proposals_1", "v")} ON v.id = piece.proposal_id
+  CROSS JOIN ${throughIndex("idx_outstanding_item_events_cleanup_proposal", "e")} ON e.cleanup_proposal_id = v.id
+  CROSS JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")} ON i.id = e.item_id
+  WHERE piece.session_id = ? AND ${currentEventSql("e")}
+    AND ${ofCloser("0", CLEANUP_HANGS_ON_SQL("v", "piece.session_id"), "0")}`;
 
 /** reopened(S, i). Binds the id of S. */
 export const REOPENED_SQL = `(i.status = 'pending' AND EXISTS (

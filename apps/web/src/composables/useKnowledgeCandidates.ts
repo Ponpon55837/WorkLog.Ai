@@ -8,6 +8,7 @@ import type {
 import { useKnowledgeStore } from "../stores/knowledge";
 import { useKnowledgeCandidateEditorStore } from "../stores/knowledge-candidate-editor";
 import { errorMessage } from "../utils/format";
+import { outsidePathNotice } from "../utils/knowledge-form";
 import { confirmAction } from "./useConfirm";
 import { markedName } from "../utils/record-mark";
 import { useToast } from "./useToast";
@@ -108,7 +109,10 @@ async function decide(
 }
 
 function acceptCandidate(candidate: KnowledgeCandidate, refreshProjectRoot?: string): Promise<boolean> {
-  return decide(candidate, "accept", refreshProjectRoot);
+  const notice = outsidePathNotice(candidate.appliesTo);
+  if (!notice) return decide(candidate, "accept", refreshProjectRoot);
+  useToast().showToast(notice, "danger");
+  return Promise.resolve(false);
 }
 
 /** Resolves true when the candidate was rejected. */
@@ -148,13 +152,16 @@ async function saveCandidateEditor(refreshProjectRoot?: string): Promise<void> {
     useKnowledgeCandidateEditorStore().candidateError = t("knowledge.titleAndBodyCannotBe");
     return;
   }
+  const appliesTo = splitValues(form.appliesTo);
+  useKnowledgeCandidateEditorStore().candidateError = outsidePathNotice(appliesTo);
+  if (useKnowledgeCandidateEditorStore().candidateError) return;
   useKnowledgeCandidateEditorStore().candidateSaving = true;
   const accepted = await decide(candidate, "accept", refreshProjectRoot, {
     kind: form.kind,
     title: form.title.trim(),
     body: form.body.trim(),
     tags: splitValues(form.tags),
-    appliesTo: splitValues(form.appliesTo),
+    appliesTo,
   });
   useKnowledgeCandidateEditorStore().candidateSaving = false;
   if (accepted) useKnowledgeCandidateEditorStore().candidateEditor = null;

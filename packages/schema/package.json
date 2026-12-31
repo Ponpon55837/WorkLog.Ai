@@ -22,6 +22,10 @@
     "./port-handoff": {
       "types": "./dist/port-handoff.d.ts",
       "import": "./dist/port-handoff.js"
+    },
+    "./repository-path": {
+      "types": "./dist/repository-path.d.ts",
+      "import": "./dist/repository-path.js"
     }
   },
   "dependencies": {

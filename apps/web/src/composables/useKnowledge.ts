@@ -22,6 +22,7 @@ import {
   knowledgeFormWords,
   knowledgeFormOf,
   holdsContent,
+  outsidePathNotice,
   type KnowledgeEditorForm,
 } from "../utils/knowledge-form";
 import { appliesToBreadthNotice, withConventionPutBack } from "../utils/knowledge-trust";
@@ -163,6 +164,8 @@ function closeKnowledgeEditor(): void {
 async function promoteDecision(draft: AgentDecisionDraft, form: KnowledgeEditorForm): Promise<void> {
   const editor = useKnowledgeEditorStore();
   const knowledge = { idempotencyKey: draft.idempotencyKey, ...knowledgeFormWords(form) };
+  editor.knowledgeEditorError = outsidePathNotice(knowledge.appliesTo);
+  if (editor.knowledgeEditorError) return;
   const answer = await useSessionDecisionsStore().reviewDecision({
     decisionId: draft.decision.id,
     projectRoot: draft.project.rootPath,
@@ -204,6 +207,8 @@ function notPromoted(refused: Exclude<ReviewSessionDecisionResult, { outcome: "s
 
 async function saveEdit(item: KnowledgeRecord, form: KnowledgeEditorForm): Promise<void> {
   const changes = changedValues(form, knowledgeFormOf(item));
+  useKnowledgeEditorStore().knowledgeEditorError = outsidePathNotice(changes.appliesTo);
+  if (useKnowledgeEditorStore().knowledgeEditorError) return;
   if (Object.keys(changes).length) {
     const saved = await patchKnowledge(item, changes, (latest) => {
       useKnowledgeEditorStore().knowledgeEditorNewer = latest;

@@ -1,4 +1,5 @@
 import {
+  boundedText,
   KNOWLEDGE_CONTENT_FIELDS,
   type KnowledgeContent,
   type KnowledgeContentField,
@@ -6,6 +7,7 @@ import {
   type KnowledgeRecord,
   type KnowledgeStatus,
 } from "@work-intelligence/core";
+import { isRepositoryRelativePath } from "@work-intelligence/schema/repository-path";
 import { knowledgeKindLabels, knowledgeStatusLabels } from "./labels";
 import { t } from "../i18n";
 
@@ -71,6 +73,12 @@ type KnowledgeFormValues = ReturnType<typeof knowledgeFormWords> & Pick<Knowledg
 
 function formValues(form: KnowledgeEditorForm): KnowledgeFormValues {
   return { ...knowledgeFormWords(form), status: form.status };
+}
+
+/** Which entry a save would be refused for, and how to write it; empty when none is. */
+export function outsidePathNotice(appliesTo: readonly string[] = []): string {
+  const outside = appliesTo.find((path) => !isRepositoryRelativePath(path));
+  return outside === undefined ? "" : t("knowledge.pathOutsideProject", { path: boundedText(outside) });
 }
 
 /** The fields in which two forms would store something else. */

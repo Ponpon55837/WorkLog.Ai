@@ -392,6 +392,8 @@ describe("Sessions list query plans", () => {
         // A finalize reads the transitions its Session made (the items it superseded).
         idx_outstanding_item_events_actor: (opened) => unreportedKnowledgeSave(opened, "actor"),
         // The list of what waits: its streams, what a choice about one is compared by, and the choices.
+        idx_outstanding_item_events_cleanup_proposal: (opened) => opened.getSessionVoidImpact(cited),
+        idx_knowledge_candidates_session: (opened) => opened.getSessionVoidImpact(cited),
         idx_outstanding_item_events_item: (opened) => putAwayOutstanding(opened, project.id),
         idx_attention_preferences_put_away: (opened) => putAwayOutstanding(opened, project.id),
         idx_open_sessions_order: (opened) => opened.getAttention({ projectId: project.id, kind: "outstanding" }),

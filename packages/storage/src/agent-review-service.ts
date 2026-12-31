@@ -643,12 +643,14 @@ function closesRequest(complete: boolean | undefined, results: readonly AgentRev
 }
 
 function knowledgeRejected(failure: KnowledgeWriteFailure): Decided {
+  const reason =
+    failure.outcome === "skipped" && failure.cause === "path_outside_project"
+      ? failure.cause
+      : "reason" in failure && failure.reason;
   return {
     outcome: "knowledge_rejected",
     knowledgeOutcome: failure.outcome,
-    ...("reason" in failure && failure.reason
-      ? { knowledgeReason: sliceWholeCharacters(failure.reason, 0, KNOWLEDGE_REASON_LIMIT) }
-      : {}),
+    ...(reason ? { knowledgeReason: sliceWholeCharacters(reason, 0, KNOWLEDGE_REASON_LIMIT) } : {}),
   };
 }
 
