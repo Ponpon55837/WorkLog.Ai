@@ -43,6 +43,9 @@ describe("search highlighting", () => {
     ["İ", "i \u0307", ["İ"]],
     ['id="Main x', 'd="main', ['d="Main']],
     ["\u017fet", "set", []],
+    ["修好閘門２號（二）", "閘門2號 (二)", ["閘門２號", "（二）"]],
+    ["修好閘門2號(二)", "閘門２號　（二）", ["閘門2號", "(二)"]],
+    ["ＧＡＴＥ＂a　b＂c", "＂a　b＂", ["a　b"]],
   ])("marks in %j, for %j, what the search found there", (text, query, marked) => {
     const segments = highlightSegments(text, query);
     expect(segments.filter(({ match }) => match).map((segment) => segment.text)).toEqual(marked);

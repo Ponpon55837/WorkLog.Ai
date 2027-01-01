@@ -39,6 +39,10 @@ describe("a piece of a text, pasted into every search of a person and of an Agen
     ["a quote cut from its pair", 'set id="main door" on it', 'set id="main'],
     ["words from two places", "repair the north gate", "gate repair"],
     ["a phrase not finished", "repair the north gate", '"north ga'],
+    ["a plain digit for a wide one", "修好 閘門２號 的門軸", "閘門2號"],
+    ["a wide digit for a plain one", "修好 閘門2號 的門軸", "閘門２號"],
+    ["plain brackets for wide ones", "週報（二）初稿", "(二)"],
+    ["wide quotes, a wide comma and a wide space", "set＂main　door＂，then［on］", "＂main　door＂，th"],
   ])("finds it with %s", async (_name, text, piece) => {
     const c = await entryComputer();
     const first = await c.finalize("first", {
@@ -86,4 +90,22 @@ it("gives a task the part of a page that holds a word of it, whatever the case o
   });
   const { relevant } = await c.agent("work_get_context", { projectRoot: c.root, task: "ΔΡΟΜΟΣ" });
   expect(relevant.knowledgePages[0].sections[0].content).toContain("ΔΡΟΜΟΣΑ");
+});
+
+it("gives a task the same part of a page whatever the width of its characters", async () => {
+  const c = await entryComputer();
+  const source = await c.finalize("source");
+  const page = { projectRoot: c.root, slug: "architecture" };
+  const content = `${"filler ".repeat(400)}Gate A-1 ${"filler ".repeat(400)}`;
+  c.store.requestKnowledgePageUpdate(page);
+  c.store.saveKnowledgePage({
+    ...page,
+    idempotencyKey: "page",
+    sections: [{ heading: "Parts", content, sourceSessionIds: [source] }],
+  });
+  const [plain, wide] = await Promise.all(
+    ["A-1", "Ａ－１"].map((task) => c.agent("work_get_context", { projectRoot: c.root, task })),
+  );
+  expect(wide.relevant.knowledgePages).toEqual(plain.relevant.knowledgePages);
+  expect(wide.relevant.knowledgePages[0].sections[0].content).toContain("Gate A-1");
 });

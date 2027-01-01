@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
+import { foldedCharacters } from "./fold-truth.js";
 
 type SessionFacts = {
   id: string;
@@ -17,10 +18,6 @@ type SessionFacts = {
 };
 
 const ROW_LIMIT = 4 * 1024 * 1024;
-
-/** One character at a time, so that no letter depends on its neighbours; a sigma at the end of a word is no other. */
-const folded = (value: unknown): string =>
-  Array.from(String(value), (character) => ("Σς".includes(character) ? "σ" : character.toLowerCase())).join("");
 
 /** As the tokenizer keeps it: NUL is stored as the separator, and SQLite reads the two noncharacters as U+FFFD. */
 const indexedText = (value: string): string => value.replaceAll("\0", "\x1f").replace(/[\ufffe\uffff]/g, "\ufffd");
@@ -48,7 +45,7 @@ export function searchedValues(db: DatabaseSync, session: SessionFacts): string[
       : []),
     ...(Array.isArray(files) ? files : []),
     ...events.map((event) => event.summary),
-  ].map(folded);
+  ].map((value) => foldedCharacters(String(value)));
 }
 
 export const sessionFacts = (db: DatabaseSync): SessionFacts[] =>
