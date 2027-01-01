@@ -106,15 +106,18 @@ export function replacedCells(table: ProjectDataTable, here: ProjectDataRow, nex
 }
 
 /**
- * Keeps those texts before they are replaced: one of a Session or its rows in the history of the Session, and answers
- * the others, which the record of the import keeps. `owner` is the page of a version of it, otherwise the row itself.
+ * Keeps those texts before they are replaced, each where the deletion of its row takes it too: one of a Session or of a
+ * row deleted with it in the history of that Session; the others are answered, for the record of the import, each with
+ * its project and `owner`, the page of a version and otherwise the row itself.
  */
 export function keepReplacedCells(db: DatabaseSync, cells: readonly ReplacedCell[], at: string): object[] {
   const facts: Array<{ sessionId: string; fact: ServerFact }> = [];
   const rest: object[] = [];
   for (const { table, column, text, row } of cells) {
-    const fact = importedOver(table, column, text);
-    if (fact) facts.push({ sessionId: String(table === "sessions" ? row.id : row.session_id), fact });
+    const sessionId = table === "sessions" ? row.id : row.session_id;
+    // A feedback may name no Session.
+    const fact = typeof sessionId === "string" ? importedOver(table, column, text) : undefined;
+    if (fact) facts.push({ sessionId: String(sessionId), fact });
     else {
       const owner = row.page_id ?? row.id;
       rest.push(keptCopy({ projectId: row.project_id, owner, table, column, previous: unreadableMark(text) }));
