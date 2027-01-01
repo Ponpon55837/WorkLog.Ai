@@ -1390,6 +1390,24 @@ interface SavedUnderKey {
   readonly sectionChanges?: KnowledgePageSectionChanges;
 }
 
+/** The Sessions of `listed` by the section each touches, as `mapped` says; `lateIds` are kept apart. */
+function sessionsBySection(
+  listed: readonly ContextSessionRow[],
+  mapped: NewSessionSections["mapped"],
+  lateIds: ReadonlySet<string>,
+): Map<number, SectionSessions> {
+  const bySection = new Map<number, SectionSessions>();
+  for (const { id } of listed) {
+    for (const [index, reasons] of mapped.get(id) ?? []) {
+      const entry = bySection.get(index) ?? { newIds: [], lateIds: [], reasons: new Set() };
+      (lateIds.has(id) ? entry.lateIds : entry.newIds).push(id);
+      for (const reason of reasons) entry.reasons.add(reason);
+      bySection.set(index, entry);
+    }
+  }
+  return bySection;
+}
+
 export class KnowledgePageService {
   private readonly reminders: KnowledgePageReminders;
   /** The written pages as a start-of-work context reads them. */
@@ -3593,15 +3611,7 @@ export class KnowledgePageService {
     const waiting = read.counts.after + read.counts.late - accounted.length;
     const notListed = this.notListed(row, { sessions, left: { waiting, changedSources: changedSourcesLeft } }, read);
 
-    const newBySection = new Map<number, SectionSessions>();
-    for (const session of accounted) {
-      for (const [index, reasons] of mapped.get(session.id) ?? []) {
-        const entry = newBySection.get(index) ?? { newIds: [], lateIds: [], reasons: new Set() };
-        (lateIds.has(session.id) ? entry.lateIds : entry.newIds).push(session.id);
-        for (const reason of reasons) entry.reasons.add(reason);
-        newBySection.set(index, entry);
-      }
-    }
+    const newBySection = sessionsBySection(accounted, mapped, lateIds);
     const sections: KnowledgePageReviewContext["sections"] = [];
     const otherSections: KnowledgePageReviewContext["otherSections"] = [];
     page.sections.forEach((section, index) => {
@@ -3823,6 +3833,27 @@ export class KnowledgePageService {
       .all(idListJson(changedIds), projectId) as ContextSessionRow[];
   }
 
+  /** The files each Session lists; one whose list nobody can read is added to `unread`. */
+  private filesOfSessions(
+    projectId: string,
+    ids: readonly string[],
+    unread: Set<string>,
+  ): Map<string, ReadonlySet<string>> {
+    const rows = this.db
+      .prepare(
+        `SELECT s.id, s.changed_files_json
+         FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?`,
+      )
+      .all(idListJson(ids), projectId) as Array<{ id: string; changed_files_json: string }>;
+    return new Map(
+      rows.map(({ id, changed_files_json: json }) => {
+        const { files, unreadable } = readChangedFiles(json);
+        if (unreadable) unread.add(id);
+        return [id, new Set(files)];
+      }),
+    );
+  }
+
   private newSessionSections(
     projectId: string,
     sections: readonly KnowledgePageSection[],
@@ -3848,21 +3879,11 @@ export class KnowledgePageService {
       linked.push(link.cited_id);
       linksByNew.set(link.new_id, linked);
     }
-    const files = this.db
-      .prepare(
-        `SELECT s.id, s.changed_files_json
-         FROM ${byIdList("idx_sessions_id_project", "s")} ON s.id = ids.value AND s.project_id = ?`,
-      )
-      .all(idListJson([...newRows.map((session) => session.id), ...sectionsByCited.keys()]), projectId) as Array<{
-      id: string;
-      changed_files_json: string;
-    }>;
-    const filesById = new Map<string, ReadonlySet<string>>();
-    for (const { id, changed_files_json: json } of files) {
-      const listed = readChangedFiles(json);
-      filesById.set(id, new Set(listed.files));
-      if (listed.unreadable) result.unread.add(id);
-    }
+    const filesById = this.filesOfSessions(
+      projectId,
+      [...newRows.map((session) => session.id), ...sectionsByCited.keys()],
+      result.unread,
+    );
     const sectionsByFile = new Map<string, Map<number, string[]>>();
     for (const [citedId, indexes] of sectionsByCited) {
       for (const file of filesById.get(citedId) ?? []) {
