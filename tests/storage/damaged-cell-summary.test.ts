@@ -24,7 +24,7 @@ const SENT = {
   verification: [],
   nextSteps: [text("Paint the")],
 };
-/** What `SENT` leaves off the lists of the Session. */
+/** How much `SENT` leaves off the lists of the Session; a step that a cleanup or a person holds is counted as held. */
 const KEPT = { items: 1, decisions: 1 };
 
 /** What the write lost, "" for nothing. */
@@ -38,12 +38,14 @@ function lostBy(source: "agent" | "web", { column, damage, row }: Cell): string 
   const input = { sessionId: ids.first!, idempotencyKey: "mend", mode: "replace", workSummary: SENT } as const;
   const result = user.updateSessionWorkSummary(input, source);
   if (result.outcome !== "work_summary_updated") return `answers ${result.outcome}`;
+  const { items = 0, decisions = 0 } = result.keptUnlisted ?? {};
+  const told = { items: items + (result.outstandingItems?.held ?? 0), decisions };
   const decision = db.prepare("SELECT 1 FROM session_decisions WHERE session_id = ? AND text = ?");
   const item = db.prepare("SELECT status FROM outstanding_items WHERE text = ?").get(text("Oil the"));
   return [
     ...(decision.get(ids.first!, text("Three")) ? [] : ["deletes the decision"]),
     ...(item?.status === "pending" ? [] : [`turns the next step ${String(item?.status)}`]),
-    ...(isDeepStrictEqual(result.keptUnlisted, KEPT) ? [] : [`says ${JSON.stringify(result.keptUnlisted)} were kept`]),
+    ...(isDeepStrictEqual(told, KEPT) ? [] : [`says ${JSON.stringify(told)} were kept`]),
     ...(hit.text.includes(MARK) && !keeps(db, MARK) ? ["loses the bad text"] : []),
   ].join("; ");
 }
