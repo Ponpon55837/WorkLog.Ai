@@ -2,6 +2,7 @@ import type { KeptUnlisted, SessionSideEffects } from "@work-intelligence/core";
 import {
   COUNT,
   ID,
+  MAX_COUNT,
   boundOf,
   count,
   listOf,
@@ -19,6 +20,16 @@ import {
 const READ_IT =
   "Its history keeps it: read it (work_get_session, work_get_knowledge_history), put back what still holds, tell the user.";
 const SET_AGAIN = "Tell the user: only they can set it again, in the Web UI.";
+type Kept = NonNullable<KeptUnlisted["keptUnlisted"]>;
+/** What stays although it was left off a list nobody could read: a half that counts none is left out. */
+function keptSaid({ items, decisions }: Kept): string {
+  const pending = `the ${items} ${items === 1 ? "item you left off nextSteps is not closed, it is" : "items you left off nextSteps are not closed, they are"} still pending`;
+  const listed = `the ${decisions} ${decisions === 1 ? "decision you left off is" : "decisions you left off are"} not deleted`;
+  const said = [...(items > 0 ? [pending] : []), ...(decisions > 0 ? [listed] : [])].join("; ");
+  const next =
+    "Still to do: put it back in nextSteps. Done: resolvedOutstandingItemIds. Not needed: ask the user to close it in the Web UI.";
+  return `Tell the user: ${said}.${items > 0 ? ` ${next}` : ""}`;
+}
 const NOTES = {
   text_replaced: `This write replaced text in these fields that may be the user's. ${READ_IT}`,
   convention_withdrawn: `This write withdrew the user's project convention on this Knowledge. ${SET_AGAIN}`,
@@ -31,8 +42,7 @@ const NOTES = {
     "Items off nextSteps are still pending: the user added them or opened them again. Do not say they are closed. One the user added that is no longer needed: work_resolve_outstanding_items (supersededOutstandingItemIds). One this Session closed and the user opened again: leave it to the user.",
   held_for_review:
     "Items you left off nextSteps are still pending: a cleanup request holds them. Do not say they are closed.",
-  list_was_unreadable:
-    "The summary this write replaced could not be read, so what you left off its lists is kept: `items` items are still pending, `decisions` decisions stay in the record, off the list. An item still to do: put it back in nextSteps. Done: resolvedOutstandingItemIds. Not needed: ask the user to close it in the Web UI.",
+  list_was_unreadable: keptSaid,
   handoff_masked_whole:
     "handoffContent was long and repeated what looks like credentials, so all of it is stored masked and cannot be read. Tell the user; put what the next Session needs in the work summary (work_update_session_work_summary).",
   page_text_stays:
@@ -41,6 +51,12 @@ const NOTES = {
     "The version before yours may hold text the user wrote, which yours lacks. Tell the user: it stays with that version, in the Web UI.",
 } as const;
 type NoteCode = keyof typeof NOTES;
+const WIDEST_KEPT: Kept = { items: MAX_COUNT, decisions: MAX_COUNT };
+/** The sentence of a note, with the numbers of this write where it has any. */
+const sentenceOf = (code: NoteCode, kept: Kept = WIDEST_KEPT): string => {
+  const text = NOTES[code];
+  return typeof text === "string" ? text : text({ items: count(kept.items), decisions: count(kept.decisions) });
+};
 const NOTE_CODES = Object.keys(NOTES) as NoteCode[];
 /** The notes of a write to a Session's record; the others are of voiding one, of its handoff, of a Knowledge page and of a report. */
 const OTHER_NOTES: readonly NoteCode[] = [
@@ -77,16 +93,14 @@ export const REPLACED_ITEM = {
 const NAMED_KNOWLEDGE = 3;
 export const NOTE_ITEM = {
   code: oneOf(...NOTE_CODES),
-  say: oneOf(...Object.values(NOTES)),
+  say: oneOf(...NOTE_CODES.map((code) => sentenceOf(code))),
   knowledgeIds: listOf(ID, NAMED_KNOWLEDGE),
   more: COUNT,
-  items: COUNT,
-  decisions: COUNT,
 } as const satisfies Shape;
 
 interface NoteDetails {
   knowledgeIds?: readonly string[];
-  kept?: KeptUnlisted["keptUnlisted"];
+  kept?: Kept;
 }
 
 const noteOf = (code: NoteCode, { knowledgeIds = [], kept }: NoteDetails = {}) => {
@@ -94,10 +108,9 @@ const noteOf = (code: NoteCode, { knowledgeIds = [], kept }: NoteDetails = {}) =
   const more = count(knowledgeIds.length - named.length);
   return {
     code,
-    say: NOTES[code],
+    say: sentenceOf(code, kept),
     ...(named.length > 0 ? { knowledgeIds: named } : {}),
     ...(more > 0 ? { more } : {}),
-    ...(kept ? { items: count(kept.items), decisions: count(kept.decisions) } : {}),
   };
 };
 
@@ -159,12 +172,11 @@ export function notesOf(told: Told) {
 
 const widthOf = (items: readonly number[]): Leaf => ({ width: 1 + items.reduce((sum, item) => sum + item + 1, 0) });
 const NAMES_KNOWLEDGE: readonly NoteCode[] = ["convention_withdrawn", "convention_stays_withdrawn"];
-/** What one note can hold: only a note about Knowledge names any, and only the one about kept rows counts them. */
+/** What one note can hold: only a note about Knowledge names any. */
 const noteShape = (code: NoteCode): Shape => {
-  const said = { code: oneOf(code), say: oneOf(NOTES[code]) };
-  const { knowledgeIds, more, items, decisions } = NOTE_ITEM;
-  if (NAMES_KNOWLEDGE.includes(code)) return { ...said, knowledgeIds, more };
-  return code === "list_was_unreadable" ? { ...said, items, decisions } : said;
+  const said = { code: oneOf(code), say: oneOf(sentenceOf(code)) };
+  const { knowledgeIds, more } = NOTE_ITEM;
+  return NAMES_KNOWLEDGE.includes(code) ? { ...said, knowledgeIds, more } : said;
 };
 /** The notes in a receipt without the finalize limit: each of `codes` at most once. */
 export const notesLeaf = (codes: readonly NoteCode[]) => ({

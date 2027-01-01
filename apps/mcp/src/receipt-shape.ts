@@ -97,7 +97,7 @@ export function groupBy<Element extends string | number>(
 }
 
 /** The widest count an answer writes; a larger one reads as this (no stored list reaches it). */
-const MAX_COUNT = 9_999_999;
+export const MAX_COUNT = 9_999_999;
 export const COUNT: Leaf = { width: String(MAX_COUNT).length };
 export const TRUE: Leaf = { width: 4 };
 export const BOOL: Leaf = { width: 5 };

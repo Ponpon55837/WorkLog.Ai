@@ -47,6 +47,8 @@ const KEPT = {
   items: ["on pending Sand", "off pending Paint", "off pending Ship"],
   decisions: ["on Keep C", "off Use blue"],
 };
+const TOLD =
+  "Tell the user: the 2 items you left off nextSteps are not closed, they are still pending; the 1 decision you left off is not deleted. Still to do: put it back in nextSteps. Done: resolvedOutstandingItemIds. Not needed: ask the user to close it in the Web UI.";
 const state = (c: EntryComputer) => ({ items: items(c), decisions: decisions(c) });
 const noteOf = (answer: Answered) =>
   (answer.notes?.items ?? []).find(({ code }: Answered) => code === "list_was_unreadable");
@@ -64,12 +66,28 @@ describe("a whole summary over one nobody can read", () => {
     const sent = { sessionId: id, idempotencyKey: "whole", mode: "replace", ...SHORTER };
     const first = await c.agent("work_update_session_work_summary", sent);
     expect(state(c)).toEqual(KEPT);
-    expect(noteOf(first)).toMatchObject({ items: 2, decisions: 1 });
-    expect(noteOf(first).say).toContain("resolvedOutstandingItemIds");
+    expect(noteOf(first).say).toBe(TOLD);
     tick();
     const again = await c.agent("work_update_session_work_summary", sent);
     expect(noteOf(again)).toEqual(noteOf(first));
     expect(state(c)).toEqual(KEPT);
+  });
+
+  it("says only the half that kept anything, in the right number", async () => {
+    const said = async (sections: Parameters<typeof workSummary>[0]) => {
+      const { c, id } = await damaged("{");
+      const sent = { sessionId: id, idempotencyKey: "half", mode: "replace", ...workSummary(sections) };
+      return noteOf(await c.agent("work_update_session_work_summary", sent))?.say;
+    };
+    const decisions = ["Use blue", "Keep C"];
+    const nextSteps = ["Paint", "Sand", "Ship"];
+    expect(await said({ decisions, nextSteps: ["Paint", "Sand"] })).toBe(
+      "Tell the user: the 1 item you left off nextSteps is not closed, it is still pending. Still to do: put it back in nextSteps. Done: resolvedOutstandingItemIds. Not needed: ask the user to close it in the Web UI.",
+    );
+    expect(await said({ decisions: [], nextSteps })).toBe(
+      "Tell the user: the 2 decisions you left off are not deleted.",
+    );
+    expect(await said({ decisions, nextSteps })).toBeUndefined();
   });
 
   it.each(SUMMARIES)("leaves what a person does not list pending, and says so: %s", async (text) => {
@@ -97,7 +115,7 @@ describe("a whole summary over one nobody can read", () => {
     };
     const first = await c.agent("work_finalize_session", sent);
     expect(state(c)).toEqual(KEPT);
-    expect(noteOf(first)).toMatchObject({ items: 2, decisions: 1 });
+    expect(noteOf(first).say).toBe(TOLD);
     tick();
     expect(noteOf(await c.agent("work_finalize_session", sent))).toEqual(noteOf(first));
   });
