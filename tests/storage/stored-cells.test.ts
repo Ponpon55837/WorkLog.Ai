@@ -10,7 +10,7 @@ import { storedCellSql } from "../../packages/storage/src/stored-cell-sql.js";
 import { CELLS, cellOf } from "../../packages/storage/src/stored-cells.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { DAMAGED_TEXTS } from "../helpers/damaged-texts.js";
-import { drawCell, oneOffAtRandom } from "../helpers/random-cells.js";
+import { drawCell, oneOffAtRandom, textOf } from "../helpers/random-cells.js";
 import { mulberry32 } from "../helpers/graph-world.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 
@@ -195,7 +195,7 @@ describe("SQL and TypeScript", () => {
       for (const name of names) seen.add(name);
       for (let asked = 0; asked < TEXTS_PER_CELL; asked += 1) {
         const value = sample();
-        const text = JSON.stringify(asked % 3 === 0 ? value : oneOffAtRandom(random, value));
+        const text = textOf(asked % 3 === 0 ? value : oneOffAtRandom(random, value));
         const { kind } = decode(cell, text);
         answers[kind] += 1;
         const { certain, unreadable } = ask(cell, text)!;

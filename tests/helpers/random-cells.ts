@@ -23,12 +23,22 @@ type Random = () => number;
 const pick = <T>(random: Random, from: readonly T[]): T => from[Math.floor(random() * from.length)]!;
 const KEYS = ["a", "b", "c"] as const;
 const ENUMS = [["passed", "failed"], ["", "x"], ["null", "0"], ["1"]] as const;
-/** Every type of JSON, and the texts an enumeration is taken for. No fraction: SQL does not ask for whole numbers. */
-const ODD: readonly unknown[] = [null, true, false, 0, 1, "", "null", "0", "passed", [], [null], [1], {}, { a: null }];
+/** Numbers as a text can write them, whole or not, up to and beyond what JavaScript counts exactly. */
+const NUMBERS = ["0", "1", "1.0", "1e2", "1.5", "-1", "-0.5", "9007199254740991", "-9007199254740991"];
+const BEYOND = ["9007199254740992", "-9007199254740992", "9223372036854775808", "1e300", "1e999"];
+/** A number in place of its text, which `textOf` writes: `JSON.stringify` has one form for 1 and 1.0. */
+const WRITTEN = [...NUMBERS, ...BEYOND].map((number) => `number:${number}`);
+/** Every type of JSON, and the texts an enumeration is taken for. */
+const ODD: readonly unknown[] = [
+  ...[null, true, false, "", "null", "0", "passed", [], [null], [1], {}, { a: null }],
+  ...WRITTEN,
+];
+
+export const textOf = (value: unknown): string => JSON.stringify(value).replace(/"number:([^"]*)"/gu, "$1");
 
 const LEAVES: ReadonlyArray<(random: Random) => [string, Cell<unknown>, unknown]> = [
   () => ["text", textCell(), "text"],
-  () => ["integer", integerCell, 7],
+  (random) => ["integer", integerCell, `number:${pick(random, ["0", "1", "1.0", "1e2", "9007199254740991"])}`],
   () => ["true", trueCell, true],
   () => ["any", anyCell(), { odd: [1] }],
   (random) => {

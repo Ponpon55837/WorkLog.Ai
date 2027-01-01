@@ -2111,18 +2111,18 @@ function takingEvidenceCount(
 /** Whether a row is of a table whose changes are counted. */
 const hasVersion = (row: ProjectDataRow): row is ProjectDataRow & { vv: string } => typeof row.vv === "string";
 
-/** `conventionAnswer` of a row; none for one that never lost a mark. */
-const withdrawalAnswer = ({
-  convention_withdrawal_json: json,
-}: ProjectDataRow): KnowledgeConventionAnswer | undefined =>
-  (json ?? null) === null
-    ? undefined
-    : conventionAnswer(
-        (withoutWord(decode(CELLS.knowledge.convention_withdrawal_json, String(json)), "again") ??
-          {}) as Partial<KnowledgeConventionWithdrawal>,
-      );
+/** `conventionAnswer` of a row; none for one that never lost a mark, and "unreadable" where nobody can tell. */
+function withdrawalAnswer(row: ProjectDataRow): KnowledgeConventionAnswer | "unreadable" | undefined {
+  const json = row.convention_withdrawal_json ?? null;
+  if (json === null) return undefined;
+  const read = decode(CELLS.knowledge.convention_withdrawal_json, String(json));
+  return read.kind === "value" ? conventionAnswer(read.value as Partial<KnowledgeConventionWithdrawal>) : "unreadable";
+}
 
-/** Whether nobody answered here for the mark of a rule: it never had one, or lost it with something else. */
+/**
+ * Whether nobody answered here for the mark of a rule: it never had one, or lost it with something else. Where nobody
+ * can read how it was lost, a person may have answered.
+ */
 const opensToMark = (row: ProjectDataRow): boolean =>
   !hasMark(row) && (withdrawalAnswer(row) ?? "consequence") === "consequence";
 

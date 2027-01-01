@@ -399,11 +399,11 @@ export function conventionsInDoubt(db: DatabaseSync, knowledgeIds: readonly stri
   ).map(({ id }) => id);
 }
 
-/** Whether the mark of a convention was taken away by a doubt and is not set again. */
+/** Whether the mark of a convention was taken away by a doubt, or by what nobody can read, and is not set again. */
 export const CONVENTION_LOST_SQL = (knowledge: string) =>
   `(COALESCE(${knowledge}.convention_confirmed_at, '') = ''
     AND CASE WHEN ${storedCellSql(`${knowledge}.convention_withdrawal_json`, CELLS.knowledge.convention_withdrawal_json).certain}
-             THEN json_extract(${knowledge}.convention_withdrawal_json, '$.reason') = 'needs_review' ELSE 0 END)`;
+             THEN json_extract(${knowledge}.convention_withdrawal_json, '$.reason') = 'needs_review' ELSE 1 END)`;
 
 /** The Knowledge that the Session contradicts, whose convention mark a doubt took away: voiding brings none back. */
 export function lostConventionsOf(db: DatabaseSync, sessionId: string): string[] {
@@ -518,15 +518,24 @@ export function reportedKnowledgeIds(db: DatabaseSync, sessionIds: readonly stri
   ).map(({ id }) => id);
 }
 
-/** A permanently deleted Session leaves no mark behind in what a confirmation saw. */
+const SEEN = CELLS.knowledge_feedback.seen_json;
+/** What a confirmation saw, where nobody can read it: of no contradiction it proves that a person saw it. */
+const SAW_NOTHING = "[]";
+
+/**
+ * A permanently deleted Session leaves no mark behind in what a confirmation saw. A list that nobody can read and that
+ * holds its id says from then on what it said before, that nothing was seen.
+ */
 export function forgetSeenSession(db: DatabaseSync, projectId: string, sessionId: string): void {
+  const { unreadable } = storedCellSql("f.seen_json", SEEN);
   db.prepare(
-    `UPDATE knowledge_feedback SET seen_json =
-       (SELECT json_group_array(value) FROM json_each(knowledge_feedback.seen_json) WHERE value <> @sessionId)
+    `UPDATE knowledge_feedback SET seen_json = CASE WHEN ${storedCellSql("seen_json", SEEN).certain}
+       THEN (SELECT json_group_array(value) FROM json_each(knowledge_feedback.seen_json) WHERE value <> @sessionId)
+       ELSE '${SAW_NOTHING}' END
      WHERE id IN (SELECT f.id FROM ${throughIndex("idx_knowledge_feedback_project_occurred_walk", "f")}
-                  WHERE f.project_id = @projectId AND f.seen_json IS NOT NULL
-                    AND EXISTS (SELECT 1 FROM json_each(${storedEntriesSql("f.seen_json", CELLS.knowledge_feedback.seen_json)})
-                                WHERE value = @sessionId))`,
+                  WHERE f.project_id = @projectId AND instr(f.seen_json, @sessionId) > 0
+                    AND (${unreadable} OR EXISTS (SELECT 1 FROM json_each(${storedEntriesSql("f.seen_json", SEEN)})
+                                                  WHERE value = @sessionId)))`,
   ).run({ projectId, sessionId });
 }
 
@@ -592,8 +601,10 @@ export function dropDeletedSeen(db: DatabaseSync, reports: readonly ProjectDataR
     `SELECT value FROM json_each(?) WHERE value IN (SELECT session_id FROM session_deletion_audit)
        AND value NOT IN (SELECT id FROM sessions)`,
   );
+  const inText = db.prepare("SELECT 1 FROM session_deletion_audit WHERE instr(?, session_id) > 0 LIMIT 1");
   for (const row of reports) {
     const saw = seenIn(row.seen_json);
+    if (saw.kind === "unreadable" && inText.get(saw.text)) row.seen_json = SAW_NOTHING;
     if (saw.kind !== "value") continue;
     const gone = new Set((deleted.all(String(row.seen_json)) as Array<{ value: string }>).map(({ value }) => value));
     if (gone.size === 0) continue;

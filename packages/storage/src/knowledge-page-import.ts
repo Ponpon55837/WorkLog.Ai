@@ -35,7 +35,7 @@ import {
 import { throughIndex } from "./database-schema.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { isLiveLink } from "./query/validity.js";
-import { baselineOf, parseMarks, type SectionMark } from "./knowledge-page-source-marks.js";
+import { baselineOf, parseMarks, unknownMark, type SectionMark } from "./knowledge-page-source-marks.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { citingSections, parseStoredSections, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
@@ -314,9 +314,10 @@ export class PageImport {
     if (!page) return new Map();
     const marks = parseMarks(page.source_marks_json);
     return new Map(
-      citingSections(page).flatMap((section, index) =>
-        marks[index] ? [[sectionKey(section, page.sourced_through), marks[index]] as const] : [],
-      ),
+      citingSections(page).map((section, index) => [
+        sectionKey(section, page.sourced_through),
+        marks[index] ?? unknownMark(section.sourceSessionIds),
+      ]),
     );
   }
 

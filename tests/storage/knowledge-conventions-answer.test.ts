@@ -247,6 +247,25 @@ describe("a mark that nobody took away here", () => {
     expect(here.marks()).toEqual([]);
   });
 
+  it("is not put back, by a file or a restore, where nobody can read who took it away", () => {
+    const { here, there, id } = pair();
+    here.agentArchives(id);
+    there.agentArchives(id);
+    there.restore(id);
+    expect(there.marks()).toHaveLength(1);
+    const text = '{"reason":"archived","by":7}';
+    here.db.prepare("UPDATE knowledge SET convention_withdrawal_json = ? WHERE id = ?").run(text, id);
+    const stored = () =>
+      here.db.prepare("SELECT status, convention_withdrawal_json AS text FROM knowledge WHERE id = ?").get(id);
+
+    expect(here.restore(id)).not.toMatchObject({ convention: "restored" });
+    expect([stored(), here.marks()]).toEqual([{ status: "active", text }, []]);
+    expect(here.read(id)).toMatchObject({ unreadable: ["conventionWithdrawal"] });
+
+    expect(here.take(there.export())).toMatchObject({ conventionsKeptLocal: 1 });
+    expect([stored(), here.marks()]).toEqual([{ status: "active", text }, []]);
+  });
+
   it("is the same on both computers after three rounds, and then no file changes a row", () => {
     const { here, there, id } = pair();
     there.agentArchives(id);

@@ -27,25 +27,27 @@ const at = ({ json, path, depth }: Place, key: string, missing: "" | "null"): Pl
 
 const quoted = (names: readonly string[]) => names.map((name) => `'${name}'`).join(", ");
 
+/** What a cell asks of a value. */
+type Asked = Pick<Cell<unknown>, "types" | "values" | "whole" | "inside">;
+
 /** SQL: `cell` takes what is at `place`, a JSON null before anything else is asked of it. */
-function fitsSql(place: Place, cell: Pick<Cell<unknown>, "types" | "values" | "inside">): string {
+function fitsSql(place: Place, cell: Asked): string {
   const inside = insideSql(place, cell);
   if (inside === "") return `${place.type} IN (${quoted(cell.types)})`;
   const nulls = cell.types.includes("null") ? "WHEN 'null' THEN 1 " : "";
-  const taken = cell.types.find((type) => type !== "null")!;
-  return `CASE ${place.type} ${nulls}WHEN '${taken}' THEN ${inside} ELSE 0 END`;
+  const taken = cell.types.filter((type) => type !== "null").map((type) => `WHEN '${type}' THEN ${inside}`);
+  return `CASE ${place.type} ${nulls}${taken.join(" ")} ELSE 0 END`;
 }
 
 /** SQL: what `cell` asks of a value of its type at `place` beyond that type; nothing where it asks nothing. */
-function insideSql(
-  place: Place,
-  { types, values, inside }: Pick<Cell<unknown>, "types" | "values" | "inside">,
-): string {
-  // A text in a list is a row of `json_each`, which gives it as it is, no longer as JSON.
-  if (values) {
-    const ofRow = place.depth > 0 && place.path === "$";
-    return `${ofRow ? place.json : `json_extract(${place.json}, '${place.path}')`} IN (${quoted(values)})`;
-  }
+function insideSql(place: Place, { types, values, whole, inside }: Asked): string {
+  // What is in a list is a row of `json_each`, which gives a text or a number as it is, no longer as JSON.
+  const ofRow = place.depth > 0 && place.path === "$";
+  const atom = ofRow ? place.json : `json_extract(${place.json}, '${place.path}')`;
+  if (values) return `${atom} IN (${quoted(values)})`;
+  // The range first: a cast of a number beyond it gives the nearest one it can.
+  if (whole)
+    return `${atom} BETWEEN ${Number.MIN_SAFE_INTEGER} AND ${Number.MAX_SAFE_INTEGER} AND ${atom} = CAST(${atom} AS INTEGER)`;
   if (!inside) return "";
   if ("entry" in inside) {
     const row = `entry${place.depth}`;
@@ -66,8 +68,8 @@ function insideSql(
 
 /**
  * SQL: one of `answers` for the stored text of `column`, as `decode` answers for `cell`. Made from the cell, so the two
- * ask the same; only the condition of a `whereCell`, the whole numbers of an `integerCell` and the inside of an
- * `eitherCell` are not asked here. The outer CASE keeps the JSON functions off a text they would fail on.
+ * ask the same; only the condition of a `whereCell` and the inside of an `eitherCell` are not asked here. The outer CASE
+ * keeps the JSON functions off a text they would fail on.
  */
 export function storedCaseSql(column: string, cell: Cell<unknown>, { value, absent, unreadable }: Answers): string {
   const place = { json: column, path: "$", type: `json_type(${column})`, depth: 0 };

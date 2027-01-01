@@ -518,6 +518,30 @@ describe("the basis a Knowledge page's progress is judged against", () => {
     expect(env.listed()).toContain(x);
   });
 
+  it.each(["the id", "a path"])(
+    "keeps no basis that nobody can read and that holds %s of a deleted Session",
+    (what) => {
+      const env = setup();
+      env.base();
+      const gone = env.finalize(['src/"gone".ts', "src/a.ts"], at(13));
+      env.save({ reviewToken: env.read().reviewToken, upsertSections: [section("A", [gone])] });
+      env.markRead();
+      const left = what === "the id" ? { cited: [gone, 7] } : { files: ['src/"gone".ts', 7] };
+      const store = (basis: object) =>
+        databaseOf(env.store).prepare("UPDATE knowledge_pages SET review_basis_json = ?").run(JSON.stringify(basis));
+      store({ cited: ["another"], files: 7 });
+      const other = env.finalize(["src/other.ts"], at(14));
+      env.store.setSessionVoid({ sessionId: other, voided: true, reason: "Fixture." });
+      env.store.deleteSession(other);
+      expect(env.stored().w).toBe('{"cited":["another"],"files":7}');
+
+      store(left);
+      env.store.setSessionVoid({ sessionId: gone, voided: true, reason: "Fixture." });
+      env.store.deleteSession(gone);
+      expect(env.stored().w).toBeNull();
+    },
+  );
+
   it("deleting the only sourced Session of a section brings back the earlier ones", () => {
     const env = setup();
     const { b } = env.base();

@@ -133,7 +133,13 @@ import { currentDataRevision } from "./session-receipt.js";
 import { ReadScope } from "./read-scope.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { budgetedLength, isOnlyNew, type PageSession } from "./knowledge-page-agent-form.js";
-import { baselineOf, parseMarks, sourceNeedsCheck, type SectionMark } from "./knowledge-page-source-marks.js";
+import {
+  baselineOf,
+  parseMarks,
+  sourceNeedsCheck,
+  unknownMark,
+  type SectionMark,
+} from "./knowledge-page-source-marks.js";
 import { windowHit } from "./query/scan-window.js";
 import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
@@ -214,6 +220,7 @@ function pageSummary(page: KnowledgePageRecord): KnowledgePageFocusedContext["pa
     updatedAt: page.updatedAt,
     ...(page.needsReview ? { needsReview: true as const } : {}),
     ...(page.updateRequestsWaiting ? { updateRequestsWaiting: page.updateRequestsWaiting } : {}),
+    ...(page.unreadable ? { unreadable: page.unreadable } : {}),
   };
 }
 
@@ -1104,7 +1111,10 @@ function readStale(
 
 function markedSections(row: PageRow): MarkedSection[] {
   const marks = parseMarks(row.source_marks_json);
-  return citingSections(row).map((section, index) => ({ ...section, mark: marks[index] }));
+  return citingSections(row).map((section, index) => ({
+    ...section,
+    mark: marks[index] ?? unknownMark(section.sourceSessionIds),
+  }));
 }
 
 /** The stored sections with the update in them, or why it cannot be merged. */
@@ -1199,8 +1209,8 @@ function mergeSections(
   return { sections, changes: unchanged.length > 0 ? { ...changes, unchanged } : changes };
 }
 
-function emptyPageHint(row: PageRow, sections: readonly KnowledgePageSection[]): { emptyPageHint?: string } {
-  if (DEFAULT_PAGES.has(row.slug) || row.update_requested_at) return {};
+function emptyPageHint(row: PageRow, { sections, unreadable }: KnowledgePageRecord): { emptyPageHint?: string } {
+  if (DEFAULT_PAGES.has(row.slug) || row.update_requested_at || unreadable) return {};
   if (sections.some((section) => section.content !== KNOWLEDGE_PAGE_INSUFFICIENT)) return {};
   return { emptyPageHint: EMPTY_CUSTOM_PAGE_HINT };
 }
@@ -1503,7 +1513,7 @@ export class KnowledgePageService {
     };
     const page = this.recordFor(row, read);
     const limits = knowledgePageLimits(page.sections);
-    const hint = emptyPageHint(row, page.sections);
+    const hint = emptyPageHint(row, page);
     if (query.cursor !== undefined) return this.continuedContext(row, page, query.cursor, hint, read);
     if (query.reviewOnly) {
       const seen = this.seenSessions(row, query.sessionsSeenIn, true);
@@ -1617,6 +1627,7 @@ export class KnowledgePageService {
     return {
       outcome: "knowledge_page_saved",
       duplicate: false,
+      ...(hasUnreadableSections(row.sections_json) ? { unreadable: ["previousSections"] } : {}),
       page,
       ...this.uncheckedReplaces(row, input),
       ...(written.redactions.total > 0 ? { redactions: written.redactions } : {}),

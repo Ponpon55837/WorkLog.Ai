@@ -25,6 +25,8 @@ export interface Cell<T> {
   readonly names: StoredJsonShape | null;
   /** The only texts it takes. */
   readonly values?: readonly string[];
+  /** Its numbers are whole, and no larger than JavaScript counts exactly. */
+  readonly whole?: true;
   /** What `accepts` asks of the parts inside, for SQL to ask the same. */
   readonly inside?: CellParts;
   readonly accepts: (value: unknown) => value is T;
@@ -63,7 +65,7 @@ export const enumCell = <T extends string>(values: readonly T[]): Cell<T> => ({
   values,
 });
 
-export const integerCell: Cell<number> = cell(["integer", "real"], Number.isSafeInteger);
+export const integerCell: Cell<number> = { ...cell(["integer", "real"], Number.isSafeInteger), whole: true };
 
 export const trueCell: Cell<true> = cell(["true"], (value) => value === true);
 
