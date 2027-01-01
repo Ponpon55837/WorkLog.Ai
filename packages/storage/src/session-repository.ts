@@ -66,7 +66,9 @@ import {
   type SessionOrderRequest,
 } from "./query/session-order.js";
 import type { SpanningRead } from "./query/spanning-sessions.js";
-import { SESSION_VERIFICATION_SQL, STORED_VERIFICATION_SQL } from "./query/validity.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { storedCellSql } from "./stored-cell-sql.js";
+import { CELLS } from "./stored-cells.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { storedCallerNames } from "./secret-redaction.js";
 import { readVerification, withoutWord } from "./stored-json.js";
@@ -357,7 +359,10 @@ function rowTestConditions(options: SessionListOptions) {
   else if (options.inProgress === "only") clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
   if (options.verification === "unreadable") {
     // The index holds such a row as one without any, so only those rows are read.
-    clauses.push(`${SESSION_VERIFICATION_SQL("s")} = 'not_supplied'`, `${STORED_VERIFICATION_SQL("s")} = 'unreadable'`);
+    clauses.push(
+      `${SESSION_VERIFICATION_SQL("s")} = 'not_supplied'`,
+      storedCellSql("s.verification_json", CELLS.sessions.verification_json).unreadable,
+    );
   } else if (options.verification) {
     clauses.push(`${SESSION_VERIFICATION_SQL("s")} = ?`);
     parameters.push(options.verification);

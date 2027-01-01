@@ -144,6 +144,10 @@ function counted(
       passed: shapes.filter((item) => item.status === "passed").length,
       failed: shapes.filter((item) => item.status === "failed").length,
       partial: shapes.filter((item) => item.status === "passed" && item.gaps > 0).length,
+      // `partial` is how a pass with gaps is shown, never a status that is stored.
+      ...(shapes.some((item) => item.status === "partial")
+        ? { unreadable: shapes.filter((item) => item.status === "partial").length }
+        : {}),
     };
   };
   return {

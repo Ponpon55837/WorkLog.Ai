@@ -6,9 +6,14 @@
 
 import { LAST_INSTANT, type KnowledgeSourceState, type ReportVerificationStatus } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
-import { LONG_SESSION_SECONDS, TOP_LENGTH_CLASS, verificationStateSql } from "./session-index-sql.js";
+import {
+  LONG_SESSION_SECONDS,
+  readVerificationStateSql,
+  TOP_LENGTH_CLASS,
+  verificationStateSql,
+} from "./session-index-sql.js";
 import { CELLS } from "../stored-cells.js";
-import { storedCellSql } from "../stored-cell-sql.js";
+import { storedCaseSql, storedCellSql } from "../stored-cell-sql.js";
 
 type StateValue = string | number | null | undefined;
 
@@ -160,12 +165,13 @@ export function SESSION_VERIFICATION_SQL(alias: string): string {
 
 const VERIFICATION = CELLS.sessions.verification_json;
 
-/** `SESSION_VERIFICATION_SQL`, or `unreadable` for a stored verification that nobody can read or of no known status. */
+/** `SESSION_VERIFICATION_SQL`, or `unreadable` for a stored verification that nobody can read. */
 export function STORED_VERIFICATION_SQL(alias: string): string {
-  const state = SESSION_VERIFICATION_SQL(alias);
-  const { certain, unreadable } = storedCellSql(`${alias}.verification_json`, VERIFICATION);
-  return `CASE ${state} WHEN 'not_supplied' THEN CASE WHEN ${certain} OR ${unreadable} THEN 'unreadable' ELSE 'not_supplied' END
-  ELSE ${state} END`;
+  return storedCaseSql(`${alias}.verification_json`, VERIFICATION, {
+    value: readVerificationStateSql(`${alias}.verification_json`),
+    absent: "'not_supplied'",
+    unreadable: "'unreadable'",
+  });
 }
 
 /**

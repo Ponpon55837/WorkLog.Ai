@@ -20,7 +20,8 @@ import type { ReadScope } from "./read-scope.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 import { CELLS } from "./stored-cells.js";
-import { storedCountSql } from "./stored-cell-sql.js";
+import { readChangedFiles } from "./stored-json.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 
 export interface AppliesToBreadthScan {
   breadth?: KnowledgeWriteBreadth;
@@ -43,9 +44,13 @@ const ANCHORS_IN_TEXT = 30;
 /** What one unit of the budget pays of a text search: 200 lists of 20 paths take about 0.03 ms. */
 const CHARACTERS_SEARCHED_PER_UNIT = 16;
 
-/** A list above the load bound counts as no files, so it is never loaded; NULL where nobody can read it. */
-const FILE_COUNT_SQL = `(CASE WHEN octet_length(changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
-                         THEN ${storedCountSql("changed_files_json", CELLS.sessions.changed_files_json)} ELSE 0 END)`;
+/** A list above the load bound counts as no files, so it is never loaded; one nobody can read counts as one file. */
+const FILE_COUNT_SQL = `CASE WHEN octet_length(changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
+  THEN ${storedCaseSql("changed_files_json", CELLS.sessions.changed_files_json, {
+    value: "json_array_length(changed_files_json)",
+    absent: "0",
+    unreadable: "1",
+  })} ELSE 0 END`;
 
 /** How many windows a connection keeps: a process shows one or two projects at a time. */
 const KEPT_WINDOWS = 8;
@@ -127,13 +132,13 @@ export function breadthWindowOf(
 ): BreadthWindow | undefined {
   const rows = prepared(
     db,
-    `SELECT changed_files_json, ${FILE_COUNT_SQL} IS NULL AS unreadable FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
-       WHERE s.project_id = ? AND s.voided_at IS NULL AND IFNULL(${FILE_COUNT_SQL}, 1) BETWEEN 1 AND ${CHANGED_FILES_NORMAL}
+    `SELECT changed_files_json FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
+       WHERE s.project_id = ? AND s.voided_at IS NULL AND ${FILE_COUNT_SQL} BETWEEN 1 AND ${CHANGED_FILES_NORMAL}
        ORDER BY s.completed_at DESC, s.walk_seq DESC
        LIMIT ?`,
-  ).all(projectId, BREADTH_SCAN_LIMIT) as Array<{ changed_files_json: string; unreadable: number }>;
-  const texts = rows.flatMap((row) => (row.unreadable ? [] : [row.changed_files_json]));
-  if (!texts.every((text) => chargeStoredJson(budget, text))) return undefined;
+  ).all(projectId, BREADTH_SCAN_LIMIT) as Array<{ changed_files_json: string }>;
+  if (!rows.every((row) => chargeStoredJson(budget, row.changed_files_json))) return undefined;
+  const texts = rows.map((row) => row.changed_files_json).filter((text) => !readChangedFiles(text).unreadable);
   return {
     sessions: texts.length,
     unreadable: rows.length - texts.length,

@@ -307,10 +307,16 @@ export function storedOverlapsJson(overlaps: readonly KnowledgeCandidateOverlap[
   );
 }
 
-/** None where there is none or nobody can read it, which `toCandidate` tells apart. */
-export const storedOverlapsOf = (json: string | null): StoredKnowledgeCandidateOverlap[] =>
-  (withoutWord(decode(CELLS.knowledge_candidates.overlaps_json, json), "beside") ??
-    []) as StoredKnowledgeCandidateOverlap[];
+/**
+ * None where there is none or nobody can read it, which `toCandidate` tells apart. A hint whose relation is not the one
+ * of its status contradicts itself and is left out.
+ */
+export function storedOverlapsOf(json: string | null): StoredKnowledgeCandidateOverlap[] {
+  const stored = withoutWord(decode(CELLS.knowledge_candidates.overlaps_json, json), "beside") ?? [];
+  return (stored as StoredKnowledgeCandidateOverlap[]).filter(
+    ({ relation, status }) => relation === relationFor(status),
+  );
+}
 
 export function resolveStoredOverlaps(
   db: DatabaseSync,

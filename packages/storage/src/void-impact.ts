@@ -54,7 +54,7 @@ const VOID_IMPACT_LIST_LIMIT = 50;
 const SOURCES = CELLS.report_summaries.source_session_ids_json;
 const PROJECT_REPORTS_SQL = `SELECT r.id, r.project_id, r.period, r.range_from, r.range_to, r.calendar_key, r.created_at, r.title,
     ${citesSessionsSql("r.source_session_ids_json", SOURCES)} AS cites,
-    ${storedCellSql("r.source_session_ids_json", SOURCES, { entries: true }).unreadable} AS unreadable
+    ${storedCellSql("r.source_session_ids_json", SOURCES).unreadable} AS unreadable
   FROM report_summaries r NOT INDEXED
   WHERE r.project_id = ? OR r.project_id IS NULL`;
 
@@ -190,7 +190,7 @@ function namedReport(row: NamedReportRow): VoidImpactReport {
  * A report of one project goes with that project, whatever its list says.
  */
 export function undeterminedReports(db: DatabaseSync, deletedRequestIds: readonly string[] = []): UndeterminedReports {
-  const { unreadable } = storedCellSql("source_session_ids_json", SOURCES, { entries: true });
+  const { unreadable } = storedCellSql("source_session_ids_json", SOURCES);
   const found = db
     .prepare(
       `SELECT id, project_id, period, range_from, range_to, title FROM report_summaries

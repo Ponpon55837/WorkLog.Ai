@@ -135,8 +135,9 @@ export function ratchetProblems(kind: string, found: ReadCounts, allowed: ReadAl
   });
 }
 
-/** The two expressions of `stored-cell-sql.ts` and what is made of them: a statement that names one asks first. */
-const GUARD = /\b(?:storedCellSql|storedEntriesSql|storedCountSql|citesSessionsSql)\b|\.(?:certain|unreadable)\b/;
+/** The expression of `stored-cell-sql.ts` and what is made of them: a statement that names one asks first. */
+const GUARD =
+  /\b(?:storedCaseSql|storedCellSql|storedEntriesSql|storedCountSql|citesSessionsSql)\b|\.(?:certain|unreadable)\b/;
 /** A JSON function over a name or over a substituted expression; a bound value and a `json_array(…)` are not stored. */
 const UNBOUND_JSON =
   /\bjsonb?_(?:each|tree|extract|type|array_length|valid)\s*\(\s*(?!\?|@|:|json_)(?:[\w.]|$)|->>|->(?=\s*['?])/;

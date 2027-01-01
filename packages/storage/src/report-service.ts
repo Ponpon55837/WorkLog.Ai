@@ -79,7 +79,7 @@ import {
   type SpanningRead,
 } from "./query/spanning-sessions.js";
 import { refusal } from "./policy-helper.js";
-import { CELLS } from "./stored-cells.js";
+import { CELLS, WHOLE_CHANGED_FILES } from "./stored-cells.js";
 import { withoutWord } from "./stored-json.js";
 import { storedCellSql, storedCountSql } from "./stored-cell-sql.js";
 
@@ -242,20 +242,18 @@ type ReportProjectMetricsRow = {
 };
 
 const CHANGED_FILES = storedCellSql("s.changed_files_json", CELLS.sessions.changed_files_json);
+const FILES_SQL = storedCountSql("s.changed_files_json", WHOLE_CHANGED_FILES);
 /** 1 for a Session `s` without a raw handoff snapshot. */
 export const NO_HANDOFF_SQL = `NOT EXISTS (SELECT 1 FROM ${throughIndex("idx_snapshots_session_captured", "rs")} WHERE rs.session_id = s.id)`;
-/** 1 for a Session `s` whose `changed_files_json` is absent or an empty list; a list with an entry nobody can read is not. */
-const NO_FILES_SQL = `CASE WHEN ${CHANGED_FILES.unreadable} THEN 0 WHEN NOT ${CHANGED_FILES.certain} THEN 1
-                  ELSE json_array_length(s.changed_files_json) = 0 END`;
 /** 1 for a Session `s` that names a changed file. A first entry of text, the usual one, answers without the walk. */
 export const HAS_FILES_SQL = `CASE WHEN NOT ${CHANGED_FILES.certain} THEN 0
                   WHEN json_type(s.changed_files_json, '$[0]') = 'text' THEN 1
                   ELSE EXISTS (SELECT 1 FROM json_each(s.changed_files_json) WHERE type = 'text') END`;
 /** What a period's read adds to its totals: nothing, the data risks and each Session, or each Session by its id. */
-const PERIOD_DETAIL_SQL = `SUM(no_files) AS no_files, SUM(no_handoff) AS no_handoff,
+const PERIOD_DETAIL_SQL = `TOTAL(files = 0) AS no_files, SUM(no_handoff) AS no_handoff,
                 json_group_array(json_array(completed_at, events)) AS timeline`;
-const PERIOD_SESSIONS_SQL = `SUM(no_files) AS no_files, SUM(no_handoff) AS no_handoff,
-                json_group_array(json_array(completed_at, events, status, id, no_files, no_handoff)) AS timeline`;
+const PERIOD_SESSIONS_SQL = `TOTAL(files = 0) AS no_files, SUM(no_handoff) AS no_handoff,
+                json_group_array(json_array(completed_at, events, status, id, files IS 0, no_handoff)) AS timeline`;
 const NO_PERIOD_DETAIL_SQL = "0 AS no_files, 0 AS no_handoff, '[]' AS timeline";
 const PERIOD_READ_SQL = { totals: NO_PERIOD_DETAIL_SQL, detail: PERIOD_DETAIL_SQL, sessions: PERIOD_SESSIONS_SQL };
 const REPORT_SESSION_LIMIT = 200;
@@ -637,8 +635,8 @@ export class ReportReadService {
            SELECT s.project_id, s.completed_at,
                   (SELECT COUNT(*) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = s.id)
                     AS events,
-                  ${storedCountSql("s.changed_files_json", CELLS.sessions.changed_files_json)} AS files,
-                  ${read === "sessions" ? "s.id, " : ""}${read !== "totals" ? `${NO_FILES_SQL} AS no_files, ${NO_HANDOFF_SQL} AS no_handoff,` : ""} ${STORED_VERIFICATION_SQL("s")} AS status
+                  ${FILES_SQL} AS files,
+                  ${read === "sessions" ? "s.id, " : ""}${read !== "totals" ? `${NO_HANDOFF_SQL} AS no_handoff,` : ""} ${STORED_VERIFICATION_SQL("s")} AS status
            FROM ${sessions}
            WHERE ${sessionFilter} LIMIT -1
          ) period

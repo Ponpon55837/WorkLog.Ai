@@ -39,11 +39,7 @@ import { BACKFILL_CONTEXT_PAGE_LIMIT, BACKFILL_PREVIEW_PAGE_LIMIT } from "@work-
 import { nowIso } from "@work-intelligence/shared";
 import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
-import {
-  changedFilesConfirmedSql,
-  changedFilesUnreadableSql,
-  isChangedFilesMetadataConfirmed,
-} from "./changed-files-confirmation.js";
+import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { asMarkedAt, failStalledRequests, markActive, readContext, BACKFILL_REQUESTS } from "./stalled-requests.js";
@@ -72,8 +68,7 @@ import { projectAsAsked, refusal, type Refusal } from "./policy-helper.js";
 import { EVERY_PROJECT, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
 import type { MetadataObservation } from "./session-record-service.js";
 import { marksOf, readFields } from "./stored-fields.js";
-import { CELLS } from "./stored-cells.js";
-import { storedCellSql } from "./stored-cell-sql.js";
+import { STORED_VERIFICATION_SQL } from "./query/validity.js";
 
 interface MetadataBackfillStoreReader {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -118,6 +113,9 @@ type ContextRow = MetadataBackfillRow & { position: number };
 
 type MetadataBackfillTotals = Extract<MetadataBackfillPreviewResult, { outcome: "backfill_preview" }>["totals"];
 
+/** The states of a verification that leave a Session to backfill, as an SQL list. */
+const UNVERIFIED_SQL = "'unreadable', 'not_supplied', 'not_run'";
+
 type MetadataBackfillCountRow = {
   needs_backfill: number;
   changed_files_missing: number;
@@ -153,8 +151,6 @@ function failureOf(
   }
 }
 
-const VERIFICATION = CELLS.sessions.verification_json;
-
 /**
  * The live Sessions of the tracked projects (alias `s`), each tracked project id driving a seek of its live-Session
  * index; `given` binds one project's id first (`perTrackedProject`). Cost: the live Sessions of those projects.
@@ -164,32 +160,9 @@ function liveTrackedSessionsSql(given: boolean): string {
   WHERE s.voided_at IS NULL`;
 }
 
-function changedFilesMetadataMissingSql(alias: string): string {
-  return `NOT (${changedFilesConfirmedSql(`${alias}.changed_files_json`, `${alias}.changed_files_confirmed`)})`;
-}
-
-/** No verification: none is stored, or nobody can read it. */
-function verificationAbsentSql(alias: string): string {
-  return `NOT ${storedCellSql(`${alias}.verification_json`, VERIFICATION).certain}`;
-}
-
-/** No verification is stored. One that nobody can read is none of these: it is counted on its own. */
-function verificationMissingSql(alias: string): string {
-  const json = `${alias}.verification_json`;
-  const { certain, unreadable } = storedCellSql(json, VERIFICATION);
-  return `CASE WHEN ${certain} THEN json_type(${json}, '$.status') IS NOT 'text' ELSE NOT (${unreadable}) END`;
-}
-
-function verificationStatusNotRunSql(alias: string): string {
-  const json = `${alias}.verification_json`;
-  return `CASE WHEN ${storedCellSql(json, VERIFICATION).certain} THEN json_extract(${json}, '$.status') IS 'not_run' ELSE 0 END`;
-}
-
 function metadataBackfillCandidateSql(alias: string): string {
-  const changedFilesMissing = changedFilesMetadataMissingSql(alias);
-  const verificationAbsent = verificationAbsentSql(alias);
-  const verificationNotRun = verificationStatusNotRunSql(alias);
-  return `(${changedFilesMissing} = 1 OR ${verificationAbsent} OR ${verificationNotRun} = 1)`;
+  return `(NOT ${changedFilesConfirmedSql(`${alias}.changed_files_json`, `${alias}.changed_files_confirmed`)}
+    OR ${STORED_VERIFICATION_SQL(alias)} IN (${UNVERIFIED_SQL}))`;
 }
 
 /**
@@ -1015,27 +988,23 @@ export class MetadataBackfillService {
   }
 
   private scanMetadataBackfillFollowUps(projectId: string | undefined): MetadataBackfillScan {
-    const parameters = projectId ? [projectId] : [];
-    const changedFilesAbsent = changedFilesMetadataMissingSql("s");
-    const changedFilesUnreadable = changedFilesUnreadableSql("s.changed_files_json");
-    const verificationAbsent = verificationAbsentSql("s");
-    const verificationMissing = verificationMissingSql("s");
-    const verificationNotRun = verificationStatusNotRunSql("s");
-    const verificationUnreadable = storedCellSql("s.verification_json", VERIFICATION).unreadable;
-    const needsBackfill = `(${changedFilesAbsent} = 1 OR ${verificationAbsent} OR ${verificationNotRun} = 1)`;
     const row = this.db
       .prepare(
-        "SELECT " +
-          `COALESCE(SUM(CASE WHEN ${needsBackfill} THEN 1 ELSE 0 END), 0) AS needs_backfill, ` +
-          `COALESCE(SUM(${changedFilesAbsent} AND NOT (${changedFilesUnreadable})), 0) AS changed_files_missing, ` +
-          `COALESCE(SUM(${changedFilesUnreadable}), 0) AS changed_files_unreadable, ` +
-          `COALESCE(SUM(CASE WHEN ${needsBackfill} AND ${verificationMissing} = 1 THEN 1 ELSE 0 END), 0) AS verification_missing, ` +
-          `COALESCE(SUM(CASE WHEN ${needsBackfill} AND ${verificationNotRun} = 1 THEN 1 ELSE 0 END), 0) AS verification_not_run, ` +
-          `COALESCE(SUM(${verificationUnreadable}), 0) AS verification_unreadable, ` +
-          "COUNT(*) AS scanned_sessions " +
-          liveTrackedSessionsSql(projectId !== undefined),
+        // Each state once per row; the LIMIT keeps SQLite from working it out again for every count.
+        `SELECT COUNT(*) AS scanned_sessions,
+           TOTAL(confirmed IS NOT 1 OR verification IN (${UNVERIFIED_SQL})) AS needs_backfill,
+           TOTAL(confirmed = 0) AS changed_files_missing,
+           TOTAL(confirmed IS NULL) AS changed_files_unreadable,
+           TOTAL(verification = 'not_supplied') AS verification_missing,
+           TOTAL(verification = 'not_run') AS verification_not_run,
+           TOTAL(verification = 'unreadable') AS verification_unreadable
+         FROM (
+           SELECT ${changedFilesConfirmedSql("s.changed_files_json", "s.changed_files_confirmed", "NULL")} AS confirmed,
+             ${STORED_VERIFICATION_SQL("s")} AS verification
+           ${liveTrackedSessionsSql(projectId !== undefined)} LIMIT -1
+         )`,
       )
-      .get(...parameters) as MetadataBackfillCountRow;
+      .get(...(projectId ? [projectId] : [])) as unknown as MetadataBackfillCountRow;
     return {
       needsBackfill: row.needs_backfill,
       changedFilesMissing: row.changed_files_missing,

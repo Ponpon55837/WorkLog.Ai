@@ -4,17 +4,23 @@
  * `validity.ts` reads through them.
  */
 
+/** The state for the `status` of the stored verification report `json`, which is an object where there is a status. */
+const stateOfStatusSql = (status: string, json: string): string => `CASE ${status}
+  WHEN 'passed' THEN CASE WHEN json_array_length(${json}, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
+  WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
+  ELSE 'not_supplied' END`;
+
 /**
  * The state of a stored verification report, over the column written as `json`: the one expression every reader,
  * predicate and index definition writes (`SESSION_VERIFICATION_SQL` qualifies it with an alias). The completion index
  * holds it over the bare column.
  */
-export function verificationStateSql(json: string): string {
-  return `CASE CASE WHEN json_valid(${json}) THEN json_extract(${json}, '$.status') END
-  WHEN 'passed' THEN CASE WHEN json_array_length(${json}, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
-  WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
-  ELSE 'not_supplied' END`;
-}
+export const verificationStateSql = (json: string): string =>
+  stateOfStatusSql(`CASE WHEN json_valid(${json}) THEN json_extract(${json}, '$.status') END`, json);
+
+/** The same of a text already known to be JSON. */
+export const readVerificationStateSql = (json: string): string =>
+  stateOfStatusSql(`json_extract(${json}, '$.status')`, json);
 
 /** The row is not in progress; `row` qualifies its column (`s.`, or nothing in an `UPDATE` of the table itself). */
 export function sessionNotInProgressSql(row: string): string {

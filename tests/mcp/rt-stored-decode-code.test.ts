@@ -76,7 +76,9 @@ describe("a bad text that an import replaced goes with its record", () => {
     await carry(a, b);
     const kept = holders(b);
     expect(kept).not.toEqual([]);
-    expect(kept).not.toContain(column);
+    // What is kept of an event's details is in the details of another event, so the cell itself is asked.
+    const [table, name] = column.split(".");
+    expect(b.store.databaseHandle.prepare(`SELECT 1 FROM ${table} WHERE ${name} = ?`).get(BAD)).toBeUndefined();
     return { b, id };
   }
   const OF_SESSION = [
@@ -86,13 +88,13 @@ describe("a bad text that an import replaced goes with its record", () => {
     "session_work_summary_updates.work_summary_json",
   ];
 
-  it.fails.each(OF_SESSION)("H1: %s, once the Session is deleted for good", async (column) => {
+  it.each(OF_SESSION)("H1: %s, once the Session is deleted for good", async (column) => {
     const { b, id } = await replaced(column);
     await deleteSession(b, id);
     expect(holders(b)).toEqual([]);
   });
 
-  it.fails.each(OF_SESSION)("H1: %s, once the project is deleted", async (column) => {
+  it.each(OF_SESSION)("H1: %s, once the project is deleted", async (column) => {
     const { b } = await replaced(column);
     await b.person("DELETE", `/projects/${await b.projectId()}`, { confirmationName: "Orchard" });
     expect(b.store.databaseHandle.prepare("SELECT 1 FROM projects").get()).toBeUndefined();
@@ -120,7 +122,7 @@ describe("a Knowledge page whose sections nobody can read", () => {
   }
   const shown = async (c: EntryComputer) => ((await c.person("GET", "/knowledge-pages")).items as Answered[])[0]!;
 
-  it.fails("H2: is named so by the context of an Agent and of a person", async () => {
+  it("H2: is named so by the context of an Agent and of a person", async () => {
     const c = await entryComputer();
     await page(c);
     damage(c, "knowledge_pages.sections_json");
@@ -146,12 +148,12 @@ describe("a Knowledge page whose sections nobody can read", () => {
     return { a, b, at, newer, answer };
   }
 
-  it.fails("H3: is not marked as checked, and its request stays open", async () => {
+  it("H3: is not marked as checked, and its request stays open", async () => {
     const { b } = await checked(true);
     expect(await shown(b)).toMatchObject({ status: "has_new_data", updateRequestsWaiting: 1 });
   });
 
-  it.fails("H3: lists what nobody compared with it, once a file brought its sections back", async () => {
+  it("H3: lists what nobody compared with it, once a file brought its sections back", async () => {
     const { a, b, at, newer } = await checked(true);
     await carry(a, b);
     expect(await shown(b)).not.toHaveProperty("unreadable");
@@ -159,7 +161,7 @@ describe("a Knowledge page whose sections nobody can read", () => {
     expect(sessions.map(({ id }: Answered) => id)).toContain(newer);
   });
 
-  it.fails("H3: is not passed by a finalize that says the page was kept up", async () => {
+  it("H3: is not passed by a finalize that says the page was kept up", async () => {
     const c = await entryComputer();
     await page(c);
     damage(c, "knowledge_pages.sections_json");
@@ -168,7 +170,7 @@ describe("a Knowledge page whose sections nobody can read", () => {
   });
 });
 
-it.fails("H4: a backfill whose list nobody can read does not say that nothing is left", async () => {
+it("H4: a backfill whose list nobody can read does not say that nothing is left", async () => {
   const c = await entryComputer();
   const ids = [await c.finalize("one"), await c.finalize("two")];
   write(c, "sessions.verification_json", "null");
@@ -195,7 +197,7 @@ describe("a verification that only one of TypeScript and SQL can read", () => {
     return { c, report, session: (await c.person("GET", `/sessions/${id}`)).session as Answered };
   }
 
-  it.fails.each(INNER)("M1: is not counted as passed in a report: %s", async (_name, text) => {
+  it.each(INNER)("M1: is not counted as passed in a report: %s", async (_name, text) => {
     const { report, session } = await one(text);
     expect(session.unreadable).toEqual(["verification"]);
     expect(report.totals.verification.passed).toBe(0);
@@ -206,7 +208,7 @@ describe("a verification that only one of TypeScript and SQL can read", () => {
     expect(report.totals.verification[session.verification.status]).toBe(1);
   });
 
-  it.fails("M1: counts no changed files of a list whose record says it cannot be read", async () => {
+  it("M1: counts no changed files of a list whose record says it cannot be read", async () => {
     const c = await entryComputer();
     const id = await c.finalize("work", { changedFiles: [FILE] });
     expect(write(c, "sessions.changed_files_json", `["${FILE}",7,null]`)).toBe(1);

@@ -61,7 +61,7 @@ import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 import { CELLS } from "./stored-cells.js";
-import { storedCellSql } from "./stored-cell-sql.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 
 export interface FileHistoryServiceDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -552,20 +552,24 @@ export class FileHistoryService {
    * Session, its own row and its pending items.
    */
   private totalsOf(projectId: string, path: PathScope | undefined): FileHistoryTotals {
-    const { certain, unreadable } = storedCellSql("s.work_summary_json", CELLS.sessions.work_summary_json);
+    const hasDecisions = storedCaseSql("s.work_summary_json", CELLS.sessions.work_summary_json, {
+      value: "json_array_length(s.work_summary_json, '$.decisions') > 0",
+      absent: "0",
+      unreadable: "NULL",
+    });
     const groups = path
       ? (this.db
           .prepare(
-            `SELECT sp.status, COUNT(*) AS sessions,
-               SUM(sp.broad) AS broad,
-               MIN(sp.completed_at) AS first, MAX(sp.completed_at) AS last,
-               SUM(CASE WHEN ${certain} THEN json_array_length(s.work_summary_json, '$.decisions') > 0 ELSE 0 END) AS decisions,
-               SUM(${unreadable}) AS unreadable,
-               SUM((SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_project_status", "i")}
-                 WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id = s.id)) AS pending
-             FROM ${throughIndex("idx_session_paths_key", "sp")}
-             LEFT JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = sp.session_walk_seq
-             WHERE ${path.where} GROUP BY sp.status`,
+            `SELECT status, COUNT(*) AS sessions, SUM(broad) AS broad, MIN(completed_at) AS first, MAX(completed_at) AS last,
+               SUM(decisions) AS decisions, SUM(decisions IS NULL AND id IS NOT NULL) AS unreadable, SUM(pending) AS pending
+             FROM (
+               SELECT sp.status, sp.broad, sp.completed_at, s.id, ${hasDecisions} AS decisions,
+                 (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_project_status", "i")}
+                   WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id = s.id) AS pending
+               FROM ${throughIndex("idx_session_paths_key", "sp")}
+               LEFT JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = sp.session_walk_seq
+               WHERE ${path.where} LIMIT -1
+             ) GROUP BY status`,
           )
           .all(projectId, ...path.parameters) as unknown as TotalsRow[])
       : [];

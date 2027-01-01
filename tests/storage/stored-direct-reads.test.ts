@@ -86,9 +86,17 @@ const STATEMENTS = {
     "query/decision-follow-up.ts partsOf": 1,
     "session-receipt.ts changedFilesDifferSql.onlyIn": 2,
   },
-  "the two expressions themselves": { "stored-cell-sql.ts storedCellSql.answer": 3 },
+  "the expression itself": {
+    "stored-cell-sql.ts at": 1,
+    "stored-cell-sql.ts fitsSql": 1,
+    "stored-cell-sql.ts insideSql": 2,
+  },
   "an index holds the expression, so it names no cell: it gives no state where the text cannot be read, and readers ask `storedCellSql` beside it":
-    { "query/session-index-sql.ts verificationStateSql": 3 },
+    {
+      "query/session-index-sql.ts readVerificationStateSql": 1,
+      "query/session-index-sql.ts stateOfStatusSql": 1,
+      "query/session-index-sql.ts verificationStateSql": 2,
+    },
   "the version of a row, whose reader and triggers are `row-versions.ts`": {
     "row-versions.ts NEXT_VERSION_SQL": 3,
     "row-versions.ts readableVersionSql": 2,
