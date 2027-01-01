@@ -147,7 +147,7 @@ export class ExchangedRecord {
   /** The notes earlier imports left, by field in the order they were made. */
   importNotes(on: Computer) {
     return this.detail(on)
-      .events.filter((event) => event.details?.source === "import")
+      .events.filter((event) => event.details?.replacedBy === "import")
       .map(({ occurredAt, details }) => ({ occurredAt, ...(details as { field: string; previous: unknown }) }));
   }
 

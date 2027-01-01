@@ -718,13 +718,24 @@ function shownDetails(details: Record<string, unknown> | undefined): Record<stri
   return shown;
 }
 
+/** Who can have replaced a value, as the event that keeps it stores them. */
+const REPLACERS: ReadonlySet<unknown> = new Set(["agent", "web", "import"]);
+
+/** The `source` of an event that keeps a replaced value is who replaced it, not who wrote it: an answer names it so. */
+function namingReplacer(details: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  const keeps = typeof details?.field === "string" && details.previous !== undefined;
+  if (!keeps || !REPLACERS.has(details.source)) return details;
+  const { source: replacedBy, ...kept } = details;
+  return { ...kept, replacedBy };
+}
+
 export function toEvent(row: EventRow): WorkEventRecord {
   return {
     id: row.id,
     sessionId: row.session_id,
     type: row.type,
     summary: row.summary,
-    details: shownDetails(parseJson<Record<string, unknown> | undefined>(row.details_json, undefined)),
+    details: namingReplacer(shownDetails(parseJson<Record<string, unknown> | undefined>(row.details_json, undefined))),
     occurredAt: row.occurred_at,
   };
 }

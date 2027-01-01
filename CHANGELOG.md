@@ -110,6 +110,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Changed
 
+- The history event that keeps a replaced text calls the one who replaced it `details.replacedBy` (#659; REST, MCP). It was `source`, which Agents read as who wrote the old text. What is stored and exported keeps its name.
+  保留舊文字的歷史事件，把換掉它的一方改叫 `details.replacedBy`（#659；REST、MCP）。以前叫 `source`，Agent 會讀成「舊文字是誰寫的」。資料庫與匯出檔裡的名稱不變。
 - The Web page says “source work” (來源工作) everywhere instead of “source Session”; the Source Session ID field keeps its name (#747; Web).
   網頁一律寫「來源工作」，不再混用「來源 Session」；「來源 Session ID」欄位名稱不變（#747；Web）。
 - The long lists in the web app no longer turn numbered pages: work history, open items, Knowledge, Agent reads and the raw records of a report show the first 50 and bring 50 more with "Load more", up to 500; past that the list says to narrow it down. The title says how many there are in all, in place of a number per page. The rows already read stay in place, the keyboard moves to the first new row, and the address remembers how far the list was opened, so a reload or going back shows as much of it. Open items can be selected across everything loaded, and stepping past the last loaded record brings the next ones.

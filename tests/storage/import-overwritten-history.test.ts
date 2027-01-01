@@ -216,7 +216,7 @@ function replaced(on: Computer, session: string) {
   const detail = on.store.getSessionDetail(session)!;
   return Object.fromEntries(
     detail.events
-      .filter((event) => event.details?.source === "import")
+      .filter((event) => event.details?.replacedBy === "import")
       .map((event) => [String(event.details!.field), event.details!.previous]),
   );
 }
@@ -487,7 +487,9 @@ describe("a value an import replaced", () => {
     const { here, there, started } = finishedTwice();
     at(77);
     take(here, there);
-    const notes = here.store.getSessionDetail(started)!.events.filter((event) => event.details?.source === "import");
+    const notes = here.store
+      .getSessionDetail(started)!
+      .events.filter((event) => event.details?.replacedBy === "import");
     expect(notes.map(({ occurredAt }) => occurredAt)).toEqual(notes.map(() => time(77)));
     expect(notes).toHaveLength(5);
   });

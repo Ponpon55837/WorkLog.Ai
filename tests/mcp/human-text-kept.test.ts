@@ -41,7 +41,7 @@ const detail = async (c: EntryComputer, id: string) => c.person("GET", `/session
 const kept = async (c: EntryComputer, id: string) =>
   (await detail(c, id)).events
     .filter(({ details }: Answered) => details?.previous !== undefined)
-    .map(({ details }: Answered) => [details.field, details.previous, details.source]);
+    .map(({ details }: Answered) => [details.field, details.previous, details.replacedBy]);
 const fieldsOf = (receipt: Answered) => receipt.replaced?.items ?? [];
 const namesOf = (receipt: Answered): string[] => fieldsOf(receipt).map(({ field }: Answered) => field);
 const codesOf = (receipt: Answered) => (receipt.notes?.items ?? []).map(({ code }: Answered) => code);
