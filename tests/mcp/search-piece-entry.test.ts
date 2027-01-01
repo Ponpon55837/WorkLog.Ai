@@ -123,9 +123,8 @@ it("gives a task the same part of a page whatever the width of its characters", 
     idempotencyKey: "page",
     sections: [{ heading: "Parts", content, sourceSessionIds: [source] }],
   });
-  const [plain, wide] = await Promise.all(
-    ["A-1", "Ａ－１"].map((task) => c.agent("work_get_context", { projectRoot: c.root, task })),
-  );
+  const context = (task: string) => c.agent("work_get_context", { projectRoot: c.root, task });
+  const [plain, wide] = await Promise.all([context("A-1"), context("Ａ－１")]);
   expect(wide.relevant.knowledgePages).toEqual(plain.relevant.knowledgePages);
   expect(wide.relevant.knowledgePages[0].sections[0].content).toContain("Gate A-1");
 });
