@@ -629,6 +629,10 @@
         "count": 1,
         "reason": "validation and canonical spelling of JSON an import file holds"
       },
+      "checkedText": {
+        "count": 1,
+        "reason": "whether a text of an import file is JSON at all, which the CHECK of its column asks for"
+      },
       "unreadableColumns": {
         "count": 1,
         "reason": "validation and canonical spelling of JSON an import file holds"

@@ -176,4 +176,30 @@ describe("the same words on two computers, one row of them with a version nobody
     take(a, fileOf(b), "local");
     expect(decision(a).left_json).toBe("7");
   });
+
+  it.each(["local", "file"] as const)(
+    "keeps a text neither copy can read, however often the file comes (%s)",
+    (side) => {
+      const a = first("A");
+      decide(a);
+      a.db.exec("UPDATE session_decisions SET left_json = '7'");
+      const file = fileOf(twin(a, "B"));
+      for (let time = 0; time < 3; time += 1) {
+        take(a, file, side);
+        expect(decision(a).left_json).toBe("7");
+      }
+    },
+  );
+
+  it("takes that nobody said what is left, where a file of the same version can say so", () => {
+    const a = first("A");
+    decide(a);
+    const b = twin(a, "B");
+    expect(decision(b).left_json).toBeNull();
+    const { vv } = decision(a);
+    a.db.exec("UPDATE session_decisions SET left_json = '7'");
+    a.db.prepare("UPDATE session_decisions SET vv = ?").run(vv!);
+    take(a, fileOf(b), "file");
+    expect(decision(a).left_json).toBeNull();
+  });
 });

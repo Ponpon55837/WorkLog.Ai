@@ -1,4 +1,5 @@
 import {
+  anyCell,
   decode,
   PROJECT_DATA_EXPORT_COLUMNS,
   type Cell,
@@ -31,6 +32,19 @@ const JSON_COLUMNS = new Map<string, readonly JsonColumn[]>(
   }),
 );
 
+/** The columns whose CHECK takes JSON alone (`project-data-json-shapes.test.ts` reads them off the schema). */
+export const CHECKED_JSON: ReadonlySet<string> = new Set([
+  "knowledge_feedback.seen_json",
+  "session_decisions.left_json",
+]);
+
+/**
+ * A text that is no JSON, as one such a CHECK takes: the JSON text of it, which holds every character and is no more
+ * readable. The spelling of a spelling is itself, so importing the same file again changes nothing.
+ */
+const checkedText = (place: string, text: string): string =>
+  CHECKED_JSON.has(place) && decode(anyCell(), text).kind === "unreadable" ? JSON.stringify(text) : text;
+
 /** The kind of a diagram says whether its source is JSON. */
 const DIAGRAM_SOURCE: JsonColumn = { column: "source", cell: CELLS.session_diagrams.source, derived: false };
 
@@ -53,7 +67,7 @@ export function unreadableColumns(table: ProjectDataTable, row: ProjectDataRow):
 /**
  * The row with each JSON column it can read as `canon(v) = JSON.stringify(JSON.parse(v))`, the one spelling in which
  * SQLite and `JSON.parse` read a repeated key alike. `canon(canon(v)) = canon(v)`, and a value the product wrote is its
- * own. A text nobody can read keeps its bytes. The same row when none changes.
+ * own. A text nobody can read keeps its bytes (`checkedText` where a CHECK does not take them). The same row when none changes.
  */
 export function canonicalJsonColumns(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow {
   let result = row;
@@ -61,8 +75,8 @@ export function canonicalJsonColumns(table: ProjectDataTable, row: ProjectDataRo
     const value = row[column];
     if (typeof value !== "string") continue;
     const read = decode(cell, value);
-    if (read.kind !== "value") continue;
-    const text = JSON.stringify(read.value);
+    if (read.kind === "absent") continue;
+    const text = read.kind === "value" ? JSON.stringify(read.value) : checkedText(`${table}.${column}`, value);
     if (text === value) continue;
     if (result === row) result = { ...row };
     result[column] = text;

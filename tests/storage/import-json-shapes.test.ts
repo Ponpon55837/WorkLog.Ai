@@ -8,11 +8,16 @@ import {
   PROJECT_DATA_CARRIED_TABLES,
   type ProjectDataExport,
   type ProjectDataRow,
+  type ProjectDataTable,
   type ProjectDataCarriedTable,
 } from "../../packages/core/src/index.js";
 import { projectDataColumnDefaults } from "../../packages/schema/src/index.js";
 import { ProjectDataTransferError } from "../../packages/storage/src/index.js";
-import { unreadableColumns } from "../../packages/storage/src/project-data-json-shapes.js";
+import {
+  canonicalJsonColumns,
+  CHECKED_JSON,
+  unreadableColumns,
+} from "../../packages/storage/src/project-data-json-shapes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
@@ -331,6 +336,23 @@ describe("the shape of every JSON column of an import (#659)", () => {
     expect(removed).toBeGreaterThan(0);
     expect(refusal(() => importThrough(path, open(), bundle))).toBeUndefined();
   });
+});
+
+it("holds as a JSON text what is no JSON, in just the columns whose CHECK takes JSON alone", () => {
+  const tables = open().databaseHandle.prepare("SELECT name, sql FROM sqlite_schema WHERE type = 'table'").all();
+  const checked = tables.flatMap(({ name, sql }) =>
+    [...String(sql).matchAll(/CHECK\s*\((\w+) IS NULL OR json_valid\(\1\)\)|json_valid/gu)].map(
+      ([, column]) => `${String(name)}.${String(column)}`,
+    ),
+  );
+  expect(checked.sort()).toEqual([...CHECKED_JSON].sort());
+  for (const place of CHECKED_JSON) {
+    const [table, column] = place.split(".") as [ProjectDataTable, string];
+    const once = canonicalJsonColumns(table, { [column]: "{bad" });
+    expect(once).toEqual({ [column]: '"{bad"' });
+    expect(canonicalJsonColumns(table, once)).toBe(once);
+    expect(unreadableColumns(table, once).map((cell) => cell.column)).toEqual([column]);
+  }
 });
 
 describe("every cell of an earlier version reads (#659)", () => {

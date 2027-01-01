@@ -7,7 +7,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { damageCell, DamagedWorlds } from "../helpers/damaged-cell.js";
 import { exported, seeded, tryOnEveryColumn, type Rows } from "../helpers/damaged-cell-lifecycle.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
-import { rowsOf } from "../helpers/row-changes.js";
+import { changesBetween, COUNTED, rowsOf } from "../helpers/row-changes.js";
 
 let worlds: DamagedWorlds;
 const base = mkdtempSync(join(tmpdir(), "work-intelligence-damaged-"));
@@ -44,15 +44,22 @@ const WORKED_OUT = {
   "sessions.changed_files_json": ["knowledge_pages review_basis_json"],
 };
 
-/** The records of an empty database that took the file in. */
+/** The records of an empty database that took the file in; taking it again changes none. */
 function takenIn(path: (typeof IMPORT_PATHS)[number], bundle: ProjectDataExport, root: string): Rows {
   const directory = mkdtempSync(join(tmpdir(), "work-intelligence-damaged-"));
   mkdirSync(join(directory, "orchard"));
   copyFileSync(empty, join(directory, "work.sqlite"));
   const store = new WorkIntelligenceStore(join(directory, "work.sqlite"));
-  try {
-    importThrough(path, store, bundle, { remap: [{ from: root, to: join(directory, "orchard") }] });
+  const take = () => {
+    const remap = [{ from: root, to: join(directory, "orchard") }];
+    importThrough(path, store, bundle, { remap, strategy: "newer-wins" });
     return rowsOf(store.databaseHandle);
+  };
+  try {
+    const once = take();
+    const moved = changesBetween(once, take()).filter((change) => !COUNTED.test(change));
+    if (moved.length > 0) throw new Error(`The same file again changes ${moved.join(", ")}.`);
+    return once;
   } finally {
     store.close();
     rmSync(directory, { recursive: true, force: true });

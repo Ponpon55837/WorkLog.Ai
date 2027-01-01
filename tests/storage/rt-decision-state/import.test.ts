@@ -348,11 +348,21 @@ describe("a file nobody should trust", () => {
     take(b, bundle);
     expect(stateOf(b)).toBe(state);
   });
-  it.each(["{}", "[]", '{"items":"x"}', '{"items":[1]}', '{"items":[],"rule":false}', "x"])("refuses %s", (left) => {
+  it.each([
+    ["{}"],
+    ["[]"],
+    ['{"items":"x"}'],
+    ['{"items":[1]}'],
+    ['{"items":[],"rule":false}'],
+    // The column takes JSON alone: the text is held as a JSON text.
+    ["x", '"x"'],
+  ])("keeps the text %s, which nobody can read, as not known", (left, stored = left) => {
     const { b, bundle } = forged(left);
-    const before = rows(b);
-    expect(() => take(b, bundle)).toThrow();
-    expect(rows(b)).toBe(before);
+    take(b, bundle);
+    expect(stateOf(b)).toBe("unknown");
+    expect(b.db.prepare("SELECT left_json FROM session_decisions WHERE text = ?").get(TOTALS)).toEqual({
+      left_json: stored,
+    });
   });
   it("does not read an item of another Session as its own", () => {
     const [a, b] = pair();
