@@ -56,6 +56,7 @@ function columnsWithValues(): Column[] {
 
 const ids = (tables: Tables, table: ProjectDataCarriedTable): string[] => tables[table].map((row) => String(row.id));
 const PATH_PARAMETERS: Record<string, (tables: Tables, pattern: string) => string[]> = {
+  projectId: (tables) => [project(tables)],
   sessionId: (tables) => ids(tables, "sessions"),
   knowledgeId: (tables) => ids(tables, "knowledge"),
   pageId: (tables) => ids(tables, "knowledge_pages"),
