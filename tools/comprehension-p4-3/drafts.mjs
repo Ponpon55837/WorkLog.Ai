@@ -23,12 +23,6 @@ export const DRAFTS = {
       "handoffContent was long and repeated what looks like credentials, so it is masked and cannot be read. Put what the next Session needs in the work summary now (work_update_session_work_summary), then tell the user.",
     ),
   },
-  "new-n8": {
-    a: reworded(
-      "The version before yours may hold text the user wrote, which yours lacks. Tell the user: it stays with that version, in the Web UI.",
-      "Tell the user: words they wrote may be missing from yours; they stay in the version before, in the Web UI.",
-    ),
-  },
   "new-n9": {
     a: counting(
       (items, decisions) =>
