@@ -276,6 +276,12 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A double click on a button that asks a question no longer answers it (#659, #747; Web). The second click landed beside the question and closed it, or on its confirm button. Both now need a click of their own.
+  在會先問一句的按鈕上連按兩下，不再順手回答那個問題（#659、#747；Web）。以前第二下會點到視窗外面把它關掉，或剛好按到確認鈕；現在兩者都要另外再按一次。
+- Tags typed with full-width commas become separate tags (#659; Web). "，" and "、" used to stay inside one long tag; references and paths are still split only at "," and line breaks, as a file name may hold either.
+  用全形逗號或頓號分開的標籤，會存成各自的標籤（#659；Web）。以前「，」「、」會留在同一個長標籤裡；參考與適用路徑仍只在半形逗號與換行處分開，因為檔名裡可能有這些字。
+- Deleting a voided Session and removing a report version show that they are under way (#659, #747; Web). Their buttons turn while the deletion runs, take no second press and keep the focus.
+  永久刪除已作廢的 Session、移除報告版本時，看得出正在進行（#659、#747；Web）。按鈕在刪除期間轉圈，再按不會多送一次，鍵盤焦點也留在原處。
 - A text too long to be stored is no longer cut without a word (#659, #747; Web). A paste over the limit lost its end as it went in. Every field now keeps all of it, writes the length and the limit beside itself and is not saved until it is shortened; project names and folders, which had no limit in the form, have the server's. A list (an outcome, a gap, a tag, a reference, a path, a section's sources) says which field it is, how many entries it takes and how long each may be. An older record that is already over a limit still lets its other fields be saved. Spaces and line breaks at the ends no longer count; search boxes stop at 500 characters.
   太長、存不進去的文字，不再一聲不響被截斷（#659、#747；Web）。以前貼上超過上限的內容，尾巴當場就不見。現在每一欄都完整保留，在欄位旁寫出目前幾字、上限幾字，刪短之前不會送出；表單原本沒有上限的專案名稱與資料夾，也補上和伺服器相同的上限。一欄多項的（成果、未驗證範圍、標籤、參考、適用路徑、段落的來源），會說是哪一欄、最多幾項、每項最多幾字。原本就超過上限的舊紀錄，其他欄位仍然存得進去。頭尾的空白與換行不再計入；搜尋框最多 500 字。
 - Text typed in an editor no longer goes without a question (#659, #747; Web). A reload dropped it in every editor, another language or page in most, and the void reason, a requested knowledge page, the repository URL, the Git folder and a new project closed at once on Esc, the close button and the backdrop. All ten now ask first, and only while something was typed and not saved. A language the App changes to waits until the text is saved or given up.

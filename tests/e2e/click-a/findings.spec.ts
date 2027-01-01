@@ -73,7 +73,6 @@ test("M2: a field that cuts a long paste says so", async ({ page, request }) => 
 });
 
 test("M3: a permanent deletion shows that it is under way", async ({ page, request }) => {
-  test.fail();
   const id = await addWork(request, shop, "Paint the door");
   await send(request, "patch", `${shop.server.url}/api/sessions/${id}/void`, { voided: true, reason: "Test" });
   await page.route("**/api/sessions/*", async (route) => {
@@ -127,7 +126,6 @@ test("M4: a page changed just before Enter opens at its section or says why not"
 });
 
 test("L1: tags typed with full-width commas become separate tags", async ({ page, request }) => {
-  test.fail();
   const { knowledge } = await send<{ knowledge: { id: string } }>(request, "post", `${shop.server.url}/api/knowledge`, {
     projectRoot: shop.root,
     idempotencyKey: "gate",
@@ -150,15 +148,11 @@ test("L1: tags typed with full-width commas become separate tags", async ({ page
 });
 
 test("L2: a double click on a button that asks leaves the question open", async ({ page, request }) => {
-  test.fail();
   await addWork(request, shop, "Paint the door");
   await page.goto(`${shop.server.url}/projects`);
-  const remove = page.getByRole("button", { name: tt("projects.permanentlyDelete", { name: "Harbour shop" }) });
-  await remove.scrollIntoViewIfNeeded();
-  const box = (await remove.boundingBox())!;
-  await page.mouse.click(box.x + 12, box.y + 9);
-  await expect(page.getByRole("dialog")).toBeVisible();
-  await page.mouse.click(box.x + 12, box.y + 9);
+  await page
+    .getByRole("button", { name: tt("projects.permanentlyDelete", { name: "Harbour shop" }) })
+    .dblclick({ position: { x: 12, y: 9 } });
   // Long enough for a dialog that closes to be gone.
   await page.waitForTimeout(600);
   expect(await page.getByRole("dialog").count()).toBe(1);
@@ -178,7 +172,6 @@ test("L3: after a reload the next record is still one key away", async ({ page, 
 });
 
 test("L4: the guide names the batch checkbox as the screen does", async ({ page, request }) => {
-  test.fail();
   await addWork(request, shop, "Paint the door", { nextSteps: ["Second coat"] });
   await page.goto(`${shop.server.url}/sessions/outstanding`);
   await page.getByRole("button", { name: tt("outstanding.selectItems") }).click();

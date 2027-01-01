@@ -132,6 +132,25 @@ describe("useRecordVoid", () => {
     expect(showToast).toHaveBeenLastCalledWith("Busy.", "danger");
   });
 
+  it("asks and deletes once while a deletion is under way, and again after it", async () => {
+    const actions = useRecordVoid();
+    let finish = (): void => undefined;
+    const remove = vi
+      .spyOn(useSessionsStore(), "deleteSession")
+      .mockImplementation(
+        () =>
+          new Promise((resolve) => (finish = () => resolve({ backupFileName: "b.db", fileRewritten: true } as never))),
+      );
+    const first = actions.deleteVoidedSession({ ...target, type: "session" });
+    await actions.deleteVoidedSession({ ...target, type: "session" });
+    await vi.waitFor(() => expect(remove).toHaveBeenCalledOnce());
+    expect(confirmAction).toHaveBeenCalledOnce();
+    expect(actions.deletingSessionIds.value).toEqual(["e-1"]);
+    finish();
+    await first;
+    expect(actions.deletingSessionIds.value).toEqual([]);
+  });
+
   it.each([
     [{ items: [], total: 0 }, undefined],
     [

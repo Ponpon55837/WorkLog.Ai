@@ -12,6 +12,9 @@ import { knowledgeKindLabels, knowledgeStatusLabels } from "./labels";
 import { LIST_LIMITS, overListLimitText } from "./text-limits";
 import { t } from "../i18n";
 
+/** What separates tags: the commas of either keyboard. */
+export const TAG_SEPARATORS = /[\n,，、]/;
+
 /** What the Knowledge editor's fields hold: the lists as the text a person types. */
 export interface KnowledgeEditorForm {
   kind: KnowledgeKind;
@@ -35,11 +38,12 @@ const KNOWLEDGE_FORM_FIELDS = [
   "appliesTo",
 ] as const satisfies readonly KnowledgeFormField[];
 
-function splitKnowledgeValues(value: string): string[] {
+/** The entries of a field that takes several. A file name may hold a full-width comma, so only tags are split at one. */
+export function splitKnowledgeValues(value: string, separators = /[\n,]/): string[] {
   return [
     ...new Set(
       value
-        .split(/[\n,]/)
+        .split(separators)
         .map((item) => item.trim())
         .filter(Boolean),
     ),
@@ -64,7 +68,7 @@ export function knowledgeFormWords(form: KnowledgeEditorForm) {
     kind: form.kind,
     title: form.title.trim(),
     body: form.body.trim(),
-    tags: splitKnowledgeValues(form.tags),
+    tags: splitKnowledgeValues(form.tags, TAG_SEPARATORS),
     references: splitKnowledgeValues(form.references),
     appliesTo: splitKnowledgeValues(form.appliesTo),
   };

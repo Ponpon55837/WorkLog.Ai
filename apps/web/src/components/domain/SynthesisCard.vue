@@ -59,6 +59,7 @@ const {
   reportSynthesisError,
   reportSynthesisIsActive: isActive,
   reportSynthesisCanRetry: canRetry,
+  removingSummaryIds,
 } = storeToRefs(reportsStore);
 const {
   refreshReportSynthesis,
@@ -262,6 +263,7 @@ function versionMeta(version: ReportSummary): string {
               :label="t('reports.removeVersion', { title: item.title })"
               size="sm"
               variant="danger"
+              :loading="removingSummaryIds.includes(item.id)"
               @click="deleteReportSynthesisVersion(item)"
             />
           </li>

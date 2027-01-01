@@ -8,7 +8,7 @@ import type {
 import { useKnowledgeStore } from "../stores/knowledge";
 import { useKnowledgeCandidateEditorStore, type CandidateForm } from "../stores/knowledge-candidate-editor";
 import { errorMessage } from "../utils/format";
-import { outsidePathNotice, refusedEntriesNotice } from "../utils/knowledge-form";
+import { outsidePathNotice, refusedEntriesNotice, splitKnowledgeValues, TAG_SEPARATORS } from "../utils/knowledge-form";
 import { confirmAction } from "./useConfirm";
 import { markedName } from "../utils/record-mark";
 import { useToast } from "./useToast";
@@ -18,17 +18,6 @@ import { useProjectsStore } from "../stores/projects";
 type CandidateEdits = Omit<NonNullable<DecideKnowledgeCandidateInput["edits"]>, "references">;
 
 const stoppedRequestIds = new Set<string>();
-
-function splitValues(value: string): string[] {
-  return [
-    ...new Set(
-      value
-        .split(/[\n,]/)
-        .map((item) => item.trim())
-        .filter(Boolean),
-    ),
-  ];
-}
 
 async function requestCandidates(project: ProjectRecord, refreshProjectRoot?: string): Promise<void> {
   const { showToast } = useToast();
@@ -147,8 +136,8 @@ function candidateEdits(form: CandidateForm, candidate: KnowledgeCandidate): Can
     kind: form.kind,
     title: form.title.trim(),
     body: form.body.trim(),
-    tags: splitValues(form.tags),
-    appliesTo: splitValues(form.appliesTo),
+    tags: splitKnowledgeValues(form.tags, TAG_SEPARATORS),
+    appliesTo: splitKnowledgeValues(form.appliesTo),
   };
   const changed = (Object.keys(proposed) as Array<keyof CandidateForm>).filter((key) => form[key] !== proposed[key]);
   return Object.fromEntries(changed.map((key) => [key, edits[key]]));
