@@ -4998,11 +4998,7 @@ export interface ContextResult {
     metadataBackfill: Array<MetadataBackfillRequest & AnswerLabel<"projectName">>;
     outstandingCleanup?: OutstandingCleanupRequest[];
     knowledgeCandidates: Array<KnowledgeCandidateRequest & AnswerLabel<"projectName">>;
-    knowledgeBacklog?: {
-      uncoveredSessions: number;
-      highValueSessions: number;
-      requestWith: "work_request_knowledge_candidates";
-    };
+    knowledgeBacklog?: KnowledgeCandidateBacklogCounts & { requestWith: "work_request_knowledge_candidates" };
     agentDecisions: number;
     /** The first 10 pages that need an update. `status` and `newSessionCount` are absent while they are not known. */
     knowledgePages: Array<{

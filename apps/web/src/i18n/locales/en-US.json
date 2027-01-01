@@ -3056,6 +3056,7 @@
     "next": "Next user decision (J)"
   },
   "unreadable": {
+    "backlog": "{count} earlier request cannot say which Sessions it covered, so this number may be too high|{count} earlier requests cannot say which Sessions they covered, so this number may be too high",
     "parts": "Part of what is stored is damaged and cannot be read: {names}. That does not mean there was nothing.",
     "conventionWithdrawal": "why the convention was withdrawn",
     "review": "why a review is needed",

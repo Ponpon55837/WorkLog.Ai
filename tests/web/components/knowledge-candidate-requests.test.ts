@@ -100,6 +100,11 @@ describe("KnowledgeCandidateRequests", () => {
     // Icon path data is all digits, so the uncovered count is looked for outside the drawings.
     expect(html.replace(/<svg[\s\S]*?<\/svg>/g, "")).not.toContain("40");
     expect(html).toContain(t("knowledge.organizeProjectLabel", { project: "Harbor" }));
+    expect(html).not.toContain(t("unreadable.backlog", { count: 2 }));
+    candidateBacklog.value = [
+      { projectId: "orchard", uncoveredSessions: 40, highValueSessions: 12, unreadableRequests: 2 },
+    ];
+    expect(await render()).toContain(t("unreadable.backlog", { count: 2 }));
   });
 
   it("replaces the button with the waiting count when the project has an open request", async () => {

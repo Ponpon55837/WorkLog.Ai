@@ -7,6 +7,7 @@ import { markdownCode, markdownInline } from "./knowledge-page-markdown";
 import { workSummarySectionLabels } from "./labels";
 import { sessionGitSource } from "./session-git";
 import { nextStepStatusVisual, sessionVerificationVisual } from "./status";
+import { unreadableNote } from "./unreadable";
 
 const MAX_LISTED_FILES = 20;
 const SHORT_SHA_LENGTH = 7;
@@ -55,6 +56,10 @@ export function sessionMarkdown(detail: SessionDetail): string {
     ...(session.voided ? [`- ${t("session.voidedLabel")}`] : []),
   ];
   blocks.push(meta.join("\n"));
+
+  const unreadable = unreadableNote(session.unreadable?.filter((part) => part !== "workSummary"));
+  if (unreadable) blocks.push(`> ${unreadable}`);
+  if (session.unreadable?.includes("workSummary")) blocks.push(`> ${t("session.summaryUnreadable")}`);
 
   const summary = session.summary.trim();
   if (summary) blocks.push(summaryMarkdown(summary));

@@ -327,6 +327,18 @@ describe("Agent report context pages", () => {
     );
     expect(closed).toMatchObject({ outcome: "report_synthesis_request_not_ready", sourceSessionCount: 30 });
     expect(JSON.stringify(closed).length).toBeLessThanOrEqual(12_000);
+
+    store.databaseHandle
+      .prepare("UPDATE report_synthesis_requests SET source_session_ids_json = '[' WHERE id = ?")
+      .run(requestId);
+    const unread = toAgentReportContext(
+      store.getReportSynthesisContext({ requestId }),
+      12_000,
+      store.sessionSources(),
+      { server },
+    );
+    expect(unread).toMatchObject({ request: { unreadable: ["sourceSessionIds"] } });
+    expect(unread).not.toHaveProperty("sourceSessionCount");
   });
 
   it("keeps as much evidence of an over-heavy source as every answer size holds, separators and counts included", () => {

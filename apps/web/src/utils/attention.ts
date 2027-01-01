@@ -35,7 +35,10 @@ const attentionReasonKeys = {
   missing: "attention.reasons.missing",
 } as const satisfies Record<AttentionItem["reason"], MessageKey>;
 
-/** Why a pointer is listed. A decision waits for a person, which the shared "pending" wording does not say. */
+/**
+ * Why a pointer is listed. A decision waits for a person, which the shared "pending" wording does not say.
+ * @internal test-only
+ */
 export function attentionReasonKey(
   item: Pick<AttentionItem, "kind" | "sourceVoided">,
   reason: AttentionItem["reason"],

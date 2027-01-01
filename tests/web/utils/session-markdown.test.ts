@@ -23,6 +23,17 @@ function detail(
 }
 
 describe("sessionMarkdown", () => {
+  it("says which stored parts cannot be read, for the copy leaves them out", () => {
+    const notes = (unreadable: WorkSessionRecord["unreadable"]) =>
+      sessionMarkdown(detail({ unreadable }))
+        .split("\n")
+        .filter((line) => line.startsWith("> "));
+    expect(notes(undefined)).toEqual([]);
+    expect(notes(["workSummary"])).toEqual([`> ${t("session.summaryUnreadable")}`]);
+    const named = t("unreadable.parts", { names: t("labels.changedFiles") });
+    expect(notes(["workSummary", "changedFiles"])).toEqual([`> ${named}`, `> ${t("session.summaryUnreadable")}`]);
+  });
+
   it("renders a full Session with every section in order", () => {
     const markdown = sessionMarkdown(
       detail({

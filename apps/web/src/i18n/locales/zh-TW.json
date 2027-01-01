@@ -3056,6 +3056,7 @@
     "next": "下一個使用者決定（J）"
   },
   "unreadable": {
+    "backlog": "有 {count} 份整理過的請求讀不出包含哪些 Session，所以這個數字可能偏多",
     "parts": "存著的資料有一部分已經損壞，讀不出來：{names}。這不代表原本沒有內容。",
     "conventionWithdrawal": "慣例收回的原因",
     "review": "需要複查的原因",

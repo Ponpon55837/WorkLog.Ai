@@ -45,6 +45,7 @@ const backlogRows = computed(() => {
             projectId: project.id,
             name: projectsStore.displayName(project.id, project.name),
             highValue: entry.highValueSessions,
+            unreadable: entry.unreadableRequests,
           },
         ]
       : [];
@@ -166,6 +167,7 @@ function onRequest(projectId: string): void {
         <li v-for="row in backlogRows" :key="row.projectId" data-testid="knowledge-candidates-backlog-row">
           <span class="candidate-requests__backlog-project">{{ row.name }}</span>
           <span>{{ t("knowledge.candidateBacklogCount", { n: row.highValue }) }}</span>
+          <span v-if="row.unreadable">{{ t("unreadable.backlog", { count: row.unreadable }) }}</span>
           <UiButton
             size="sm"
             :disabled="candidateRequesting"

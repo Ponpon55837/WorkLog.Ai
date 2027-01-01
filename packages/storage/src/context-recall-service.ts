@@ -14,6 +14,7 @@ import type {
   KnowledgePageRecord,
   KnowledgePageReviewSection,
   KnowledgePageSection,
+  KnowledgeCandidateBacklogCounts,
   KnowledgeDigest,
   KnowledgeQuery,
   KnowledgeQueryResult,
@@ -194,7 +195,7 @@ interface ContextRecallStoreReader {
   previewMetadataBackfill(options: { projectRoot?: string; limit?: number }): MetadataBackfillPreviewResult;
   countMetadataBackfillFollowUps(options: { projectRoot?: string }): MetadataBackfillTotals | undefined;
   openKnowledgeCandidateRequests(projectId?: string): KnowledgeCandidateRequest[];
-  knowledgeCandidateBacklog(projectId: string): { uncoveredSessions: number; highValueSessions: number } | undefined;
+  knowledgeCandidateBacklog(projectId: string): KnowledgeCandidateBacklogCounts | undefined;
   countPendingAgentDecisions(projectId?: string): number;
   projectConventions(projectId: string): Array<{ id: string; title: string; forked?: true }>;
   knowledgePageDigests(projectId: string): KnowledgePageDigests;
@@ -2125,6 +2126,9 @@ export class ContextRecallService {
             knowledgeBacklog: {
               uncoveredSessions: knowledgeBacklog.uncoveredSessions,
               highValueSessions: knowledgeBacklog.highValueSessions,
+              ...(knowledgeBacklog.unreadableRequests
+                ? { unreadableRequests: knowledgeBacklog.unreadableRequests }
+                : {}),
               requestWith: "work_request_knowledge_candidates" as const,
             },
           }

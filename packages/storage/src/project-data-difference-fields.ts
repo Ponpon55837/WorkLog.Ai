@@ -164,7 +164,7 @@ function otherColumns(table: VersionedTable): readonly FieldReader[] {
 }
 
 /** The stored texts of `columns` nobody can read, by column. A diagram's source is JSON in one of its kinds only. */
-function unreadableTexts(table: VersionedTable, columns: readonly string[], row: ProjectDataRow): Map<string, string> {
+function unreadableColumns(table: VersionedTable, columns: readonly string[], row: ProjectDataRow): Map<string, string> {
   return new Map(
     columns.flatMap((column) => {
       const cell = column === "source" && row.kind !== "architecture" ? undefined : cellOf(table, column);
@@ -185,7 +185,7 @@ function fieldsReadBy(
   const shown = new Set<string>();
   for (const { field, columns, read } of readers) {
     const copies = { local: read(local), file: read(file) };
-    const unread = { local: unreadableTexts(table, columns, local), file: unreadableTexts(table, columns, file) };
+    const unread = { local: unreadableColumns(table, columns, local), file: unreadableColumns(table, columns, file) };
     if (copies.local === copies.file && isDeepStrictEqual(unread.local, unread.file)) continue;
     const before = fields.get(field);
     const textFor = (side: ImportSide) => {

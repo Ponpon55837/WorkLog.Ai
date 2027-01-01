@@ -33,6 +33,7 @@ import {
   answerLabel,
   answerRecordId,
   combineCompleteness,
+  countedSources,
   itemWeight,
   serializedLength,
   widestCompleteness,
@@ -170,7 +171,8 @@ export type AgentReportContext = Omit<
 
 export type AgentReportNotReady = Omit<ReportSynthesisRequestNotReadyResult, "request"> & {
   request: AgentRequest;
-  sourceSessionCount: number;
+  /** Left out where the request's list cannot be read, which `request.unreadable` says. */
+  sourceSessionCount?: number;
   projection: ReportContextProjection;
 };
 
@@ -593,11 +595,12 @@ export function toAgentReportContext(
   | AgentReportNotReady
   | Exclude<ReportSynthesisContextQueryResult, ReportSynthesisContextResult | ReportSynthesisRequestNotReadyResult> {
   if (input.outcome === "report_synthesis_request_not_ready") {
+    const { sourceSessionCount } = countedSources(input.request);
     return {
       ...extra,
       ...input,
       request: agentRequest(input.request),
-      sourceSessionCount: input.request.sourceSessionIds.length,
+      ...(sourceSessionCount === undefined ? {} : { sourceSessionCount }),
       projection: contextProjection(maxCharacters, ["request.sourceSessionIds"]),
     };
   }

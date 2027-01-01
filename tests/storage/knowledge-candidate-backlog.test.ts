@@ -296,12 +296,12 @@ describe("request size and coverage", () => {
     expect(fixture.backlog()?.highValueSessions).toBe(15);
   });
 
-  it("ignores null entries in a damaged source list instead of emptying the backlog", () => {
+  it("counts a request whose source list holds something else than IDs instead of emptying the backlog", () => {
     const fixture = setup();
     const ids = valuable(fixture, 4);
     fixture.request();
     fixture.setRequests("status = 'completed', source_session_ids_json = ?", JSON.stringify([ids[0], null, 7]));
-    expect(fixture.backlog()?.highValueSessions).toBe(3);
+    expect(fixture.backlog()).toMatchObject({ highValueSessions: 4, unreadableRequests: 1 });
   });
 
   it("reports nothing to request once every live Session is covered", () => {
@@ -398,6 +398,22 @@ describe("backlog in getContext", () => {
     expect(fixture.context().pendingRequests.knowledgeBacklog).toMatchObject({
       uncoveredSessions: 6,
       highValueSessions: 6,
+    });
+  });
+
+  it("says how many requests cannot tell what they covered, so that the counts are not taken as exact", () => {
+    const fixture = setup();
+    valuable(fixture, 6);
+    fixture.request();
+    fixture.setRequests(
+      "status = 'completed', source_session_ids_json = '[', requested_at = ?",
+      new Date(Date.now() - 8 * DAY_MS).toISOString(),
+    );
+    expect(fixture.context().pendingRequests.knowledgeBacklog).toEqual({
+      uncoveredSessions: 6,
+      highValueSessions: 6,
+      unreadableRequests: 1,
+      requestWith: "work_request_knowledge_candidates",
     });
   });
 
