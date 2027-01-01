@@ -97,7 +97,7 @@ function synthesisPages(f: Fixture) {
     const page = toAgentReportContext(context, CAPACITY, sources);
     if (page.outcome !== "report_context") throw new Error(page.outcome);
     pages.push(page);
-    cursor = page.completeness.nextCursor;
+    cursor = "nextCursor" in page.completeness ? page.completeness.nextCursor : undefined;
   } while (cursor);
   return pages;
 }
