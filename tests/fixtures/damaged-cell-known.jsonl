@@ -1,42 +1,15 @@
-{"finding":"H1","column":"knowledge_page_versions.sections_json","damage":"a text","row":"first","entry":"GET /api/knowledge-pages/:pageId/versions/:versionId","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_page_versions.sections_json","damage":"the other container","row":"first","entry":"GET /api/knowledge-pages/:pageId/versions/:versionId","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_page_versions.sections_json","damage":"members of another type","row":"first","entry":"GET /api/knowledge-pages/:pageId/versions/:versionId","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"a text","row":"each","entry":"GET /api/context?projectRoot=:projectRoot","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"the other container","row":"each","entry":"GET /api/context?projectRoot=:projectRoot","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"members of another type","row":"each","entry":"GET /api/context?projectRoot=:projectRoot","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"a text","row":"each","entry":"GET /api/knowledge-pages","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"the other container","row":"each","entry":"GET /api/knowledge-pages","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"members of another type","row":"each","entry":"GET /api/knowledge-pages","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"a text","row":"each","entry":"GET /api/sessions/:sessionId/void-impact","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"the other container","row":"each","entry":"GET /api/sessions/:sessionId/void-impact","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"members of another type","row":"each","entry":"GET /api/sessions/:sessionId/void-impact","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"a text","row":"first","entry":"PATCH /api/knowledge-pages/:pageId","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"the other container","row":"first","entry":"PATCH /api/knowledge-pages/:pageId","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"members of another type","row":"first","entry":"PATCH /api/knowledge-pages/:pageId","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"a text","row":"first","entry":"POST /api/knowledge-pages/:pageId/request-answers","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"the other container","row":"first","entry":"POST /api/knowledge-pages/:pageId/request-answers","result":"throws status 500"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"members of another type","row":"first","entry":"POST /api/knowledge-pages/:pageId/request-answers","result":"throws status 500"}
+{"finding":"H1","column":"knowledge_page_versions.sections_json","damage":"a text","row":"first","entry":"GET /api/knowledge-pages/:pageId/versions/:versionId","result":"answers as if it was empty"}
+{"finding":"H1","column":"knowledge_page_versions.sections_json","damage":"the other container","row":"first","entry":"GET /api/knowledge-pages/:pageId/versions/:versionId","result":"answers as if it was empty"}
+{"finding":"H1","column":"knowledge_page_versions.sections_json","damage":"members of another type","row":"first","entry":"GET /api/knowledge-pages/:pageId/versions/:versionId","result":"answers as if it was empty"}
+{"finding":"H1","column":"knowledge_pages.sections_json","damage":"a text","row":"first","entry":"GET /api/sessions/:sessionId/void-impact","result":"answers as if it was empty"}
+{"finding":"H1","column":"knowledge_pages.sections_json","damage":"the other container","row":"first","entry":"GET /api/sessions/:sessionId/void-impact","result":"answers as if it was empty"}
+{"finding":"H1","column":"knowledge_pages.sections_json","damage":"members of another type","row":"first","entry":"GET /api/sessions/:sessionId/void-impact","result":"answers as if it was empty"}
 {"finding":"H7","column":"knowledge_pages.sections_json","damage":"a text","row":"first","entry":"takes in its own file (bundle)","result":"ProjectDataTransferError: 匯入檔格式錯誤：tables.knowledge_pages[0].sections_json 不是有效的知識頁章節：必須是清單，每個章節有文字的 heading 和 content，sourceSessionIds 若有就是文字清單。"}
 {"finding":"H7","column":"knowledge_pages.sections_json","damage":"the other container","row":"first","entry":"takes in its own file (bundle)","result":"ProjectDataTransferError: 匯入檔格式錯誤：tables.knowledge_pages[0].sections_json 不是有效的知識頁章節：必須是清單，每個章節有文字的 heading 和 content，sourceSessionIds 若有就是文字清單。"}
 {"finding":"H7","column":"knowledge_pages.sections_json","damage":"members of another type","row":"first","entry":"takes in its own file (bundle)","result":"ProjectDataTransferError: 匯入檔格式錯誤：tables.knowledge_pages[0].sections_json 不是有效的知識頁章節：必須是清單，每個章節有文字的 heading 和 content，sourceSessionIds 若有就是文字清單。"}
 {"finding":"H7","column":"knowledge_pages.sections_json","damage":"a text","row":"first","entry":"takes in its own file (stream)","result":"ProjectDataTransferError: 匯入檔格式錯誤：tables.knowledge_pages[0].sections_json 不是有效的知識頁章節：必須是清單，每個章節有文字的 heading 和 content，sourceSessionIds 若有就是文字清單。"}
 {"finding":"H7","column":"knowledge_pages.sections_json","damage":"the other container","row":"first","entry":"takes in its own file (stream)","result":"ProjectDataTransferError: 匯入檔格式錯誤：tables.knowledge_pages[0].sections_json 不是有效的知識頁章節：必須是清單，每個章節有文字的 heading 和 content，sourceSessionIds 若有就是文字清單。"}
 {"finding":"H7","column":"knowledge_pages.sections_json","damage":"members of another type","row":"first","entry":"takes in its own file (stream)","result":"ProjectDataTransferError: 匯入檔格式錯誤：tables.knowledge_pages[0].sections_json 不是有效的知識頁章節：必須是清單，每個章節有文字的 heading 和 content，sourceSessionIds 若有就是文字清單。"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"a text","row":"first","entry":"upgrades the restored backup of schema 46","result":"DatabaseInitializationError: Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更。請更新 Work Intelligence。"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"the other container","row":"first","entry":"upgrades the restored backup of schema 46","result":"DatabaseInitializationError: Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更。請更新 Work Intelligence。"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"members of another type","row":"first","entry":"upgrades the restored backup of schema 46","result":"DatabaseInitializationError: Work Intelligence 無法安全完成資料庫升級；升級已整個取消，資料庫仍是更新前的版本，沒有任何變更。請更新 Work Intelligence。"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"a text","row":"each","entry":"work_get_context","result":"throws parseJson(...).map is not a function"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"the other container","row":"each","entry":"work_get_context","result":"throws parseJson(...).map is not a function"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"members of another type","row":"each","entry":"work_get_context","result":"throws Cannot destructure property 'heading' of 'object null' as it is null."}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"a text","row":"first","entry":"work_get_knowledge_page_context","result":"throws parseJson(...).map is not a function"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"the other container","row":"first","entry":"work_get_knowledge_page_context","result":"throws parseJson(...).map is not a function"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"members of another type","row":"first","entry":"work_get_knowledge_page_context","result":"throws Cannot destructure property 'heading' of 'object null' as it is null."}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"a text","row":"first","entry":"work_mark_knowledge_page_checked","result":"throws parseJson(...).map is not a function"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"the other container","row":"first","entry":"work_mark_knowledge_page_checked","result":"throws parseJson(...).map is not a function"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"members of another type","row":"first","entry":"work_mark_knowledge_page_checked","result":"throws Cannot destructure property 'heading' of 'object null' as it is null."}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"a text","row":"first","entry":"work_save_knowledge_page","result":"throws parseJson(...).map is not a function"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"the other container","row":"first","entry":"work_save_knowledge_page","result":"throws parseJson(...).map is not a function"}
-{"finding":"H1","column":"knowledge_pages.sections_json","damage":"members of another type","row":"first","entry":"work_save_knowledge_page","result":"throws Cannot destructure property 'heading' of 'object null' as it is null."}
 {"finding":"H1","column":"project_deletion_audit.deleted_counts_json","damage":"not JSON","row":"each","entry":"GET /api/project-deletion-audits","result":"throws status 500"}
 {"finding":"H1","column":"project_deletion_audit.deleted_counts_json","damage":"null","row":"each","entry":"GET /api/project-deletion-audits","result":"throws status 500"}
 {"finding":"H1","column":"project_deletion_audit.deleted_counts_json","damage":"a text","row":"each","entry":"GET /api/project-deletion-audits","result":"throws status 500"}
@@ -51,10 +24,6 @@
 {"finding":"H1","column":"report_synthesis_requests.source_session_ids_json","damage":"the other container","row":"last","entry":"work_save_report_summary","result":"throws object is not iterable (cannot read property Symbol(Symbol.iterator))"}
 {"finding":"H1","column":"schema_migrations.report","damage":"not JSON","row":"first","entry":"repairs a stored time","result":"SyntaxError: Expected property name or '}' in JSON at position 1 (line 1 column 2)"}
 {"finding":"H1","column":"schema_migrations.report","damage":"null","row":"first","entry":"repairs a stored time","result":"TypeError: Cannot read properties of null (reading 'rewritten')"}
-{"finding":"H1","column":"session_paths.stored_as","damage":"not JSON","row":"first","entry":"work_get_graph_path from a file","result":"throws Expected property name or '}' in JSON at position 1 (line 1 column 2)"}
-{"finding":"H1","column":"session_paths.stored_as","damage":"null","row":"first","entry":"work_get_graph_path from a file","result":"throws Cannot read properties of null (reading 'filter')"}
-{"finding":"H1","column":"session_paths.stored_as","damage":"a text","row":"first","entry":"work_get_graph_path from a file","result":"throws listedNames(...).filter is not a function"}
-{"finding":"H1","column":"session_paths.stored_as","damage":"the other container","row":"first","entry":"work_get_graph_path from a file","result":"throws listedNames(...).filter is not a function"}
 {"finding":"H2","column":"session_diagrams.source","damage":"not JSON","row":"first","entry":"exports the project","result":"Error: Invalid architecture diagram."}
 {"finding":"H2","column":"session_diagrams.source","damage":"null","row":"first","entry":"exports the project","result":"Error: Invalid architecture diagram."}
 {"finding":"H2","column":"session_diagrams.source","damage":"a text","row":"first","entry":"exports the project","result":"Error: Invalid architecture diagram."}
@@ -89,12 +58,12 @@
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"null","row":"each","entry":"POST /api/work/finalize","result":"misses 2 other records"}
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"a text","row":"each","entry":"POST /api/work/finalize","result":"misses 2 other records"}
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"the other container","row":"each","entry":"POST /api/work/finalize","result":"misses 2 other records"}
-{"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"members of another type","row":"each","entry":"POST /api/work/finalize","result":"answers as if it was empty"}
+{"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"members of another type","row":"each","entry":"POST /api/work/finalize","result":"misses 2 other records"}
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"not JSON","row":"each","entry":"work_finalize_session","result":"misses 2 other records"}
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"null","row":"each","entry":"work_finalize_session","result":"misses 2 other records"}
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"a text","row":"each","entry":"work_finalize_session","result":"misses 2 other records"}
 {"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"the other container","row":"each","entry":"work_finalize_session","result":"misses 2 other records"}
-{"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"members of another type","row":"each","entry":"work_finalize_session","result":"answers as if it was empty"}
+{"finding":"H3","column":"knowledge_waiting.patterns_json","damage":"members of another type","row":"each","entry":"work_finalize_session","result":"misses 2 other records"}
 {"finding":"H4","column":"agent_read_audit.knowledge_ids_json","damage":"not JSON","row":"each","entry":"GET /api/agent-reads","result":"answers as if it was empty"}
 {"finding":"H4","column":"agent_read_audit.knowledge_ids_json","damage":"null","row":"each","entry":"GET /api/agent-reads","result":"answers as if it was empty"}
 {"finding":"H4","column":"agent_read_audit.knowledge_ids_json","damage":"a text","row":"each","entry":"GET /api/agent-reads","result":"answers as if it was empty"}
@@ -109,7 +78,7 @@
 {"finding":"H4","column":"agent_review_requests.completion_pages_json","damage":"a text","row":"first","entry":"GET /api/agent-review-requests","result":"answers as if it was empty"}
 {"finding":"H4","column":"agent_review_requests.completion_pages_json","damage":"the other container","row":"first","entry":"GET /api/agent-review-requests","result":"answers as if it was empty"}
 {"finding":"H4","column":"agent_review_requests.completion_pages_json","damage":"members of another type","row":"first","entry":"GET /api/agent-review-requests","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge.applies_to_json","damage":"not JSON","row":"first","entry":"PATCH /api/knowledge/:knowledgeId","result":"answers as if it was empty; loses the bad text"}
+{"finding":"H4","column":"knowledge.applies_to_json","damage":"not JSON","row":"first","entry":"PATCH /api/knowledge/:knowledgeId","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge.applies_to_json","damage":"null","row":"first","entry":"PATCH /api/knowledge/:knowledgeId","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge.applies_to_json","damage":"not JSON","row":"first","entry":"PATCH /api/knowledge/:knowledgeId sent again","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge.applies_to_json","damage":"null","row":"first","entry":"PATCH /api/knowledge/:knowledgeId sent again","result":"answers as if it was empty"}
@@ -125,7 +94,7 @@
 {"finding":"H4","column":"knowledge.references_json","damage":"null","row":"each","entry":"GET /api/knowledge?projectRoot=:projectRoot","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge.references_json","damage":"not JSON","row":"each","entry":"GET /api/knowledge?q=zebra&limit=50","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge.references_json","damage":"null","row":"each","entry":"GET /api/knowledge?q=zebra&limit=50","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge.references_json","damage":"not JSON","row":"first","entry":"PATCH /api/knowledge/:knowledgeId","result":"answers as if it was empty; loses the bad text"}
+{"finding":"H4","column":"knowledge.references_json","damage":"not JSON","row":"first","entry":"PATCH /api/knowledge/:knowledgeId","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge.references_json","damage":"null","row":"first","entry":"PATCH /api/knowledge/:knowledgeId","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge.references_json","damage":"not JSON","row":"first","entry":"PATCH /api/knowledge/:knowledgeId sent again","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge.references_json","damage":"null","row":"first","entry":"PATCH /api/knowledge/:knowledgeId sent again","result":"answers as if it was empty"}
@@ -150,7 +119,7 @@
 {"finding":"H4","column":"knowledge.tags_json","damage":"null","row":"each","entry":"GET /api/knowledge?projectRoot=:projectRoot","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge.tags_json","damage":"not JSON","row":"each","entry":"GET /api/knowledge?q=zebra&limit=50","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge.tags_json","damage":"null","row":"each","entry":"GET /api/knowledge?q=zebra&limit=50","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge.tags_json","damage":"not JSON","row":"first","entry":"PATCH /api/knowledge/:knowledgeId","result":"answers as if it was empty; loses the bad text"}
+{"finding":"H4","column":"knowledge.tags_json","damage":"not JSON","row":"first","entry":"PATCH /api/knowledge/:knowledgeId","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge.tags_json","damage":"null","row":"first","entry":"PATCH /api/knowledge/:knowledgeId","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge.tags_json","damage":"not JSON","row":"first","entry":"PATCH /api/knowledge/:knowledgeId sent again","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge.tags_json","damage":"null","row":"first","entry":"PATCH /api/knowledge/:knowledgeId sent again","result":"answers as if it was empty"}
@@ -269,27 +238,13 @@
 {"finding":"H4","column":"knowledge_candidates.tags_json","damage":"members of another type","row":"first","entry":"POST /api/knowledge/candidates/:candidateId/overturn","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge_page_versions.sections_json","damage":"not JSON","row":"first","entry":"GET /api/knowledge-pages/:pageId/versions/:versionId","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge_page_versions.sections_json","damage":"null","row":"first","entry":"GET /api/knowledge-pages/:pageId/versions/:versionId","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"not JSON","row":"each","entry":"GET /api/attention","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"null","row":"each","entry":"GET /api/attention","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"not JSON","row":"each","entry":"GET /api/context?projectRoot=:projectRoot","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"null","row":"each","entry":"GET /api/context?projectRoot=:projectRoot","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"not JSON","row":"each","entry":"GET /api/knowledge-pages","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"null","row":"each","entry":"GET /api/knowledge-pages","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge_pages.sections_json","damage":"not JSON","row":"first","entry":"GET /api/knowledge-pages/search?q=shut","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge_pages.sections_json","damage":"null","row":"first","entry":"GET /api/knowledge-pages/search?q=shut","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge_pages.sections_json","damage":"a text","row":"first","entry":"GET /api/knowledge-pages/search?q=shut","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge_pages.sections_json","damage":"the other container","row":"first","entry":"GET /api/knowledge-pages/search?q=shut","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge_pages.sections_json","damage":"members of another type","row":"first","entry":"GET /api/knowledge-pages/search?q=shut","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"not JSON","row":"each","entry":"GET /api/knowledge-pages?limit=20","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"null","row":"each","entry":"GET /api/knowledge-pages?limit=20","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge_pages.sections_json","damage":"not JSON","row":"first","entry":"GET /api/sessions/:sessionId/void-impact","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge_pages.sections_json","damage":"null","row":"first","entry":"GET /api/sessions/:sessionId/void-impact","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"not JSON","row":"first","entry":"POST /api/knowledge-pages/:pageId/request-answers","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"null","row":"first","entry":"POST /api/knowledge-pages/:pageId/request-answers","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"not JSON","row":"each","entry":"work_get_context","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"null","row":"each","entry":"work_get_context","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"not JSON","row":"first","entry":"work_get_knowledge_page_context","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"null","row":"first","entry":"work_get_knowledge_page_context","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge_pages.sections_json","damage":"not JSON","row":"first","entry":"work_submit_agent_review_verdicts","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge_pages.sections_json","damage":"null","row":"first","entry":"work_submit_agent_review_verdicts","result":"answers as if it was empty"}
 {"finding":"H4","column":"metadata_backfill_requests.source_session_ids_json","damage":"not JSON","row":"each","entry":"GET /api/attention","result":"answers as if it was empty"}
@@ -358,7 +313,6 @@
 {"finding":"H4","column":"report_synthesis_requests.source_session_ids_json","damage":"null","row":"each","entry":"work_list_report_synthesis_requests","result":"answers as if it was empty"}
 {"finding":"H4","column":"report_synthesis_requests.source_session_ids_json","damage":"a text","row":"each","entry":"work_list_report_synthesis_requests","result":"answers as if it was empty"}
 {"finding":"H4","column":"report_synthesis_requests.source_session_ids_json","damage":"the other container","row":"each","entry":"work_list_report_synthesis_requests","result":"answers as if it was empty"}
-{"finding":"H4","column":"session_paths.stored_as","damage":"members of another type","row":"first","entry":"work_get_graph_path from a file","result":"misses 1 other records; answers as if it was empty"}
 {"finding":"H4","column":"sessions.changed_file_changes_json","damage":"not JSON","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.changed_file_changes_json","damage":"null","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.changed_file_changes_json","damage":"not JSON","row":"last","entry":"GET /api/backfill/metadata/preview","result":"answers as if it was empty"}
@@ -735,63 +689,11 @@
 {"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"GET /api/context?projectRoot=:projectRoot","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"GET /api/context?projectRoot=:projectRoot","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"members of another type","row":"first","entry":"GET /api/context?projectRoot=:projectRoot","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"GET /api/dashboard","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"GET /api/dashboard","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"GET /api/dashboard","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"GET /api/dashboard","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"GET /api/reports/synthesis-requests/:requestId/context","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"GET /api/reports/synthesis-requests/:requestId/context","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"GET /api/reports/synthesis-requests/:requestId/context","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"GET /api/reports/synthesis-requests/:requestId/context","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"GET /api/reports?period=month&date=2026-09-20&timeZone=UTC","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"GET /api/reports?period=month&date=2026-09-20&timeZone=UTC","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"GET /api/reports?period=month&date=2026-09-20&timeZone=UTC","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"GET /api/reports?period=month&date=2026-09-20&timeZone=UTC","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"GET /api/search?q=zebra","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"GET /api/search?q=zebra","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"GET /api/search?q=zebra","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"GET /api/search?q=zebra","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"members of another type","row":"first","entry":"GET /api/search?q=zebra","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"GET /api/sessions","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"GET /api/sessions","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"GET /api/sessions","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"GET /api/sessions","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"GET /api/sessions/:sessionId","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"GET /api/sessions/:sessionId","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"GET /api/sessions/:sessionId","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"GET /api/sessions/:sessionId","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"GET /api/sessions?limit=50","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"GET /api/sessions?limit=50","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"GET /api/sessions?limit=50","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"GET /api/sessions?limit=50","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"work_export_report","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"work_export_report","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"work_export_report","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"work_export_report","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"work_get_agent_review_context","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"work_get_agent_review_context","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"work_get_agent_review_context","result":"answers as if it was empty"}
@@ -816,10 +718,6 @@
 {"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"work_get_knowledge_page_context","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"work_get_knowledge_page_context","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"members of another type","row":"first","entry":"work_get_knowledge_page_context","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"work_get_session","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"work_get_session","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"work_get_session","result":"answers as if it was empty"}
-{"finding":"H4","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"work_get_session","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"work_recall","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"work_recall","result":"answers as if it was empty"}
 {"finding":"H4","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"work_recall","result":"answers as if it was empty"}
@@ -888,57 +786,16 @@
 {"finding":"H5","column":"sessions.changed_files_json","damage":"members of another type","row":"first","entry":"takes in its own file (bundle)","result":"differs in knowledge_pages review_basis_json"}
 {"finding":"H5","column":"sessions.changed_files_json","damage":"null","row":"first","entry":"takes in its own file (stream)","result":"differs in knowledge_pages review_basis_json"}
 {"finding":"H5","column":"sessions.changed_files_json","damage":"members of another type","row":"first","entry":"takes in its own file (stream)","result":"differs in knowledge_pages review_basis_json"}
-{"finding":"H5","column":"sessions.verification_json","damage":"not JSON","row":"last","entry":"work_finalize_session that completes a start record","result":"misses 3 other records; answers as if it was empty; leaves another sessions agent_client, sessions completed_at, sessions started_at, sessions summary, sessions title, sessions work_summary_json, work_events +, work_events -"}
-{"finding":"H5","column":"sessions.verification_json","damage":"a text","row":"last","entry":"work_finalize_session that completes a start record","result":"misses 3 other records; answers as if it was empty; leaves another sessions agent_client, sessions completed_at, sessions started_at, sessions summary, sessions title, sessions work_summary_json, work_events +, work_events -"}
-{"finding":"H5","column":"sessions.verification_json","damage":"the other container","row":"last","entry":"work_finalize_session that completes a start record","result":"misses 3 other records; answers as if it was empty; leaves another sessions agent_client, sessions completed_at, sessions started_at, sessions summary, sessions title, sessions work_summary_json, work_events +, work_events -"}
-{"finding":"H5","column":"sessions.verification_json","damage":"members of another type","row":"last","entry":"work_finalize_session that completes a start record","result":"misses 3 other records; answers as if it was empty; leaves another sessions agent_client, sessions completed_at, sessions started_at, sessions summary, sessions title, sessions work_summary_json, work_events +, work_events -"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"answers as if it was empty; leaves another outstanding_items retired_at, outstanding_items status"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"answers as if it was empty; leaves another outstanding_items retired_at, outstanding_items status"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"answers as if it was empty; leaves another outstanding_items retired_at, outstanding_items status"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"answers as if it was empty; leaves another outstanding_items retired_at, outstanding_items status"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"leaves another outstanding_items retired_at, outstanding_items status"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"takes in a file beside its own bad text (bundle)","result":"differs in outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"takes in a file beside its own bad text (stream)","result":"differs in outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"takes in its own file (bundle)","result":"differs in outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"takes in its own file (stream)","result":"differs in outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"upgrades the restored backup of schema 31","result":"differs in outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"upgrades the restored backup of schema 46","result":"differs in outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"upgrades the restored backup of schema 46","result":"differs in outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"upgrades the restored backup of schema 46","result":"differs in outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"upgrades the restored backup of schema 46","result":"differs in outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"members of another type","row":"first","entry":"upgrades the restored backup of schema 46","result":"differs in outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"work_update_session_work_summary","result":"answers as if it was empty; leaves another outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"work_update_session_work_summary","result":"answers as if it was empty; leaves another outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"work_update_session_work_summary","result":"answers as if it was empty; leaves another outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"work_update_session_work_summary","result":"answers as if it was empty; leaves another outstanding_items retired_at"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"members of another type","row":"first","entry":"work_update_session_work_summary","result":"answers as if it was empty; leaves another outstanding_items retired_at"}
-{"finding":"H6","column":"knowledge.applies_to_json","damage":"not JSON","row":"first","entry":"work_update_knowledge","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.applies_to_json","damage":"not JSON","row":"first","entry":"work_update_knowledge that archives","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"not JSON","row":"first","entry":"PATCH /api/knowledge/:knowledgeId","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"a text","row":"first","entry":"PATCH /api/knowledge/:knowledgeId","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"the other container","row":"first","entry":"PATCH /api/knowledge/:knowledgeId","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"not JSON","row":"first","entry":"PUT /api/knowledge/:knowledgeId/convention","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"a text","row":"first","entry":"PUT /api/knowledge/:knowledgeId/convention","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"the other container","row":"first","entry":"PUT /api/knowledge/:knowledgeId/convention","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"not JSON","row":"first","entry":"work_record_knowledge that supersedes","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"a text","row":"first","entry":"work_record_knowledge that supersedes","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"the other container","row":"first","entry":"work_record_knowledge that supersedes","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"not JSON","row":"first","entry":"work_update_knowledge","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"a text","row":"first","entry":"work_update_knowledge","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"the other container","row":"first","entry":"work_update_knowledge","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"not JSON","row":"first","entry":"work_update_knowledge that archives","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"a text","row":"first","entry":"work_update_knowledge that archives","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.convention_withdrawal_json","damage":"the other container","row":"first","entry":"work_update_knowledge that archives","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.references_json","damage":"not JSON","row":"first","entry":"work_update_knowledge","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.references_json","damage":"not JSON","row":"first","entry":"work_update_knowledge that archives","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.tags_json","damage":"not JSON","row":"first","entry":"work_update_knowledge","result":"loses the bad text"}
-{"finding":"H6","column":"knowledge.tags_json","damage":"not JSON","row":"first","entry":"work_update_knowledge that archives","result":"loses the bad text"}
-{"finding":"H6","column":"sessions.verification_json","damage":"not JSON","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"loses the bad text"}
-{"finding":"H6","column":"sessions.verification_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"loses the bad text"}
-{"finding":"H6","column":"sessions.verification_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"loses the bad text"}
-{"finding":"H6","column":"sessions.verification_json","damage":"not JSON","row":"first","entry":"work_update_session_metadata","result":"loses the bad text"}
-{"finding":"H6","column":"sessions.verification_json","damage":"a text","row":"first","entry":"work_update_session_metadata","result":"loses the bad text"}
-{"finding":"H6","column":"sessions.verification_json","damage":"the other container","row":"first","entry":"work_update_session_metadata","result":"loses the bad text"}
+{"finding":"H5","column":"sessions.verification_json","damage":"not JSON","row":"last","entry":"work_finalize_session that completes a start record","result":"misses 3 other records; answers as if it was empty; leaves another sessions agent_client, sessions completed_at, sessions started_at, sessions summary, sessions title, sessions work_summary_json, work_events -, work_events occurred_at"}
+{"finding":"H5","column":"sessions.verification_json","damage":"a text","row":"last","entry":"work_finalize_session that completes a start record","result":"misses 3 other records; answers as if it was empty; leaves another sessions agent_client, sessions completed_at, sessions started_at, sessions summary, sessions title, sessions work_summary_json, work_events -, work_events occurred_at"}
+{"finding":"H5","column":"sessions.verification_json","damage":"the other container","row":"last","entry":"work_finalize_session that completes a start record","result":"misses 3 other records; answers as if it was empty; leaves another sessions agent_client, sessions completed_at, sessions started_at, sessions summary, sessions title, sessions work_summary_json, work_events -, work_events occurred_at"}
+{"finding":"H5","column":"sessions.verification_json","damage":"members of another type","row":"last","entry":"work_finalize_session that completes a start record","result":"misses 3 other records; answers as if it was empty; leaves another sessions agent_client, sessions completed_at, sessions started_at, sessions summary, sessions title, sessions work_summary_json, work_events -, work_events occurred_at"}
+{"finding":"H6","column":"sessions.verification_json","damage":"not JSON","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
+{"finding":"H6","column":"sessions.verification_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
+{"finding":"H6","column":"sessions.verification_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
+{"finding":"H6","column":"sessions.verification_json","damage":"not JSON","row":"first","entry":"work_update_session_metadata","result":"answers as if it was empty"}
+{"finding":"H6","column":"sessions.verification_json","damage":"a text","row":"first","entry":"work_update_session_metadata","result":"answers as if it was empty"}
+{"finding":"H6","column":"sessions.verification_json","damage":"the other container","row":"first","entry":"work_update_session_metadata","result":"answers as if it was empty"}
 {"finding":"H7","column":"agent_review_requests.completion_pages_json","damage":"not JSON","row":"first","entry":"takes in its own file (bundle)","result":"ProjectDataTransferError: 匯入檔格式錯誤：tables.agent_review_requests[0].completion_pages_json 必須包含有效的 JSON。"}
 {"finding":"H7","column":"agent_review_requests.completion_pages_json","damage":"a text","row":"first","entry":"takes in its own file (bundle)","result":"ProjectDataTransferError: 匯入檔格式錯誤：tables.agent_review_requests[0].completion_pages_json 不是有效的知識頁清單：每筆有文字的 slug 和 title，reasons 是清單；有 total 時不可少於列出的筆數。"}
 {"finding":"H7","column":"agent_review_requests.completion_pages_json","damage":"the other container","row":"first","entry":"takes in its own file (bundle)","result":"ProjectDataTransferError: 匯入檔格式錯誤：tables.agent_review_requests[0].completion_pages_json 不是有效的知識頁清單：每筆有文字的 slug 和 title，reasons 是清單；有 total 時不可少於列出的筆數。"}
@@ -1365,60 +1222,54 @@
 {"finding":"L1","column":"session_verification_updates.previous_json","damage":"members of another type","row":"first","entry":"work_get_session","result":"gives the bad text as a value"}
 {"finding":"L1","column":"session_verification_updates.resulting_json","damage":"members of another type","row":"first","entry":"GET /api/sessions/:sessionId","result":"gives the bad text as a value"}
 {"finding":"L1","column":"session_verification_updates.resulting_json","damage":"members of another type","row":"first","entry":"work_get_session","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"last","entry":"GET /api/backfill/metadata/preview","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"last","entry":"GET /api/backfill/metadata/preview","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"last","entry":"GET /api/backfill/metadata/preview","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"each","entry":"GET /api/dashboard","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"each","entry":"GET /api/dashboard","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"each","entry":"GET /api/dashboard","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"each","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"each","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"each","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"each","entry":"GET /api/reports/synthesis-requests/:requestId/context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"each","entry":"GET /api/reports/synthesis-requests/:requestId/context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"each","entry":"GET /api/reports/synthesis-requests/:requestId/context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"each","entry":"GET /api/reports?period=month&date=2026-09-20&timeZone=UTC","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"each","entry":"GET /api/reports?period=month&date=2026-09-20&timeZone=UTC","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"each","entry":"GET /api/reports?period=month&date=2026-09-20&timeZone=UTC","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"each","entry":"GET /api/sessions","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"each","entry":"GET /api/sessions","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"each","entry":"GET /api/sessions","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"GET /api/sessions/:sessionId","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"GET /api/sessions/:sessionId","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"GET /api/sessions/:sessionId","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"each","entry":"GET /api/sessions?limit=50","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"each","entry":"GET /api/sessions?limit=50","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"each","entry":"GET /api/sessions?limit=50","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"each","entry":"work_export_report","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"each","entry":"work_export_report","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"each","entry":"work_export_report","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"last","entry":"work_get_metadata_backfill_context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"last","entry":"work_get_metadata_backfill_context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"last","entry":"work_get_metadata_backfill_context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"work_get_session","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"work_get_session","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"work_get_session","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"last","entry":"work_preview_metadata_backfill","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"last","entry":"work_preview_metadata_backfill","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"last","entry":"work_preview_metadata_backfill","result":"gives the bad text as a value"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"last","entry":"GET /api/backfill/metadata/preview","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"last","entry":"GET /api/backfill/metadata/preview","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"last","entry":"GET /api/backfill/metadata/preview","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"each","entry":"GET /api/dashboard","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"each","entry":"GET /api/dashboard","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"each","entry":"GET /api/dashboard","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"each","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"each","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"each","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"each","entry":"GET /api/sessions","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"each","entry":"GET /api/sessions","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"each","entry":"GET /api/sessions","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"GET /api/sessions/:sessionId","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"GET /api/sessions/:sessionId","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"GET /api/sessions/:sessionId","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"each","entry":"GET /api/sessions?limit=50","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"each","entry":"GET /api/sessions?limit=50","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"each","entry":"GET /api/sessions?limit=50","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"each","entry":"work_export_report","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"each","entry":"work_export_report","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"each","entry":"work_export_report","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"last","entry":"work_get_metadata_backfill_context","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"last","entry":"work_get_metadata_backfill_context","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"last","entry":"work_get_metadata_backfill_context","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"work_get_session","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"work_get_session","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"work_get_session","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"a text","row":"last","entry":"work_preview_metadata_backfill","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"last","entry":"work_preview_metadata_backfill","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"last","entry":"work_preview_metadata_backfill","result":"answers as if it was empty"}
 {"finding":"L1","column":"sessions.changed_files_json","damage":"members of another type","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"gives the bad text as a value"}
 {"finding":"L1","column":"sessions.changed_files_json","damage":"members of another type","row":"last","entry":"GET /api/backfill/metadata/preview","result":"gives the bad text as a value"}
 {"finding":"L1","column":"sessions.changed_files_json","damage":"members of another type","row":"last","entry":"GET /api/dashboard","result":"gives the bad text as a value"}
@@ -1436,60 +1287,48 @@
 {"finding":"L1","column":"sessions.changed_files_json","damage":"members of another type","row":"last","entry":"work_get_report_context","result":"gives the bad text as a value"}
 {"finding":"L1","column":"sessions.changed_files_json","damage":"members of another type","row":"last","entry":"work_get_report_context of every project","result":"gives the bad text as a value"}
 {"finding":"L1","column":"sessions.changed_files_json","damage":"members of another type","row":"last","entry":"work_preview_metadata_backfill","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"last","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"last","entry":"GET /api/backfill/metadata/preview","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"last","entry":"GET /api/backfill/metadata/preview","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"last","entry":"GET /api/backfill/metadata/preview","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"each","entry":"GET /api/dashboard","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"each","entry":"GET /api/dashboard","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"each","entry":"GET /api/dashboard","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"each","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"each","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"each","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"each","entry":"GET /api/reports/synthesis-requests/:requestId/context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"each","entry":"GET /api/reports/synthesis-requests/:requestId/context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"each","entry":"GET /api/reports/synthesis-requests/:requestId/context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"each","entry":"GET /api/reports?period=month&date=2026-09-20&timeZone=UTC","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"each","entry":"GET /api/reports?period=month&date=2026-09-20&timeZone=UTC","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"each","entry":"GET /api/reports?period=month&date=2026-09-20&timeZone=UTC","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"each","entry":"GET /api/sessions","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"each","entry":"GET /api/sessions","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"each","entry":"GET /api/sessions","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"GET /api/sessions/:sessionId","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"GET /api/sessions/:sessionId","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"GET /api/sessions/:sessionId","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"each","entry":"GET /api/sessions?limit=50","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"each","entry":"GET /api/sessions?limit=50","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"each","entry":"GET /api/sessions?limit=50","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"each","entry":"work_export_report","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"each","entry":"work_export_report","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"each","entry":"work_export_report","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"last","entry":"work_get_metadata_backfill_context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"last","entry":"work_get_metadata_backfill_context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"last","entry":"work_get_metadata_backfill_context","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"work_get_session","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"work_get_session","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"work_get_session","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"last","entry":"work_preview_metadata_backfill","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"last","entry":"work_preview_metadata_backfill","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"last","entry":"work_preview_metadata_backfill","result":"gives the bad text as a value"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"GET /api/dashboard","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"GET /api/dashboard","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"GET /api/dashboard","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"GET /api/reports/synthesis-requests/:requestId/context","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"GET /api/reports/synthesis-requests/:requestId/context","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"GET /api/reports/synthesis-requests/:requestId/context","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"GET /api/reports?period=month&date=2026-09-20&timeZone=UTC","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"GET /api/reports?period=month&date=2026-09-20&timeZone=UTC","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"GET /api/reports?period=month&date=2026-09-20&timeZone=UTC","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"GET /api/sessions","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"GET /api/sessions","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"GET /api/sessions","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"GET /api/sessions/:sessionId","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"GET /api/sessions/:sessionId","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"GET /api/sessions/:sessionId","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"GET /api/sessions?limit=50","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"GET /api/sessions?limit=50","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"GET /api/sessions?limit=50","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"GET /api/sessions?verification=passed&limit=50","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"work_export_report","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"work_export_report","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"work_export_report","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"work_get_session","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"work_get_session","result":"answers as if it was empty"}
+{"finding":"L1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"work_get_session","result":"answers as if it was empty"}
 {"finding":"L1","column":"sessions.verification_json","damage":"members of another type","row":"each","entry":"GET /api/context?projectRoot=:projectRoot","result":"gives the bad text as a value"}
 {"finding":"L1","column":"sessions.verification_json","damage":"members of another type","row":"each","entry":"GET /api/dashboard","result":"gives the bad text as a value"}
 {"finding":"L1","column":"sessions.verification_json","damage":"members of another type","row":"each","entry":"GET /api/reports/export?period=month&date=2026-09-20&timeZone=UTC&format=json","result":"gives the bad text as a value"}
@@ -1502,7 +1341,7 @@
 {"finding":"L1","column":"sessions.verification_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"gives the bad text as a value"}
 {"finding":"L1","column":"sessions.verification_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/summary","result":"gives the bad text as a value"}
 {"finding":"L1","column":"sessions.verification_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/title","result":"gives the bad text as a value"}
-{"finding":"L1","column":"sessions.verification_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"gives the bad text as a value"}
+{"finding":"L1","column":"sessions.verification_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/verification","result":"answers as if it was empty"}
 {"finding":"L1","column":"sessions.verification_json","damage":"members of another type","row":"last","entry":"PATCH /api/sessions/:sessionId/void","result":"gives the bad text as a value"}
 {"finding":"L1","column":"sessions.verification_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"gives the bad text as a value"}
 {"finding":"L1","column":"sessions.verification_json","damage":"members of another type","row":"each","entry":"work_export_report","result":"gives the bad text as a value"}
@@ -1531,8 +1370,6 @@
 {"finding":"M1","column":"knowledge_audit.changed_fields_json","damage":"not JSON","row":"last","entry":"PATCH /api/knowledge/:knowledgeId sent again","result":"throws status 500"}
 {"finding":"M1","column":"knowledge_audit.changed_fields_json","damage":"null","row":"last","entry":"PATCH /api/knowledge/:knowledgeId sent again","result":"throws status 500"}
 {"finding":"M1","column":"knowledge_audit.changed_fields_json","damage":"the other container","row":"last","entry":"PATCH /api/knowledge/:knowledgeId sent again","result":"throws status 500"}
-{"finding":"M1","column":"knowledge_pages.source_marks_json","damage":"a text","row":"first","entry":"work_save_knowledge_page","result":"throws Cannot read properties of undefined (reading 'filter')"}
-{"finding":"M1","column":"knowledge_pages.source_marks_json","damage":"members of another type","row":"first","entry":"work_save_knowledge_page","result":"throws Cannot read properties of undefined (reading 'filter')"}
 {"finding":"M1","column":"metadata_backfill_requests.source_session_ids_json","damage":"members of another type","row":"each","entry":"GET /api/backfill/metadata-requests/:requestId/context","result":"throws status 500"}
 {"finding":"M1","column":"metadata_backfill_requests.source_session_ids_json","damage":"members of another type","row":"each","entry":"POST /api/backfill/metadata","result":"throws status 500"}
 {"finding":"M1","column":"metadata_backfill_requests.source_session_ids_json","damage":"members of another type","row":"each","entry":"work_apply_metadata_backfill","result":"throws Unknown named parameter 'damaged-7f3a'"}
@@ -1562,33 +1399,3 @@
 {"finding":"M1","column":"report_synthesis_requests.calendar_json","damage":"a text","row":"last","entry":"work_retry_report_synthesis","result":"throws Invalid time value"}
 {"finding":"M1","column":"report_synthesis_requests.calendar_json","damage":"the other container","row":"last","entry":"work_retry_report_synthesis","result":"throws stored.instants is not iterable"}
 {"finding":"M1","column":"report_synthesis_requests.calendar_json","damage":"members of another type","row":"last","entry":"work_retry_report_synthesis","result":"throws Invalid time value"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"throws status 500"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"throws status 500"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"throws status 500"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"a text","row":"last","entry":"POST /api/backfill/metadata","result":"gives the bad text as a value; leaves another sessions changed_files_json"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"last","entry":"POST /api/backfill/metadata","result":"gives the bad text as a value; leaves another sessions changed_files_json"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"last","entry":"POST /api/backfill/metadata","result":"gives the bad text as a value; leaves another sessions changed_files_json"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"a text","row":"last","entry":"work_apply_metadata_backfill","result":"leaves another sessions changed_files_json, sessions verification_json"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"last","entry":"work_apply_metadata_backfill","result":"leaves another sessions changed_files_json, sessions verification_json"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"last","entry":"work_apply_metadata_backfill","result":"leaves another sessions changed_files_json, sessions verification_json"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"a text","row":"last","entry":"work_finalize_session that completes a start record","result":"throws changes.filter is not a function"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"last","entry":"work_finalize_session that completes a start record","result":"throws changes.filter is not a function"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"last","entry":"work_finalize_session that completes a start record","result":"throws Cannot read properties of null (reading 'path')"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"a text","row":"first","entry":"work_update_session_metadata","result":"throws changes.filter is not a function"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"the other container","row":"first","entry":"work_update_session_metadata","result":"throws changes.filter is not a function"}
-{"finding":"M1","column":"sessions.changed_file_changes_json","damage":"members of another type","row":"first","entry":"work_update_session_metadata","result":"throws Cannot read properties of null (reading 'path')"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"throws status 500"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"throws status 500"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/metadata","result":"throws status 500"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"last","entry":"POST /api/backfill/metadata","result":"gives the bad text as a value; leaves another sessions changed_file_changes_json, sessions changed_files_json"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"last","entry":"POST /api/backfill/metadata","result":"gives the bad text as a value; leaves another sessions changed_file_changes_json, sessions changed_files_json"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"last","entry":"POST /api/backfill/metadata","result":"gives the bad text as a value; leaves another sessions changed_file_changes_json, sessions changed_files_json"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"last","entry":"work_apply_metadata_backfill","result":"leaves another sessions changed_file_changes_json, sessions changed_files_json, sessions verification_json"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"last","entry":"work_apply_metadata_backfill","result":"leaves another sessions changed_file_changes_json, sessions changed_files_json, sessions verification_json"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"last","entry":"work_apply_metadata_backfill","result":"leaves another sessions changed_file_changes_json, sessions changed_files_json, sessions verification_json"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"last","entry":"work_finalize_session that completes a start record","result":"throws stored.map is not a function"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"last","entry":"work_finalize_session that completes a start record","result":"throws stored.map is not a function"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"last","entry":"work_finalize_session that completes a start record","result":"throws Cannot read properties of null (reading 'path')"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"a text","row":"first","entry":"work_update_session_metadata","result":"throws stored.map is not a function"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"the other container","row":"first","entry":"work_update_session_metadata","result":"throws stored.map is not a function"}
-{"finding":"M1","column":"sessions.changed_files_provenance_json","damage":"members of another type","row":"first","entry":"work_update_session_metadata","result":"throws Cannot read properties of null (reading 'path')"}
