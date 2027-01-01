@@ -289,6 +289,27 @@ test("the partially verified number opens the Sessions it counts, also after a r
   await expect(filters.getByRole("button", { name: new RegExp(tt("common.partiallyVerified")) })).toHaveCount(0);
 });
 
+test("a period written on two lines leaves the date button where it is", async ({ page }) => {
+  await page.setViewportSize({ width: 960, height: 900 });
+  const control = page.getByTestId("report-period-date-control");
+  const range = page.locator(".reports__range");
+  const placed = async (period: string) => {
+    // Another year than today's is written at both ends, as around New Year.
+    await page.goto(`/reports?period=${period}&date=2020-01-15&project=${projectId}`);
+    await expect(range).toContainText("2020");
+    const lines = await range.evaluate((element) => {
+      const text = document.createRange();
+      text.selectNodeContents(element);
+      return new Set([...text.getClientRects()].map(({ top }) => Math.round(top))).size;
+    });
+    return { lines, y: (await control.boundingBox())!.y };
+  };
+  const day = await placed("day");
+  const month = await placed("month");
+  expect([day.lines, month.lines]).toEqual([1, 2]);
+  expect(month.y).toBe(day.y);
+});
+
 test("the summarized and original versions switch, and a past version is removed", async ({ page, request }) => {
   const source = await finalize(request, "layout-source", "Fictional summarized record", `${DATE}T07:00:00Z`);
   for (const title of ["Fictional first version", "Fictional second version"]) {

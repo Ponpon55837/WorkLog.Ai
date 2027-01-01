@@ -276,6 +276,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- The date button of a report no longer moves when its period takes two lines (#659; Web). A period with two years in it, as in the days around New Year or in a year gone by, pushed everything below it down by 7 pixels in a narrow window.
+  報告的期間文字排成兩行時，下面的日期鈕不再跟著移動（#659；Web）。期間寫出年份時（跨年那幾天，或看往年的月、季、年），視窗較窄就會折成兩行，把下面整塊往下推 7 像素。
 - A double click on a button that asks a question no longer answers it (#659, #747; Web). The second click landed beside the question and closed it, or on its confirm button. Both now need a click of their own.
   在會先問一句的按鈕上連按兩下，不再順手回答那個問題（#659、#747；Web）。以前第二下會點到視窗外面把它關掉，或剛好按到確認鈕；現在兩者都要另外再按一次。
 - Tags typed with full-width commas become separate tags (#659; Web). "，" and "、" used to stay inside one long tag; references and paths are still split only at "," and line breaks, as a file name may hold either.
