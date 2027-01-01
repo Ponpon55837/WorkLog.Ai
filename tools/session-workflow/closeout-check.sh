@@ -6,9 +6,11 @@
 S=$(cd "$(dirname "$0")" && pwd); cd "$S"; bad=0
 has=$(nodes/node-v26.15.1-linux-x64/bin/node -e 'const {DatabaseSync}=require("node:sqlite");const d=new DatabaseSync("real/work.sqlite",{readOnly:true});for(const r of d.prepare("SELECT idempotency_key k FROM sessions WHERE voided_at IS NULL").all())console.log(r.k)' 2>/dev/null)
 for f in $(find redesign/cloud redesign -maxdepth 1 \( -name 'rep-*.md' -o -name 'rt-*.md' \) -newermt '2026-12-26 08:00 UTC' | grep -v disposition | sort -u); do n=$(basename "$f" .md); l=$(grep "^$n	" closeout.tsv | tail -1)
+  # 01-01: a design red team is closed by the brief or the disposition that cites it: it has no record or comment of its own.
+  case $n in rt-*) [ -n "$l" ] || ! grep -qlF "$n.md" redesign/prompt-*.md redesign/*disposition*.md 2>/dev/null || continue ;; esac
   [ -n "$l" ] || { echo "沒收尾（工作紀錄、issue）：$n"; bad=1; continue; }
   k=$(cut -f2 <<<"$l"); grep -qxF -- "$k" <<<"$has" || { echo "工作紀錄裡沒有 $k（$n）"; bad=1; }
-  for c in $(cut -f3 <<<"$l"); do case $c in -*) ;; *) [ -s "comments/$c.md" ] || { echo "沒有留言檔 $c（$n）"; bad=1; } ;; esac; done; done
+  for c in $(cut -f3 <<<"$l" | tr ',' ' '); do case $c in -*) ;; *) [ -s "comments/$c.md" ] || { echo "沒有留言檔 $c（$n）"; bad=1; } ;; esac; done; done
 # 12-27: six acceptance reports were read but their records never adopted, and the merge gate found it only at the merge.
 #   adopted(r) <=> every ledger key in the report stands in gates/ledger.jsonl
 for f in $(find redesign/cloud -maxdepth 1 -name 'rep-*.md' -newermt '2026-12-26 08:00 UTC'); do
@@ -19,11 +21,14 @@ bash "$S/cloud-slots.sh" idle || bad=1
 # phase-due.at: "<ref> <phase>" of the newest stack; an entry that ends there and has no card is work nobody planned.
 [ ! -s "$S/phase-due.at" ] || bash "$S/phase-due.sh" $(cat "$S/phase-due.at") || bad=1
 # 12-28: a stack is collected only once the four GitHub checks were started on it (ci-early.sh): from the eighth stack on.
-for f in redesign/cloud/rep-phase[3-9]-stack-*.md; do n=$(basename "$f" .md); k=${n##*-}; [ "${n%-stack-*}" = rep-phase3 ] && [ "${k//[!0-9]/}" -lt 8 ] && continue
-  grep -q "claude/${n#rep-}	" ci-early.tsv 2>/dev/null || { echo "沒跑 GitHub 檢查：$n，跑 ci-early.sh claude/${n#rep-}"; bad=1; }; done
+# 01-01: only the newest stack report: an older stack stands inside it, and a red line nobody can act on hides the ones that count.
+f=$(ls -t redesign/cloud/rep-phase[3-9]-stack-*.md 2>/dev/null | head -1); n=$(basename "${f:-none}" .md)
+[ -z "$f" ] || grep -q "claude/${n#rep-}	" ci-early.tsv 2>/dev/null || { echo "沒跑 GitHub 檢查：$n，跑 ci-early.sh claude/${n#rep-}"; bad=1; }
 # 12-28 (the user's four backend questions): a report whose brief carries them is collected only once it answers them.
 for f in redesign/cloud/rep-*.md; do n=$(basename "$f" .md); n=${n#rep-}
-  grep -qs '^## 後端四問' redesign/prompt-impl-"$n".md || continue
+  grep -qs '^## 後端四問' redesign/prompt-impl-"$n".md redesign/prompt-"$n".md || continue
+  # 01-01: judged once, when it is taken in. A rule made later does not turn a closed report red.
+  grep -q "^rep-$n	" closeout.tsv && continue
   # A line "純網頁：<base sha>..<sha>" in the review is believed only when git shows no backend source in that range.
   r=$(grep -ohE '^純網頁：[0-9a-f]{40}\.\.[0-9a-f]{40}$' redesign/cloud/review-"$n".md 2>/dev/null | sed 's,^純網頁：,,')
   [ -n "$r" ] && p=$(git -C full-clone diff --name-only "$r" 2>/dev/null) && [ -n "$p" ] && ! grep -qE '^(packages|apps/(server|mcp|desktop))/' <<< "$p" && continue
