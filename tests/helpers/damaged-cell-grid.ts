@@ -34,7 +34,7 @@ import {
   type Hit,
 } from "./damaged-cell.js";
 import { plain, tryCells, type Cell, type Row } from "./damaged-cell-known.js";
-import { camel, fieldsReplaced, isOnlyAskedFor, unreadableIn, unsaid } from "./damaged-cell-told.js";
+import { camel, fieldsReplaced, isOnlyRight, unreadableIn, unsaid } from "./damaged-cell-told.js";
 import { changesBetween, COUNTED, rowsOf, type Rows } from "./row-changes.js";
 import { DERIVED, type Answer, type Call, type WriteEntry, type WriteWorld } from "./write-world.js";
 
@@ -42,13 +42,16 @@ import { DERIVED, type Answer, type Call, type WriteEntry, type WriteWorld } fro
 const PAGE_SAVE = /^(?:PATCH \/api\/knowledge-pages\/:pageId|work_save_knowledge_page)(?: |$)/u;
 /** A word of who read the page moves what its reader knew. */
 const PAGE_CHECK = /^work_mark_knowledge_page_checked(?: |$)|^work_finalize_session that confirms a page/u;
+/** A finalize that completes a start record. */
+const COMPLETES =
+  /^work_finalize_session (?:that completes |over a person's text|without a step |of a voided start record)/u;
 /** Texts that the calls named here make anew, whatever stood there; any other call leaves them as they are. */
 const MADE_ANEW: Partial<Record<Column, readonly RegExp[]>> = {
   "agent_review_requests.completion_pages_json": [/^work_submit_agent_review_verdicts(?: |$)/u],
   "knowledge_pages.review_basis_json": [PAGE_SAVE, PAGE_CHECK],
   "knowledge_pages.source_marks_json": [PAGE_SAVE],
   // The cell is of the call that completes the record; and once words are hidden, nothing that could tell them stays.
-  "sessions.request_fingerprint": [/^work_finalize_session that completes /u, / masks a block$/u],
+  "sessions.request_fingerprint": [COMPLETES, / masks a block$/u],
 };
 /** Columns whose bad text an event keeps once another is written over it. */
 const KEPT_AS_EVENT: ReadonlySet<Column> = new Set([
@@ -197,7 +200,7 @@ function saidWrongly({ answer, own, row }: Outcome, whole: Outcome, empty: Outco
   const missed = [...idsIn(whole.answer.body)].filter((id) => reachable.has(id) && !named.has(id) && !own.has(id));
   const wholeBody: unknown = JSON.parse(saidBy(whole.answer));
   const saidBody: unknown = JSON.parse(said);
-  const isAsIfEmpty = said === saidBy(empty.answer) && !isTold && !isOnlyAskedFor(wholeBody, saidBody, column);
+  const isAsIfEmpty = said === saidBy(empty.answer) && !isTold && !isOnlyRight(wholeBody, saidBody, column);
   return [
     ...(missed.length > 0 ? [`misses ${missed.length} other records`] : []),
     ...(isAsIfEmpty ? ["answers as if it was empty"] : []),

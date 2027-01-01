@@ -187,6 +187,8 @@ function isTold(place: Place, names: readonly string[], row: string | undefined)
     Object.entries(object).some(([key, value]) => value === row && /^(?!newest|latest|previous)\w+Id$/u.test(key));
   const objects = around.map(([object]) => object);
   if (isCutShort(place) || isLeftOut(place, isNamed)) return true;
+  // An entry asks for the next page beside the answer, and a list nobody can read has none.
+  if (path === ".next" && said === undefined) return isMoreMarked(objects[0], around[0]?.[1], isNamed);
   // How many hits a word has, and how much a context leaves out, are of records it marks where it shows them.
   // So are the places of a page in its whole list.
   if (/\.(?:termHits|omitted)\[\]\.(?:count|duplicates)$|^\.pageInfo\./u.test(path))
@@ -228,14 +230,19 @@ const isAskedFor = ({ path, around }: Place, column: Column): boolean =>
     (path === ".total" && around[0]?.[0].outcome === "backfill_preview")) &&
   (column === "sessions.changed_files_json" || column === "sessions.verification_json");
 
+/** Marks say which sources are checked, so a page without any that read needs a check: that is the word for them. */
+const isToCheck = ({ path, said }: Place, column: Column): boolean =>
+  column === "knowledge_pages.source_marks_json" && path.endsWith(".needsReview") && said === true;
+const isRight = (place: Place, column: Column): boolean => isAskedFor(place, column) || isToCheck(place, column);
+
 const withoutState = (answer: unknown): string =>
   JSON.stringify(answer, (key, value: unknown) => (OF_THE_STATE.test(key) ? undefined : value));
 
-/** Whether the two answers differ in nothing but the state they are of and the Sessions a request rightly asks about. */
-export const isOnlyAskedFor = (whole: unknown, said: unknown, column: Column): boolean => {
+/** Whether the two answers differ in nothing but the state they are of, the Sessions a request asks about and a check. */
+export const isOnlyRight = (whole: unknown, said: unknown, column: Column): boolean => {
   if (withoutState(whole) === withoutState(said)) return true;
   const places = differences(whole, said, "", []);
-  return places.length > 0 && places.every((place) => isAskedFor(place, column));
+  return places.length > 0 && places.every((place) => isRight(place, column));
 };
 
 const outcomeOf = (answer: unknown) => (answer as { outcome?: unknown } | null)?.outcome;
@@ -254,7 +261,7 @@ export function unsaid(whole: unknown, said: unknown, column: Column, row: unkno
   return [
     ...new Set(
       differences(whole, said, "", [])
-        .filter((place) => !isOther(place) && !isAskedFor(place, column) && !isTold(place, names, id))
+        .filter((place) => !isOther(place) && !isRight(place, column) && !isTold(place, names, id))
         .map(({ path }) => path),
     ),
   ];

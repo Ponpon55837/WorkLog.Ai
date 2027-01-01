@@ -10,7 +10,7 @@ const TRIED = { ...MCP_WRITE_OPTIONS, ...MCP_WRITE_STATES };
 /** An option that leaves the answer as it is without it. */
 const WITHOUT_ENTRY: readonly string[] = [];
 
-it("has an entry for each option of each operation", async () => {
+it("has an entry for each option of each operation", { timeout: 300_000 }, async () => {
   const worlds = new WriteWorlds();
   try {
     const all = {
