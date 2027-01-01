@@ -201,6 +201,13 @@ class History {
     assert.equal(total() - before, 1, "a replay rewrote rows");
   }
 
+  /** Random steps reach it about three times in 30 histories, so a test that asks for one makes it. */
+  deleteOneProject(): void {
+    this.addProject();
+    this.deleteProject();
+    this.counts["delete project"] = (this.counts["delete project"] ?? 0) + 1;
+  }
+
   close(): void {
     closeStore(this.opened);
   }
@@ -260,6 +267,11 @@ class History {
     const { id } = this.store.addProject(name, root);
     this.store.updateProject(id, { status: "tracked" });
     this.projects.push({ id, name, root });
+  }
+
+  private deleteProject(): unknown {
+    const [project] = this.projects.splice(this.next(this.projects.length), 1);
+    return this.store.deleteProject(project!.id, project!.name);
   }
 
   private finalize(store: WorkIntelligenceStore, root: string): string | undefined {
@@ -362,15 +374,7 @@ class History {
       [7, "void", () => this.onSession((id) => voided(id, true), "voided_at IS NULL")],
       [5, "restore", () => this.onSession((id) => voided(id, false), "voided_at IS NOT NULL")],
       [2, "delete session", () => this.onSession((id) => this.store.deleteSession(id), "voided_at IS NOT NULL")],
-      [
-        1,
-        "delete project",
-        () => {
-          if (this.projects.length < 2) return false;
-          const [project] = this.projects.splice(this.next(this.projects.length), 1);
-          return this.store.deleteProject(project!.id, project!.name);
-        },
-      ],
+      [1, "delete project", () => (this.projects.length < 2 ? false : this.deleteProject())],
       [1, "add project", () => (this.projects.length < 4 ? this.addProject() : false)],
       [1, "import", () => this.import()],
       [1, "handoff import", () => this.handoff()],
@@ -536,6 +540,27 @@ export function runHistories(bits: 3 | 48): { checks: number; missing: string[] 
 }
 
 /** `count` histories of `steps` steps from `seed` on, with `reads` called after each step and once settled. */
+/** A project whose three to five Sessions all changed `files`, settled: random steps seldom leave one without a gap. */
+export function addSharedFiles({ store, db, directory }: Opened, next: (n: number) => number, files: string[]) {
+  const root = join(directory, "shared-files");
+  mkdirSync(root);
+  const { id } = store.addProject("shared-files", root);
+  store.updateProject(id, { status: "tracked" });
+  const sessions = 3 + next(3);
+  for (let index = 0; index < sessions; index += 1) {
+    store.finalizeSession({
+      projectRoot: root,
+      idempotencyKey: `shared-${index}`,
+      title: "Synthetic",
+      summary: "Synthetic.",
+      changedFiles: [...files, ...(next(2) ? [`only-${index}.ts`] : [])],
+      verification: { status: "passed" },
+    });
+  }
+  settle(db, SESSION_PATHS);
+  return { id, root, sessions };
+}
+
 export function runReadHistories(
   { seed, count, steps }: { seed: number; count: number; steps: number },
   reads: (opened: Opened, next: (n: number) => number, settled: boolean) => void,
@@ -545,6 +570,7 @@ export function runReadHistories(
     const history = new History(at, 48, reads);
     try {
       for (let step = 0; step < steps; step += 1) history.step();
+      history.deleteOneProject();
       history.finish();
     } catch (error) {
       throw new Error(`history ${at}: ${(error as Error).message}`, { cause: error });

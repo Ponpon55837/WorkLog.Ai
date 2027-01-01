@@ -24,6 +24,8 @@ export interface Operation<Opened extends Subject> {
   readonly run: (opened: Opened) => Rows;
   /** Those to damage, where it is not every JSON column. */
   readonly columns?: readonly Column[];
+  /** What the operation works out from a column, and so leaves otherwise where nobody can read it. */
+  readonly follows?: Readonly<Record<Column, readonly string[]>>;
 }
 
 const failureOf = (error: unknown) => {
@@ -32,10 +34,10 @@ const failureOf = (error: unknown) => {
 };
 
 /** What else than the damaged column differs, and whether the bad text itself was replaced. */
-function lossOf(whole: Rows, after: Rows, column: Column, text: string): string {
+function lossOf(whole: Rows, after: Rows, column: Column, text: string, follows: readonly string[] = []): string {
   const [table, name] = parts(column);
   const own = `${table} ${name}`;
-  const moved = changesBetween(whole, after);
+  const moved = changesBetween(whole, after).filter((change) => !follows.includes(change));
   const others = moved.filter((change) => change !== own && !COUNTED.test(change));
   if (others.length > 0) return `differs in ${others.join(", ")}`;
   const isKept = [...(after.get(table)?.values() ?? [])].some((row) => row[name] === text);
@@ -50,7 +52,7 @@ function resultOf<Opened extends Subject>(operation: Operation<Opened>, cell: Ce
     const hit = damageCell(opened.db, column, damage, row);
     if (!hit) return undefined;
     const after = operation.run(opened);
-    return isNone(column, damage) ? "" : lossOf(whole, after, column, hit.text);
+    return isNone(column, damage) ? "" : lossOf(whole, after, column, hit.text, operation.follows?.[column]);
   } catch (error) {
     return failureOf(error);
   } finally {

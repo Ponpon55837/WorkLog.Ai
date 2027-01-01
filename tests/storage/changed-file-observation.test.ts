@@ -399,6 +399,21 @@ describe("updating changed file changes", () => {
     expect(timeOnly.outcome === "updated" && timeOnly.changedFileChangesFollowUp).toBeFalsy();
   });
 
+  it("confirms that a Session changed no file only where the list was sent whole, or was confirmed before", () => {
+    const { store, request, finalize } = setup();
+    const confirmed = (id: string) =>
+      store.databaseHandle.prepare("SELECT changed_files_confirmed AS flag FROM sessions WHERE id = ?").get(id)!.flag;
+    const { id } = finalize(request({ changedFiles: undefined })).session;
+    expect(confirmed(id)).toBe(0);
+    store.updateSessionMetadata({ sessionId: id, changedFiles: [], changedFilesMode: "merge" });
+    store.updateSessionMetadata({ sessionId: id, changedFilesProvenance: [] });
+    expect(confirmed(id)).toBe(0);
+    store.updateSessionMetadata({ sessionId: id, changedFiles: [] });
+    expect(confirmed(id)).toBe(1);
+    store.updateSessionMetadata({ sessionId: id, changedFiles: [], changedFilesMode: "merge" });
+    expect(confirmed(id)).toBe(1);
+  });
+
   it("drops stored changes for paths a replace no longer lists", () => {
     const { store, finalize, request } = setupCheckout();
     const created = finalize(

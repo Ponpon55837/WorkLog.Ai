@@ -5,7 +5,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { truthOf } from "../helpers/file-history-world.js";
 import { all } from "../helpers/projector-toy.js";
-import { runReadHistories, type Opened } from "../helpers/session-paths-world.js";
+import { addSharedFiles, runReadHistories, type Opened } from "../helpers/session-paths-world.js";
 
 const HISTORIES = Number(process.env.HISTORIES ?? 12);
 const FIRST_SEED = Number(process.env.FIRST_SEED ?? 5_000);
@@ -114,18 +114,28 @@ function check(opened: Opened, next: (n: number) => number, settled: boolean): v
     `SELECT DISTINCT p.id, p.root_path AS root, sp.path_key FROM session_paths sp
      JOIN projects p ON p.walk_seq = sp.project AND p.status = 'tracked' ORDER BY 1, 2`,
   );
-  for (let question = 0; paths.length > 0 && question < 5; question += 1) {
-    const { id, root, path_key: key } = paths[next(paths.length)]!;
-    const ids = historyOf(opened, root, key);
-    if (!ids) continue;
-    assert.deepEqual(
-      ids,
-      truthOf(db, id, "key", key).members.map((member) => member.id),
-      `${id} ${key}`,
-    );
-    seen.historyPaths += 1;
-    seen.historySessions += ids.length;
-  }
+  for (let question = 0; paths.length > 0 && question < 5; question += 1)
+    checkHistory(opened, paths[next(paths.length)]!);
+  // A project that passes a Session over answers no history, so one without a gap is asked last.
+  const { id, root } = addSharedFiles(opened, next, ["shared.ts"]);
+  assert(checkHistory(opened, { id, root, path_key: "shared.ts" }));
+}
+
+/** Whether the path's history could be told; told, it is every Session the facts give. */
+function checkHistory(
+  opened: Opened,
+  { id, root, path_key: key }: { id: string; root: string; path_key: string },
+): boolean {
+  const ids = historyOf(opened, root, key);
+  if (!ids) return false;
+  assert.deepEqual(
+    ids,
+    truthOf(opened.db, id, "key", key).members.map((member) => member.id),
+    `${id} ${key}`,
+  );
+  seen.historyPaths += 1;
+  seen.historySessions += ids.length;
+  return true;
 }
 
 /** The first page's edges that are not a Session's files. */

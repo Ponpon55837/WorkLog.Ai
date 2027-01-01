@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { contradictionsShown, KNOWLEDGE_REVIEW_SESSIONS_MAX } from "../../packages/core/src/index.js";
 import { readKnowledgeRevision } from "../../packages/storage/src/agent-decision-order.js";
-import { IN_DOUBT_SQL } from "../../packages/storage/src/knowledge-feedback.js";
+import { IN_DOUBT_SQL, standsInDoubt } from "../../packages/storage/src/knowledge-feedback.js";
 import { closeMachines, Machine, minutesAfter, startClock, tick } from "../helpers/feedback-machine.js";
 import { asRead } from "../helpers/submit-as-read.js";
 
@@ -115,6 +115,32 @@ describe("a use that saw no contradiction", () => {
     m.say(rule, "applied");
     expect([m.review(rule), m.waiting()]).toEqual(["in doubt", 1]);
   });
+
+  // The list holds what the confirmation saw: one nobody can read, with a good entry too, saw nothing for certain.
+  it.each([
+    ["the contradiction", (doubt: string) => [doubt], false],
+    ["nothing", () => [], true],
+    ["an entry of another type beside the contradiction", (doubt: string) => [doubt, 7], true],
+    ["an entry of another type before it", (doubt: string) => [null, doubt], true],
+    ["no list", (doubt: string) => ({ doubt }), true],
+    ["a text", (doubt: string) => doubt, true],
+    ["null", () => null, true],
+  ] as const)(
+    "is read alike by the statements and the import where a person's confirmation saw %s",
+    (_, seen, doubted) => {
+      const m = here();
+      const rule = m.rule();
+      const doubt = m.say(rule, "contradicted");
+      m.confirm(rule);
+      const value = seen(doubt);
+      const text = value === "" ? "" : (JSON.stringify(value) ?? "{");
+      m.db.prepare("UPDATE knowledge_feedback SET seen_json = ? WHERE session_id IS NULL").run(text);
+      const reports = m.db.prepare("SELECT * FROM knowledge_feedback WHERE knowledge_id = ?").all(rule) as never[];
+      const session = m.db.prepare("SELECT * FROM sessions WHERE id = ?");
+      const answers = [m.review(rule) === "in doubt", standsInDoubt(reports, (id) => session.get(id) as never)];
+      expect(answers).toEqual([doubted, doubted]);
+    },
+  );
 
   it("is settled by an Agent review, which read the contradiction", () => {
     const m = here();

@@ -6,7 +6,7 @@ import type { GraphNode } from "../../packages/core/src/index.js";
 import { judgeAnswer } from "../../packages/storage/bench/lib/path-judge.mjs";
 import { type PathModel, readPathModel, related, truthDistance } from "../../packages/storage/bench/lib/path-truth.mjs";
 import { all } from "../helpers/projector-toy.js";
-import { runReadHistories, type Opened } from "../helpers/session-paths-world.js";
+import { addSharedFiles, runReadHistories, type Opened } from "../helpers/session-paths-world.js";
 
 const HISTORIES = Number(process.env.HISTORIES ?? 30);
 const FIRST_SEED = Number(process.env.FIRST_SEED ?? 1_000);
@@ -46,6 +46,23 @@ function sharedSessions(db: Opened["db"], from: GraphNode, to: GraphNode): numbe
     const files: unknown = JSON.parse(json);
     return Array.isArray(files) && files.length <= 20 && files.includes(from.label) && files.includes(to.label);
   }).length;
+}
+
+/** Random steps seldom leave two files in three Sessions, so every history ends with a project that has such a pair. */
+function checkChangedTogether(opened: Opened, next: (n: number) => number): void {
+  const { store, db } = opened;
+  const { id, sessions } = addSharedFiles(opened, next, ["x.ts", "y.ts"]);
+  const [from, to] = next(2) ? ["x.ts", "y.ts"] : ["y.ts", "x.ts"];
+  const query = { from: `file:${id}:${from}`, to: `file:${id}:${to}`, includeDerived: true };
+  const answer = store.getGraphPath(query);
+  assert(answer.outcome === "graph_path");
+  const verdict = judgeAnswer(readPathModel(db), query, answer);
+  assert.deepEqual([verdict.complete, verdict.wrongComplete, verdict.invalidPath], [true, false, false]);
+  assert.deepEqual(
+    answer.steps.map(({ edge, reason }) => [edge.provenance, reason]),
+    [["derived", `${sessions} 筆 Session 同時修改了這兩個檔案`]],
+  );
+  seen.coChanged += 1;
 }
 
 function check({ store, db }: Opened, next: (n: number) => number, settled: boolean): void {
@@ -89,10 +106,14 @@ function check({ store, db }: Opened, next: (n: number) => number, settled: bool
 
 describe("the graph's path search over random histories", () => {
   it("is shortest or truly none, or says what it lacks", { timeout: 600_000 }, () => {
-    const counts = runReadHistories({ seed: FIRST_SEED, count: HISTORIES, steps: STEPS }, check);
+    const counts = runReadHistories({ seed: FIRST_SEED, count: HISTORIES, steps: STEPS }, (opened, next, settled) => {
+      check(opened, next, settled);
+      if (settled) checkChangedTogether(opened, next);
+    });
     console.log(JSON.stringify({ histories: HISTORIES, seen, counts }));
     for (const kind of ["void", "restore", "delete session", "delete project", "imported", "raw oversized", "files"])
       expect(counts[kind], kind).toBeGreaterThan(0);
     expect(Math.min(...Object.values(seen))).toBeGreaterThan(0);
+    expect(seen.coChanged).toBeGreaterThanOrEqual(HISTORIES);
   });
 });

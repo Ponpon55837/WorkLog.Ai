@@ -1,10 +1,10 @@
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll } from "vitest";
+import { afterAll, beforeAll, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { DamagedWorlds } from "../helpers/damaged-cell.js";
+import { damageCell, DamagedWorlds } from "../helpers/damaged-cell.js";
 import { exported, seeded, tryOnEveryColumn, type Rows } from "../helpers/damaged-cell-lifecycle.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { rowsOf } from "../helpers/row-changes.js";
@@ -30,7 +30,19 @@ const rowsIn = (bundle: ProjectDataExport): Rows =>
     ]),
   );
 
-tryOnEveryColumn("exports the project", { open, run: ({ w }) => rowsIn(exported(w)) });
+tryOnEveryColumn("exports the project", {
+  open,
+  run: ({ w }) => rowsIn(exported(w)),
+  // The reports say why an item is in review, so the file carries none where nobody can read the kept answer.
+  follows: { "knowledge.review_json": ["knowledge review_json"] },
+});
+
+/** What an import works out: the report a review tells of, and the sources of a page, marked as not known in full. */
+const WORKED_OUT = {
+  "knowledge.review_json": ["knowledge review_json", "knowledge_feedback -"],
+  "knowledge_pages.sections_json": ["knowledge_pages review_basis_json"],
+  "sessions.changed_files_json": ["knowledge_pages review_basis_json"],
+};
 
 /** The records of an empty database that took the file in. */
 function takenIn(path: (typeof IMPORT_PATHS)[number], bundle: ProjectDataExport, root: string): Rows {
@@ -52,5 +64,20 @@ for (const path of IMPORT_PATHS) {
   tryOnEveryColumn(`takes in its own file (${path})`, {
     open,
     run: ({ w }) => takenIn(path, exported(w), w.root),
+    follows: WORKED_OUT,
   });
 }
+
+it.each(["knowledge_pages.sections_json", "sessions.changed_files_json"])(
+  "takes the sources of a page as not known in full where %s cannot be read",
+  (column) => {
+    const lacks = (damage: boolean) => {
+      const { w, db } = open();
+      if (damage) damageCell(db, column, "not JSON", "first");
+      const pages = [...takenIn("bundle", exported(w), w.root).get("knowledge_pages")!.values()];
+      return pages.map((page) => (JSON.parse(String(page.review_basis_json)) as { lack: boolean }).lack);
+    };
+    expect(lacks(false)).toEqual([false, false]);
+    expect(lacks(true).sort()).toEqual([false, true]);
+  },
+);
