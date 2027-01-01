@@ -2,8 +2,7 @@
 import { mkdirSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildProjectionsIfAny } from "../../helpers/projections-if-any.js";
-import { fixture } from "../../helpers/repro-fixture.js";
-import { asRead } from "../../helpers/submit-as-read.js";
+import { fixture, oneProject } from "../../helpers/repro-fixture.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -52,18 +51,27 @@ describe("#662 confirmation", () => {
     const request = a.store.requestAgentReview({ projectRoot: shared.root, idempotencyKey: "review" });
     if (request.outcome !== "agent_review_request") throw new Error("Could not open a review request.");
     tick();
-    const submitted = a.store.submitAgentReviewVerdicts(
-      asRead(a.store, {
-        requestId: request.request.id,
-        idempotencyKey: "submit",
-        verdicts: [{ itemKind: "knowledge", itemId: knowledgeId, verdict: "confirm", reason: "Still holds." }],
-      }),
-    );
+    // What the Agent read of the item, where the read says it: the base takes a verdict without it.
+    const read = a.store.getAgentReviewContext({ requestId: request.request.id });
+    if (read.outcome !== "agent_review_context") throw new Error("Could not read the request.");
+    const submitted = a.store.submitAgentReviewVerdicts({
+      requestId: request.request.id,
+      idempotencyKey: "submit",
+      verdicts: [
+        {
+          itemKind: "knowledge",
+          itemId: knowledgeId,
+          verdict: "confirm",
+          reason: "Still holds.",
+          seen: read.items.find(({ id }) => id === knowledgeId)!.seen,
+        },
+      ],
+    });
     if (submitted.outcome !== "agent_review_verdicts_submitted") throw new Error("Could not submit.");
 
     tick();
     b.store.importProjectData({
-      bundle: a.store.exportProjectData({ projectIds: [shared.id] }),
+      bundle: a.store.exportProjectData(oneProject(shared.id)),
       remap: [{ from: shared.root, to: rootOnB }],
       strategy: "newer-wins",
     });
@@ -85,7 +93,7 @@ describe("#662 confirmation", () => {
 
     tick();
     a.store.importProjectData({
-      bundle: b.store.exportProjectData({ projectIds: [shared.id] }),
+      bundle: b.store.exportProjectData(oneProject(shared.id)),
       strategy: "newer-wins",
     });
     const listed = a.store.searchKnowledge({ projectRoot: shared.root, status: "active", limit: 10 });

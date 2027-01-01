@@ -1,7 +1,7 @@
 // Reproduction of #662 (removed Session link), written only against calls that exist on the base ref (3028c80a).
 import { mkdirSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { at, fixture } from "../../helpers/repro-fixture.js";
+import { at, fixture, oneProject } from "../../helpers/repro-fixture.js";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -38,7 +38,7 @@ describe("#662 link", () => {
 
     tick();
     b.store.importProjectData({
-      bundle: a.store.exportProjectData({ projectIds: [shared.id] }),
+      bundle: a.store.exportProjectData(oneProject(shared.id)),
       remap: [{ from: shared.root, to: rootOnB }],
       strategy: "newer-wins",
     });
@@ -52,7 +52,7 @@ describe("#662 link", () => {
 
     tick();
     a.store.importProjectData({
-      bundle: b.store.exportProjectData({ projectIds: [shared.id] }),
+      bundle: b.store.exportProjectData(oneProject(shared.id)),
       strategy: "newer-wins",
     });
     expect(linkItems(a.store.getSessionDetail(later)?.links)).toEqual([]);

@@ -693,7 +693,7 @@ pnpm run verify:repros -- --phase 1              # 基準版失敗（斷言）�
 pnpm run verify:repros -- --phase 1 --base-only  # 只檢查基準版必須因斷言失敗（階段開始前）
 ```
 
-腳本用 `prepare-base.mjs` 的基準建置，把測試檔（以及測試檔與其設定引用、基準版沒有的 helper）複製進基準 worktree 單獨執行，並用 vitest 的 JSON 報告判斷：失敗訊息必須是 `AssertionError`；`TypeError`、找不到模組、型別錯誤都算「未證明」。每一筆 vitest 重現都在 `pnpm test` 執行它的那個專案設定下執行：腳本開始時對每個 `vitest.config.ts` 執行一次 `vitest list --filesOnly`，取得各專案納入哪些檔案；沒有專案納入的檔案歸根目錄的 `vitest.config.ts`（core、shared 等沒有 `--config` 的套件也是這樣跑），被兩個專案納入則拒絕。在基準版執行時，分支的那份設定以 `vitest.repro.config.ts` 放在基準版設定的旁邊，所以兩邊用同一套 plugin、環境、setup 與 alias，只有產品原始碼不同；執行完移除。重現的測試檔必須是基準版沒有的路徑（否則判為未證明），移除複製的檔案後基準 worktree 保持原狀。只用 storage 專案時用 storage 的部分建置；其他專案或瀏覽器重現會安裝並建置整個 workspace。`kind: "harness"` 的項目只列出，由審查者決定是否接受；`kind: "e2e"` 見下文。階段 1 的修正完成之前，分支一側會顯示「fails on base; not fixed on the branch yet」，這是預期的。
+腳本用 `prepare-base.mjs` 的基準建置，把測試檔（以及測試檔與其設定直接或間接引用、基準版沒有的 helper）複製進基準 worktree 單獨執行，並用 vitest 的 JSON 報告判斷：失敗訊息必須是 `AssertionError`；`TypeError`、找不到模組、型別錯誤都算「未證明」。每一筆 vitest 重現都在 `pnpm test` 執行它的那個專案設定下執行：腳本開始時對每個 `vitest.config.ts` 執行一次 `vitest list --filesOnly`，取得各專案納入哪些檔案；沒有專案納入的檔案歸根目錄的 `vitest.config.ts`（core、shared 等沒有 `--config` 的套件也是這樣跑），被兩個專案納入則拒絕。在基準版執行時，分支的那份設定以 `vitest.repro.config.ts` 放在基準版設定的旁邊，所以兩邊用同一套 plugin、環境、setup 與 alias，只有產品原始碼不同；執行完移除。重現的測試檔必須是基準版沒有的路徑（否則判為未證明），移除複製的檔案後基準 worktree 保持原狀。只用 storage 專案時用 storage 的部分建置；其他專案或瀏覽器重現會安裝並建置整個 workspace。`kind: "harness"` 的項目只列出，由審查者決定是否接受；`kind: "e2e"` 見下文。階段 1 的修正完成之前，分支一側會顯示「fails on base; not fixed on the branch yet」，這是預期的。
 
 ### 基準（CI 執行器）
 
