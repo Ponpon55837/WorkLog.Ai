@@ -9,6 +9,9 @@
  *   the write is refused, as a part of what nobody can read     ⟹ no row is written
  *   the answer differs in the counter of a `writeRevision`      ⟹ it is that of the whole text, word for word, but for it
  *
+ * An answer that says what it cannot read, or is refused by a name of its own and leaves every row, may say the rest as
+ * beside an empty value: it is the word that sets the two apart.
+ *
  * The first is what keeps the text at all (#659, R3), and a good text leaves no such event. The second cannot be compared
  * with the write of a whole text, which is not refused. The counter counts the rows a write changed, and a part nobody
  * spoke for is added only to a list that can be read.
@@ -83,8 +86,14 @@ function isOverwritten(db: DatabaseSync, column: Column, hit: Hit): boolean {
   return textReplaced(db, column, hit) !== undefined && !keeps(db, MARK);
 }
 
-/** The answer as it is compared: without how many writes the database has seen. */
-const saidBy = ({ body }: Answer) => JSON.stringify(body).replace(/("writeRevision":"[0-9a-f]+)\.\d+"/gu, '$1"');
+/** The answer as it is compared: without how many writes the database has seen, and what a sealed token holds. */
+const saidBy = ({ body }: Answer) =>
+  JSON.stringify(body)
+    .replace(/("writeRevision":"[0-9a-f]+)\.\d+"/gu, '$1"')
+    .replace(/"reviewToken":"[^"]+"/gu, '"reviewToken":""');
+
+/** The outcomes that refuse a record because of a part nobody can read. */
+const NAMED_REFUSAL = /"stored_value_unreadable"|"outcome":"report_synthesis_request_not_ready"/u;
 
 type Left = ReadonlyMap<string, Rows>;
 
@@ -116,16 +125,23 @@ interface Outcome {
 const isDeclined = ({ failed, refused, body }: Answer) =>
   failed || refused || JSON.stringify(body).includes('"progress_stale"');
 
+/** How often an answer says that it lacks something. */
+const TELLS = /unreadable\w*"(?!:(?:0|false|null))|cannot be read|"state":"(?:pending|partial)"|"partial":true/giu;
+const tellsMore = (said: string, whole: string) => (said.match(TELLS)?.length ?? 0) > (whole.match(TELLS)?.length ?? 0);
+
 /** What is wrong in an answer beside a bad text. */
 function saidWrongly({ answer, own }: Outcome, whole: Outcome, empty: Outcome): string[] {
   const said = saidBy(answer);
   if (said === saidBy(whole.answer)) return [];
+  const isTold = tellsMore(said, saidBy(whole.answer));
   const named = idsIn(answer.body);
-  const missed = [...idsIn(whole.answer.body)].filter((id) => !named.has(id) && !own.has(id));
+  // What only the bad text leads to is out of reach; an answer that says so misses no more than beside an empty one.
+  const reachable = idsIn((isTold ? empty : whole).answer.body);
+  const missed = [...idsIn(whole.answer.body)].filter((id) => reachable.has(id) && !named.has(id) && !own.has(id));
   return [
     ...(missed.length > 0 ? [`misses ${missed.length} other records`] : []),
-    ...(said === saidBy(empty.answer) ? ["answers as if it was empty"] : []),
-    ...(said.includes(MARK) && !said.includes("unreadable") ? ["gives the bad text as a value"] : []),
+    ...(said === saidBy(empty.answer) && !isTold ? ["answers as if it was empty"] : []),
+    ...(said.includes(MARK) && !isTold ? ["gives the bad text as a value"] : []),
   ];
 }
 
@@ -168,7 +184,7 @@ class Subject {
     if (!outcome) return undefined;
     const failure = unnamedFailure(outcome.answer);
     if (failure) return `throws ${failure}`;
-    if (JSON.stringify(outcome.answer.body).includes('"stored_value_unreadable"'))
+    if (NAMED_REFUSAL.test(JSON.stringify(outcome.answer.body)))
       return isDeepStrictEqual(outcome.left, outcome.before) ? "" : "refuses and writes";
     if (isDeclined(outcome.answer) || isNone(column, damage) || NOT_KNOWN.has(column)) return "";
     const whole = await this.on("respelled", column, row);

@@ -83,8 +83,13 @@ const NULL_IS_NONE: ReadonlySet<Column> = new Set([
   "sessions.verification_json",
   "work_events.details_json",
 ]);
-/** Whether the text is no damage but says that there is nothing; a call then only has to stand it. */
-export const isNone = (column: Column, damage: Damage) => damage === "null" && NULL_IS_NONE.has(column);
+/** A snapshot is shown part by part as it was stored, whatever type a part is of. */
+const SNAPSHOTS: ReadonlySet<Column> = new Set(["knowledge_audit.before_json", "knowledge_audit.after_json"]);
+/** Whether the text is no damage but a value of its own, often that there is nothing; a call then only has to stand it. */
+export const isNone = (column: Column, damage: Damage) =>
+  (damage === "null" && NULL_IS_NONE.has(column)) ||
+  (damage === "members of another type" && SNAPSHOTS.has(column)) ||
+  (damage !== "not JSON" && column === "work_events.details_json");
 
 /** What a bad text is compared with: the same value written otherwise, so that the row was changed too, and no value. */
 export type Compared = "respelled" | "empty";
