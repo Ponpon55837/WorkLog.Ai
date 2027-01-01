@@ -245,8 +245,6 @@
 {"finding":"H4","column":"knowledge_pages.sections_json","damage":"members of another type","row":"first","entry":"GET /api/knowledge-pages/search?q=shut","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge_pages.sections_json","damage":"not JSON","row":"first","entry":"GET /api/sessions/:sessionId/void-impact","result":"answers as if it was empty"}
 {"finding":"H4","column":"knowledge_pages.sections_json","damage":"null","row":"first","entry":"GET /api/sessions/:sessionId/void-impact","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"not JSON","row":"first","entry":"work_submit_agent_review_verdicts","result":"answers as if it was empty"}
-{"finding":"H4","column":"knowledge_pages.sections_json","damage":"null","row":"first","entry":"work_submit_agent_review_verdicts","result":"answers as if it was empty"}
 {"finding":"H4","column":"metadata_backfill_requests.source_session_ids_json","damage":"not JSON","row":"each","entry":"GET /api/attention","result":"answers as if it was empty"}
 {"finding":"H4","column":"metadata_backfill_requests.source_session_ids_json","damage":"not JSON","row":"each","entry":"GET /api/backfill/metadata-requests","result":"answers as if it was empty"}
 {"finding":"H4","column":"metadata_backfill_requests.source_session_ids_json","damage":"null","row":"each","entry":"GET /api/backfill/metadata-requests","result":"answers as if it was empty"}
