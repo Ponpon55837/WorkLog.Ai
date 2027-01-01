@@ -10,6 +10,8 @@ import { storedCellSql } from "../../packages/storage/src/stored-cell-sql.js";
 import { CELLS, cellOf } from "../../packages/storage/src/stored-cells.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { DAMAGED_TEXTS } from "../helpers/damaged-texts.js";
+import { drawCell, oneOffAtRandom } from "../helpers/random-cells.js";
+import { mulberry32 } from "../helpers/graph-world.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 
 const EVERY_CELL = Object.entries(CELLS).flatMap(([table, columns]) =>
@@ -145,6 +147,21 @@ function* oneOff(value: unknown): Generator<unknown> {
   }
 }
 
+const RANDOM_SEED = 20270101;
+const RANDOM_CELLS = 1_500;
+const TEXTS_PER_CELL = 12;
+const MUST_BE_DRAWN = [
+  ...["text", "integer", "true", "any", "enum", "nullable"].flatMap((name) => [
+    `required > ${name}`,
+    `optional > ${name}`,
+  ]),
+  ...["list > enum", "list > list > enum", "list > required > enum", "list > optional > enum", "record > enum"],
+  ...["optional > list > nullable", "required > optional > enum", "optional > record > integer"],
+];
+
+const describeCell = ({ types, values, inside }: Cell<unknown>): string =>
+  JSON.stringify({ types, values, inside }, (key, value: unknown) => (key === "names" ? undefined : value));
+
 describe("SQL and TypeScript", () => {
   const ask = (cell: Cell<unknown>, text: string | null) => {
     const { certain, unreadable } = storedCellSql("t.value", cell);
@@ -166,5 +183,29 @@ describe("SQL and TypeScript", () => {
       });
     }
     expect(answers.value).toBeGreaterThan(0);
+  });
+
+  it("give random cells the same answer for random texts", () => {
+    const random = mulberry32(RANDOM_SEED);
+    const wrong: string[] = [];
+    const answers = { absent: 0, value: 0, unreadable: 0 };
+    const seen = new Set<string>();
+    for (let drawn = 0; drawn < RANDOM_CELLS; drawn += 1) {
+      const { cell, drawn: names, sample } = drawCell(random);
+      for (const name of names) seen.add(name);
+      for (let asked = 0; asked < TEXTS_PER_CELL; asked += 1) {
+        const value = sample();
+        const text = JSON.stringify(asked % 3 === 0 ? value : oneOffAtRandom(random, value));
+        const { kind } = decode(cell, text);
+        answers[kind] += 1;
+        const { certain, unreadable } = ask(cell, text)!;
+        const inSql = certain ? "value" : unreadable ? "unreadable" : "absent";
+        if (inSql !== kind) wrong.push(`${describeCell(cell)} ${text}: TypeScript ${kind}, SQL ${inSql}`);
+      }
+    }
+    expect(wrong.slice(0, 5), `${wrong.length} differ`).toEqual([]);
+    expect(answers.absent + answers.value + answers.unreadable).toBeGreaterThanOrEqual(10_000);
+    for (const count of Object.values(answers)) expect(count).toBeGreaterThan(200);
+    expect(MUST_BE_DRAWN.filter((name) => !seen.has(name))).toEqual([]);
   });
 });

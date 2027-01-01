@@ -30,7 +30,7 @@ export interface Cell<T> {
   readonly accepts: (value: unknown) => value is T;
 }
 
-/** The one cell of every entry of a list, or the parts of an object by name: those it must have, and those it may. */
+/** The one cell of every entry of a list or a record, or the parts of an object by name: those it must have, and those it may. */
 export type CellParts = { readonly entry: Cell<unknown> } | { readonly required: Parts; readonly optional: Parts };
 
 export type CellValue<C> = C extends Cell<infer T> ? NonNullable<T> : never;
@@ -98,7 +98,9 @@ export function objectCell<R extends Parts, O extends Parts = Record<never, neve
 
 /** An object whose keys are data, not parts. */
 export const recordCell = <T>(entry: Cell<T>): Cell<Record<string, T>> =>
-  cell(["object"], (value) => isObject(value) && Object.values(value).every((item) => entry.accepts(item)));
+  cell(["object"], (value) => isObject(value) && Object.values(value).every((item) => entry.accepts(item)), null, {
+    entry,
+  });
 
 export const nullableCell = <T>(inner: Cell<T>): Cell<T | null> => ({
   ...inner,
