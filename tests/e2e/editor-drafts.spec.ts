@@ -32,7 +32,7 @@ async function answer(page: Page, key: "presentation.keepEditing" | "presentatio
 async function start(page: Page, editor: Editor): Promise<void> {
   await page.goto(`${shop.server.url}${editor.path(seeded)}`);
   // Until the first page is open, going to another one replaces it, and Back would leave the App.
-  await expect(page.locator("nav [aria-current=page]").first()).toBeVisible();
+  await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
   await page.getByTestId("nav-dashboard").click();
   await expect(page).toHaveURL(/\/dashboard/);
   await page.goBack();
