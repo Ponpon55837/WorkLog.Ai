@@ -1,10 +1,13 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { transformSync } from "esbuild";
+import { stop, transformSync } from "esbuild";
 import { afterAll, describe, expect, it } from "vitest";
 import { UNSUPPORTED_NODE_EXIT_CODE } from "../../scripts/entry/node-range.mjs";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+
+// esbuild keeps a process running for the next build.
+afterAll(() => stop());
 
 const ROOT = new URL("../../", import.meta.url);
 const read = (path: string): string => readFileSync(new URL(path, ROOT), "utf8");

@@ -3,11 +3,14 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
-import { describe, expect, it } from "vitest";
+import { build, stop } from "esbuild";
+import { afterAll, describe, expect, it } from "vitest";
 import { AGENT_RESOURCES, bundleGroups, bundleOptions } from "../../scripts/bundle.mjs";
 import { PROCESS_TIMEOUT_MS } from "../helpers/process-limit.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+
+// esbuild keeps a process running for the next build.
+afterAll(() => stop());
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 /** MCP_ENTRIES of scripts/build-standalone.mjs. */

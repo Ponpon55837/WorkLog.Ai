@@ -2,7 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { build } from "esbuild";
+import { build, stop } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bundleGroups, bundleOptions } from "../../scripts/bundle.mjs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -10,6 +10,9 @@ import { hookSandbox } from "../helpers/hook-sandbox.js";
 import { PROCESS_TIMEOUT_MS } from "../helpers/process-limit.js";
 import { temporaryDirectoryEnvironment } from "../helpers/temporary-environment.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+
+// esbuild keeps a process running for the next build.
+afterAll(() => stop());
 
 const sources = resolve(fileURLToPath(new URL("../../apps/mcp/src", import.meta.url)));
 /** The hooks' own build, as scripts/build-standalone.mjs makes it. */

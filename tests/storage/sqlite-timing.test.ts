@@ -2,9 +2,9 @@ import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { basename, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { tsxLoaderUrl } from "../helpers/old-writer-barrier.js";
 import {
   flushSqliteTiming,
   installSqliteTiming,
@@ -65,11 +65,10 @@ async function runChildBehindLock(timingEnabled: boolean): Promise<ChildRun> {
     WI_SQLITE_TIMING_DIR: directory,
   };
   delete environment.WI_STRESS_ROLE;
-  const child = spawn(
-    process.execPath,
-    ["--import", pathToFileURL(require.resolve("tsx/esm")).href, CHILD_SCRIPT, databasePath],
-    { env: environment, stdio: ["ignore", "pipe", "inherit"] },
-  );
+  const child = spawn(process.execPath, ["--import", tsxLoaderUrl(), CHILD_SCRIPT, databasePath], {
+    env: environment,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
   let output = "";
   const ready = new Promise<void>((resolve) => {
     child.stdout.on("data", (chunk: Buffer) => {

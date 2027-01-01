@@ -9,13 +9,16 @@ import {
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import { join } from "node:path";
 import { afterAll } from "vitest";
-import { makeTemporaryDirectory } from "./temporary-directory.js";
+import { processesLeft } from "./processes-left.js";
+import { makeTemporaryDirectory, removeTemporaryDirectories } from "./temporary-directory.js";
+import { temporaryDirectoryEnvironment } from "./temporary-environment.js";
 
 export const FORBIDDEN_PORT = 3210;
 /** A port nothing is expected to listen on; stands in for WORK_INTELLIGENCE_PORT when a test sets none. */
@@ -170,6 +173,18 @@ function isStrict(): boolean {
   return flag === undefined ? Boolean(process.env.CI) : flag !== "0";
 }
 
+/**
+ * Puts the temporary directory of the test behind a link, as macOS has it, so a path a test did not resolve fails here
+ * too. Linux only: macOS needs no second one, and a link and a longer path would be untried on Windows.
+ */
+function linkTemporaryDirectory(): void {
+  if (process.platform !== "linux") return;
+  const linked = join(root, "linked");
+  mkdirSync(join(root, "temporary"));
+  symlinkSync(join(root, "temporary"), linked);
+  Object.assign(process.env, temporaryDirectoryEnvironment(linked));
+}
+
 function applyIsolation(): void {
   for (const directory of [
     home,
@@ -192,6 +207,7 @@ function applyIsolation(): void {
     delete process.env[name];
   }
   guardForbiddenPort();
+  linkTemporaryDirectory();
 }
 
 const before = snapshotRealHome();
@@ -220,6 +236,7 @@ afterAll(() => {
       violations.push(`${path} changed while the tests ran.`);
     }
   }
+  removeTemporaryDirectories();
   rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   if (violations.length === 0) {
     return;
@@ -237,5 +254,13 @@ afterAll(() => {
     console.warn(
       `Test isolation: ${CHECKOUT_DATA} changed while the tests ran. Unless a Work Intelligence server or MCP on this checkout was running, a test wrote there.`,
     );
+  }
+});
+
+// Registered last, so it runs before the folders go: a process that still runs holds files in them, and may write there again.
+afterAll(async () => {
+  const left = process.platform === "linux" ? await processesLeft(root) : [];
+  if (left.length > 0) {
+    throw new Error(`Still running when the tests of this file ended (stop it and wait for it):\n${left.join("\n")}`);
   }
 });

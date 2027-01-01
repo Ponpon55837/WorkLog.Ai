@@ -1,5 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
 import { dirname, join, resolve } from "node:path";
@@ -81,15 +81,12 @@ let sharedChildTemporary: string | undefined;
 
 // One shared TMPDIR: tsx keeps its transform cache in <tmpdir>/tsx-<uid>, and a per-sandbox TMPDIR made every child start cold (about 1 s vs 0.45 s), which stretched the barrier tests past 20 s on a loaded Windows runner.
 function childTemporaryDirectory(): string {
-  if (sharedChildTemporary === undefined) {
-    const directory = makeTemporaryDirectory("work-intelligence-old-writer-tmp-");
-    process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
-    sharedChildTemporary = directory;
-  }
+  sharedChildTemporary ??= makeTemporaryDirectory("work-intelligence-old-writer-tmp-");
   return sharedChildTemporary;
 }
 
-function tsxLoaderUrl(): string {
+/** The tsx loader a child takes with `--import`; only the server package has it. */
+export function tsxLoaderUrl(): string {
   const require = createRequire(join(REPOSITORY_ROOT, "apps/server/package.json"));
   return pathToFileURL(require.resolve("tsx/esm")).href;
 }

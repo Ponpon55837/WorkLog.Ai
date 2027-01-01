@@ -1,5 +1,16 @@
-import { spawnSync } from "node:child_process";
-import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -13,6 +24,7 @@ import {
   SENTINEL_PORT,
 } from "../helpers/isolated-environment.js";
 import { isolatedEnvironmentSetup } from "../helpers/isolated-environment-setup.js";
+import { processesLeft } from "../helpers/processes-left.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const repositoryRoot = resolve(import.meta.dirname, "../..");
@@ -47,6 +59,42 @@ describe.runIf(process.platform === "linux")("the files a test leaves open", () 
     held.forEach((descriptor) => closeSync(descriptor));
     expect(openFilesUnder(folder)).toEqual([]);
     rmSync(folder, { recursive: true });
+  });
+});
+
+describe.runIf(process.platform === "linux")("the processes a test leaves running", () => {
+  const waits = "process.stdout.write('ready'); setInterval(() => {}, 1_000)";
+
+  it("names a child, and neither one that ended nor one that was told to stop", async () => {
+    const folder = makeTemporaryDirectory("wi-processes-");
+    const child = spawn(process.execPath, ["-e", waits], { stdio: ["ignore", "pipe", "inherit"] });
+    await once(child.stdout, "data");
+    expect(await processesLeft(folder, 0)).toEqual([expect.stringMatching(new RegExp(`^${child.pid} .*setInterval`))]);
+    child.kill("SIGKILL");
+    expect(await processesLeft(folder)).toEqual([]);
+  });
+
+  it("names the child of a child that is gone, by the folder in its environment", async () => {
+    const folder = makeTemporaryDirectory("wi-processes-");
+    const script = `const { spawn } = require("node:child_process");
+      const child = spawn(process.execPath, ["-e", ${JSON.stringify(waits)}], { detached: true, stdio: "ignore" });
+      process.stdout.write(String(child.pid)); child.unref();`;
+    const started = spawnSync(process.execPath, ["-e", script], {
+      encoding: "utf8",
+      env: { ...process.env, WI_SYNTHETIC_FOLDER: folder },
+    });
+    expect(await processesLeft(folder, 0)).toEqual([expect.stringMatching(new RegExp(`^${started.stdout} `))]);
+    process.kill(Number(started.stdout), "SIGKILL");
+    expect(await processesLeft(folder)).toEqual([]);
+  });
+});
+
+describe("the temporary directory of a test", () => {
+  it.runIf(process.platform === "linux")("is behind a link, so a path that was not resolved differs", () => {
+    expect(realpathSync.native(os.tmpdir())).not.toBe(os.tmpdir());
+    const folder = makeTemporaryDirectory("wi-linked-");
+    expect(folder).toBe(realpathSync.native(folder));
+    expect(isInside(isolatedEnvironment.root, folder)).toBe(true);
   });
 });
 
