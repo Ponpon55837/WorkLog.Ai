@@ -170,21 +170,28 @@ describe("an import beside a summary nobody can read", () => {
     expect(state(b)).toEqual(state(a));
   });
 
-  it("deletes no decision for a file whose summary nobody can read, and marks it as left", async () => {
-    const { a, b, id } = await twins();
-    await editSession(b, id, workSummary({ decisions: ["Use blue", "Keep C", "Two coats"], nextSteps: ["Sand"] }));
-    await editSession(a, id, { title: "Newer there" });
-    tick();
-    await editSession(a, id, { title: "Newer again" });
-    // Of the damaged texts, a file is taken with this one alone.
-    damage(a, "null");
-    const bundle = await a.file();
-    const asked = { bundle, remap: [{ from: a.root, to: b.root }], strategy: "newer-wins" };
-    const preview = (await b.person("POST", "/import/preview", asked)) as ProjectDataImportPreview;
-    await b.person("POST", "/import", { ...asked, choices: choicesOf(preview, "file") });
-    expect((await b.person("GET", `/sessions/${id}`)).session).toMatchObject({ unreadable: ["workSummary"] });
-    expect(decisions(b)).toEqual(["on Use blue", "on Keep C", "off Two coats"]);
-  });
+  it.each(SUMMARIES)(
+    "keeps the summary and the decisions here where the file chosen holds a summary nobody can read: %s",
+    async (text) => {
+      const { a, b, id } = await twins();
+      await editSession(b, id, workSummary({ decisions: ["Use blue", "Keep C", "Two coats"], nextSteps: ["Sand"] }));
+      await editSession(a, id, { title: "Newer there" });
+      tick();
+      await editSession(a, id, { title: "Newer again" });
+      damage(a, text);
+      const bundle = await a.file();
+      const asked = { bundle, remap: [{ from: a.root, to: b.root }], strategy: "newer-wins" };
+      const preview = (await b.person("POST", "/import/preview", asked)) as ProjectDataImportPreview;
+      await b.person("POST", "/import", { ...asked, choices: choicesOf(preview, "file") });
+      const { session } = await b.person("GET", `/sessions/${id}`);
+      expect(session).toMatchObject({
+        title: "Newer again",
+        workSummary: { decisions: ["Use blue", "Keep C", "Two coats"] },
+      });
+      expect(session).not.toHaveProperty("unreadable");
+      expect(decisions(b)).toEqual(["on Use blue", "on Keep C", "on Two coats"]);
+    },
+  );
 
   it.each(SUMMARIES)("keeps the rows where the file has items and not their Session: %s", async (text) => {
     const { a, b } = await twins();

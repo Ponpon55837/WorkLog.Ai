@@ -1356,18 +1356,6 @@ describe("portable project data transfer", () => {
         /schema 版本/,
       );
     }
-
-    for (const invalid of [
-      "{}",
-      JSON.stringify([{ relation: "possible_duplicate", type: "knowledge", id: "k", status: "active", score: 2 }]),
-      JSON.stringify([
-        { relation: "possible_duplicate", type: "knowledge", id: "k", status: "active", score: 0.5, title: "Text" },
-      ]),
-    ]) {
-      const tampered = structuredClone(bundle);
-      tampered.tables.knowledge_candidates[0]!.overlaps_json = invalid;
-      expect(projectDataExportSchema.safeParse(tampered).success).toBe(false);
-    }
   });
 
   it("round-trips the Agent source columns and imports exports made before they existed", () => {

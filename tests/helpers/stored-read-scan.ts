@@ -134,3 +134,30 @@ export function ratchetProblems(kind: string, found: ReadCounts, allowed: ReadAl
     return [];
   });
 }
+
+/** The two expressions of `stored-cell-sql.ts` and what is made of them: a statement that names one asks first. */
+const GUARD = /\b(?:storedCellSql|storedEntriesSql|storedCountSql|citesSessionsSql)\b|\.(?:certain|unreadable)\b/;
+/** A JSON function over a name or over a substituted expression; a bound value and a `json_array(…)` are not stored. */
+const UNBOUND_JSON =
+  /\bjsonb?_(?:each|tree|extract|type|array_length|valid)\s*\(\s*(?!\?|@|:|json_)(?:[\w.]|$)|->>|->(?=\s*['?])/;
+
+/**
+ * Every `JSON.parse` of the sources, and every function whose SQL takes a JSON text apart without asking first whether
+ * it reads: what goes around `CELLS` with `decode` and around `stored-cell-sql.ts`.
+ */
+export function scanDirectReads(sources: readonly Source[]): Record<"parse" | "sql", Map<string, number>> {
+  const parse = new Map<string, number>();
+  const sql = new Map<string, number>();
+  for (const source of sources) {
+    const file = source.file.replace("packages/storage/src/", "");
+    const texts = new Map<string, string>();
+    walk(source, (node, owner) => {
+      const key = `${file} ${owner}`;
+      if (calledName(node) === "JSON.parse") parse.set(key, (parse.get(key) ?? 0) + 1);
+      if (nameOf(node) !== undefined && !ts.isClassDeclaration(node)) texts.set(key, node.getText());
+      if (!UNBOUND_JSON.test((literalText(node) ?? "").replace(/--[^\n]*/g, ""))) return;
+      if (!GUARD.test(texts.get(key) ?? "")) sql.set(key, (sql.get(key) ?? 0) + 1);
+    });
+  }
+  return { parse, sql };
+}

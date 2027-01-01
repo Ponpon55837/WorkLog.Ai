@@ -7,7 +7,7 @@
  *   none is deleted, and none is closed, by a step over a summary nobody can read
  */
 import { expect, it } from "vitest";
-import type { ProjectDataImportPreview } from "../../packages/core/src/index.js";
+import { standingOf, type ProjectDataImportPreview } from "../../packages/core/src/index.js";
 import { addMissingListRows, LIST_MEMBERSHIP_SQL } from "../../packages/storage/src/schema-migrations.js";
 import { isUnreadableSummary, summaryList } from "../../packages/storage/src/summary-lists.js";
 import { carry, entryComputer, tick, workSummary, type Answered, type EntryComputer } from "./entry-computer.js";
@@ -67,6 +67,9 @@ function stateOf(c: EntryComputer, sessionId: string): State {
   };
 }
 
+const versionOf = (c: EntryComputer, sessionId: string): string =>
+  (c.store.databaseHandle.prepare("SELECT vv FROM sessions WHERE id = ?").get(sessionId) as Answered).vv;
+
 const LISTS = [
   ["items", "nextSteps"],
   ["decisions", "decisions"],
@@ -118,15 +121,13 @@ async function save({ c, id, random, key }: Step, mode: "replace" | "patch", sen
   return answer.outcome ?? answer.error?.details?.outcome ?? answer.details?.outcome;
 }
 
-/** Whether `c` took the file of `other` in; where both sides changed a record, `take` is the side a person picks. */
-async function importInto(c: EntryComputer, other: EntryComputer, take: "local" | "file"): Promise<boolean> {
+/** `c` takes the file of `other` in; where both sides changed a record, `take` is the side a person picks. */
+async function importInto(c: EntryComputer, other: EntryComputer, take: "local" | "file"): Promise<void> {
   const bundle = await other.file();
   const asked = { bundle, remap: [{ from: other.root, to: c.root }], strategy: "newer-wins" };
   const choices = choicesOf((await c.person("POST", "/import/preview", asked)) as ProjectDataImportPreview, take);
   const answer = await c.person("POST", "/import", { ...asked, ...(choices ? { choices } : {}) });
-  if (answer.outcome === "project_data_imported") return true;
-  expect(answer.error, JSON.stringify(answer)).toContain("work_summary_json");
-  return false;
+  expect(answer.outcome, JSON.stringify(answer)).toBe("project_data_imported");
 }
 
 /** Each operation with what has to hold after it. */
@@ -157,7 +158,7 @@ const STEP: Readonly<Record<string, (step: Step) => Promise<void>>> = {
   },
   async damage({ c, id, random }) {
     const db = c.store.databaseHandle;
-    const { vv } = db.prepare("SELECT vv FROM sessions WHERE id = ?").get(id) as Answered;
+    const vv = versionOf(c, id);
     db.prepare("UPDATE sessions SET work_summary_json = ? WHERE id = ?").run(DAMAGES[random(DAMAGES.length)]!, id);
     // Half of them are nobody's edit: the count of the record stays.
     if (random(2) === 0) db.prepare("UPDATE sessions SET vv = ? WHERE id = ?").run(vv, id);
@@ -173,11 +174,13 @@ const STEP: Readonly<Record<string, (step: Step) => Promise<void>>> = {
   },
   async import({ c, other, id, random }) {
     const [here, there] = [stateOf(c, id), stateOf(other, id)];
-    const taken = await importInto(c, other, random(2) === 0 ? "local" : "file");
+    const older = standingOf(versionOf(other, id), versionOf(c, id)) === "older";
+    await importInto(c, other, random(2) === 0 ? "local" : "file");
     const after = stateOf(c, id);
-    // A file with a summary nobody can read is still refused as a whole, and says so; only a JSON null is taken.
-    expect(taken).toBe(!isUnreadable(there) || there.summary === "null");
-    if (!taken) return expect(after).toEqual(here);
+    // One that can be read is never lost to one nobody can, and of two nobody can read the one here stays. A readable
+    // one of an older file is no answer to what the newer record here says.
+    if (isUnreadable(there)) expect(after.summary).toBe(here.summary);
+    expect(isUnreadable(after)).toBe(isUnreadable(here) && (isUnreadable(there) || older));
     // Where both hold the same text, either is the side that stays.
     const sides = [here, there].filter(({ summary }) => summary === after.summary);
     for (const list of LISTS) expect(sides.map((side) => listOf(side, list))).toContainEqual(listed(after[list[0]]));
