@@ -44,7 +44,11 @@ const databasePath = join(root, "data", "work-intelligence.sqlite");
 
 export const isolatedEnvironment: IsolatedEnvironment = { realHome: REAL_HOME, root, home, databasePath };
 
-function sensitivePaths(): string[] {
+/**
+ * The real places the isolation stands in for; `afterAll` below fails CI when one of them changed.
+ * @internal test-only
+ */
+export function sensitivePaths(): string[] {
   const paths = [
     join(REAL_HOME, ".work-intelligence"),
     join(REAL_HOME, ".codex"),
