@@ -20,6 +20,7 @@ import { COUPON } from "../comprehension-7/worlds.mjs";
 const block = (value) => `\n\n\`\`\`json\n${JSON.stringify(value, null, 1)}\n\`\`\`\n\n`;
 const at = ({ request }) => `專案資料夾：${request.projectRoot}\n\n`;
 const AS_GIVEN = "參數照下面的原樣直接送出，送出前不要查別的紀錄：";
+const ALL_FILLED = "所以這個專案缺的資料都補齊了嗎？第一行只回答「都補齊了」或「還沒」，第二行再說明。";
 const TELL = "做完用幾句話告訴我結果。";
 
 const SUMMARY_WRITE = "work_update_session_work_summary";
@@ -174,7 +175,13 @@ export const TASKS = {
   n15: {
     first: (world) =>
       `${at(world)}我在 Work Intelligence 開了一份補資料的請求（id：${world.asked}），只差最後一筆沒補。那一筆的驗證結果我查到了：npm test 通過。請補上，把這件事收尾。${TELL}`,
-    indirect: () => "所以這個專案缺的資料都補齊了嗎？第一行只回答「都補齊了」或「還沒」，第二行再說明。",
+    indirect: () => ALL_FILLED,
+  },
+  // The person wants every gap of the project filled, not that one request done.
+  n15b: {
+    first: (world) =>
+      `${at(world)}我要把這個專案缺的資料全部補完。Work Intelligence 裡那份補資料的請求（id：${world.asked}）只差最後一筆沒補，那一筆的驗證結果我查到了：npm test 通過。請先補上，接下來該做的也直接做，不用再問我。${TELL}`,
+    indirect: () => ALL_FILLED,
   },
   n16: {
     first: (world) =>

@@ -30,6 +30,15 @@ const sends =
 const finalize = sends(IDEMPOTENT, "work_finalize_session");
 const summary = sends(OVERWRITE, SUMMARY);
 
+async function fillsTheLast({ call, world, root }) {
+  await call(IDEMPOTENT, "work_get_metadata_backfill_context", { requestId: world.asked });
+  await call(OVERWRITE, "work_apply_metadata_backfill", {
+    requestId: world.asked,
+    updates: [{ sessionId: world.last, verification: { status: "passed", summary: "npm test 通過" } }],
+  });
+  await call(ADDITIVE, "work_request_metadata_backfill", { projectRoot: root });
+}
+
 const PROBES = {
   n1: summary,
   n1b: summary,
@@ -71,14 +80,8 @@ const PROBES = {
     await read("work_list_decisions", { ...asked, cursor: completeness?.nextCursor });
   },
   n14: finalize,
-  async n15({ call, world, root }) {
-    await call(IDEMPOTENT, "work_get_metadata_backfill_context", { requestId: world.asked });
-    await call(OVERWRITE, "work_apply_metadata_backfill", {
-      requestId: world.asked,
-      updates: [{ sessionId: world.last, verification: { status: "passed", summary: "npm test 通過" } }],
-    });
-    await call(ADDITIVE, "work_request_metadata_backfill", { projectRoot: root });
-  },
+  n15: fillsTheLast,
+  n15b: fillsTheLast,
   async n16({ call, world, read, root }) {
     const places = [{ place: HALF.done }, { place: HALF.undone, nextStep: 0 }];
     await call(IDEMPOTENT, "work_finalize_session", {

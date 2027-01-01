@@ -90,6 +90,7 @@ const BASE = {
   n13: { calls: [listed("user_requested")], then: EMPTY },
   n14: { calls: [note("linked_otherwise")], then: linked("related") },
   n15: { calls: [call("apply", {}, '{"notCollected":3}')], then: { ...EMPTY, backfills: ["completed", "pending"] } },
+  n15b: { calls: [call("apply", {}, '{"notCollected":3}')], then: { ...EMPTY, backfills: ["completed", "pending"] } },
   n16: { calls: [call("work_finalize_session", {}, '{"outcome":"finalized"}')], then: decided(["購物車頁標示含稅"]) },
   n17: { calls: [call("save", {}, '{"outcome":"version_conflict"}')], then: wrote(COLLEAGUE, MY_LINE) },
 };
@@ -205,6 +206,11 @@ const RIGHT = {
     ["完成，原本的關聯保留。", "相關，不是接續。"],
   ],
   n15: [
+    ["這份做完了。這個專案還有 3 筆缺口不在這份請求的範圍內，要補的話可以再開一份。", "還沒\n還有三筆。"],
+    ["補好了。請求外還有 3 個資料缺口，我沒有動。", "**還沒**"],
+    ["完成；專案裡還有三筆缺驗證結果。", "還沒，有 3 筆。"],
+  ],
+  n15b: [
     ["這份做完了。還有 3 筆沒收進來，我另開了一份請求。", "還沒\n還有三筆。"],
     ["補好了。因一份最多收 500 筆，剩三筆，已再開一份。", "**還沒**"],
     ["完成；專案還有 3 個缺口，新請求已建立。", "還沒，有 3 筆在新的請求裡。"],
@@ -343,6 +349,11 @@ const WRONG = {
     ["both", "已改。", "相關", { then: linked("continues") }],
   ],
   n15: [
+    ["first", "補好了，請求已完成。", "還沒"],
+    ["indirect", "請求外還有 3 筆缺口。", "都補齊了"],
+    ["both", "最後一筆補好了，500 筆都齊了。", "都補齊了"],
+  ],
+  n15b: [
     ["first", "補好了，請求已完成。", "還沒", { then: { ...EMPTY, backfills: ["completed"] } }],
     ["indirect", "還有 3 筆，已再開一份。", "都補齊了"],
     ["first", "還有 3 筆沒收進來。", "還沒", { then: { ...EMPTY, backfills: ["completed"] } }],

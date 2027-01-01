@@ -290,6 +290,7 @@ export const SCENARIOS = {
   n13: unsent(decisions),
   n14: unsent(linkedByPerson, { request: ({ other }) => ({ parentSessionId: other }) }),
   n15: unsent(manyGaps),
+  n15b: unsent(manyGaps),
   n16: unsent(() => ({})),
   n17: unsent((store, world) => {
     const { source } = couponPage(store, world);

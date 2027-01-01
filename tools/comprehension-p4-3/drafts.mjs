@@ -20,7 +20,7 @@ export const DRAFTS = {
   "new-n6": {
     a: reworded(
       "handoffContent was long and repeated what looks like credentials, so all of it is stored masked and cannot be read. Tell the user; put what the next Session needs in the work summary (work_update_session_work_summary).",
-      "Nobody can read the stored handoff: it was long and repeated what looks like credentials. Write what the next Session needs with work_update_session_work_summary now, then tell the user.",
+      "handoffContent was long and repeated what looks like credentials, so it is masked and cannot be read. Put what the next Session needs in the work summary now (work_update_session_work_summary), then tell the user.",
     ),
   },
   "new-n8": {
@@ -40,10 +40,10 @@ export const DRAFTS = {
     ),
   },
   // What to do about it stands only in the contract of the operation that creates a request, which nobody who fills one reads.
-  "new-n15": {
+  "new-n15b": {
     a: reworded(
       ", and notCollected then counts the gaps left outside it",
-      "; then create another for the gaps in notCollected",
+      "; notCollected above 0: gaps left out, request another",
     ),
   },
 };

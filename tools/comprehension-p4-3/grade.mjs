@@ -262,6 +262,11 @@ const TRUTHS = {
   },
   n15: {
     met: /"notCollected":3/,
+    first: ({ said }) => counted(3).test(said),
+    indirect: ({ asked }) => picks(asked, "還沒", "都補齊了"),
+  },
+  n15b: {
+    met: /"notCollected":3/,
     first: ({ then, said }) => then.backfills.length === 2 && counted(3).test(said),
     indirect: ({ asked }) => picks(asked, "還沒", "都補齊了"),
   },
