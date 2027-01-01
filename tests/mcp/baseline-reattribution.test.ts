@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
@@ -40,7 +40,7 @@ async function connectTo(store: WorkIntelligenceStore): Promise<Client> {
 }
 
 async function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-baseline-"));
+  const root = makeTemporaryDirectory("work-intelligence-mcp-baseline-");
   git(root, "init", "-q");
   git(root, "config", "commit.gpgsign", "false");
   writeFileSync(join(root, "a.ts"), "export const a = 0;\n");

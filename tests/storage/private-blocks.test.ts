@@ -1,12 +1,12 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { indexedChunks } from "../helpers/indexed-chunks.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SECRET = "zephyrquill";
 const PRIVATE = `<private>${SECRET} plan</private>`;
@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 function createFileStore(): { store: WorkIntelligenceStore; directory: string; databasePath: string; root: string } {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-private-"));
+  const directory = makeTemporaryDirectory("work-intelligence-private-");
   tempDirs.push(directory);
   const root = join(directory, "project");
   mkdirSync(root);

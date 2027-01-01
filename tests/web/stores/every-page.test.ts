@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { useAgentReviewStore } from "../../../apps/web/src/stores/agent-review.js";
 import { useAttentionStore } from "../../../apps/web/src/stores/attention.js";
 import { useKnowledgeStore } from "../../../apps/web/src/stores/knowledge.js";
 import { createStoreHarness, type StoreRequest } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 /** The page of `rows` a request asked for, cut the way the server cuts it: never more than `most` rows. */
 function page<Row>(rows: Row[], { url }: StoreRequest, most: number) {
@@ -53,7 +54,7 @@ describe("a list the page counts from", () => {
     harness = createStoreHarness(answer);
     const store = useKnowledgeStore();
     store.setConventionsActive(true);
-    await vi.waitFor(() => expect(Object.keys(store.conventionCounts)).not.toHaveLength(0));
+    await eventually(() => expect(Object.keys(store.conventionCounts)).not.toHaveLength(0));
     expect(Object.values(store.conventionCounts).reduce((sum, count) => sum + count, 0)).toBe(101);
     expect(store.conventionCounts["project-20"]).toBe(1);
   });
@@ -62,7 +63,7 @@ describe("a list the page counts from", () => {
     harness = createStoreHarness(answer);
     const store = useAgentReviewStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.openRequestsLoaded).toBe(true));
+    await eventually(() => expect(store.openRequestsLoaded).toBe(true));
     expect(store.openRequests.map(({ id }) => id)).toEqual(REVIEWS.map(({ id }) => id));
   });
 
@@ -70,7 +71,7 @@ describe("a list the page counts from", () => {
     harness = createStoreHarness(answer);
     const store = useAttentionStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.openDecisionRequestAt.size).toBeGreaterThan(0));
+    await eventually(() => expect(store.openDecisionRequestAt.size).toBeGreaterThan(0));
     expect(store.openDecisionRequestAt.size).toBe(21);
   });
 
@@ -82,7 +83,7 @@ describe("a list the page counts from", () => {
     });
     const store = useAgentReviewStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.openRequestsLoaded).toBe(true));
+    await eventually(() => expect(store.openRequestsLoaded).toBe(true));
     expect(store.openRequests.map(({ id }) => id)).toEqual(REVIEWS.map(({ id }) => id));
   });
 });

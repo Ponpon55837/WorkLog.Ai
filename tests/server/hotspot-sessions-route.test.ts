@@ -1,12 +1,11 @@
 // #637: GET /api/insights/hotspots/sessions lists the Sessions its hotspot row counts.
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore; roots: string[] }> = [];
 
@@ -21,7 +20,7 @@ afterEach(async () => {
 async function startApi() {
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   const projects = ["one", "two"].map((name) => {
-    const root = mkdtempSync(join(tmpdir(), "hotspot-route-fictional-"));
+    const root = makeTemporaryDirectory("hotspot-route-fictional-");
     const project = store.addProject(`Fictional ${name}`, root);
     store.updateProject(project.id, { status: "tracked" });
     return { id: project.id, root };

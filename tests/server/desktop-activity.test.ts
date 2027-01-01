@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { BackupWorkerClient } from "../../apps/server/src/backup-worker-client.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 
@@ -13,7 +13,7 @@ afterEach(() => {
 });
 
 function temporaryRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-activity-"));
+  const root = makeTemporaryDirectory("work-intelligence-activity-");
   roots.push(root);
   return root;
 }

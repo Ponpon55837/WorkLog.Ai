@@ -1,10 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBuildMarker, removeOwnBuildMarker } from "../../scripts/build-marker.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.ts";
 
 const scriptsDirectory = resolve(import.meta.dirname, "../../scripts");
 const roots = [];
@@ -29,7 +29,7 @@ process.exitCode = Number(process.env.FIXTURE_FINALIZE_STATUS ?? 0);
 `;
 
 function createRepository() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-build-marker-test-"));
+  const root = makeTemporaryDirectory("work-intelligence-build-marker-test-");
   roots.push(root);
   mkdirSync(join(root, "scripts"));
   mkdirSync(join(root, "packages/core"), { recursive: true });

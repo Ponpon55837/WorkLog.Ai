@@ -1,6 +1,5 @@
 import { Buffer } from "node:buffer";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import { expect, test } from "@playwright/test";
@@ -9,6 +8,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { countedUp } from "../helpers/row-versions.js";
 import { tt, ttPattern } from "./helpers/i18n.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const MIB = 1024 * 1024;
 // The Web UI used to refuse anything over 50 MiB; the file below is larger than that and stays under the 256 MiB cap.
@@ -96,7 +96,7 @@ function totals(added: number, conflicts: number): string {
 test.describe("large project import", () => {
   test("shows the export refusal and the import refusal each with its own sentence", async ({ page, request }) => {
     // An export names its projects, so the button waits for one.
-    const rootPath = mkdtempSync(join(serverRoot, "project-"));
+    const rootPath = makeTemporaryDirectory("project-", serverRoot);
     const created = await request.post(`${baseUrl}/api/projects`, { data: { name: "Export Refusal", rootPath } });
     expect(created.ok()).toBe(true);
     const exportRefusal = "資料超過 200,000 筆，匯出的檔案會無法匯入。請改為一次匯出一個專案，或用整份備份。";
@@ -123,8 +123,8 @@ test.describe("large project import", () => {
 
   test("imports an export over the old 50 MiB limit through the staged upload", async ({ page }) => {
     test.setTimeout(240_000);
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-e2e-large-import-"));
-    const projectRoot = mkdtempSync(join(directory, "project-"));
+    const directory = makeTemporaryDirectory("work-intelligence-e2e-large-import-");
+    const projectRoot = makeTemporaryDirectory("project-", directory);
     const filePath = writeLargeExport(directory, projectRoot);
     try {
       expect(statSync(filePath).size).toBeGreaterThan(OLD_UI_LIMIT_BYTES);

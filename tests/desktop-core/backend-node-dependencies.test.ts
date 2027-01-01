@@ -1,12 +1,14 @@
 import { EventEmitter } from "node:events";
 import { spawn } from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BACKEND_NODE_FLAGS, createNodeBackendDependencies } from "../../packages/desktop-core/src/index.js";
 import { planLaunch } from "../../packages/desktop-core/src/runtime/launch-plan.js";
+import { letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
@@ -36,7 +38,7 @@ describe("createNodeBackendDependencies", () => {
   const dependencies = createNodeBackendDependencies({ runtimeRoot: "/synthetic/runtime" });
 
   it("creates the working directory with its parents, and is happy when it already exists", async () => {
-    const root = mkdtempSync(join(tmpdir(), "wi-cwd-"));
+    const root = makeTemporaryDirectory("wi-cwd-");
     try {
       const target = join(root, "a", "b", "backend-cwd");
       await dependencies.ensureDirectory?.(target);
@@ -120,7 +122,7 @@ describe("createNodeBackendDependencies", () => {
     const fired = vi.fn();
     const timer = dependencies.setTimer(fired, 1);
     dependencies.clearTimer(dependencies.setTimer(fired, 1));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "a cleared timer of 1 ms would have fired");
     dependencies.clearTimer(timer);
     expect(fired).toHaveBeenCalledTimes(1);
     expect(dependencies.platform).toBe(process.platform);

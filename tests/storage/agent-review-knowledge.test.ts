@@ -1,7 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
-import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +26,7 @@ import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { shownReminders } from "../helpers/attention-pages.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { asRead, type UnreadVerdict } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const REPOSITORY = resolve(import.meta.dirname, "../..");
 const stores: WorkIntelligenceStore[] = [];
@@ -44,7 +44,7 @@ function setup(database = ":memory:") {
   buildProjections(store);
   stores.push(store);
   const db = (store as unknown as { db: DatabaseSync }).db;
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-knowledge-"));
+  const root = makeTemporaryDirectory("work-intelligence-agent-review-knowledge-");
   tempDirs.push(root);
   const project = store.addProject("Orchard", root);
   store.updateProject(project.id, { status: "tracked" });
@@ -740,7 +740,7 @@ describe("Evidence that arrives while a Knowledge item is under review", () => {
   );
 
   it("judges a verdict on what another process of the system wrote after the reading, and only then takes the lock", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-processes-"));
+    const directory = makeTemporaryDirectory("work-intelligence-agent-review-processes-");
     tempDirs.push(directory);
     const database = join(directory, "w.sqlite");
     const fixture = setup(database);

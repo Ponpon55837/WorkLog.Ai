@@ -1,16 +1,15 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { tt, ttPattern } from "./helpers/i18n.js";
 import { openOverview } from "./helpers/overview.js";
 import { startOwnServer } from "./helpers/own-server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 
 async function project(request: APIRequestContext, name: string): Promise<{ id: string; root: string }> {
-  const root = mkdtempSync(join(tmpdir(), "today-page-fictional-"));
+  const root = makeTemporaryDirectory("today-page-fictional-");
   roots.push(root);
   const response = await request.post("/api/projects", { data: { name, rootPath: root } });
   expect(response.ok()).toBeTruthy();

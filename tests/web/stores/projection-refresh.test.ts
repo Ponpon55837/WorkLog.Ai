@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { EMPTY_REPORT_LISTS } from "../helpers/report-page.js";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
@@ -6,6 +6,7 @@ import { useDashboardStore } from "../../../apps/web/src/stores/dashboard.js";
 import { useGraphStore } from "../../../apps/web/src/stores/graph.js";
 import { useRelatedWorkStore } from "../../../apps/web/src/stores/related-work.js";
 import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const pending = { state: "pending", projection: "session_paths", reason: "behind" };
 const complete = { state: "complete" };
@@ -85,9 +86,9 @@ describe("a screen whose answer waited for an index", () => {
     caughtUp = false;
     harness = createStoreHarness(responder);
     const shown = open();
-    await vi.waitFor(() => expect(shown()).toBe(before));
+    await eventually(() => expect(shown()).toBe(before));
     caughtUp = true;
     await harness.invalidateAll();
-    await vi.waitFor(() => expect(shown()).toBe(after));
+    await eventually(() => expect(shown()).toBe(after));
   });
 });

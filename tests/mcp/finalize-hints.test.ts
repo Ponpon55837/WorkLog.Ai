@@ -1,12 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { toFinalizeReceipt } from "../../apps/mcp/src/finalize-receipt.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type FinalizeResult = ReturnType<WorkIntelligenceStore["finalizeSession"]>;
 type Finalized = Extract<FinalizeResult, { outcome: "finalized" }>;
@@ -51,7 +50,7 @@ function finalized(overrides: Partial<Finalized> = {}): Finalized {
 }
 
 async function connect() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-hints-"));
+  const root = makeTemporaryDirectory("work-intelligence-mcp-hints-");
   const store = new WorkIntelligenceStore(":memory:");
   const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
   const client = new Client({ name: "test-client", version: "1.0.0" });

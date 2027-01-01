@@ -6,6 +6,7 @@ import type { WorkIntelligenceStore } from "../../packages/storage/src/index.js"
 import { type ProjectionDefinition, resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SWEEP_IDLE_MS, SWEEP_MAX_UNITS, startSweep } from "../../packages/storage/src/projector/sweep.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
+import { betweenPolls } from "../helpers/waits.js";
 
 /** Sessions one bulk change queues: more than the sweep gives a slice, whatever its time budget. */
 export const BACKLOG_SESSIONS = SWEEP_MAX_UNITS + 100;
@@ -89,7 +90,7 @@ export async function deletedRowsLeftWithDisabled(
   const stop = startSweep(db, running);
   try {
     const deadline = Date.now() + withinMs;
-    while (deletedRowsLeft(db) > 0 && Date.now() < deadline) await sleep(20);
+    while (deletedRowsLeft(db) > 0 && Date.now() < deadline) await betweenPolls(20);
     return deletedRowsLeft(db);
   } finally {
     stop();

@@ -7,10 +7,9 @@
  * Ids and the clock repeat, so the same call on the same database gives the same answer.
  */
 import crypto from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
@@ -20,6 +19,7 @@ import { buildProjections } from "./build-projections.js";
 import { contradictDirectly } from "./doubt-knowledge.js";
 import { fingerprintConnection } from "./database-fingerprint.js";
 import { asRead } from "./submit-as-read.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 /** In every text a refused answer must not show. */
 export const PROJECT_TEXT = "zebra";
@@ -294,7 +294,7 @@ export function cancelOpen(store: WorkIntelligenceStore, ids: Seeded["ids"]): vo
 
 /** The seeded database, and as many worlds on a copy of it as are asked for, one at a time. */
 export class WriteWorlds {
-  private readonly base = mkdtempSync(join(tmpdir(), "work-intelligence-writes-"));
+  private readonly base = makeTemporaryDirectory("work-intelligence-writes-");
   private readonly path = join(this.base, "work.sqlite");
   private readonly seeded: Seeded;
   private readonly randomUUID = crypto.randomUUID;

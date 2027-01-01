@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   agentReportFrameLength,
@@ -10,6 +8,7 @@ import {
 } from "../../packages/storage/src/report-agent-view.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Storage tests run with TZ=UTC, so calendar days match the ISO dates.
 const stores: WorkIntelligenceStore[] = [];
@@ -26,7 +25,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-custom-report-"));
+  const root = makeTemporaryDirectory("work-intelligence-custom-report-");
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
@@ -229,7 +228,7 @@ describe("custom-range reports", () => {
 
 describe("work that crosses the report period", () => {
   it("lists earlier starts, later completions and later corrections without counting them twice", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-spanning-"));
+    const root = makeTemporaryDirectory("work-intelligence-spanning-");
     tempDirs.push(root);
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     stores.push(store);

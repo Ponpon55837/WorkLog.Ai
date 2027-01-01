@@ -1,9 +1,9 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { linkSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { linkSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CandidateRegistry, REPAIR_CHANNELS, REPAIR_PAGE_URL } from "../../packages/desktop-core/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // One rule for every place that decides on a location (#666): it is judged at that moment, never read from an earlier
 // verdict. Each case here judges the file first (as the start-up, the row or the detection does), then makes a hard link
@@ -43,7 +43,7 @@ afterEach(() => {
 
 /** A file on this machine's own disk, and the second name that makes its location one the App never updates in. */
 function world() {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-location-")));
+  const directory = makeTemporaryDirectory("wi-location-");
   directories.push(directory);
   const databasePath = join(directory, "work-intelligence.sqlite");
   const other = join(directory, "other-name.sqlite");

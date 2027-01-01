@@ -1,9 +1,9 @@
 // adv-675 part 7 (H-2): two editors of one Session over REST. Synthetic data only.
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const { createApiHandler } = await import("../../apps/server/src/server.js");
 const { privateBlocksOf } = await import("../../packages/core/src/index.js");
@@ -18,7 +18,7 @@ afterEach(async () => {
 });
 
 async function served() {
-  const directory = mkdtempSync(join(tmpdir(), "adv675-p7-"));
+  const directory = makeTemporaryDirectory("adv675-p7-");
   const root = join(directory, "project");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(":memory:");

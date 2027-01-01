@@ -1,8 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -14,7 +13,7 @@ function setup() {
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
   const projects = ["Fictional orchard", "Fictional apiary"].map((name) => {
-    const root = mkdtempSync(join(tmpdir(), "wi-report-language-"));
+    const root = makeTemporaryDirectory("wi-report-language-");
     directories.push(root);
     const project = store.addProject(name, root);
     store.updateProject(project.id, { status: "tracked" });

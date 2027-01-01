@@ -31,6 +31,7 @@ import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { useReportPresentationStore } from "../../../apps/web/src/stores/report-presentation.js";
 import { createStoreHarness, type StoreRequest } from "../helpers/store-harness.js";
 import { webSourceText } from "../../helpers/web-source-text.js";
+import { eventually } from "../../helpers/eventually.js";
 
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: () => undefined }) }));
 vi.mock("../../../apps/web/src/composables/useConfirm", () => ({ confirmAction: async () => true }));
@@ -392,7 +393,7 @@ const WAYS: Way[] = [
     run: async () => {
       const store = useKnowledgeForkStore();
       store.show({ projectId: "p-1", knowledgeId: "k-0" });
-      await vi.waitFor(() => expect(store.fork).toBeDefined());
+      await eventually(() => expect(store.fork).toBeDefined());
       await store.keepAll();
     },
     to: "/fork/keep",
@@ -437,7 +438,7 @@ const WAYS: Way[] = [
       const store = useKnowledgePagesStore();
       store.setListActive(true);
       store.showPage("page-1");
-      await vi.waitFor(() => expect(store.openPage?.id).toBe("page-1"));
+      await eventually(() => expect(store.openPage?.id).toBe("page-1"));
       await store.deleteOpenPage();
     },
     to: "/knowledge-pages/page-1",

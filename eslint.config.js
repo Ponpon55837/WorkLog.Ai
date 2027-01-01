@@ -3,6 +3,12 @@ import tseslint from "typescript-eslint";
 import vue from "eslint-plugin-vue";
 import vueParser from "vue-eslint-parser";
 import scriptPath from "./scripts/eslint-script-path.mjs";
+import {
+  portabilityGuards,
+  projectRowGuards,
+  temporaryDirectoryGuards,
+  unboundedWaitGuards,
+} from "./scripts/eslint-test-guards.mjs";
 
 // Declare before use: a const/let referenced above its declaration throws at runtime (temporal dead zone).
 // Function declarations are hoisted, so they may sit below the code that calls them.
@@ -48,6 +54,27 @@ export const scriptPathReaders = {
 // both read this one list, so a file the rule covers is a file the scan covers.
 export const lintedExtensions = ["js", "mjs", "cjs", "jsx", "ts", "mts", "cts", "tsx"];
 const typescriptExtensions = lintedExtensions.filter((extension) => extension.includes("ts"));
+
+// Storage canonicalizes a project root (lowercase on Windows, resolved temp paths on macOS), so a test that compares
+// rootPath with the path it passed in passes on Linux and fails elsewhere. Use ids or names instead.
+const rootPathComparison = {
+  selector: "BinaryExpression[operator=/^[!=]==?$/] > MemberExpression[property.name='rootPath']",
+  message:
+    "Do not compare rootPath with a raw path: storage canonicalizes roots per OS. Look projects up by id or name.",
+};
+
+const testGuards = [projectRowGuards, temporaryDirectoryGuards, unboundedWaitGuards, portabilityGuards];
+/** The refused spellings of the tests in `files`, without the groups in `except`; a later entry replaces an earlier one. */
+const testSyntax = (files, except) => ({
+  files,
+  rules: {
+    "no-restricted-syntax": [
+      "error",
+      rootPathComparison,
+      ...testGuards.filter((group) => !except.includes(group)).flat(),
+    ],
+  },
+});
 
 export default [
   {
@@ -105,20 +132,15 @@ export default [
     ),
     rules: { "@typescript-eslint/no-explicit-any": "error" },
   },
+  testSyntax([`tests/**/*.{${lintedExtensions.join(",")}}`], []),
+  testSyntax(["tests/e2e/**"], [unboundedWaitGuards]),
+  // Each helper that holds what the other tests may not write, and the test of the rules, which quotes the statements.
+  testSyntax(["tests/helpers/project-rows.ts", "tests/scripts/test-guards-lint.test.ts"], [projectRowGuards]),
+  testSyntax(["tests/helpers/temporary-directory.ts"], [temporaryDirectoryGuards]),
+  testSyntax(["tests/helpers/eventually.ts"], [unboundedWaitGuards]),
   {
-    // Storage canonicalizes a project root (lowercase on Windows, resolved temp paths on macOS), so a test that
-    // compares rootPath with the path it passed in passes on Linux and fails elsewhere. Use ids or names instead.
-    files: ["tests/**/*.ts"],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        {
-          selector: "BinaryExpression[operator=/^[!=]==?$/] > MemberExpression[property.name='rootPath']",
-          message:
-            "Do not compare rootPath with a raw path: storage canonicalizes roots per OS. Look projects up by id or name.",
-        },
-      ],
-    },
+    files: [`apps/desktop/tests/**/*.{${lintedExtensions.join(",")}}`],
+    rules: { "no-restricted-syntax": ["error", ...temporaryDirectoryGuards] },
   },
   {
     // The desktop renderer is bundled for the browser: the desktop-core package root pulls in Node modules, so it

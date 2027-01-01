@@ -1,13 +1,12 @@
 // The Agent form of a recall and a search, project-scoped or not, carries what the limit left out.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { indexSearch } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const TASK = "kiln glaze crawling";
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -17,7 +16,7 @@ afterEach(async () => {
 });
 
 async function connected() {
-  const root = mkdtempSync(join(tmpdir(), "wi-mcp-omitted-"));
+  const root = makeTemporaryDirectory("wi-mcp-omitted-");
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject("Fictional Kiln", root);
   store.updateProject(project.id, { status: "tracked" });

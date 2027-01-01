@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import { LOCAL_DERIVED_FIELDS } from "../../packages/storage/src/project-data-tr
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -30,7 +30,7 @@ afterEach(() => {
 const tick = () => vi.setSystemTime(Date.now() + 60_000);
 
 function machine(projectId?: string) {
-  const parent = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-automatic-dates-")));
+  const parent = makeTemporaryDirectory("wi-automatic-dates-");
   directories.push(parent);
   const root = join(parent, "p");
   mkdirSync(root);

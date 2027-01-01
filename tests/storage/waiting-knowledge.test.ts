@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionItem, PutAwayRecord, WaitingList } from "../../packages/core/src/index.js";
@@ -9,6 +8,7 @@ import { everyReminder } from "../helpers/attention-pages.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { holdClock } from "../helpers/held-clock.js";
 import { withholdStaleness } from "../helpers/staleness-pending.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Project = { id: string; root: string };
 
@@ -22,7 +22,7 @@ let second: Project;
 beforeEach(() => {
   holdClock();
   vi.setSystemTime(Date.UTC(2031, 2, 4, 12));
-  root = mkdtempSync(join(tmpdir(), "wi-waiting-"));
+  root = makeTemporaryDirectory("wi-waiting-");
   store = new WorkIntelligenceStore(join(root, "fictional.sqlite"));
   buildProjections(store);
   first = addProject("quarry");

@@ -1,17 +1,16 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { AttentionItem, AttentionPage } from "../../packages/core/src/index.js";
 import { filterSelect } from "./helpers/filter-select.js";
 import { textIn, tt, type Locale } from "./helpers/i18n.js";
 import { openOverview } from "./helpers/overview.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let fixture: { projectId: string; knowledgeId: string; root: string };
 
 async function seed(request: APIRequestContext) {
-  const root = mkdtempSync(join(tmpdir(), "attention-browser-fictional-"));
+  const root = makeTemporaryDirectory("attention-browser-fictional-");
   const response = await request.post("/api/projects", { data: { name: "Attention Orchard", rootPath: root } });
   expect(response.ok()).toBeTruthy();
   const project = (await response.json()) as { id: string };

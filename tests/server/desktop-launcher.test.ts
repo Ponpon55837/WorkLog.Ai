@@ -2,18 +2,7 @@ import { execFile, spawnSync } from "node:child_process";
 import nodeConsole from "node:console";
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
-import {
-  chmodSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -24,6 +13,8 @@ import {
   resolveDesktopLauncher,
   runDesktopLauncher,
 } from "../../scripts/entry/desktop-integration.mjs";
+import { betweenPolls, letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const scriptsDirectory = join(repositoryRoot, "scripts/entry");
@@ -31,9 +22,8 @@ const dashboardScript = join(repositoryRoot, "scripts/dashboard.mjs");
 const temporaryDirectories: string[] = [];
 
 function temporaryDirectory(): string {
-  const root = process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir();
-  // The launcher answers with real paths; on macOS the temporary folder is reached through a link.
-  const directory = realpathSync.native(mkdtempSync(join(root, "work-intelligence-launcher-")));
+  const parent = process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir();
+  const directory = makeTemporaryDirectory("work-intelligence-launcher-", parent);
   temporaryDirectories.push(directory);
   return directory;
 }
@@ -150,7 +140,7 @@ async function waitForFile(path: string): Promise<string> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const content = existsSync(path) ? readFileSync(path, "utf8") : "";
     if (content) return content;
-    await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+    await betweenPolls(50);
   }
   throw new Error(`${path} did not appear`);
 }
@@ -388,7 +378,7 @@ describe("runDesktopLauncher with an injected spawn", () => {
       host,
     });
     host.emit("SIGTERM");
-    await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+    await letPass(50, "the signal has been handled, which the launcher does not report");
     return { child, killers };
   }
 
@@ -431,7 +421,7 @@ describe.skipIf(process.platform === "win32")("pnpm dashboard with the App recor
         WORK_INTELLIGENCE_PORT: String(answering.port),
       });
       expect(result.stdout).toBe(`Dashboard: http://127.0.0.1:${answering.port}\n`);
-      await new Promise((resolveWait) => setTimeout(resolveWait, 300));
+      await letPass(300, "a desktop App started by mistake would have written its arguments");
       expect(existsSync(desktop.appArguments)).toBe(false);
     } finally {
       await answering.close();

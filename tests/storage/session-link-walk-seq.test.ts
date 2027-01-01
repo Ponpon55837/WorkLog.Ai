@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
@@ -15,6 +14,7 @@ import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { expectStampInvariant } from "../helpers/stamp-invariant.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // walk_seq on session_links (migration 54): assigned by the database at insert, never changed, unique; the links walk
 // is on it, so every link that stays live during a walk is listed once.
@@ -39,7 +39,7 @@ function handle(store: WorkIntelligenceStore): DatabaseSync {
 
 /** A disk database with one tracked project, a hub Session and `count` other Sessions. */
 function seeded(count: number, keyPrefix = "") {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-walk-seq-"));
+  const directory = makeTemporaryDirectory("work-intelligence-walk-seq-");
   directories.push(directory);
   const root = join(directory, "workspace");
   mkdirSync(root);

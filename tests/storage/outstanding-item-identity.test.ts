@@ -1,8 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -12,7 +11,7 @@ const LATE = "2026-01-02T10:00:00.000Z";
 type Fixture = { store: WorkIntelligenceStore; root: string; projectId: string };
 
 function createProject(name: string, status: "tracked" | "paused" = "tracked"): Fixture {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-item-identity-"));
+  const root = makeTemporaryDirectory("work-intelligence-item-identity-");
   tempDirs.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
@@ -22,7 +21,7 @@ function createProject(name: string, status: "tracked" | "paused" = "tracked"): 
 }
 
 function addProject(store: WorkIntelligenceStore, name: string): Fixture {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-item-identity-"));
+  const root = makeTemporaryDirectory("work-intelligence-item-identity-");
   tempDirs.push(root);
   const project = store.addProject(name, root);
   store.updateProject(project.id, { status: "tracked" });

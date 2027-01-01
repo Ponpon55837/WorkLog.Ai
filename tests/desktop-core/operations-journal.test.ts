@@ -1,5 +1,4 @@
-import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { chmod, mkdir, readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -16,11 +15,12 @@ import {
 } from "../../packages/desktop-core/src/index.js";
 import { writeFileAtomic } from "../../packages/desktop-core/src/internal/atomic-file.js";
 import { makeClock, newInput } from "./operations-helpers.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const dirs: string[] = [];
 
 async function tempDir(): Promise<string> {
-  const dir = await mkdtemp(path.join(tmpdir(), "wi-ops-"));
+  const dir = makeTemporaryDirectory("wi-ops-");
   dirs.push(dir);
   return dir;
 }

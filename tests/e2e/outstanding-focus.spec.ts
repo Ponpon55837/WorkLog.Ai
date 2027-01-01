@@ -1,14 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type Locator } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let root = "";
 let projectId = "";
 
 test.beforeEach(async ({ request }) => {
-  root = mkdtempSync(join(tmpdir(), "outstanding-focus-fictional-"));
+  root = makeTemporaryDirectory("outstanding-focus-fictional-");
   const created = await request.post("/api/projects", { data: { name: "Focus Orchard", rootPath: root } });
   projectId = ((await created.json()) as { id: string }).id;
   expect((await request.patch(`/api/projects/${projectId}`, { data: { status: "tracked" } })).ok()).toBeTruthy();

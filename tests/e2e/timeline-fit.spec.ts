@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type Locator } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let root = "";
 
@@ -16,7 +15,7 @@ async function expectFitted(viewport: Locator): Promise<void> {
 }
 
 test.beforeAll(async ({ request }) => {
-  root = mkdtempSync(join(tmpdir(), "timeline-fit-fictional-"));
+  root = makeTemporaryDirectory("timeline-fit-fictional-");
   const response = await request.post("/api/projects", { data: { name: "Timeline Orchard", rootPath: root } });
   expect(response.ok()).toBe(true);
   const project = await response.json();
@@ -89,7 +88,7 @@ test("stacks each day by verification, one bar a day, and reads the chosen day b
   page,
   request,
 }) => {
-  const folder = mkdtempSync(join(tmpdir(), "timeline-stack-fictional-"));
+  const folder = makeTemporaryDirectory("timeline-stack-fictional-");
   const created = await request.post("/api/projects", { data: { name: "Timeline Stack", rootPath: folder } });
   const { id } = (await created.json()) as { id: string };
   expect((await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } })).ok()).toBe(true);

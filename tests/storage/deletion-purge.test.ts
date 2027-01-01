@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +12,7 @@ import { SESSION_TEXT } from "../../packages/storage/src/projector/session-text.
 import { SWEEP_IDLE_MS } from "../../packages/storage/src/projector/sweep.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { randomFrom } from "../helpers/random-text.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * What a permanent deletion owes the full-text indexes, done in slices after it commits (#659). A deleted Session's text
@@ -44,7 +44,7 @@ function open(directory: string): WorkIntelligenceStore {
 
 /** Two voided Sessions with a word of their own among others whose index takes many merge steps, everything indexed. */
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-deletion-purge-"));
+  const directory = makeTemporaryDirectory("wi-deletion-purge-");
   directories.push(directory);
   const store = open(directory);
   const root = join(directory, "root");
@@ -243,7 +243,7 @@ describe("what a permanent deletion owes the full-text indexes", () => {
   });
 
   it("leaves every merge to the slices, however many Sessions go at once", () => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-deletion-purge-"));
+    const directory = makeTemporaryDirectory("wi-deletion-purge-");
     directories.push(directory);
     const store = open(directory);
     const db = store.databaseHandle;

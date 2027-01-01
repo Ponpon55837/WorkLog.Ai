@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { globSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,8 +9,11 @@ import { emptiesWithTarget, FIELD_TARGETS } from "../../packages/storage/src/pro
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { copySample } from "../helpers/sample-copy.js";
+import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const AT = "2026-09-26T00:00:00.000Z";
+const PROJECT = { id: "p", name: "p", root_path: "/p", status: "paused", created_at: AT, updated_at: AT };
 const stores: WorkIntelligenceStore[] = [];
 const connections: DatabaseSync[] = [];
 const directories: string[] = [];
@@ -23,7 +25,7 @@ interface Machine {
 }
 
 function machine(): Machine {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-deletion-record-"));
+  const directory = makeTemporaryDirectory("work-intelligence-deletion-record-");
   directories.push(directory);
   const path = join(directory, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(path);
@@ -249,8 +251,8 @@ describe("deletion record", () => {
   it("records a row deleted with a project again as deleted by itself", () => {
     const { db } = machine();
     db.exec("INSERT INTO deletion_record (tbl, id, with_project) VALUES ('sessions', 's', 'p')");
-    db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('p', 'p', '/p', 'paused', '${AT}', '${AT}');
-      INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at, updated_at)
+    insertProject(db, PROJECT);
+    db.exec(`INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at, updated_at)
         VALUES ('s', 'p', 'k', 't', 's', 'finalized', '${AT}', '${AT}', '${AT}');
       DELETE FROM sessions WHERE id = 's';`);
     expect(db.prepare("SELECT with_project FROM deletion_record WHERE id = 's'").get()).toEqual({ with_project: null });
@@ -258,8 +260,8 @@ describe("deletion record", () => {
 
   it("writes one record per row a cascade takes, under an outer statement with its own conflict policy", () => {
     const { db } = machine();
-    db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('p', 'p', '/p', 'paused', '${AT}', '${AT}');
-      INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at, updated_at)
+    insertProject(db, PROJECT);
+    db.exec(`INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at, updated_at)
         VALUES ('s', 'p', 'k', 't', 's', 'finalized', '${AT}', '${AT}', '${AT}');
       INSERT INTO deletion_record (tbl, id, with_project) VALUES ('sessions', 's', 'old');
       UPDATE deletion_scope SET project_id = 'p';

@@ -1,9 +1,9 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { truncateWal } from "../../packages/storage/src/sqlite-transaction.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const REPOSITORY = join(import.meta.dirname, "../..");
 const cleanups: Array<() => void> = [];
@@ -28,7 +28,7 @@ function busyTimeoutOf(db: DatabaseSync): unknown {
 }
 
 function world() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-wal-truncation-"));
+  const directory = makeTemporaryDirectory("work-intelligence-wal-truncation-");
   const file = join(directory, "a.sqlite");
   const writer = new DatabaseSync(file);
   writer.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000; CREATE TABLE t (x); INSERT INTO t VALUES (1)");

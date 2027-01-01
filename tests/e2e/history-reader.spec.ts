@@ -1,9 +1,8 @@
 // The work history as a list beside a reader.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -18,7 +17,7 @@ function runTag(): string {
 }
 
 async function trackedProject(request: APIRequestContext, tag: string) {
-  const root = mkdtempSync(join(tmpdir(), "reader-fictional-"));
+  const root = makeTemporaryDirectory("reader-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", { data: { name: `Reader ${tag}`, rootPath: root } });
   const project = (await created.json()) as { id: string };

@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
@@ -9,6 +8,7 @@ import { maintainDatabase } from "../../packages/storage/src/database-maintenanc
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * Deleted content does not stay in the database file (#659). Every case first counts what it looks for and finds it, so
@@ -42,7 +42,7 @@ const inIndex = (db: DatabaseSync, text: string): number =>
   ).n;
 
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-deleted-content-"));
+  const directory = makeTemporaryDirectory("wi-deleted-content-");
   directories.push(directory);
   const databasePath = join(directory, "work-intelligence.sqlite");
   const backup = { directory: join(directory, "backups") };

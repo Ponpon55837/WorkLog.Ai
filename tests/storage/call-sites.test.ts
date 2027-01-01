@@ -1,8 +1,7 @@
 // Every query has a scenario or is listed (docs/testing.md, "每一句查詢都有情境"): the lists against the product source,
 // and each way the check must go red, or stay green, on small programs of its own.
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import ts from "typescript";
@@ -17,6 +16,7 @@ import {
 } from "../../packages/storage/bench/lib/call-site-lists.mjs";
 import { scanCallSites, type Scan } from "../../packages/storage/bench/lib/call-sites.mjs";
 import { pointReads, readsOneRow } from "../../packages/storage/bench/lib/point-reads.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** Node's own loader: the observer reads stack frames, whose files and positions Vitest's loader would rewrite. */
 const load = createRequire(import.meta.url);
@@ -25,7 +25,7 @@ const { observeCallSites } = load(
 ) as typeof import("../../packages/storage/bench/lib/call-site-observer.mjs");
 
 // A stack frame names the real path, and the temporary directory of macOS is a link.
-const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-call-sites-")));
+const root = makeTemporaryDirectory("wi-call-sites-");
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 
 const FILE = "packages/app/src/store.ts";

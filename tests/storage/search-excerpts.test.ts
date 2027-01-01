@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { CHUNKS_PER_DOCUMENT, splitEntries } from "../../packages/storage/src/search-entries.js";
@@ -9,13 +8,14 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
 import { copyRows } from "../helpers/repro-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let directory: string;
 let store: WorkIntelligenceStore;
 let root: string;
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "wi-search-excerpts-"));
+  directory = makeTemporaryDirectory("wi-search-excerpts-");
   root = join(directory, "orchard");
   store = new WorkIntelligenceStore(join(directory, "work-intelligence.sqlite"));
   store.updateProject(store.addProject("orchard", root).id, { status: "tracked" });

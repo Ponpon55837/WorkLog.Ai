@@ -3,8 +3,7 @@
 // per-row trigger to the derived index tables (VM steps about 2x on the first read after 5,000 dirty documents).
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import {
@@ -43,6 +42,7 @@ import {
   workGrowth,
   type Ledger,
 } from "../../packages/storage/bench/lib/work-gates.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const clock = { version: "1.7.28" };
 
@@ -589,7 +589,7 @@ describe("fixture root", () => {
   }
 
   it("is 128 ASCII characters under a short and a long TMPDIR, unchanged by the store's normalization", () => {
-    const outer = mkdtempSync(join(tmpdir(), "wi-root-"));
+    const outer = makeTemporaryDirectory("wi-root-");
     // Longer than the short one but short enough for macOS's /var/folders/…/T/ to leave room under 128 characters.
     const long = join(outer, "a-longer-temporary", "dir");
     mkdirSync(long, { recursive: true });
@@ -613,7 +613,7 @@ describe("fixture root", () => {
   });
 
   it("refuses a TMPDIR that leaves no room, is not ASCII or needs escaping in JSON", () => {
-    const outer = mkdtempSync(join(tmpdir(), "wi-root-"));
+    const outer = makeTemporaryDirectory("wi-root-");
     const accented = join(outer, "tëmp");
     mkdirSync(accented);
     try {

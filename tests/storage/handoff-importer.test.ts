@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { discoverHandoffCandidates } from "../../packages/storage/src/handoff-importer.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const tempDirs: string[] = [];
 
@@ -16,7 +16,7 @@ Pruned the synthetic orchard cache.
 `;
 
 function projectWithHandoffs(files: Record<string, string>): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-handoff-importer-"));
+  const root = makeTemporaryDirectory("work-intelligence-handoff-importer-");
   tempDirs.push(root);
   for (const [path, content] of Object.entries(files)) {
     const target = join(root, ".openspec", "handoffs", path);
@@ -38,7 +38,7 @@ afterEach(() => {
 
 describe("handoff discovery", () => {
   it("reports a missing handoff directory as not found without reading elsewhere", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-handoff-missing-"));
+    const root = makeTemporaryDirectory("work-intelligence-handoff-missing-");
     tempDirs.push(root);
     writeFileSync(join(root, "README.md"), COMPLETE_HANDOFF, "utf8");
     expect(discoverHandoffCandidates(root)).toEqual({
@@ -114,7 +114,7 @@ describe("handoff discovery", () => {
 
   it.skipIf(process.platform === "win32")("never follows a symbolic link out of the handoff directory", () => {
     const root = projectWithHandoffs({ "a.md": COMPLETE_HANDOFF });
-    const outside = mkdtempSync(join(tmpdir(), "work-intelligence-handoff-outside-"));
+    const outside = makeTemporaryDirectory("work-intelligence-handoff-outside-");
     tempDirs.push(outside);
     writeFileSync(join(outside, "secret.md"), "# Outside synthetic file\nStatus: complete\n", "utf8");
     symlinkSync(join(outside, "secret.md"), join(root, ".openspec", "handoffs", "linked.md"));

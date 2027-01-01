@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { vi } from "vitest";
@@ -8,6 +7,7 @@ import { attentionPage, shownReminders } from "./attention-pages.js";
 import { buildProjections } from "./build-projections.js";
 import { everyProject } from "./every-project.js";
 import { importChoosing } from "./import-choices.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 /** One computer: a real store, a clock the test moves, and short names for the writes on Knowledge reports. */
 const scratch: string[] = [];
@@ -45,7 +45,7 @@ export class Machine {
   public projectId = "";
 
   public constructor() {
-    const directory = mkdtempSync(join(tmpdir(), "wi-feedback-"));
+    const directory = makeTemporaryDirectory("wi-feedback-");
     scratch.push(directory);
     this.root = join(directory, "Apiary");
     mkdirSync(this.root);

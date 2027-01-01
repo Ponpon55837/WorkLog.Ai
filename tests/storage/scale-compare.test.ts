@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { compareReports, parseReport, recordCeilings } from "../../packages/storage/bench/scale-compare.mjs";
 import { execBounded, spawnBounded } from "../helpers/bounded-process.js";
 import { commands } from "../helpers/process-limit.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const script = fileURLToPath(new URL("../../packages/storage/bench/scale-compare.mjs", import.meta.url));
 
@@ -51,7 +51,7 @@ function report(
 describe("scale-compare", () => {
   let directory = "";
   beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), "wi-scale-compare-"));
+    directory = makeTemporaryDirectory("wi-scale-compare-");
   });
   afterEach(() => {
     rmSync(directory, { recursive: true, force: true });

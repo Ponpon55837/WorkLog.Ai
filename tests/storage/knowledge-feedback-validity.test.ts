@@ -1,8 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let root: string;
 let store: WorkIntelligenceStore;
@@ -27,7 +26,7 @@ const current = () => {
 };
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "wi-validity-"));
+  root = makeTemporaryDirectory("wi-validity-");
   store = new WorkIntelligenceStore(":memory:");
   store.updateProject(store.addProject("Fictional", root).id, { status: "tracked" });
   const recorded = store.recordKnowledge(

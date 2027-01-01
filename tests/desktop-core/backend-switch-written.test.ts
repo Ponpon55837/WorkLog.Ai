@@ -1,16 +1,6 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +13,7 @@ import {
   type DesktopSettingsV1,
 } from "../../packages/desktop-core/dist/index.js";
 import { copyDatabaseConsistently } from "../../apps/server/src/database-copy.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // A switch of database counts once the settings on disk name it (#666): the real controller and settings writes, with
 // the service itself stood in for.
@@ -65,7 +56,7 @@ interface Setup {
 }
 
 function setup(options: Setup = {}) {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-switch-written-")));
+  const root = makeTemporaryDirectory("wi-switch-written-");
   directories.push(root);
   const oldPath = join(root, "old.sqlite");
   const newPath = join(root, "new.sqlite");

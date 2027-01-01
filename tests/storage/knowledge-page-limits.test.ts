@@ -1,16 +1,16 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KNOWLEDGE_PAGE_SPLIT_GUIDANCE, type KnowledgePageSection } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 const SLUG = "architecture";
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-knowledge-page-limits-"));
+  const root = makeTemporaryDirectory("work-intelligence-knowledge-page-limits-");
   tempDirs.push(root);
   const projectRoot = join(root, "lighthouse");
   mkdirSync(projectRoot);

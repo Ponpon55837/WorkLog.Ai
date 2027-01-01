@@ -2,8 +2,7 @@
  * The other writes a person makes over what a screen showed: keeping a fork, reviewing a decision, naming a repository,
  * the status of open items. Each is stored <=> what was shown still stands; sending one again never changes anything.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -12,11 +11,12 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { fingerprintConnection } from "../helpers/database-fingerprint.js";
 import { elsewhere, seen } from "../helpers/stale-write-cases.js";
 import { expectOutcome, recorded, rule, session, type World } from "../helpers/write-retry-flows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let world: World;
 
 beforeEach(() => {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-stale-others-"));
+  const directory = makeTemporaryDirectory("work-intelligence-stale-others-");
   const root = join(directory, "orchard");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(":memory:");

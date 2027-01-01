@@ -1,10 +1,9 @@
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ root: string; store: WorkIntelligenceStore; server: Server }> = [];
 
@@ -18,7 +17,7 @@ afterEach(async () => {
 
 describe("report summary save REST boundary", () => {
   it("passes an incomplete-sources refusal through with 200 and saves the corrected payload", async () => {
-    const root = mkdtempSync(join(tmpdir(), "wi-summary-sources-api-"));
+    const root = makeTemporaryDirectory("wi-summary-sources-api-");
     const store = new WorkIntelligenceStore(":memory:");
     const server = createServer(createApiHandler(store));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -73,7 +72,7 @@ describe("report summary save REST boundary", () => {
 
 describe("report synthesis state REST boundary", () => {
   it("reads the viewer's group by the zone it names and refuses an unknown zone", async () => {
-    const root = mkdtempSync(join(tmpdir(), "wi-synthesis-state-api-"));
+    const root = makeTemporaryDirectory("wi-synthesis-state-api-");
     const store = new WorkIntelligenceStore(":memory:");
     const server = createServer(createApiHandler(store));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -114,7 +113,7 @@ type ContextPage = {
 
 describe("report synthesis context REST boundary", () => {
   it("pages the saved sources by cursor and limit, the report block on the first page only", async () => {
-    const root = mkdtempSync(join(tmpdir(), "wi-synthesis-context-api-"));
+    const root = makeTemporaryDirectory("wi-synthesis-context-api-");
     const store = new WorkIntelligenceStore(":memory:");
     const server = createServer(createApiHandler(store));
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));

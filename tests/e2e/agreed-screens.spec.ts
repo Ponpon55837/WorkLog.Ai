@@ -1,11 +1,11 @@
 // The agreed screens, measured: the same positions and type sizes on all eight pages at 1440×900, within 2px.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
 import { textIn } from "./helpers/i18n.js";
 import { KNOWLEDGE_PAGE_DEFAULTS } from "../../packages/core/dist/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -29,7 +29,7 @@ async function ok<T>(response: Awaited<ReturnType<APIRequestContext["get"]>>): P
 /** One project of its own with something for each of the eight pages to open. */
 async function seed(request: APIRequestContext): Promise<Seeded> {
   const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const parent = mkdtempSync(join(tmpdir(), "agreed-fictional-"));
+  const parent = makeTemporaryDirectory("agreed-fictional-");
   roots.push(parent);
   const root = join(parent, "bay-books");
   mkdirSync(root);

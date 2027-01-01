@@ -1,5 +1,4 @@
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { useSequentialIds } from "../helpers/sequential-ids.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // 10 and 1,000 closed requests: the open request and its rows are the newest in both (useSequentialIds).
 useSequentialIds();
@@ -47,7 +47,7 @@ function finalize(store: WorkIntelligenceStore, root: string, nextSteps: string[
  * cleanup request. Copies of one file share every ID, so the reads of two copies differ only by what is added to each.
  */
 function heldFile() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-held-"));
+  const directory = makeTemporaryDirectory("work-intelligence-held-");
   directories.push(directory);
   const path = join(directory, "base.db");
   const { store } = open(path);

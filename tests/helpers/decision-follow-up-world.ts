@@ -1,14 +1,14 @@
 // Histories of what decisions leave, told to real databases through the entries a person and an Agent have. A step
 // names decisions, items and Sessions by names of its own; `Machine` keeps which row each one is.
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { vi } from "vitest";
 import type { DecisionFollowUpState, ProjectDataExport, ProjectDataRow } from "../../packages/core/src/index.js";
 import { newVersionAuthor } from "../../packages/storage/src/row-versions.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importChoosing } from "./import-choices.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 export interface Says {
   rule: boolean;
@@ -188,14 +188,14 @@ class Machine {
 
 /** Computers with the same project, `step` by `step`. */
 export class FollowUpWorld {
-  private readonly directory = mkdtempSync(join(tmpdir(), "follow-up-"));
+  private readonly directory = makeTemporaryDirectory("follow-up-");
   private readonly names = new Map<string, string>();
   private readonly machines: Record<string, Machine> = {};
   private clock = Date.UTC(2026, 0, 5);
 
   public constructor(names: readonly string[], template: (path: string) => void = () => undefined) {
     vi.useFakeTimers({ toFake: ["Date"] });
-    const root = mkdtempSync(join(this.directory, "root-"));
+    const root = makeTemporaryDirectory("root-", this.directory);
     for (const name of names) {
       this.tick();
       const path = join(this.directory, `${name}.sqlite`);

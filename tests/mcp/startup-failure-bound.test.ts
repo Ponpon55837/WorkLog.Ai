@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -15,6 +15,7 @@ import {
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The size of what the MCP process says about a failed start must not depend on what the database holds. The stored
 // times an upgrade cannot keep reach the Agent as a count and a fixed pointer to the terminal command, and any other
@@ -62,7 +63,7 @@ async function answered(access: McpStoreAccess, projectRoot: string): Promise<Si
 
 /** A schema 56 database on disk whose `rows` sessions each hold a completion time of `valueLength` unreadable units. */
 async function upgradeStopped(rows: number, valueLength: number): Promise<Sizes> {
-  const directory = mkdtempSync(join(tmpdir(), "startup-failure-bound-"));
+  const directory = makeTemporaryDirectory("startup-failure-bound-");
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
   const root = join(directory, "workspace");
   mkdirSync(root);

@@ -1,11 +1,11 @@
 import { createServer } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => void> = [];
 
@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 it("answers 409 with the reason when a Session's content time has no successor", async () => {
-  const root = mkdtempSync(join(tmpdir(), "wi-api-content-time-"));
+  const root = makeTemporaryDirectory("wi-api-content-time-");
   const databasePath = join(root, "work.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
   const server = createServer(createApiHandler(store));

@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -17,6 +16,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { everyProject } from "../helpers/every-project.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional data only; credential-shaped text is joined at runtime. Every write API stores each field as its own
 // document: bait split across two fields must not mask either field, and every stored row must already be what
@@ -39,7 +39,7 @@ function dbOf(store: WorkIntelligenceStore): DatabaseSync {
 }
 
 function writeEverything() {
-  const root = mkdtempSync(join(tmpdir(), "wi-redaction-pipeline-"));
+  const root = makeTemporaryDirectory("wi-redaction-pipeline-");
   roots.push(root);
   const databasePath = join(root, "pipeline.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
@@ -275,7 +275,7 @@ describe("redaction of every write API, field by field", () => {
 
 /** A tracked project with one finished Session, for the write APIs that cite Sessions. */
 function trackedSession() {
-  const root = mkdtempSync(join(tmpdir(), "wi-redaction-names-"));
+  const root = makeTemporaryDirectory("wi-redaction-names-");
   roots.push(root);
   const store = new WorkIntelligenceStore(join(root, "names.sqlite"));
   stores.push(store);
@@ -483,7 +483,7 @@ describe("redaction of names between a private key's header and footer", () => {
 const credential = (letter: string) => join2("gh", "p_", letter.repeat(36));
 
 function trackedFileStore() {
-  const root = mkdtempSync(join(tmpdir(), "wi-redaction-writes-"));
+  const root = makeTemporaryDirectory("wi-redaction-writes-");
   roots.push(root);
   const databasePath = join(root, "writes.sqlite");
   const store = new WorkIntelligenceStore(databasePath);

@@ -1,5 +1,4 @@
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -39,6 +38,8 @@ import {
   stepsNotJudged,
   type BudgetRead,
 } from "../helpers/read-budget-answers.js";
+import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /**
  * The growth that was excused until phase 3 ended. A ledger (scripts/check-work-baseline.mjs), so its entries stay, each
@@ -131,7 +132,7 @@ describe(`read budgets${NOT_CHECKED}`, () => {
   // A Windows user name outside ASCII put the root under C:\Users\<name>\AppData\Local\Temp, and the fixture refused
   // it, failing `pnpm test` there (red team gates round 5, L2). The root no longer comes from the temporary directory.
   it("builds the same root whatever the temporary directory is", () => {
-    const outer = mkdtempSync(join(tmpdir(), "wi-臨時-"));
+    const outer = makeTemporaryDirectory("wi-臨時-");
     const names = ["TMPDIR", "TEMP", "TMP"] as const;
     const saved = names.map((name) => process.env[name]);
     for (const name of names) process.env[name] = outer;
@@ -279,7 +280,7 @@ describe(`read budgets${NOT_CHECKED}`, () => {
   describe("Agent-reviewed Knowledge first pages", () => {
     const histories = [400, 1200] as const;
     const files = new Map<number, string>();
-    const directory = mkdtempSync(join(tmpdir(), "wi-rb-first-pages-"));
+    const directory = makeTemporaryDirectory("wi-rb-first-pages-");
     const roots = new Map<number, string>();
 
     beforeAll(() => {
@@ -387,7 +388,7 @@ describe(`read budgets${NOT_CHECKED}`, () => {
   describe("Agent-reviewed Knowledge with a fixed result and a growing superseded history", () => {
     const STANDING = 133;
     const LIMIT = 20;
-    const directory = mkdtempSync(join(tmpdir(), "wi-rb-superseded-"));
+    const directory = makeTemporaryDirectory("wi-rb-superseded-");
     type Where = "within" | "older";
     /**
      * `within`: earlier applied decisions of the Knowledge at `rank` (0 = newest), timed between it and the next older
@@ -414,12 +415,9 @@ describe(`read budgets${NOT_CHECKED}`, () => {
            VALUES (?, ?, 'p1', 'knowledge', ?, ?, ?, 'confirm', 'applied', 'synthetic', ?, ?, ?)`,
         );
         raw.exec("BEGIN");
-        raw
-          .prepare(
-            `INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-             VALUES ('p1', 'P', '/wi-fixture/superseded', 'tracked', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
-          )
-          .run();
+        const made = "2026-01-01T00:00:00.000Z";
+        const project = { id: "p1", name: "P", root_path: "/wi-fixture/superseded", status: "tracked" };
+        insertProject(raw, { ...project, created_at: made, updated_at: made });
         request.run("r-standing", "r-standing");
         const BASE = 10_000_000;
         // Standing verdict i at BASE + 1,000 i seconds: the newest is i = STANDING - 1.

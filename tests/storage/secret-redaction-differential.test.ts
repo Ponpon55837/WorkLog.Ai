@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
@@ -25,6 +24,7 @@ import {
 } from "./fixtures/redaction-differential.js";
 import * as released from "./fixtures/secret-redaction-1.7.28.js";
 import { STORED_DOCUMENTS, textSlots } from "./fixtures/stored-documents.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Whatever 1.7.28 masked, this release must mask too, on every path: write, export, import, the written value once it
 // is exported, a text field, and db:redact. Fictional secrets only, built at runtime.
@@ -217,7 +217,7 @@ describe("redaction against the released 1.7.28 engine", () => {
   });
 
   it("db:redact stores what export would write, for every family and shape", () => {
-    const root = mkdtempSync(join(tmpdir(), "wi-redaction-differential-"));
+    const root = makeTemporaryDirectory("wi-redaction-differential-");
     try {
       const databasePath = join(root, "differential.sqlite");
       const store = new WorkIntelligenceStore(databasePath);

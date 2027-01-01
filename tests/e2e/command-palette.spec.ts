@@ -1,8 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
 import { textIn, type Locale } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 test.afterAll(() => {
@@ -14,7 +13,7 @@ type Seeded = { first: string; second: string; firstTerm: string; secondTerm: st
 // Every name carries a run tag: browser projects and in-place retries share one server database.
 async function seed(request: APIRequestContext): Promise<Seeded> {
   const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const root = mkdtempSync(join(tmpdir(), "palette-terms-fictional-"));
+  const root = makeTemporaryDirectory("palette-terms-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", { data: { name: `Palette Terms ${tag}`, rootPath: root } });
   const project = (await created.json()) as { id: string };

@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +13,7 @@ import {
 } from "../../packages/storage/src/query/read-probe.js";
 import { budgetViolation } from "../../packages/storage/src/query/read-budget.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const databases: DatabaseSync[] = [];
 
@@ -560,7 +560,7 @@ describe("read probe write-lock partition", () => {
   });
 
   it("opens no segment for a BEGIN IMMEDIATE that fails with SQLITE_BUSY", () => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-probe-"));
+    const directory = makeTemporaryDirectory("wi-probe-");
     const holder = new DatabaseSync(join(directory, "busy.sqlite"));
     const contender = new DatabaseSync(join(directory, "busy.sqlite"), { timeout: 0 });
     try {

@@ -1,5 +1,4 @@
-import { copyFileSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { RestoreDatabaseError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
@@ -7,6 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { classifyRestoreFailure, inspectBackups, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
 import { copyOf17Database, hashOutcomes, TIME_HASH_FACTS } from "../helpers/time-hash-fixture.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -14,7 +14,7 @@ afterEach(() => {
 });
 
 function root(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-server-restore-"));
+  const directory = makeTemporaryDirectory("wi-server-restore-");
   roots.push(directory);
   return directory;
 }

@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
@@ -8,11 +6,12 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659: a value an import takes is a value its readers read, and a value an older version wrote is one it takes.
 // Synthetic data only.
 
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-shape-readers-"));
+const directory = makeTemporaryDirectory("work-intelligence-shape-readers-");
 const stores: WorkIntelligenceStore[] = [];
 let world: ProjectDataExport;
 

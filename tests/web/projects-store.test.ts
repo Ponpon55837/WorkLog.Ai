@@ -6,6 +6,7 @@ import type { ProjectDeletionCounts, ProjectRecord } from "@work-intelligence/co
 import { useProjectsStore } from "../../apps/web/src/stores/projects.js";
 import { queryKeys } from "../../apps/web/src/stores/query-keys.js";
 import { t } from "../../apps/web/src/i18n/index.js";
+import { eventually } from "../helpers/eventually.js";
 
 const toastMocks = vi.hoisted(() => ({ showToast: vi.fn() }));
 const confirmMocks = vi.hoisted(() => ({ confirmAction: vi.fn(async () => true) }));
@@ -222,7 +223,7 @@ describe("projects Pinia store", () => {
     });
     projects = [initialProject, projectRecord("project-2", "Beta", "/projects/beta")];
     const loading = store.loadProjects();
-    await vi.waitFor(() => expect(held).toBe(false));
+    await eventually(() => expect(held).toBe(false));
     void useQueryCache().invalidateQueries({ key: queryKeys.projects.list });
     expect((await loading)?.map((project) => project.id)).toEqual(["project-1", "project-2"]);
   });
@@ -240,12 +241,12 @@ describe("projects Pinia store", () => {
     await store.loadProjects();
 
     store.countedProjectId = "project-2";
-    await vi.waitFor(() => expect(requestCount("/api/sessions")).toBe(1));
+    await eventually(() => expect(requestCount("/api/sessions")).toBe(1));
     expect(requestCount("/api/backfill/metadata/preview")).toBe(0);
     expect(store.projectGapCount).toBeUndefined();
 
     store.countedProjectId = "project-1";
-    await vi.waitFor(() => expect(store.projectGapCount).toBe(3));
+    await eventually(() => expect(store.projectGapCount).toBe(3));
   });
 
   it("keeps project list and dashboard queries disabled until requested", async () => {
@@ -280,7 +281,7 @@ describe("projects Pinia store", () => {
 
     expect(requestCount("/api/project-deletion-audits")).toBe(1);
     store.setProjectDeletionAuditsActive(true);
-    await vi.waitFor(() => expect(store.projectDeletionAudits).toHaveLength(1));
+    await eventually(() => expect(store.projectDeletionAudits).toHaveLength(1));
 
     expect(requestCount("/api/project-deletion-audits")).toBe(2);
   });

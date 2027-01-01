@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SHARED_SHA = "feed5eed".padEnd(40, "1");
 const stores: WorkIntelligenceStore[] = [];
@@ -13,7 +12,7 @@ function setup() {
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
   const project = (name: string) => {
-    const root = mkdtempSync(join(tmpdir(), `work-intelligence-commit-${name}-`));
+    const root = makeTemporaryDirectory(`work-intelligence-commit-${name}-`);
     tempDirs.push(root);
     const record = store.addProject(name, root);
     store.updateProject(record.id, { status: "tracked" });

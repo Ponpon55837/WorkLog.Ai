@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ReportSynthesisContextQuery } from "../../packages/core/src/index.js";
 import { saveReportSummaryInputSchema } from "../../packages/schema/src/index.js";
@@ -8,6 +6,7 @@ import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { useSequentialIds } from "../helpers/sequential-ids.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // A deep page and a shallow one compare equal: both are away from the sources' end (useSequentialIds).
 useSequentialIds();
@@ -30,7 +29,7 @@ function fixtureSaveInput(requestId: string, sourceSessionIds: string[]) {
 }
 const resources: Array<{ root: string; store: WorkIntelligenceStore }> = [];
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "wi-report-sources-"));
+  const root = makeTemporaryDirectory("wi-report-sources-");
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   resources.push({ root, store });
   const project = store.addProject("Fictional source scope", root);
@@ -235,7 +234,7 @@ describe("report source pages against the independent truth", () => {
     const base = fixture();
     const { store } = base;
     const roots = ["alpha", "beta", "gamma"].map((name) => {
-      const root = mkdtempSync(join(tmpdir(), `wi-report-truth-${name}-`));
+      const root = makeTemporaryDirectory(`wi-report-truth-${name}-`);
       extraRoots.push(root);
       return root;
     });

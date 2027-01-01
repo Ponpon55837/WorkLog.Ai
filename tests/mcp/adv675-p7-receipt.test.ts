@@ -1,10 +1,10 @@
 // adv-675 part 7 (M-7 M2): what an MCP answer says of a replay.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, expect, it } from "vitest";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const { createWorkIntelligenceMcpServer } = await import("../../apps/mcp/src/server.js");
 const { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } = await import("../../packages/storage/src/index.js");
@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 async function connected() {
-  const directory = mkdtempSync(join(tmpdir(), "adv675-p7-"));
+  const directory = makeTemporaryDirectory("adv675-p7-");
   const root = join(directory, "project");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(":memory:");

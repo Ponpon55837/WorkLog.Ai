@@ -1,7 +1,6 @@
 // Random histories of three computers that work, ask for requests, delete, take back, replace Knowledge, export some of
 // their projects and import files of each other in any order, checked against what every history must keep.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -17,6 +16,7 @@ import { everyProject } from "../helpers/every-project.js";
 import { randomFrom } from "../helpers/random-text.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const HISTORIES = Number(process.env.EXCHANGE_HISTORIES ?? 12);
 const FIRST_SEED = Number(process.env.EXCHANGE_FIRST_SEED ?? 1);
@@ -80,7 +80,7 @@ function closeStores() {
 
 /** Every history starts from one computer with two projects and two empty ones. */
 beforeAll(() => {
-  folder = mkdtempSync(join(tmpdir(), "wi-exchange-"));
+  folder = makeTemporaryDirectory("wi-exchange-");
   opened.push(new WorkIntelligenceStore(join(folder, "empty.sqlite")));
   const store = new WorkIntelligenceStore(join(folder, "home.sqlite"));
   opened.push(store);
@@ -185,7 +185,7 @@ function comesBackWhole({ store }: Computer, step: string) {
 function history(seed: number) {
   const random = randomFrom(seed);
   const pick = <T>(list: readonly T[]): T => list[random(list.length)]!;
-  const place = mkdtempSync(join(folder, "history-"));
+  const place = makeTemporaryDirectory("history-", folder);
   const computers = Array.from({ length: COMPUTERS }, (_, index) =>
     open(join(folder, index === 0 ? "home.sqlite" : "empty.sqlite"), join(place, `${index}.sqlite`)),
   );

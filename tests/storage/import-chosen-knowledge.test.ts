@@ -1,7 +1,6 @@
 // Which Knowledge a decision or a candidate became is a person's or an Agent's choice (#659): it travels, and two
 // computers that chose differently are asked. What only empties the column is no choice.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataImportStrategy } from "../../packages/core/src/index.js";
@@ -10,6 +9,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { reviewAsEarlier } from "../helpers/earlier-review.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 function machine(projectId?: string) {
-  const directory = mkdtempSync(join(tmpdir(), "wi-chosen-"));
+  const directory = makeTemporaryDirectory("wi-chosen-");
   const root = join(directory, "root");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(join(directory, "work.sqlite"));

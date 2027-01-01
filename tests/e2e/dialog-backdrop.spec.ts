@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const TYPED = "Fictional text not saved yet";
 // The dialogs are centred, so the left edge of the page is backdrop.
@@ -12,7 +11,7 @@ let root = "";
 let projectId = "";
 
 test.beforeAll(async ({ request }) => {
-  root = mkdtempSync(join(tmpdir(), "dialog-backdrop-fictional-"));
+  root = makeTemporaryDirectory("dialog-backdrop-fictional-");
   const created = await request.post("/api/projects", { data: { name: "Backdrop Orchard", rootPath: root } });
   projectId = ((await created.json()) as { id: string }).id;
   expect((await request.patch(`/api/projects/${projectId}`, { data: { status: "tracked" } })).ok()).toBeTruthy();

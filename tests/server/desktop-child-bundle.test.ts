@@ -1,8 +1,11 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
-import { describe, expect, it } from "vitest";
+import { build, stop } from "esbuild";
+import { afterAll, describe, expect, it } from "vitest";
 import { bundleOptions } from "../../scripts/bundle.mjs";
+
+// esbuild keeps a process running for the next build.
+afterAll(() => stop());
 
 const ENTRY = fileURLToPath(new URL("../../apps/server/src/desktop-child.ts", import.meta.url));
 const HOLD_VARIABLE = "WORK_INTELLIGENCE_TEST_HOLD_MIGRATION_FILE";

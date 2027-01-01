@@ -1,7 +1,6 @@
 // Random histories of two and of three computers that replace, archive, restore and decide on their own and import each
 // other's files. The truth is a second reading of the definition, written here over the raw rows and the log of decisions.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
@@ -9,6 +8,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { shownReminders } from "../helpers/attention-pages.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** `FORK_HISTORIES=from-to` runs others than these. */
 const [FIRST, LAST] = (process.env.FORK_HISTORIES ?? "0-4").split("-").map(Number) as [number, number];
@@ -53,7 +53,7 @@ let apartImports = 0;
 
 beforeAll(() => {
   computers = [0, 1, 2].map(() => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-forks-random-"));
+    const directory = makeTemporaryDirectory("wi-forks-random-");
     const store = new WorkIntelligenceStore(join(directory, "worklog.db"));
     return { store, directory, root: "", projectId: "", decisions: [], known: new Map() };
   });

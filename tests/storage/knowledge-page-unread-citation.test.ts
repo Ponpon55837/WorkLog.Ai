@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +9,7 @@ import type {
 } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SLUG = "harbor";
 const HARBOR = ["src/harbor.ts"];
@@ -28,7 +28,7 @@ const sections = (sourceSessionIds: string[], content = "Rule.") => [{ heading: 
 
 /** Machines of one fictional project, each a store of its own; one made from a bundle starts with that import. */
 function machines() {
-  const root = mkdtempSync(join(tmpdir(), "wi-unread-citation-"));
+  const root = makeTemporaryDirectory("wi-unread-citation-");
   tempDirs.push(root);
   mkdirSync(join(root, "harbor"));
   const projectRoot = canonicalizeProjectRoot(join(root, "harbor"));

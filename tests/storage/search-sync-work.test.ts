@@ -1,10 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections, indexSearch } from "../helpers/build-projections.js";
 import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * Catching up changed Search documents must do work linear in their number. Executions and VM steps count every statement
@@ -33,7 +32,7 @@ function syncWork(count: number) {
 }
 
 beforeAll(() => {
-  base = mkdtempSync(join(tmpdir(), "wi-sync-work-"));
+  base = makeTemporaryDirectory("wi-sync-work-");
   store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject("Apiary", base);
   store.updateProject(project.id, { status: "tracked" });

@@ -1,12 +1,10 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type APIRequestContext, type APIResponse, type Page } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
 import { filterSelect } from "./helpers/filter-select.js";
 import { tt } from "./helpers/i18n.js";
 import { TOOLS_INSET, toolsInset } from "./helpers/reader-edges.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const NAME_PREFIX = "Design fixture";
 const PAGE_TITLE = "Fictional anchorage notes";
@@ -14,7 +12,7 @@ const PAGE_TITLE = "Fictional anchorage notes";
 type Fixture = { id: string; root: string; decisions: string[] };
 
 async function project(request: APIRequestContext, label: string): Promise<{ id: string; root: string }> {
-  const root = mkdtempSync(join(tmpdir(), "knowledge-design-fictional-"));
+  const root = makeTemporaryDirectory("knowledge-design-fictional-");
   const created = await request.post("/api/projects", { data: { name: `${NAME_PREFIX} ${label}`, rootPath: root } });
   expect(created.ok()).toBeTruthy();
   const { id } = (await created.json()) as { id: string };

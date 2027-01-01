@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -17,6 +17,9 @@ import {
   SUPERVISED_ENVIRONMENT,
   supervisedRestartStatus,
 } from "../../apps/mcp/src/supervision.js";
+import { letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { eventually } from "../helpers/eventually.js";
 
 type Message = Record<string, unknown> & { id?: unknown; method?: unknown; result?: Record<string, unknown> };
 
@@ -26,7 +29,7 @@ const temporaryDirectories: string[] = [];
 const supervisors: McpSupervisor[] = [];
 
 function temporaryDirectory(): string {
-  const directory = mkdtempSync(join(process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir(), "wi-launcher-"));
+  const directory = makeTemporaryDirectory("wi-launcher-", process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir());
   temporaryDirectories.push(directory);
   return directory;
 }
@@ -179,7 +182,7 @@ describe("McpSupervisor", () => {
     await test.supervisor.start();
     await test.initialize();
     test.publish("B");
-    await expect.poll(() => test.supervisor.runningBuildId(), { timeout: 5_000 }).toBe("B");
+    await eventually(() => expect(test.supervisor.runningBuildId()).toBe("B"));
   });
 
   it("finishes requests in flight on the old build before switching, and loses none", async () => {
@@ -235,7 +238,7 @@ describe("McpSupervisor", () => {
     test.publish("B", ["work_read", "work_write"], { slowLists: true });
     test.send({ id: 2, method: "whoami" });
     expect((await test.response(2)).result).toMatchObject({ build: "B" });
-    await new Promise((resolve) => setTimeout(resolve, 1_800));
+    await letPass(1_800, "a message the launcher should not send would have arrived");
     expect(test.messages.filter((message) => typeof message.id === "string")).toEqual([]);
   });
 

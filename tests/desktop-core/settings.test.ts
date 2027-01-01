@@ -1,5 +1,4 @@
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -18,6 +17,7 @@ import {
   type SettingsWriteDeps,
   type SettingsWriteStep,
 } from "../../packages/desktop-core/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const identity = {
   realPath: "/data/work.db",
@@ -92,7 +92,7 @@ async function snapshot(): Promise<Record<string, number>> {
 }
 
 beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), "desktop-settings-"));
+  dir = makeTemporaryDirectory("desktop-settings-");
   file = path.join(dir, "settings.json");
 });
 

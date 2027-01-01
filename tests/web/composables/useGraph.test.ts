@@ -7,6 +7,7 @@ import { useGraphStore } from "../../../apps/web/src/stores/graph.js";
 import { useKnowledgeStore } from "../../../apps/web/src/stores/knowledge.js";
 import { useKnowledgeEditorStore } from "../../../apps/web/src/stores/knowledge-editor.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const routerMocks = vi.hoisted(() => ({ push: vi.fn() }));
 const toastMocks = vi.hoisted(() => ({ showToast: vi.fn() }));
@@ -114,7 +115,7 @@ describe("Maintain Knowledge on a Knowledge node of the work graph (#648)", () =
 
   it("opens the same editor whether the Knowledge list has loaded its first page or not", async () => {
     useKnowledgeStore().loadKnowledge();
-    await vi.waitFor(() => expect(useKnowledgeStore().knowledgeItems).toHaveLength(KNOWLEDGE_PAGE_SIZE));
+    await eventually(() => expect(useKnowledgeStore().knowledgeItems).toHaveLength(KNOWLEDGE_PAGE_SIZE));
     expect(useKnowledgeStore().knowledgeItems.some((item) => item.id === TARGET_ID)).toBe(false);
     const listBefore = listReads();
 

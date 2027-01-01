@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ReportSynthesisContextResult, WorkReport } from "../../packages/core/src/index.js";
@@ -8,6 +6,7 @@ import { HotspotRepository, type HotspotOptions } from "../../packages/storage/s
 import { runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type VerificationInput = NonNullable<Parameters<WorkIntelligenceStore["finalizeSession"]>[0]["verification"]>;
 
@@ -17,7 +16,7 @@ const directories: string[] = [];
 function setup() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2031-03-10T09:00:00.000Z"));
-  const root = mkdtempSync(join(tmpdir(), "wi-report-in-progress-"));
+  const root = makeTemporaryDirectory("wi-report-in-progress-");
   directories.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);

@@ -1,12 +1,12 @@
 // Random histories of two computers: whatever a void changes is what its impact said just before. What changed is
 // told by the public lists read before and after, and for the closed items also by a second reading of the raw events.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { KnowledgeCandidate, KnowledgeReview, ShownOutstandingItem } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** `VOID_HISTORIES=200` runs more than these, and prints what they reached. */
 const HISTORIES = Number(process.env.VOID_HISTORIES ?? 40);
@@ -27,7 +27,7 @@ let writes = 0;
 const seen = { voids: 0, pending: 0, applied: 0, hanging: 0, candidates: 0, knowledge: 0, replaced: 0, imports: 0 };
 
 beforeAll(() => {
-  directory = mkdtempSync(join(tmpdir(), "void-impact-random-"));
+  directory = makeTemporaryDirectory("void-impact-random-");
   stores = [0, 1].map((index) => new WorkIntelligenceStore(join(directory, `${index}.db`)));
 }, 60_000);
 

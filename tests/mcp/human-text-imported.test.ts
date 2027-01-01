@@ -1,6 +1,5 @@
 // The texts a person wrote in every field of the editor, on a computer that takes in a newer file of the same Session.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { expect, it } from "vitest";
@@ -11,6 +10,7 @@ import { EDITOR_FIELDS, editorParts, heldIn } from "../helpers/editor-text-field
 import { carry, entryComputer, tick, workSummary, type EntryComputer } from "../helpers/entry-computer.js";
 import { initializeStaging } from "../helpers/restore-world.js";
 import { countByTime } from "../helpers/row-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const KEPT_IN = [
   "SELECT * FROM sessions WHERE id = ?",
@@ -74,7 +74,7 @@ it("are found on another computer that takes the history in, and after a backup 
   await carry(two, third);
   expect(gone(third.store.databaseHandle, id)).toEqual([]);
 
-  const directory = mkdtempSync(join(tmpdir(), "wi-human-text-"));
+  const directory = makeTemporaryDirectory("wi-human-text-");
   try {
     const databasePath = join(directory, "data.sqlite");
     const backup = { directory: join(directory, "backups") };

@@ -1,7 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { pathExact, pathKey, type KnowledgeRecord, type KnowledgeStaleness } from "../../packages/core/src/index.js";
 import { compileAppliesTo } from "../../packages/storage/src/applies-to-match.js";
@@ -11,6 +10,7 @@ import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { withoutChangeLabels } from "../helpers/staleness-labels.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { holdClock } from "../helpers/held-clock.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -112,7 +112,7 @@ function oracleStaleness(
 
 describe("Knowledge staleness index equivalence", () => {
   it("returns exactly what the per-file matcher returns across globs, literals, Windows paths, projects, void, and equal timestamps", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-staleness-eq-"));
+    const directory = makeTemporaryDirectory("work-intelligence-staleness-eq-");
     tempDirs.push(directory);
     const databasePath = join(directory, "eq.sqlite");
     const rootA = join(directory, "apiary");

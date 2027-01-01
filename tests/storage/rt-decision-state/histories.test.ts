@@ -1,16 +1,16 @@
 // Red team of #747: random histories told to real databases, and judged by what was told (`judge.ts`). More of them:
 //   RT_ONE=5000 RT_TWO=1000 RT_THREE=1000 RT_SEED=1 pnpm --filter @work-intelligence/storage test rt-decision-state/histories
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { newVersionAuthor } from "../../../packages/storage/src/row-versions.js";
 import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
 import { History, type Pc } from "./judge.js";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
 
 const numberOf = (name: string, fallback: number) => Number(process.env[name] ?? fallback);
 const SEED = numberOf("RT_SEED", 1);
-const directory = mkdtempSync(join(tmpdir(), "rt-decision-state-"));
+const directory = makeTemporaryDirectory("rt-decision-state-");
 const template = join(directory, "template.sqlite");
 new WorkIntelligenceStore(template).close();
 const opened: WorkIntelligenceStore[] = [];

@@ -1,18 +1,18 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ store: WorkIntelligenceStore; root: string }> = [];
 
 function setup() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2026, 8, 7, 12));
-  const root = mkdtempSync(join(tmpdir(), "wi-attention-"));
+  const root = makeTemporaryDirectory("wi-attention-");
   const projectRoot = join(root, "orchard");
   const otherRoot = join(root, "apiary");
   mkdirSync(projectRoot);

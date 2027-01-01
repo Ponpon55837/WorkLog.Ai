@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,10 +8,11 @@ import { extractAgentReadRecords } from "../../packages/storage/src/agent-read-a
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanup: Array<() => void> = [];
 function setup(disk = false) {
-  const root = mkdtempSync(join(tmpdir(), "wi-projection-test-"));
+  const root = makeTemporaryDirectory("wi-projection-test-");
   const store = new WorkIntelligenceStore(disk ? join(root, "test.sqlite") : ":memory:");
   buildProjections(store);
   cleanup.push(() => {

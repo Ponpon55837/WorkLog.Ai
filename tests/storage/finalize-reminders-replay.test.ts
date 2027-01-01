@@ -1,6 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
@@ -9,6 +7,7 @@ import { currentDataRevision } from "../../packages/storage/src/session-receipt.
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { factsFingerprint } from "../helpers/facts-fingerprint.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("../../packages/storage/src/knowledge-page-reminder.js", { spy: true });
 
@@ -35,7 +34,7 @@ const REMINDERS = [
 ] as const;
 
 function world() {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-reminders-")));
+  const root = makeTemporaryDirectory("work-intelligence-reminders-");
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2030, 0, 1));

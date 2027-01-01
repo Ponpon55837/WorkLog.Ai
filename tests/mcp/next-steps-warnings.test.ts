@@ -1,11 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 const TRANSIENT_STEP = "變更尚未 commit";
@@ -19,7 +18,7 @@ afterEach(async () => {
 });
 
 async function connect() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-warnings-"));
+  const root = makeTemporaryDirectory("work-intelligence-mcp-warnings-");
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject("Warned project", root);
   store.updateProject(project.id, { status: "tracked" });

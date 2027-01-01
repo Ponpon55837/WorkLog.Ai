@@ -2,29 +2,20 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import type { ChildProcess } from "node:child_process";
 import { createHash } from "node:crypto";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { planMcpSpawn, probeMcpHandshake } from "../../packages/desktop-core/src/agents/index.js";
 import { chargeCommand } from "../helpers/bounded-process.js";
 import { commands } from "../helpers/process-limit.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const MCP_ENTRY = resolve(__dirname, "../../apps/mcp/dist/index.js");
 const directories: string[] = [];
 
 function temporaryDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-handshake-"));
+  const directory = makeTemporaryDirectory("wi-handshake-");
   directories.push(directory);
   return directory;
 }

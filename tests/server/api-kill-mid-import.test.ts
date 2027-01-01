@@ -8,6 +8,7 @@ import { transferRoot } from "../../apps/server/src/transfer-workspace.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { BarrierSandbox, freePort, REPOSITORY_ROOT, type Waiter } from "../helpers/old-writer-barrier.js";
 import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
+import { betweenPolls } from "../helpers/waits.js";
 
 const ENTRY = "tests/helpers/desktop-child-entry.ts";
 const RUN_ID = "synthetic-run-id-0123456789abcdef-killapi";
@@ -50,7 +51,7 @@ async function until(condition: () => boolean, what: string, timeoutMs = 60_000)
   const deadline = Date.now() + timeoutMs;
   while (!condition()) {
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}.`);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await betweenPolls(5);
   }
 }
 

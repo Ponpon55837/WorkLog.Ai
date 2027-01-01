@@ -6,8 +6,7 @@
  * A verdict rests on the index of what Sessions touched. Another process's Session puts that index behind, and the
  * verdict then has nothing to be checked against until it is caught up.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
@@ -16,6 +15,7 @@ import { buildProjections } from "../helpers/build-projections.js";
 import { contradictDirectly } from "../helpers/doubt-knowledge.js";
 import { UNWRITABLE } from "../helpers/unwritable.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -24,7 +24,7 @@ afterEach(() => {
 
 /** A review of one record in doubt, and another process that stores Sessions of `files` files. */
 function reviewed(files: number) {
-  const base = mkdtempSync(join(tmpdir(), "work-intelligence-verdict-behind-"));
+  const base = makeTemporaryDirectory("work-intelligence-verdict-behind-");
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const projectRoot = join(base, "orchard");
   mkdirSync(projectRoot);

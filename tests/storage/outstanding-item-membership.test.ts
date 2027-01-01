@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -18,6 +17,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { mulberry32 } from "../helpers/graph-world.js";
 import { listViolations } from "../helpers/list-invariant.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional data only. Fixed seeds: a failure names its seed and step.
 const BEFORE = 72;
@@ -33,7 +33,7 @@ afterEach(() => {
 function setup() {
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
-  const parent = mkdtempSync(join(tmpdir(), "wi-membership-"));
+  const parent = makeTemporaryDirectory("wi-membership-");
   tempDirs.push(parent);
   const root = join(parent, "orchard");
   mkdirSync(root);

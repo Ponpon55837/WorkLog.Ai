@@ -1,8 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput, RecallResult } from "../../packages/core/src/index.js";
@@ -16,6 +15,7 @@ import {
 } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { indexedChunks } from "../helpers/indexed-chunks.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 function tempDir(): string {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-search-test-"));
+  const directory = makeTemporaryDirectory("work-intelligence-search-test-");
   tempDirs.push(directory);
   return directory;
 }

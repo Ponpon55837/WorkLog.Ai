@@ -3,8 +3,7 @@
  * truth written without product code: one location per Agent, set where the caller that wrote its first item reads,
  * cleared with its last item, and otherwise unchanged (undo and recovery bring back what was there before).
  */
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -16,6 +15,7 @@ import {
   undoAgentSetupOperation,
   type AgentSetupPlanOptions,
 } from "../../packages/agent-setup/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const HISTORIES = Number(process.env.SETUP_HISTORIES ?? 60);
 const AGENTS = ["claude", "codex"] as const;
@@ -58,7 +58,7 @@ function random(seed: number): () => number {
 }
 
 function makeWorld() {
-  const root = mkdtempSync(join(tmpdir(), "wi-history-"));
+  const root = makeTemporaryDirectory("wi-history-");
   roots.push(root);
   const state = join(root, "state");
   const home = join(state, "home");

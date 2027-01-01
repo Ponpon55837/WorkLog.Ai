@@ -10,6 +10,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { BarrierSandbox, REPOSITORY_ROOT, type Waiter } from "../helpers/old-writer-barrier.js";
 import { watchWrites } from "../helpers/write-faults.js";
 import type { RecordedCall } from "../helpers/write-retry-worker.js";
+import { letPass } from "../helpers/waits.js";
 
 const WORKER = join(REPOSITORY_ROOT, "tests/helpers/write-retry-worker.ts");
 const RACES = 20;
@@ -132,7 +133,7 @@ describe("a person and an Agent that write one summary at once, in two processes
         workers[at]!.send({ type: "send", ...calls[at]! });
         await workers[at]!.waitFor("calling");
       }
-      await new Promise((done) => setTimeout(done, 20));
+      await letPass(20, "both calls have reached the lock, which a blocked process cannot report");
       holder.exec("ROLLBACK");
       holder.close();
       const [agent] = await answered("answered");

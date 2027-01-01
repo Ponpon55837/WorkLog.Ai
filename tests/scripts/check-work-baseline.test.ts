@@ -6,8 +6,7 @@
 // branch that forked before the migration, a band edited in place, a head no append could repair (E1, E2, E4) and an
 // epoch a branch could forge (E3). The epoch is the one commit the script names (LEDGER_EPOCH); a test repository has
 // its own, so those cases call `checkWorkLedgers` with it.
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -22,6 +21,7 @@ import {
 import { checkWorkLedgers } from "../../scripts/check-work-baseline.mjs";
 import { execBounded, spawnBounded } from "../helpers/bounded-process.js";
 import { commands } from "../helpers/process-limit.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const script = fileURLToPath(new URL("../../scripts/check-work-baseline.mjs", import.meta.url));
 const BASELINE = "packages/storage/bench/work-baseline.json";
@@ -77,7 +77,7 @@ const legacyBaseline = (records: Array<{ to: number; reason: string }>, retired:
 const canonicalOrder = (log: Event[]) => log.map((event) => String(event.reason)).join(" / ");
 
 function repository(version = "1.7.28") {
-  const root = mkdtempSync(join(tmpdir(), "wi-work-ledger-"));
+  const root = makeTemporaryDirectory("wi-work-ledger-");
   directories.push(root);
   const git = (...args: string[]) =>
     execBounded("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], {

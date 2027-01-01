@@ -1,19 +1,21 @@
 import { execFile } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const dashboardScript = join(repositoryRoot, "scripts/dashboard.mjs");
 const cleanups: Array<() => unknown> = [];
 
 function temporaryDirectory(): string {
-  const root = process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir();
-  const directory = mkdtempSync(join(root, "work-intelligence-dashboard-"));
+  const parent = process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir();
+  const directory = makeTemporaryDirectory("work-intelligence-dashboard-", parent);
   // Windows keeps a folder locked briefly after a process that used it exits.
   cleanups.push(() => rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   return directory;
@@ -73,7 +75,7 @@ async function freePort(): Promise<number> {
 function stopServerOn(port: number): void {
   cleanups.push(async () => {
     await fetch(`http://127.0.0.1:${port}/shutdown`).catch(() => undefined);
-    await new Promise((resolveWait) => setTimeout(resolveWait, 200));
+    await letPass(200, "the stopped server has released its port");
   });
 }
 

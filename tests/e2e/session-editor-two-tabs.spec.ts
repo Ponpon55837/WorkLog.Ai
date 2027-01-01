@@ -3,12 +3,11 @@
 // browser can show is checked here: which copy of the Session the editor opens with, that a tab's own save is read
 // again, that a refused save keeps what was typed and moves the form onto the stored Session, and what the user is
 // told. Synthetic data only.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { withAgentStore } from "./helpers/agent-store.js";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SECRET = "OLD-SECRET-123";
 const MARKER = "[REDACTED:private_block]";
@@ -53,7 +52,7 @@ test("two tabs on one Session: the later save stores nothing, and hidden text is
   request,
 }) => {
   const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const root = mkdtempSync(join(tmpdir(), "two-tabs-fictional-"));
+  const root = makeTemporaryDirectory("two-tabs-fictional-");
   roots.push(root);
   const project = (await (
     await request.post("/api/projects", { data: { name: `Two tabs ${tag}`, rootPath: root } })

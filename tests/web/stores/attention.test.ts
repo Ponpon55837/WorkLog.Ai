@@ -6,6 +6,7 @@ import { useAttentionStore } from "../../../apps/web/src/stores/attention.js";
 import { useDashboardStore } from "../../../apps/web/src/stores/dashboard.js";
 import { attentionRoute } from "../../../apps/web/src/utils/attention.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 beforeEach(() => {
@@ -67,7 +68,7 @@ function listServer(ids: string[]) {
 async function shownInFull() {
   const store = useAttentionStore();
   store.setActive(true);
-  await vi.waitFor(() => expect(store.hasMore).toBe(true));
+  await eventually(() => expect(store.hasMore).toBe(true));
   while (store.hasMore) await store.loadMore();
   return store;
 }
@@ -117,7 +118,7 @@ describe("attention view state", () => {
       expect(harness.count("/api/attention")).toBe(1);
 
       store.kind = "knowledge";
-      await vi.waitFor(() => expect(harness.count("/api/attention")).toBe(2));
+      await eventually(() => expect(harness.count("/api/attention")).toBe(2));
       store.kind = "";
       await nextTick();
       expect(store.loaded).toBe(true);
@@ -126,7 +127,7 @@ describe("attention view state", () => {
       store.setActive(false);
       vi.setSystemTime(Date.now() + 60_000);
       store.setActive(true);
-      await vi.waitFor(() => expect(harness.count("/api/attention")).toBe(3));
+      await eventually(() => expect(harness.count("/api/attention")).toBe(3));
     } finally {
       vi.useRealTimers();
     }
@@ -136,7 +137,7 @@ describe("attention view state", () => {
     await dashboard.loadDashboardData();
     const store = useAttentionStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.loaded).toBe(true));
+    await eventually(() => expect(store.loaded).toBe(true));
     expect(harness.count("/api/attention")).toBe(1);
     harness.setResponder(() => jsonResponse({ code: "service_unavailable" }, 503));
     await store.reload();
@@ -149,7 +150,7 @@ describe("attention view state", () => {
     await dashboard.loadDashboardData();
     const store = useAttentionStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.error).toBeTruthy());
+    await eventually(() => expect(store.error).toBeTruthy());
     expect(dashboard.attentionFailed).toBe(true);
 
     harness.setResponder(() => ({
@@ -169,7 +170,7 @@ describe("attention view state", () => {
     listServer(["a", "b", "c", "d", "e"]);
     const store = useAttentionStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.hasMore).toBe(true));
+    await eventually(() => expect(store.hasMore).toBe(true));
 
     await Promise.all([store.loadMore(), store.loadMore()]);
 
@@ -200,7 +201,7 @@ describe("attention view state", () => {
     });
     const store = useAttentionStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.hasMore).toBe(true));
+    await eventually(() => expect(store.hasMore).toBe(true));
     expect(store.hasIncomplete).toBe(false);
 
     await store.loadMore();
@@ -258,10 +259,10 @@ describe("attention view state", () => {
       const store = useAttentionStore();
       store.setActive(true);
       store.projectId = "p";
-      await vi.waitFor(() => expect(store.result).not.toBeNull());
+      await eventually(() => expect(store.result).not.toBeNull());
       store.view = "suppressed";
-      await vi.waitFor(() => expect(harness.count("/api/attention")).toBe(2));
-      await vi.waitFor(() => expect(store.loading).toBe(false));
+      await eventually(() => expect(harness.count("/api/attention")).toBe(2));
+      await eventually(() => expect(store.loading).toBe(false));
       store.view = "visible";
       await nextTick();
 
@@ -276,7 +277,7 @@ describe("attention view state", () => {
       const read = harness.count("/api/attention");
       store.view = "suppressed";
 
-      await vi.waitFor(() => expect(harness.count("/api/attention")).toBe(read + 1));
+      await eventually(() => expect(harness.count("/api/attention")).toBe(read + 1));
     } finally {
       stop();
     }
@@ -289,7 +290,7 @@ describe("attention view state", () => {
       const server = listServer(["a", "b", "c", "d", "e", "f", "g"]);
       const store = useAttentionStore();
       store.setActive(true);
-      await vi.waitFor(() => expect(store.hasMore).toBe(true));
+      await eventually(() => expect(store.hasMore).toBe(true));
       await store.loadMore();
       await store.loadMore();
       expect(ids(store)).toEqual(["a", "b", "c", "d", "e", "f"]);
@@ -304,7 +305,7 @@ describe("attention view state", () => {
       server.ids = ["a", "b", "c", "e", "f", "g"];
       await harness.invalidateAll();
 
-      await vi.waitFor(() => expect(ids(store)).toEqual(["a", "b", "c", "e", "f", "g"]));
+      await eventually(() => expect(ids(store)).toEqual(["a", "b", "c", "e", "f", "g"]));
       stop();
       expect(lengths.every((length) => length === 6)).toBe(true);
       expect(store.result?.total).toBe(6);
@@ -325,7 +326,7 @@ describe("attention view state", () => {
 
       store.projectId = "p1";
 
-      await vi.waitFor(() => expect(ids(store)).toEqual(["a", "b"]));
+      await eventually(() => expect(ids(store)).toEqual(["a", "b"]));
       await nextTick();
       expect(ids(store)).toEqual(["a", "b"]);
     });
@@ -344,7 +345,7 @@ describe("attention view state", () => {
       release();
       await Promise.all([reading, readingAgain]);
 
-      await vi.waitFor(() => expect(ids(store)).toEqual(["a", "d", "e"]));
+      await eventually(() => expect(ids(store)).toEqual(["a", "d", "e"]));
     });
 
     it("keeps loading, and says nothing, while something is written during every read, and ends with the newest", async () => {
@@ -378,7 +379,7 @@ describe("attention view state", () => {
 
       await refresh();
 
-      await vi.waitFor(() => expect(ids(store)).toEqual(["a", "b", "c", "d", "e", "f20"]));
+      await eventually(() => expect(ids(store)).toEqual(["a", "b", "c", "d", "e", "f20"]));
       stops.forEach((stop) => stop());
       expect(writes).toBe(20);
       // The answer from before the writes and one after each: all were shown, though the next write was announced by then.
@@ -391,7 +392,7 @@ describe("attention view state", () => {
       const server = listServer(["a", "b", "c", "d"]);
       const store = useAttentionStore();
       store.setActive(true);
-      await vi.waitFor(() => expect(store.hasMore).toBe(true));
+      await eventually(() => expect(store.hasMore).toBe(true));
       server.fails = true;
 
       await store.loadMore();
@@ -413,7 +414,7 @@ describe("attention view state", () => {
       server.ids = ["a", "b", "c", "d"];
       await harness.invalidateAll();
 
-      await vi.waitFor(() => expect(store.error).toBeTruthy());
+      await eventually(() => expect(store.error).toBeTruthy());
       expect(ids(store)).toEqual(["a", "b", "c", "d", "e"]);
 
       server.fails = false;
@@ -426,7 +427,7 @@ describe("attention view state", () => {
       const server = listServer(["b", "c", "d", "e", "f"]);
       const store = useAttentionStore();
       store.setActive(true);
-      await vi.waitFor(() => expect(store.hasMore).toBe(true));
+      await eventually(() => expect(store.hasMore).toBe(true));
       server.ids = ["a", "b", "c", "d", "e", "f"];
 
       await store.loadMore();
@@ -440,7 +441,7 @@ describe("attention view state", () => {
       const server = listServer(["a", "b", "c", "d", "e", "f", "g"]);
       const store = useAttentionStore();
       store.setActive(true);
-      await vi.waitFor(() => expect(store.hasMore).toBe(true));
+      await eventually(() => expect(store.hasMore).toBe(true));
       await store.loadMore();
       let release = () => {};
       server.hold = new Promise<void>((resolve) => (release = resolve));
@@ -459,7 +460,7 @@ describe("attention view state", () => {
       const server = listServer(["a", "b", "c", "d", "e", "f", "g"]);
       const store = useAttentionStore();
       store.setActive(true);
-      await vi.waitFor(() => expect(store.hasMore).toBe(true));
+      await eventually(() => expect(store.hasMore).toBe(true));
       await store.loadMore();
       let release = () => {};
       server.hold = new Promise<void>((resolve) => (release = resolve));
@@ -470,7 +471,7 @@ describe("attention view state", () => {
       release();
       await Promise.all([reading, asked]);
 
-      await vi.waitFor(() => expect(ids(store)).toEqual(["a", "b", "c", "d", "e", "f"]));
+      await eventually(() => expect(ids(store)).toEqual(["a", "b", "c", "d", "e", "f"]));
       expect(store.loadingMore).toBe(false);
     });
   });
@@ -499,7 +500,7 @@ describe("attention view state", () => {
     );
     const store = useAttentionStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.entries).toHaveLength(2));
+    await eventually(() => expect(store.entries).toHaveLength(2));
     expect([store.shownCount, store.listTotal]).toEqual([201, 201]);
   });
   it("refreshes display intent without resolving a source and rejects stale writes", async () => {
@@ -590,7 +591,7 @@ describe("attention view state", () => {
     );
     const store = useAttentionStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.openDecisionRequestAt.get("p1")).toBe("2026-11-02T00:00:00Z"));
+    await eventually(() => expect(store.openDecisionRequestAt.get("p1")).toBe("2026-11-02T00:00:00Z"));
     expect(store.openDecisionRequestAt.has("p2")).toBe(false);
     const statuses = harness.calls
       .filter((call) => call.url.pathname === "/api/agent-review-requests")

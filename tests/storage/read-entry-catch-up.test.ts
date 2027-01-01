@@ -5,8 +5,7 @@
  * projection holds is listed here: after another connection saved more than its own save indexes, one call leaves the
  * projections it reads current.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
@@ -15,6 +14,7 @@ import { isProjectionCurrent, type ProjectionDefinition } from "../../packages/s
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 function world() {
-  const base = mkdtempSync(join(tmpdir(), "work-intelligence-read-entry-"));
+  const base = makeTemporaryDirectory("work-intelligence-read-entry-");
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const root = join(base, "orchard");
   mkdirSync(root);

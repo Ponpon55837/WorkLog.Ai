@@ -1,6 +1,5 @@
 // A first page whose total leaves out records too long to search says so for the whole list (#659).
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -16,6 +15,7 @@ import {
 } from "../../packages/storage/src/list-search-scan.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { randomFrom } from "../helpers/random-text.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const RECORDS = 2_001;
 const INDEXED_WORD = "quagga";
@@ -38,7 +38,7 @@ interface Answer {
 
 /** `texts[0]` is the newest record; the rest of `count` say nothing of the word. */
 async function listOf(operation: "work_list_sessions" | "work_search_knowledge", count: number, texts: string[]) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-skipped-total-"));
+  const root = makeTemporaryDirectory("work-intelligence-skipped-total-");
   const store = new WorkIntelligenceStore(":memory:");
   store.updateProject(store.addProject("Synthetic Orchard", root).id, { status: "tracked" });
   const scans: ListSearchScan[] = [];
@@ -173,7 +173,7 @@ it("reserves the longest form of the warning", () => {
 
 describe.each(["full", "compact"] as const)("the %s Knowledge list's page and its counts", (view) => {
   it("are of one snapshot, whatever another process writes between them", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-skipped-snapshot-"));
+    const root = makeTemporaryDirectory("work-intelligence-skipped-snapshot-");
     const stores = [0, 1].map(() => new WorkIntelligenceStore(join(root, "work.db")));
     const [reader, writer] = stores as [WorkIntelligenceStore, WorkIntelligenceStore];
     cleanups.push(() => rmSync(root, { recursive: true, force: true }), ...stores.map((store) => () => store.close()));

@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { preflightDatabase } from "../../apps/server/src/database-preflight.js";
+import { letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * #672 fifth red team (S/redesign/redteam-672e.md, M1) and its design (S/redesign/advice-672-preflight.md, F6): the
@@ -53,7 +54,7 @@ process.stdin.once("data", () => { db.exec("COMMIT"); db.close(); process.exit(0
 `;
 
 function databaseIn(mode: "delete" | "wal", name = "work.sqlite"): { directory: string; path: string } {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-preflight-move-")));
+  const directory = makeTemporaryDirectory("wi-preflight-move-");
   directories.push(directory);
   const path = join(directory, name);
   const db = new DatabaseSync(path);
@@ -106,7 +107,7 @@ describe.skipIf(process.platform === "win32")("the settled preflight's writer", 
           busyTimeoutMs: 200,
         });
         // The anchor is waiting on the holder's lock by now; the file goes first, and only then is the lock released.
-        await new Promise<void>((resolve) => setTimeout(resolve, 150));
+        await letPass(150, "the anchor is waiting on the holder's lock, which nothing reports");
         if (action === "moved") renameSync(path, join(directory, "moved.sqlite"));
         else unlinkSync(path);
         releaseHolder();
@@ -135,12 +136,12 @@ describe.skipIf(process.platform === "win32")("the settled preflight's writer", 
     void preflight.then(() => {
       answered = true;
     });
-    await new Promise<void>((resolve) => setTimeout(resolve, 150));
+    await letPass(150, "the preflight is waiting on the first lock, which nothing reports");
     renameSync(path, join(directory, "left.sqlite"));
     renameSync(other, path);
     releaseFirst();
     // A read of the newcomer without its lock answers at once, before its write commits.
-    await Promise.race([preflight, new Promise<void>((resolve) => setTimeout(resolve, 500))]);
+    await Promise.race([preflight, letPass(500, "a read that takes no lock would have answered")]);
     const answeredBeforeCommit = answered;
     commitNewcomer();
     const settled = await preflight;

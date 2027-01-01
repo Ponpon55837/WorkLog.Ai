@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional fixtures only. Storage tests run with TZ=UTC unless a test switches the zone.
 const stores: WorkIntelligenceStore[] = [];
@@ -14,7 +13,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-activity-"));
+  const root = makeTemporaryDirectory("work-intelligence-activity-");
   tempDirs.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
@@ -67,7 +66,7 @@ describe("getActivity", () => {
     const voided = finalize("voided", "2026-09-02T12:00:00.000Z");
     finalize("kept", "2026-09-02T13:00:00.000Z");
     store.setSessionVoid({ sessionId: voided, voided: true, reason: "Fictional mistake." });
-    const other = mkdtempSync(join(tmpdir(), "work-intelligence-activity-other-"));
+    const other = makeTemporaryDirectory("work-intelligence-activity-other-");
     tempDirs.push(other);
     const second = store.addProject("Orchard", other);
     store.updateProject(second.id, { status: "tracked" });

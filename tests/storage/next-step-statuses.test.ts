@@ -1,8 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const DONE = "Run the fictional end-to-end check.";
 const DROPPED = "Update the retired fictional template.";
@@ -15,7 +14,7 @@ let projectId: string;
 let runs: number;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "wi-next-step-status-"));
+  root = makeTemporaryDirectory("wi-next-step-status-");
   store = new WorkIntelligenceStore(":memory:");
   projectId = store.addProject("orchard", root).id;
   store.updateProject(projectId, { status: "tracked" });

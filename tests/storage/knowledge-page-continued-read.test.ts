@@ -1,7 +1,6 @@
 // Reading on in a page that was never written (#659): whatever is written between two reads, the readable Sessions are
 // those shown as they are now and those the last read says are left.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SLUG = "architecture";
 const HOUR = 3_600_000;
@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 function open() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-continued-read-"));
+  const directory = makeTemporaryDirectory("wi-continued-read-");
   directories.push(directory);
   const projectRoot = join(directory, "apiary");
   mkdirSync(projectRoot);

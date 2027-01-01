@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +8,8 @@ import { MISSING_PROJECT_ROOT } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -16,7 +17,7 @@ afterEach(() => {
 });
 
 function directory(): string {
-  const made = mkdtempSync(join(tmpdir(), "wi-server-maintain-"));
+  const made = makeTemporaryDirectory("wi-server-maintain-");
   directories.push(made);
   return made;
 }
@@ -46,9 +47,19 @@ describe("listBackupProjectRoots", () => {
     const base = directory();
     const file = databaseWithProjects(base, "snapshot", [join(base, "alpha")]);
     const db = new DatabaseSync(file);
-    db.prepare(
-      "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('gone', 'Gone', ?, 'paused', ?, ?)",
-    ).run(`${MISSING_PROJECT_ROOT}gone`, "2025-01-01T00:00:00.000Z", "2025-01-01T00:00:00.000Z");
+    const at = "2025-01-01T00:00:00.000Z";
+    insertProject(
+      db,
+      {
+        id: "gone",
+        name: "Gone",
+        root_path: `${MISSING_PROJECT_ROOT}gone`,
+        status: "paused",
+        created_at: at,
+        updated_at: at,
+      },
+      "as-written",
+    );
     db.close();
 
     expect(listBackupProjectRoots(file).roots.map((root) => root.name)).toEqual(["alpha"]);

@@ -1,5 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,8 @@ import { maintainForApp } from "../../apps/server/src/database-maintenance-app.j
 import { preflightDatabase } from "../../apps/server/src/database-preflight.js";
 import { startApi } from "../../apps/server/src/start-api.js";
 import { freePort } from "../helpers/old-writer-barrier.js";
+import { appendToRootSql } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -18,7 +19,7 @@ afterEach(() => {
 
 /** A closed, current database with one project: what maintenance finds once the backend has stopped. */
 function setup(): { file: string; root: string } {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-server-fingerprint-")));
+  const root = makeTemporaryDirectory("wi-server-fingerprint-");
   directories.push(root);
   const file = join(root, "work.sqlite");
   const store = new WorkIntelligenceStore(file);
@@ -31,7 +32,7 @@ describe("the fingerprint around a refused maintenance", () => {
   it("changes when the start after it repairs the same version, while the store stays open", async () => {
     const { file, root } = setup();
     const writer = new DatabaseSync(file);
-    writer.exec("UPDATE projects SET root_path = root_path || '/'");
+    writer.exec(appendToRootSql("/"));
     writer.close();
     const before = databaseFingerprint(file);
     const backupDirectory = join(root, "backups");

@@ -1,7 +1,6 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { insertShared } from "../helpers/shared-request.js";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -10,6 +9,7 @@ import { AGENT_ANSWER_CHARACTERS } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { connect, openWorld, times } from "./write-receipt-bounds/harness.js";
 import { hours } from "./write-receipt-bounds/shared.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Every page of a list <= B when no write limit held its values: an import file brings a text of any length into any
 // column, and a tracked folder more costs a read across projects nothing.
@@ -96,7 +96,7 @@ async function imported(change: (tables: Tables) => void): Promise<Client> {
   change(tables);
   for (const table of Object.keys(carried)) carried[table] = tables[table]!;
 
-  const folder = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-imported-row-")));
+  const folder = makeTemporaryDirectory("wi-imported-row-");
   const target = builtBeforeReads(new WorkIntelligenceStore(join(folder, "target.sqlite")));
   target.importProjectData({ bundle, remap: [] });
   keepOpenRequests(target, tables);

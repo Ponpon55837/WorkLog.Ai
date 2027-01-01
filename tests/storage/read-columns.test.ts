@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // A column added to a table reaches no read of Sessions, Knowledge or outstanding items (#659 U1, the projection rule):
 // each read names `mapper columns ∪ its key columns`, so a column that is neither adds nothing to its bytes. The probe
@@ -69,7 +69,7 @@ function observeRows(db: DatabaseSync): Map<string, Set<string>> {
 }
 
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-read-columns-"));
+  const directory = makeTemporaryDirectory("work-intelligence-read-columns-");
   directories.push(directory);
   const store = new WorkIntelligenceStore(join(directory, "work-intelligence.sqlite"));
   stores.push(store);

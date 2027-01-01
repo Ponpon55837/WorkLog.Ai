@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useActivityStore } from "../../../apps/web/src/stores/activity.js";
+import { eventually } from "../../helpers/eventually.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 
@@ -40,7 +41,7 @@ describe("activity store", () => {
     expect(harness.count("/api/insights/activity")).toBe(0);
 
     store.setActive(true);
-    await vi.waitFor(() => expect(store.activityLoaded).toBe(true));
+    await eventually(() => expect(store.activityLoaded).toBe(true));
     const params = harness.calls.at(-1)!.url.searchParams;
     expect(params.get("to")).toBe("2030-06-30");
     expect(params.get("from")).toBe("2029-06-25");
@@ -53,7 +54,7 @@ describe("activity store", () => {
     expect(store.weekSessions).toBeUndefined();
 
     store.setWeekActive(true);
-    await vi.waitFor(() => expect(store.weekSessions).toBe(3));
+    await eventually(() => expect(store.weekSessions).toBe(3));
     const params = harness.calls.at(-1)!.url.searchParams;
     expect([params.get("from"), params.get("to"), params.get("limit")]).toEqual(["2030-06-24", "2030-06-30", "1"]);
   });

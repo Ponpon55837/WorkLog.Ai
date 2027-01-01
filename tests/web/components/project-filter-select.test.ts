@@ -6,6 +6,7 @@ import ProjectFilterSelect from "../../../apps/web/src/components/domain/Project
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
+import { eventually } from "../../helpers/eventually.js";
 
 vi.mock("../../../apps/web/src/components/ui/UiSelect.vue", () => ({
   default: defineComponent({
@@ -47,7 +48,7 @@ beforeEach(async () => {
   );
   const store = useProjectsStore();
   await store.loadProjects();
-  await vi.waitFor(() => expect(store.projectsLoaded).toBe(true));
+  await eventually(() => expect(store.projectsLoaded).toBe(true));
 });
 
 afterEach(async () => {

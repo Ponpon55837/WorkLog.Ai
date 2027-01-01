@@ -1,7 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import {
@@ -19,6 +18,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { isStampColumn } from "../helpers/stamp-invariant.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Later Sessions listing more than 20 files only count toward broadChangesSince; breadth is the share of the project's
 // newest 200 Sessions with 1-20 files that touch appliesTo.
@@ -33,7 +33,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-staleness-breadth-"));
+  const root = makeTemporaryDirectory("work-intelligence-staleness-breadth-");
   tempDirs.push(root);
   const databasePath = join(root, "breadth.sqlite");
   const store = new WorkIntelligenceStore(databasePath);

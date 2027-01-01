@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -23,6 +22,7 @@ import {
 } from "../../packages/storage/src/sqlite-transaction.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { addGroup, addItem, addRef, all, F, openToy, run, S, seed } from "../helpers/projector-toy.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const open: DatabaseSync[] = [];
 const directories: string[] = [];
@@ -38,7 +38,7 @@ function keep(db: DatabaseSync): DatabaseSync {
 
 /** A database with state rows for the projections; `second` is another connection to the same file. */
 function toy(...projections: ProjectionDefinition[]) {
-  const directory = mkdtempSync(join(tmpdir(), "read-gate-"));
+  const directory = makeTemporaryDirectory("read-gate-");
   directories.push(directory);
   const path = join(directory, "toy.sqlite");
   const db = keep(openToy(path));

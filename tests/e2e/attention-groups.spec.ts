@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { AttentionItem, AttentionPage } from "../../packages/core/src/index.js";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface Orchard {
   id: string;
@@ -25,7 +24,7 @@ async function post(request: APIRequestContext, path: string, data: unknown): Pr
 }
 
 async function orchard(request: APIRequestContext, name: string): Promise<Orchard> {
-  const root = mkdtempSync(join(tmpdir(), "attention-groups-fictional-"));
+  const root = makeTemporaryDirectory("attention-groups-fictional-");
   roots.push(root);
   // A run of the same tests before this one left projects of the same names.
   const unique = `${name} ${root.slice(-6)}`;

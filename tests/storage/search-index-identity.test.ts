@@ -1,12 +1,11 @@
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { buildProjections, rebuildSearch } from "../helpers/build-projections.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { indexedChunks } from "../helpers/indexed-chunks.js";
 import { searchPathRows } from "../helpers/search-path-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * The whole index of one seeded history written through the product's writers, pinned: every chunk with its text, every
@@ -16,7 +15,7 @@ import { searchPathRows } from "../helpers/search-path-rows.js";
  */
 const PINNED = "8ae225a0382629339c0f509ddd3a5f63ec5c50f36fddb57d9faaa795d9ea1d42";
 
-const base = mkdtempSync(join(tmpdir(), "wi-index-identity-"));
+const base = makeTemporaryDirectory("wi-index-identity-");
 
 afterAll(() => {
   vi.useRealTimers();

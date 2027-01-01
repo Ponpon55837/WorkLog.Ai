@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { openSnapshotFingerprints } from "../../packages/storage/src/outstanding-cleanup-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * The cleanup review's source fingerprint covers `checkout` only for a Session that has one (migration 68, A-U6): a
@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 function open() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-checkout-fingerprint-"));
+  const directory = makeTemporaryDirectory("work-intelligence-checkout-fingerprint-");
   directories.push(directory);
   const root = join(directory, "orchard");
   mkdirSync(root);

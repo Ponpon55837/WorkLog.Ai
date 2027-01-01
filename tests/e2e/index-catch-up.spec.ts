@@ -1,12 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test } from "@playwright/test";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { freePort } from "../helpers/old-writer-barrier.js";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // A server of its own: the test holds the database's write lock, which would stall the other specs' writes.
 let root = "";
@@ -29,7 +29,7 @@ function finalize(file: string): void {
 }
 
 test.beforeAll(async ({ request }) => {
-  root = mkdtempSync(join(tmpdir(), "catch-up-fictional-"));
+  root = makeTemporaryDirectory("catch-up-fictional-");
   databasePath = join(root, "work-intelligence.sqlite");
   store = new WorkIntelligenceStore(databasePath, { backup: { directory: join(root, "backups") } });
   projectId = store.addProject("Catch-up Orchard", root).id;

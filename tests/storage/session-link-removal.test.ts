@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { at, fixture } from "../helpers/repro-fixture.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface LinkRow {
   id: string;
@@ -215,7 +215,7 @@ describe("removing a Session link", () => {
   });
 
   it("deletes a Session that has a removed link and counts the row", () => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-link-deletion-"));
+    const directory = makeTemporaryDirectory("wi-link-deletion-");
     const store = new WorkIntelligenceStore(join(directory, "work.sqlite"));
     try {
       const root = join(directory, "project");

@@ -1,10 +1,10 @@
 // Shared setup of the issue reproductions in tests/redesign. Only calls that exist on the base ref (3028c80a) are used.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -27,7 +27,7 @@ export interface Fixture {
 
 /** `onDisk`: a database file with a backup folder, which deleting a project needs. */
 export function fixture({ onDisk = false } = {}): Fixture {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-repro-")));
+  const directory = makeTemporaryDirectory("work-intelligence-repro-");
   directories.push(directory);
   const store = onDisk
     ? new WorkIntelligenceStore(join(directory, "work-intelligence.db"), {

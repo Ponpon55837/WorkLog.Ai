@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   applyAgentSetupPlan,
@@ -19,6 +18,7 @@ import {
 import { checkoutHookScriptConflict } from "../../packages/agent-setup/src/plan.js";
 import type { DisplayLanguage } from "../../scripts/entry/display-language.mjs";
 import { createFixture, readJson, writeJson, type SetupFixture } from "./fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SHIM = "/opt/Work Intelligence/bin/work-intelligence-launcher";
 const SERVER = "[mcp_servers.work-intelligence]\n";
@@ -459,7 +459,7 @@ function adoption(
 
   const { fixture } = base();
   const root = fixture.options.repositoryRoot;
-  const elsewhereRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-setup-package-"));
+  const elsewhereRoot = makeTemporaryDirectory("work-intelligence-agent-setup-package-");
   extraRoots.push(elsewhereRoot);
   writeJson(fixture.paths.claudeJson, {
     mcpServers: { "work-intelligence": { command: "node", args: [dist(root, "launcher.js")] } },

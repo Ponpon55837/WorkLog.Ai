@@ -1,10 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore; root: string }> = [];
 
@@ -18,7 +17,7 @@ afterEach(async () => {
 
 describe("REST Session detail", () => {
   it("answers the status of each next step beside the list it keeps as strings", async () => {
-    const root = mkdtempSync(join(tmpdir(), "next-step-status-fictional-"));
+    const root = makeTemporaryDirectory("next-step-status-fictional-");
     const store = new WorkIntelligenceStore(":memory:");
     store.updateProject(store.addProject("Fictional", root).id, { status: "tracked" });
     const nextSteps = ["Run the fictional check.", "Link the fictional report."];

@@ -1,15 +1,14 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test } from "@playwright/test";
 import { textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let root = "";
 let focus = "";
 let candidate = "";
 test.beforeAll(async ({ request }) => {
-  root = mkdtempSync(join(tmpdir(), "related-fictional-"));
+  root = makeTemporaryDirectory("related-fictional-");
   const project = await request.post("/api/projects", { data: { name: "Related Orchard", rootPath: root } });
   const id = ((await project.json()) as { id: string }).id;
   expect((await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } })).ok()).toBeTruthy();

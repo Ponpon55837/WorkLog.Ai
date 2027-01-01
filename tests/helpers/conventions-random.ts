@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -7,6 +6,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "./agent-review-overturn.js";
 import { ComputerTruth, imported, type RuleTruth } from "./conventions-truth.js";
 import { IMPORT_PATHS, importInputThrough } from "./import-paths.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 const STEPS = 20;
 const RULES = 8;
@@ -38,7 +38,7 @@ const WEIGHTS: Record<Act, number> = {
 };
 const ACTS = (Object.keys(WEIGHTS) as Act[]).flatMap((act) => Array<Act>(WEIGHTS[act]).fill(act));
 
-const directory = mkdtempSync(join(tmpdir(), "wi-conventions-random-"));
+const directory = makeTemporaryDirectory("wi-conventions-random-");
 const computers: Computer[] = MACHINES.map(() => {
   const store = new WorkIntelligenceStore(":memory:");
   return { store, db: (store as unknown as { db: DatabaseSync }).db };

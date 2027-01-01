@@ -1,10 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AgentKnowledgeQueryResult, KnowledgeKind, KnowledgeQuery } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -19,7 +18,7 @@ interface KnowledgeFixture {
 }
 
 function trackedProject(store: WorkIntelligenceStore, name: string): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-knowledge-fallback-"));
+  const root = makeTemporaryDirectory("work-intelligence-knowledge-fallback-");
   tempDirs.push(root);
   const project = store.addProject(name, root);
   store.updateProject(project.id, { status: "tracked" });

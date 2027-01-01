@@ -1,11 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ReportPage, WorkReport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { capture } from "../helpers/query-plan.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -23,7 +22,7 @@ function setup() {
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
   const addProject = (name: string, status: "tracked" | "paused" = "tracked") => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-report-counts-"));
+    const root = makeTemporaryDirectory("work-intelligence-report-counts-");
     tempDirs.push(root);
     const project = store.addProject(name, root);
     store.updateProject(project.id, { status });

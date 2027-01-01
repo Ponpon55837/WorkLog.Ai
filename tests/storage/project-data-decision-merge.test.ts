@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importChoosing } from "../helpers/import-choices.js";
 import { countTablesByTime } from "../helpers/row-versions.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Two machines, each write a real one. Fictional data only.
 interface Machine {
@@ -59,7 +59,7 @@ function world(decisions: string[]): World {
   vi.useFakeTimers({ toFake: ["Date"] });
   minutes = 0;
   later();
-  const parent = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-decision-merge-")));
+  const parent = makeTemporaryDirectory("wi-decision-merge-");
   tempDirs.push(parent);
   const machine = (name: string): Machine => {
     const root = join(parent, name);

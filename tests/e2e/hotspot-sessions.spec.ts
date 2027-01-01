@@ -1,13 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { tt, ttPattern } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let root = "";
 let projectId = "";
 test.beforeAll(async ({ request }) => {
-  root = mkdtempSync(join(tmpdir(), "hotspot-fictional-"));
+  root = makeTemporaryDirectory("hotspot-fictional-");
   const project = await request.post("/api/projects", { data: { name: "Hotspot Orchard", rootPath: root } });
   projectId = ((await project.json()) as { id: string }).id;
   expect((await request.patch(`/api/projects/${projectId}`, { data: { status: "tracked" } })).ok()).toBeTruthy();

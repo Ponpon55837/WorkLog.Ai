@@ -12,6 +12,7 @@ import { useMetadataBackfillStore } from "../../../apps/web/src/stores/metadata-
 import { useProjectDataTransferStore } from "../../../apps/web/src/stores/project-data-transfer.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn(), confirmAction: vi.fn(async () => true) }));
 
@@ -332,7 +333,7 @@ describe("resource stores", () => {
     const listCalls = () =>
       harness.calls.filter(({ url }) => url.pathname === "/api/knowledge" && url.searchParams.get("pageSize") !== "1");
     store.setKnowledgeListActive(true);
-    await vi.waitFor(() => expect(listCalls()).toHaveLength(1));
+    await eventually(() => expect(listCalls()).toHaveLength(1));
 
     store.knowledgeQuery = "  retry policy  ";
     store.knowledgeKind = "gotcha";
@@ -340,7 +341,7 @@ describe("resource stores", () => {
     store.knowledgeStatus = "archived";
     store.loadKnowledge();
 
-    await vi.waitFor(() => expect(listCalls()).toHaveLength(2));
+    await eventually(() => expect(listCalls()).toHaveLength(2));
     const filteredRequest = listCalls()[1];
     expect(filteredRequest?.url.searchParams.get("q")).toBe("retry policy");
     expect(filteredRequest?.url.searchParams.get("kind")).toBe("gotcha");
@@ -350,7 +351,7 @@ describe("resource stores", () => {
     expect(filteredRequest?.url.searchParams.get("pageSize")).toBe("50");
 
     store.knowledgeRows = 100;
-    await vi.waitFor(() => expect(listCalls()).toHaveLength(3));
+    await eventually(() => expect(listCalls()).toHaveLength(3));
     expect(listCalls()[2]?.url.searchParams.get("page")).toBe("1");
     expect(listCalls()[2]?.url.searchParams.get("pageSize")).toBe("100");
   });
@@ -360,29 +361,29 @@ describe("resource stores", () => {
     const baselineCalls = () =>
       harness.calls.filter(({ url }) => url.pathname === "/api/knowledge" && url.searchParams.get("pageSize") === "1");
     store.setKnowledgeListActive(true);
-    await vi.waitFor(() => expect(harness.count("/api/knowledge")).toBe(1));
+    await eventually(() => expect(harness.count("/api/knowledge")).toBe(1));
     expect(baselineCalls()).toHaveLength(0);
-    await vi.waitFor(() => expect(store.knowledgeTotals).toEqual({ total: 1 }));
+    await eventually(() => expect(store.knowledgeTotals).toEqual({ total: 1 }));
 
     store.knowledgeKind = "gotcha";
     store.knowledgeStatus = "archived";
     // Until both numbers of the new question are in, the pair of the rows still on show stays.
     expect(store.knowledgeTotals).toEqual({ total: 1 });
-    await vi.waitFor(() => expect(baselineCalls()).toHaveLength(1));
+    await eventually(() => expect(baselineCalls()).toHaveLength(1));
     const baseline = baselineCalls()[0]?.url.searchParams;
     expect(baseline?.get("status")).toBe("archived");
     expect(baseline?.get("kind")).toBeNull();
-    await vi.waitFor(() => expect(store.knowledgeTotals).toEqual({ total: 7, matched: 3 }));
+    await eventually(() => expect(store.knowledgeTotals).toEqual({ total: 7, matched: 3 }));
   });
 
   it("loads backup records, creates a snapshot, and reports a localized load error", async () => {
     const store = useBackupsStore();
     store.setBackupsActive(true);
-    await vi.waitFor(() => expect(harness.count("/api/backups")).toBe(1));
+    await eventually(() => expect(harness.count("/api/backups")).toBe(1));
     expect(store.backups).toEqual([backup]);
     expect(store.backupKeep).toBe(3);
     await store.createBackup();
-    await vi.waitFor(() => expect(harness.count("/api/backups")).toBeGreaterThan(1));
+    await eventually(() => expect(harness.count("/api/backups")).toBeGreaterThan(1));
     expect(mocks.showToast).toHaveBeenCalledWith(t("projects.backedUpTheCurrentData"), "success");
 
     harness.setResponder(({ url }) =>
@@ -520,7 +521,7 @@ describe("resource stores", () => {
       return resourceResponder(request);
     });
     const loading = store.loadKnowledgeHistory("knowledge-1", "/projects/alpha");
-    await vi.waitFor(() => expect(harness.count("/api/knowledge/knowledge-1/history")).toBe(1));
+    await eventually(() => expect(harness.count("/api/knowledge/knowledge-1/history")).toBe(1));
     void useQueryCache().invalidateQueries({ key: queryKeys.knowledge.history });
     expect((await loading)?.id).toBe("knowledge-1");
     expect(harness.count("/api/knowledge/knowledge-1/history")).toBe(2);
@@ -536,7 +537,7 @@ describe("resource stores", () => {
         : resourceResponder(request),
     );
     const reread = useQueryCache().invalidateQueries({ key: queryKeys.knowledge.history });
-    await vi.waitFor(() => expect(harness.count("/api/knowledge/knowledge-1/history")).toBe(2));
+    await eventually(() => expect(harness.count("/api/knowledge/knowledge-1/history")).toBe(2));
     // Loading would take the open sections away, and they would come back closed.
     expect(store.knowledgeHistoryLoading).toBe(false);
     expect(store.knowledgeHistory).toHaveLength(1);
@@ -547,7 +548,7 @@ describe("resource stores", () => {
   it("loads Knowledge, history, and candidates, then refreshes the active list after an edit", async () => {
     const store = useKnowledgeStore();
     await store.loadKnowledge();
-    await vi.waitFor(() => expect(store.knowledgeItems[0]?.title).toBe("Pattern"));
+    await eventually(() => expect(store.knowledgeItems[0]?.title).toBe("Pattern"));
     await store.loadKnowledgeHistory("knowledge-1", "/projects/alpha");
     expect(store.knowledgeHistory).toHaveLength(1);
     expect(store.knowledgeFeedback).toEqual([{ id: "feedback-1", kind: "applied" }]);
@@ -567,7 +568,7 @@ describe("resource stores", () => {
     expect(store.knowledgeFeedbackTotal).toBe(2);
     expect(store.knowledgeHistory).toHaveLength(2);
     await store.loadCandidates("/projects/alpha");
-    await vi.waitFor(() => expect(store.candidates).toHaveLength(1));
+    await eventually(() => expect(store.candidates).toHaveLength(1));
     expect(store.candidatesLoading).toBe(false);
     expect(store.candidatesHasMore).toBe(true);
     await store.loadMoreCandidates();
@@ -584,14 +585,14 @@ describe("resource stores", () => {
     ]);
 
     await store.updateKnowledge({ knowledgeId: "knowledge-1", title: "Updated" } as never);
-    await vi.waitFor(() => expect(harness.count("/api/knowledge")).toBeGreaterThan(1));
+    await eventually(() => expect(harness.count("/api/knowledge")).toBeGreaterThan(1));
     expect(harness.count("/api/knowledge/knowledge-1", "PATCH")).toBe(1);
   });
 
   it("refreshes Knowledge lists after a convention request the server rejected with 409", async () => {
     const store = useKnowledgeStore();
     await store.loadKnowledge();
-    await vi.waitFor(() => expect(store.knowledgeItems[0]?.title).toBe("Pattern"));
+    await eventually(() => expect(store.knowledgeItems[0]?.title).toBe("Pattern"));
     const before = harness.count("/api/knowledge");
     await expect(
       store.setKnowledgeConvention({
@@ -602,14 +603,14 @@ describe("resource stores", () => {
         shownAt: store.knowledgeItems[0]!.updatedAt,
       }),
     ).rejects.toBeTruthy();
-    await vi.waitFor(() => expect(harness.count("/api/knowledge")).toBeGreaterThan(before));
+    await eventually(() => expect(harness.count("/api/knowledge")).toBeGreaterThan(before));
   });
 
   it("reports Knowledge query outcomes and refreshes matching candidate queries after decisions", async () => {
     const store = useKnowledgeStore();
     knowledgeListMode = "skipped";
     await store.loadKnowledge();
-    await vi.waitFor(() => expect(store.knowledgeError).toBe("Knowledge 已暫停。"));
+    await eventually(() => expect(store.knowledgeError).toBe("Knowledge 已暫停。"));
     knowledgeListMode = "error";
     await store.retryKnowledge();
     expect(store.knowledgeError).toBe(t("format.theServiceIsTemporarilyUnavailable"));
@@ -636,12 +637,12 @@ describe("resource stores", () => {
     expect(store.candidatesMoreError).toBe(t("knowledge.candidatesChangedReload"));
     expect(store.candidates.map((candidate) => candidate.id)).toEqual(["candidate-1"]);
     await store.requestKnowledgeCandidates("/projects/alpha", "/projects/alpha");
-    await vi.waitFor(() => expect(harness.count("/api/knowledge/candidates")).toBeGreaterThan(1));
+    await eventually(() => expect(harness.count("/api/knowledge/candidates")).toBeGreaterThan(1));
     await store.decideKnowledgeCandidate(
       { candidateId: "candidate-1", decision: "accept", sourceSessionId: "session-1" } as never,
       "/projects/alpha",
     );
-    await vi.waitFor(() => expect(harness.count("/api/knowledge/candidates")).toBeGreaterThan(2));
+    await eventually(() => expect(harness.count("/api/knowledge/candidates")).toBeGreaterThan(2));
     expect(harness.count("/api/knowledge/candidate-requests", "POST")).toBe(1);
     expect(harness.count("/api/knowledge/candidates/candidate-1/decision", "POST")).toBe(1);
   });
@@ -785,11 +786,11 @@ describe("resource stores", () => {
         return resourceResponder(request);
       });
       store.setImportHistoryActive(true);
-      await vi.waitFor(() => expect(store.importHistory).toEqual({ items: [], hasOlder: false }));
+      await eventually(() => expect(store.importHistory).toEqual({ items: [], hasOlder: false }));
       await store.loadImportFile(exportFile());
       expect(harness.count("/api/import/history")).toBe(1);
       await store.applyProjectDataImport();
-      await vi.waitFor(() => expect(harness.count("/api/import/history")).toBe(2));
+      await eventually(() => expect(harness.count("/api/import/history")).toBe(2));
     });
 
     it("streams the File to the API without reading it and seeds the first preview", async () => {
@@ -860,14 +861,14 @@ describe("resource stores", () => {
       const store = useProjectDataTransferStore();
       await store.loadImportFile(exportFile());
       store.importProjectId = "project-2";
-      await vi.waitFor(() => expect(harness.count("/api/import/staged/stage-1/preview", "POST")).toBe(1));
-      await vi.waitFor(() => expect(store.importPreview?.additions).toEqual({ projects: 5 }));
+      await eventually(() => expect(harness.count("/api/import/staged/stage-1/preview", "POST")).toBe(1));
+      await eventually(() => expect(store.importPreview?.additions).toEqual({ projects: 5 }));
       expect(harness.calls.find((call) => call.url.pathname.endsWith("/preview"))?.body).toEqual({
         projectId: "project-2",
         strategy: "newer-wins",
       });
       store.importStrategy = "merge";
-      await vi.waitFor(() => expect(harness.count("/api/import/staged/stage-1/preview", "POST")).toBe(2));
+      await eventually(() => expect(harness.count("/api/import/staged/stage-1/preview", "POST")).toBe(2));
       expect(harness.calls.filter((call) => call.url.pathname.endsWith("/preview")).at(-1)?.body).toEqual({
         projectId: "project-2",
         strategy: "merge",
@@ -900,7 +901,7 @@ describe("resource stores", () => {
         expectedPlanDigest: importPreview.planDigest,
       });
       expect(harness.count("/api/import", "POST")).toBe(0);
-      await vi.waitFor(() => expect(invalidate).toHaveBeenCalledWith({ key: ["projects"], exact: true }));
+      await eventually(() => expect(invalidate).toHaveBeenCalledWith({ key: ["projects"], exact: true }));
       expect(store.importResult?.changed).toBe(true);
       store.clearImportResult();
       expect(store.importResult).toBeNull();
@@ -925,12 +926,12 @@ describe("resource stores", () => {
       const store = useProjectDataTransferStore();
       await store.loadImportFile(exportFile("first.json"));
       await store.loadImportFile(exportFile("second.json"));
-      await vi.waitFor(() => expect(pathsOf("DELETE")).toEqual(["/api/import/staged/stage-1"]));
+      await eventually(() => expect(pathsOf("DELETE")).toEqual(["/api/import/staged/stage-1"]));
       expect(harness.calls.find((call) => call.method === "DELETE")?.body).toEqual({});
       expect(store.importFileName).toBe("second.json");
 
       await store.loadImportFile(undefined);
-      await vi.waitFor(() => expect(pathsOf("DELETE")).toHaveLength(2));
+      await eventually(() => expect(pathsOf("DELETE")).toHaveLength(2));
       expect(store.importFileName).toBe("");
       expect(store.importPreview).toBeNull();
     });
@@ -942,7 +943,7 @@ describe("resource stores", () => {
 
       await store.loadImportFile(exportFile("first.json"));
       store.discardImportFile();
-      await vi.waitFor(() => expect(pathsOf("DELETE")).toEqual(["/api/import/staged/stage-1"]));
+      await eventually(() => expect(pathsOf("DELETE")).toEqual(["/api/import/staged/stage-1"]));
       expect(harness.calls.find((call) => call.method === "DELETE")?.keepalive).toBeUndefined();
       expect(store.importFileName).toBe("");
       expect(store.importPreview).toBeNull();
@@ -951,7 +952,7 @@ describe("resource stores", () => {
 
       await store.loadImportFile(exportFile("second.json"));
       store.discardImportFile(true);
-      await vi.waitFor(() => expect(pathsOf("DELETE")).toHaveLength(2));
+      await eventually(() => expect(pathsOf("DELETE")).toHaveLength(2));
       const keepalive = harness.calls.filter((call) => call.method === "DELETE").at(-1);
       expect(keepalive).toMatchObject({ keepalive: true, body: {} });
     });
@@ -978,7 +979,7 @@ describe("resource stores", () => {
       );
       await store.loadImportFile(exportFile());
       await store.loadImportFile(undefined);
-      await vi.waitFor(() => expect(pathsOf("DELETE")).toHaveLength(1));
+      await eventually(() => expect(pathsOf("DELETE")).toHaveLength(1));
       expect(store.importError).toBe("");
     });
 
@@ -989,7 +990,7 @@ describe("resource stores", () => {
       mocks.confirmAction.mockImplementationOnce(() => new Promise<boolean>((resolve) => (answer = resolve)));
       const applying = store.applyProjectDataImport();
       store.discardImportFile();
-      await vi.waitFor(() => expect(pathsOf("DELETE")).toEqual(["/api/import/staged/stage-1"]));
+      await eventually(() => expect(pathsOf("DELETE")).toEqual(["/api/import/staged/stage-1"]));
       answer(true);
       await applying;
       expect(
@@ -1014,7 +1015,7 @@ describe("resource stores", () => {
         return resourceResponder(request);
       });
       const applying = store.applyProjectDataImport();
-      await vi.waitFor(() => expect(store.importLoading).toBe(true));
+      await eventually(() => expect(store.importLoading).toBe(true));
       store.discardImportFile();
       store.discardImportFile(true);
       fail();
@@ -1032,7 +1033,7 @@ describe("resource stores", () => {
       const store = useProjectDataTransferStore();
       await store.loadImportFile(exportFile());
       store.importProjectId = "project-2";
-      await vi.waitFor(() => expect(store.importPreview?.planDigest).toBe("b".repeat(64)));
+      await eventually(() => expect(store.importPreview?.planDigest).toBe("b".repeat(64)));
       await store.applyProjectDataImport();
       expect(harness.calls.find((call) => call.url.pathname === "/api/import/staged/stage-1")?.body).toEqual({
         projectId: "project-2",
@@ -1045,7 +1046,7 @@ describe("resource stores", () => {
       const store = useProjectDataTransferStore();
       await store.loadImportFile(exportFile());
       store.importStrategy = "merge";
-      await vi.waitFor(() => expect(store.importPreview?.planDigest).toBe("b".repeat(64)));
+      await eventually(() => expect(store.importPreview?.planDigest).toBe("b".repeat(64)));
       const previewsBefore = harness.count("/api/import/staged/stage-1/preview", "POST");
       harness.setResponder((request) =>
         request.method === "POST" && request.url.pathname === "/api/import/staged/stage-1"
