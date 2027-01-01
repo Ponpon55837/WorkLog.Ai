@@ -31,7 +31,7 @@ const DELETIONS: Deletion[] = [
     url: async () => `${shop.server.url}/api/sessions/${seeded.work}`,
     done: (page) => page.getByText(ttPattern("session.sessionDeleted")),
     failed: (page) => page.getByText(tt("session.couldNotDeleteSession")).or(page.getByRole("alert")),
-    gone: (page) => page.getByText(tt("session.couldNotDeleteSession")),
+    gone: (page) => page.getByText(tt("format.sessionNotFoundRefresh")),
   },
   {
     name: "a report version",
