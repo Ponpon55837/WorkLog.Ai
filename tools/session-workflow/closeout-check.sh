@@ -23,7 +23,12 @@ bash "$S/cloud-slots.sh" idle || bad=1
 # 12-28: a stack is collected only once the four GitHub checks were started on it (ci-early.sh): from the eighth stack on.
 # 01-01: only the newest stack report: an older stack stands inside it, and a red line nobody can act on hides the ones that count.
 f=$(ls -t redesign/cloud/rep-phase[3-9]-stack-*.md 2>/dev/null | head -1); n=$(basename "${f:-none}" .md)
-[ -z "$f" ] || grep -q "claude/${n#rep-}	" ci-early.tsv 2>/dev/null || { echo "沒跑 GitHub 檢查：$n，跑 ci-early.sh claude/${n#rep-}"; bad=1; }
+[ -z "$f" ] || grep -q "claude/${n#rep-}	" ci-early.tsv 2>/dev/null || [ -s phase-due.at ] || { echo "沒跑 GitHub 檢查：$n，跑 ci-early.sh claude/${n#rep-}"; bad=1; }
+# 01-01: the checks had last run two days and a hundred commits before, and a coverage gate that only GitHub runs was red all that time.
+#   due(stack) <=> the newest start of its branch in ci-early.tsv is more than 24 h old and its head has moved since
+b=$(cut -d' ' -f1 phase-due.at | sed 's,^origin/,,'); l=$(awk -F'\t' -v b="$b" '$2==b{x=$1" "$3}END{print x}' ci-early.tsv)
+if [ -n "$b" ]; then h=$(gh api "repos/Ponpon55837/WorkLog.Ai/git/ref/heads/$b" --jq .object.sha 2>/dev/null); at=$(TZ=Asia/Taipei date -d "${CI_EARLY_YEAR:-$(date +%Y)}-$(cut -d' ' -f2- <<<"$l")" +%s 2>/dev/null || echo 0); [ "$at" -le "$(date +%s)" ] || at=$((at - 31536000))
+  [ "${l%% *}" = "$h" ] || [ $(( $(date +%s) - at )) -lt 86400 ] || { echo "GitHub 檢查超過一天沒跑：$b，跑 ci-early.sh $b"; bad=1; }; fi
 # 12-28 (the user's four backend questions): a report whose brief carries them is collected only once it answers them.
 for f in redesign/cloud/rep-*.md; do n=$(basename "$f" .md); n=${n#rep-}
   grep -qs '^## 後端四問' redesign/prompt-impl-"$n".md redesign/prompt-"$n".md || continue
