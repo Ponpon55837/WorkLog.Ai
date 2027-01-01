@@ -2614,7 +2614,7 @@
     "latestContent": "最新保存內容",
     "applyLatest": "將草稿套用至此最新版本",
     "discard": "放棄未保存的改稿？",
-    "discardText": "未保存的標題與內容將被捨棄。",
+    "discardText": "還沒存的內容會不見。",
     "discardButton": "放棄改稿",
     "keepEditing": "繼續編輯",
     "restoreBlock": "還原原始段落",

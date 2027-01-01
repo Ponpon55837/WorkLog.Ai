@@ -1,7 +1,7 @@
 // A text too long to be stored is kept, told of beside its field and not sent. Synthetic data only.
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import type { Shop } from "./click-a/shop.js";
+import { paste, type Shop } from "./click-a/shop.js";
 import { closeEditorShop, EDITORS, openEditorShop, type Editor, type Seeded } from "./helpers/editors.js";
 import { tt, type MessageKey } from "./helpers/i18n.js";
 
@@ -235,9 +235,22 @@ test("a search box holds 500 characters, which the server takes", async ({ page 
   await page.goto(`${shop.server.url}/sessions`);
   await page.getByRole("button", { name: tt("sessions.moreFilters") }).click();
   await expect(page.getByRole("searchbox").first()).toHaveAttribute("maxlength", "500");
+});
+
+test("the search menu holds no more than every one of its sources takes", async ({ page }) => {
+  await page.goto(`${shop.server.url}/sessions`);
+  await expect(page.getByRole("heading", { level: 1 })).toBeAttached();
   await page.keyboard.press("ControlOrMeta+k");
-  await expect(page.getByRole("dialog", { name: tt("common.searchOrJumpToA") }).getByRole("combobox")).toHaveAttribute(
-    "maxlength",
-    "500",
+  const menu = page.getByRole("dialog", { name: tt("common.searchOrJumpToA") });
+  const input = menu.getByRole("combobox");
+  await expect(input).toBeFocused();
+  const answers = ["/api/sessions", "/api/knowledge", "/api/knowledge-pages/search"].map((path) =>
+    page.waitForResponse((response) => {
+      const { pathname, searchParams } = new URL(response.url());
+      return pathname === path && (searchParams.get("q") ?? "").startsWith("lantern");
+    }),
   );
+  await paste(page, "lantern ".repeat(63));
+  for (const answer of await Promise.all(answers)) expect(answer.status(), answer.url()).toBe(200);
+  await expect(input).toHaveValue("lantern ".repeat(63).slice(0, 200));
 });

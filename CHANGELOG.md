@@ -284,6 +284,10 @@ All notable changes to Work Intelligence are documented here. The project follow
   在會先問一句的按鈕上連按兩下，不再順手回答那個問題（#659、#747；Web）。以前第二下會點到視窗外面把它關掉，或剛好按到確認鈕；現在兩者都要另外再按一次。
 - Tags typed with full-width commas become separate tags (#659; Web). "，" and "、" used to stay inside one long tag; references and paths are still split only at "," and line breaks, as a file name may hold either.
   用全形逗號或頓號分開的標籤，會存成各自的標籤（#659；Web）。以前「，」「、」會留在同一個長標籤裡；參考與適用路徑仍只在半形逗號與換行處分開，因為檔名裡可能有這些字。
+- A notice whose words and buttons do not fit side by side gives the buttons a line of their own (#747; Web). On a phone in English, the notice of a voided Session was one letter wide.
+  提示的文字與按鈕並排放不下時，按鈕自己換到下一行（#747；Web）。以前在手機上用英文看已作廢的 Session，提示會擠成一行一個字母。
+- The search menu takes 200 characters, which is what all three of its searches take (#747; Web). It took 500, and the search of Knowledge pages failed on anything over 200.
+  搜尋選單最多輸入 200 字，也就是三種搜尋都收的長度（#747；Web）。以前可以輸入 500 字，超過 200 字時知識頁的搜尋會失敗。
 - Deleting a voided Session and removing a report version show that they are under way (#659, #747; Web). Their buttons turn while the deletion runs, take no second press and keep the focus.
   永久刪除已作廢的 Session、移除報告版本時，看得出正在進行（#659、#747；Web）。按鈕在刪除期間轉圈，再按不會多送一次，鍵盤焦點也留在原處。
 - A text too long to be stored is no longer cut without a word (#659, #747; Web). A paste over the limit lost its end as it went in. Every field now keeps all of it, writes the length and the limit beside itself and is not saved until it is shortened; project names and folders, which had no limit in the form, have the server's. A list (an outcome, a gap, a tag, a reference, a path, a section's sources) says which field it is, how many entries it takes and how long each may be. An older record that is already over a limit still lets its other fields be saved. Spaces and line breaks at the ends no longer count; search boxes stop at 500 characters.

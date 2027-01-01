@@ -2614,7 +2614,7 @@
     "latestContent": "Latest saved text",
     "applyLatest": "Apply draft to this latest revision",
     "discard": "Discard unsaved edits?",
-    "discardText": "The unsaved title and text will be discarded.",
+    "discardText": "What you have not saved will be lost.",
     "discardButton": "Discard edits",
     "keepEditing": "Keep editing",
     "restoreBlock": "Restore original block",
