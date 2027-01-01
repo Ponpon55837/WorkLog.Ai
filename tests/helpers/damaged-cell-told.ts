@@ -242,7 +242,7 @@ const outcomeOf = (answer: unknown) => (answer as { outcome?: unknown } | null)?
 
 /** Whether `said` is the whole record where the other was told that it holds it already; the plain read judges that one. */
 const isReadAnew = (whole: unknown, said: unknown): boolean =>
-  outcomeOf(whole) === "unchanged" && outcomeOf(said) === undefined;
+  outcomeOf(whole) === "session_unchanged" && outcomeOf(said) === undefined;
 
 /** The places of `said` that lack something without a word of it. */
 export function unsaid(whole: unknown, said: unknown, column: Column, row: unknown): string[] {
