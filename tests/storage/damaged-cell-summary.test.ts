@@ -1,7 +1,10 @@
 /*
  * A person or an Agent mends a work summary that cannot be read: all five sections are sent, without one decision and
- * one next step that were listed before. What was listed cannot be known, so neither may be taken for given up.
+ * one next step that were listed before. What was listed cannot be known, so neither may be taken for given up: both may
+ * leave their lists only while the step is still pending, the decision is still a row, and the answer says how many of
+ * each were kept so.
  */
+import { isDeepStrictEqual } from "node:util";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { DamagedWorlds, MARK, damageCell, keeps } from "../helpers/damaged-cell.js";
 import { tryCells, type Cell } from "../helpers/damaged-cell-known.js";
@@ -21,6 +24,8 @@ const SENT = {
   verification: [],
   nextSteps: [text("Paint the")],
 };
+/** What `SENT` leaves off the lists of the Session. */
+const KEPT = { items: 1, decisions: 1 };
 
 /** What the write lost, "" for nothing. */
 function lostBy(source: "agent" | "web", { column, damage, row }: Cell): string | undefined {
@@ -31,14 +36,14 @@ function lostBy(source: "agent" | "web", { column, damage, row }: Cell): string 
   if (!hit) return undefined;
   expect(hit.record.id).toBe(ids.first);
   const input = { sessionId: ids.first!, idempotencyKey: "mend", mode: "replace", workSummary: SENT } as const;
-  const { outcome } = user.updateSessionWorkSummary(input, source);
-  if (outcome !== "work_summary_updated") return `answers ${outcome}`;
+  const result = user.updateSessionWorkSummary(input, source);
+  if (result.outcome !== "work_summary_updated") return `answers ${result.outcome}`;
   const decision = db.prepare("SELECT 1 FROM session_decisions WHERE session_id = ? AND text = ?");
-  const item = db.prepare("SELECT status, retired_at FROM outstanding_items WHERE text = ?").get(text("Oil the"));
+  const item = db.prepare("SELECT status FROM outstanding_items WHERE text = ?").get(text("Oil the"));
   return [
     ...(decision.get(ids.first!, text("Three")) ? [] : ["deletes the decision"]),
     ...(item?.status === "pending" ? [] : [`turns the next step ${String(item?.status)}`]),
-    ...(item?.retired_at === null ? [] : ["takes the next step off its list"]),
+    ...(isDeepStrictEqual(result.keptUnlisted, KEPT) ? [] : [`says ${JSON.stringify(result.keptUnlisted)} were kept`]),
     ...(hit.text.includes(MARK) && !keeps(db, MARK) ? ["loses the bad text"] : []),
   ].join("; ");
 }

@@ -897,16 +897,6 @@
 {"finding":"H5","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"answers as if it was empty; leaves another outstanding_items retired_at, outstanding_items status"}
 {"finding":"H5","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"answers as if it was empty; leaves another outstanding_items retired_at, outstanding_items status"}
 {"finding":"H5","column":"sessions.work_summary_json","damage":"members of another type","row":"first","entry":"PATCH /api/sessions/:sessionId/work-summary","result":"leaves another outstanding_items retired_at, outstanding_items status"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"mends a work summary (agent)","result":"takes the next step off its list"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"mends a work summary (agent)","result":"deletes the decision; takes the next step off its list"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"mends a work summary (agent)","result":"takes the next step off its list"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"mends a work summary (agent)","result":"takes the next step off its list"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"members of another type","row":"first","entry":"mends a work summary (agent)","result":"takes the next step off its list"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"not JSON","row":"first","entry":"mends a work summary (web)","result":"takes the next step off its list"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"mends a work summary (web)","result":"deletes the decision; turns the next step not_needed; takes the next step off its list"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"a text","row":"first","entry":"mends a work summary (web)","result":"takes the next step off its list"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"the other container","row":"first","entry":"mends a work summary (web)","result":"takes the next step off its list"}
-{"finding":"H5","column":"sessions.work_summary_json","damage":"members of another type","row":"first","entry":"mends a work summary (web)","result":"takes the next step off its list"}
 {"finding":"H5","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"takes in a file beside its own bad text (bundle)","result":"differs in outstanding_items retired_at"}
 {"finding":"H5","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"takes in a file beside its own bad text (stream)","result":"differs in outstanding_items retired_at"}
 {"finding":"H5","column":"sessions.work_summary_json","damage":"null","row":"first","entry":"takes in its own file (bundle)","result":"differs in outstanding_items retired_at"}

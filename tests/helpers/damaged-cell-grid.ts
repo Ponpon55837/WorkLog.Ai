@@ -2,7 +2,18 @@
  * The grid column × damage × row × entry. An entry is tried only on the columns SQLite says it touches. By default that is
  * one damage of one row for each of those pairs, the next pair the next damage, and every cell of the known faults;
  * `DAMAGED_CELLS=every` tries all five damages of the first row and of the last.
+ *
+ * Three answers to a bad text differ from those to a good one, and each is right only while the whole of this holds:
+ *
+ *   the write puts another text over the bad one of a Session   ⟹ exactly one more event, which keeps the bad text
+ *   the write is refused, as a part of what nobody can read     ⟹ no row is written
+ *   the answer differs in the counter of a `writeRevision`      ⟹ it is that of the whole text, word for word, but for it
+ *
+ * The first is what keeps the text at all (#659, R3), and a good text leaves no such event. The second cannot be compared
+ * with the write of a whole text, which is not refused. The counter counts the rows a write changed, and a part nobody
+ * spoke for is added only to a list that can be read.
  */
+import { isDeepStrictEqual } from "node:util";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import {
@@ -20,7 +31,7 @@ import {
   type Hit,
 } from "./damaged-cell.js";
 import { plain, tryCells, type Cell, type Row } from "./damaged-cell-known.js";
-import { changesBetween, COUNTED, rowsOf } from "./row-changes.js";
+import { changesBetween, COUNTED, rowsOf, type Rows } from "./row-changes.js";
 import { DERIVED, type Answer, type Call, type WriteEntry } from "./write-world.js";
 
 /** Texts a write replaces whatever they say: the service makes them again, or the call names new files. */
@@ -28,16 +39,26 @@ const REPLACED: ReadonlySet<Column> = new Set([
   "agent_review_requests.completion_pages_json",
   "knowledge_pages.review_basis_json",
   "knowledge_pages.source_marks_json",
+  "sessions.request_fingerprint",
+]);
+/** Columns whose bad text an event keeps once another is written over it. */
+const KEPT_AS_EVENT: ReadonlySet<Column> = new Set([
+  "session_decisions.left_json",
   "sessions.changed_file_changes_json",
   "sessions.changed_files_json",
   "sessions.changed_files_provenance_json",
-  "sessions.request_fingerprint",
+  "sessions.verification_json",
+  "sessions.work_summary_json",
 ]);
+/** A list of files is read without its entries that are no texts, so a write replaces what can be read, as of a good one. */
+const isReadInPart = ({ column, damage }: Cell<Damage | Compared>) =>
+  column === "sessions.changed_files_json" && damage === "members of another type";
 /** Columns whose missing text is "not known" to every reader already, which is the right answer for a bad one too. */
 const NOT_KNOWN: ReadonlySet<Column> = new Set(["knowledge_pages.review_basis_json", "sessions.request_fingerprint"]);
 /** What differs rightly: the print of what a request asks about, and the Sessions it asks about because a list is missing. */
 const RIGHTLY_ANOTHER = / (source_)?fingerprint$|^metadata_backfill_requests source_session_ids_json$/u;
-const isReplaced = (column: Column) => REPLACED.has(column) || column.endsWith(".vv") || DERIVED.test(column);
+const isReplaced = (column: Column) =>
+  REPLACED.has(column) || KEPT_AS_EVENT.has(column) || column.endsWith(".vv") || DERIVED.test(column);
 
 const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/gu;
 const idsIn = (value: unknown): ReadonlySet<string> => new Set(JSON.stringify(value ?? null).match(UUID));
@@ -49,21 +70,46 @@ function unnamedFailure({ failed, body }: Answer): string {
   return "status" in body && Number(body.status) >= 500 ? `status ${String(body.status)}` : "";
 }
 
-/** Whether the row still stands while its bad text is nowhere any more. */
-function isOverwritten(db: DatabaseSync, column: Column, { rowid, text }: Hit): boolean {
-  if (!text.includes(MARK) || isReplaced(column)) return false;
+/** The bad text, where the row still stands and says something else now. */
+function textReplaced(db: DatabaseSync, column: Column, { rowid, text }: Hit): string | undefined {
   const [table, name] = parts(column);
   const row = db.prepare(`SELECT ${name} AS text FROM ${table} WHERE ${keyOf(table)} = ?`).get(rowid);
-  return row !== undefined && row.text !== text && !keeps(db, MARK);
+  return row !== undefined && row.text !== text ? text : undefined;
+}
+
+/** Whether the row still stands while its bad text is nowhere any more. */
+function isOverwritten(db: DatabaseSync, column: Column, hit: Hit): boolean {
+  if (!hit.text.includes(MARK) || isReplaced(column)) return false;
+  return textReplaced(db, column, hit) !== undefined && !keeps(db, MARK);
+}
+
+/** The answer as it is compared: without how many writes the database has seen. */
+const saidBy = ({ body }: Answer) => JSON.stringify(body).replace(/("writeRevision":"[0-9a-f]+)\.\d+"/gu, '$1"');
+
+type Left = ReadonlyMap<string, Rows>;
+
+const keptText = ({ details_json: json }: Record<string, unknown>): unknown =>
+  (JSON.parse(String(json ?? null)) as { previous?: { unreadable?: unknown } } | null)?.previous?.unreadable;
+
+/** The rows with the events by their order, since one more event moves the made-up IDs on; without the one that keeps `text`. */
+function withoutKept(left: Left, text?: string): { left: Left; kept: number } {
+  const events = [...left.get("work_events")!.values()];
+  const others = events.filter((event) => text === undefined || keptText(event) !== text);
+  const byPlace = new Map(others.map((event, index) => [String(index), { ...event, id: null }]));
+  return { left: new Map([...left, ["work_events", byPlace]]), kept: events.length - others.length };
 }
 
 /** What a call answers and leaves on one database. */
 interface Outcome {
   readonly answer: Answer;
-  readonly left: ReturnType<typeof rowsOf>;
+  /** The rows before the call, with the bad text in place. */
+  readonly before: Left;
+  readonly left: Left;
   /** The records that the row of the bad text names. */
   readonly own: ReadonlySet<string>;
   readonly isLost: boolean;
+  /** The bad text that the call wrote another over, where an event has to keep it. */
+  readonly replaced?: string;
 }
 
 /** Whether the call says that it did not do its work: by its status, or a page's check by a warning. */
@@ -72,14 +118,27 @@ const isDeclined = ({ failed, refused, body }: Answer) =>
 
 /** What is wrong in an answer beside a bad text. */
 function saidWrongly({ answer, own }: Outcome, whole: Outcome, empty: Outcome): string[] {
-  const said = JSON.stringify(answer.body);
-  if (said === JSON.stringify(whole.answer.body)) return [];
+  const said = saidBy(answer);
+  if (said === saidBy(whole.answer)) return [];
   const named = idsIn(answer.body);
   const missed = [...idsIn(whole.answer.body)].filter((id) => !named.has(id) && !own.has(id));
   return [
     ...(missed.length > 0 ? [`misses ${missed.length} other records`] : []),
-    ...(said === JSON.stringify(empty.answer.body) ? ["answers as if it was empty"] : []),
+    ...(said === saidBy(empty.answer) ? ["answers as if it was empty"] : []),
     ...(said.includes(MARK) && !said.includes("unreadable") ? ["gives the bad text as a value"] : []),
+  ];
+}
+
+/** What a call left otherwise than it does beside a good text, and whether the bad one is still to be found. */
+function leftWrongly({ left, isLost, replaced }: Outcome, whole: Outcome, column: Column): string[] {
+  const own = withoutKept(left, replaced);
+  const moved = changesBetween(withoutKept(whole.left).left, own.left).filter(
+    (change) => change !== parts(column).join(" ") && !COUNTED.test(change) && !RIGHTLY_ANOTHER.test(change),
+  );
+  return [
+    ...(moved.length > 0 ? [`leaves another ${moved.join(", ")}`] : []),
+    ...(isLost || (replaced !== undefined && own.kept === 0) ? ["loses the bad text"] : []),
+    ...(own.kept > 1 ? [`keeps the bad text ${own.kept} times`] : []),
   ];
 }
 
@@ -109,15 +168,13 @@ class Subject {
     if (!outcome) return undefined;
     const failure = unnamedFailure(outcome.answer);
     if (failure) return `throws ${failure}`;
+    if (JSON.stringify(outcome.answer.body).includes('"stored_value_unreadable"'))
+      return isDeepStrictEqual(outcome.left, outcome.before) ? "" : "refuses and writes";
     if (isDeclined(outcome.answer) || isNone(column, damage) || NOT_KNOWN.has(column)) return "";
     const whole = await this.on("respelled", column, row);
-    const moved = changesBetween(whole.left, outcome.left).filter(
-      (change) => change !== parts(column).join(" ") && !COUNTED.test(change) && !RIGHTLY_ANOTHER.test(change),
-    );
     return [
       ...saidWrongly(outcome, whole, await this.on("empty", column, row)),
-      ...(moved.length > 0 ? [`leaves another ${moved.join(", ")}`] : []),
-      ...(outcome.isLost ? ["loses the bad text"] : []),
+      ...leftWrongly(outcome, whole, column),
     ].join("; ");
   }
 
@@ -136,9 +193,11 @@ class Subject {
     const db = w.user.databaseHandle;
     const hit = cell && damageCell(db, cell.column, cell.damage, cell.row);
     if (cell && !hit) return undefined;
+    const before = rowsOf(db);
     const answer = await this.call(w, this.entry);
     return {
       answer,
+      before,
       left: rowsOf(db),
       own: idsIn(hit?.record),
       isLost:
@@ -146,6 +205,8 @@ class Subject {
         !answer.failed &&
         isOverwritten(db, cell.column, hit!) &&
         (await this.isKeptOtherwise(hit!)),
+      replaced:
+        cell && KEPT_AS_EVENT.has(cell.column) && !isReadInPart(cell) ? textReplaced(db, cell.column, hit!) : undefined,
     };
   }
 
