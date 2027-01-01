@@ -41,6 +41,27 @@ describe("every read of a stored cell", () => {
     expect(Object.fromEntries(listed.sort())).toEqual(Object.fromEntries(read.sort()));
   });
 
+  it("is found behind a function that only hands the text on, by its callers", () => {
+    const at = (file: string, text: string) => ({ file: `packages/storage/src/${file}`, text });
+    const sources = [
+      at(
+        "one.ts",
+        "export function open(label: string, text: string) { return inner(text); }\nconst inner = (t: string) => JSON.parse(t);",
+      ),
+      at("two.ts", 'import { open } from "./one.js";\nfunction uses(row: Row) { return open("tags", row.tags_json); }'),
+      at(
+        "three.ts",
+        "function open(text: string) { return text; }\nfunction other(row: Row) { return open(row.tags_json); }",
+      ),
+    ];
+    const places = scanReadPlaces(sources, new Set(["tags_json"])).map(({ place, names }) => [place, names]);
+    expect(places).toEqual([
+      ["one.ts inner", []],
+      ["one.ts open", []],
+      ["two.ts uses", ["tags_json"]],
+    ]);
+  });
+
   it("is listed with each column it names", () => {
     const listed = new Map(ROWS.map((row) => [keyOf(row), Object.keys(row.columns ?? {})]));
     const besides = new Map(ROWS.map((row) => [keyOf(row), row.besides ?? []]));

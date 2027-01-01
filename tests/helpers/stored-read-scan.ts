@@ -114,6 +114,57 @@ function readerHelpers(sources: readonly Source[], readerFiles = READER_FILES, h
   return helpers;
 }
 
+/** The types of a parameter that can hold a stored text. */
+const IS_TEXT = /\bstring\b(?!\[)|\bProjectDataValue\b|\bSQLOutputValue\b/u;
+
+const isTextOf = ({ type }: ts.ParameterDeclaration): boolean => type === undefined || IS_TEXT.test(type.getText());
+
+/** The names of `names` that `source` can call, by file: its own functions, and what it imports. */
+function knownIn(source: Source, names: ReadonlyMap<string, ReadonlySet<string>>): Set<string> {
+  const imports = [...source.text.matchAll(/^import\s([^;]*)\sfrom\s"[./]*([^"]*)\.js";/gmu)];
+  const imported = imports.flatMap(([, list, module]) =>
+    (list!.match(/\w+/gu) ?? []).filter((name) =>
+      [...(names.get(name) ?? [])].some((file) => file.endsWith(`/${module}.ts`)),
+    ),
+  );
+  const own = [...names].flatMap(([name, files]) => (files.has(source.file) ? [name] : []));
+  return new Set([...own, ...imported]);
+}
+
+/**
+ * Every function that reads a JSON text given to it, with the files that have one of its name: it hands a parameter of
+ * its own on to `JSON.parse`, to `decode` or to another such function, in the place where that one takes the text.
+ */
+function readersOfGivenText(sources: readonly Source[]): Map<string, Set<string>> {
+  const handed: Array<{ source: Source; name: string; place: number; to: string; index: number }> = [];
+  for (const source of sources)
+    walk(source, (node) => {
+      const to = calledName(node);
+      if (to === undefined || !ts.isCallExpression(node)) return;
+      for (let at: ts.Node = node.parent; at; at = at.parent) {
+        if (!ts.isFunctionLike(at)) continue;
+        const name = nameOf(at) ?? nameOf(at.parent);
+        const own = at.parameters.map((each) => (isTextOf(each) ? each.name.getText() : ""));
+        node.arguments.forEach((given, index) => {
+          const place = ts.isIdentifier(given) ? own.indexOf(given.text) : -1;
+          if (name !== undefined && place >= 0) handed.push({ source, name, place, to, index });
+        });
+      }
+    });
+  const found = new Map<string, Set<string>>();
+  const places = new Set(["JSON.parse 0", "decode 1"]);
+  for (let size = 0; size !== places.size;) {
+    size = places.size;
+    for (const { source, name, place, to, index } of handed) {
+      if (!places.has(`${to} ${index}`)) continue;
+      if (found.has(to) && !knownIn(source, found).has(to)) continue;
+      places.add(`${name} ${place}`);
+      found.set(name, (found.get(name) ?? new Set()).add(source.file));
+    }
+  }
+  return found;
+}
+
 /** The functions `stored-cell-sql.ts` exports: each makes SQL that reads one stored cell. */
 function sqlReaders(sources: readonly Source[]): Set<string> {
   const names = new Set<string>();
@@ -214,6 +265,7 @@ export function scanReadPlaces(sources: readonly Source[], columns: ReadonlySet<
   const storage = sources.filter(({ file }) => file.startsWith("packages/storage/"));
   const shared = readerHelpers(sources, SHARED_READERS, /^$/u);
   const helpers = new Set([...readerHelpers(storage), ...shared]);
+  const ofText = readersOfGivenText(storage);
   const pieces = readingPieces(storage);
   const found = new Map<string, { place: string; how: "ts" | "sql"; reads: number; names: Set<string> }>();
   for (const source of sources) {
@@ -224,6 +276,7 @@ export function scanReadPlaces(sources: readonly Source[], columns: ReadonlySet<
       const name = calledName(node) ?? "";
       return isStorage || SHARED_READERS.test(source.file) || name !== "JSON.parse" ? name : "";
     };
+    const readers = isStorage ? new Set([...helpers, ...knownIn(source, ofText)]) : shared;
     walk(source, (node, owner) => {
       const add = (how: "ts" | "sql", reads: number, text: string): void => {
         if (reads === 0) return;
@@ -235,7 +288,7 @@ export function scanReadPlaces(sources: readonly Source[], columns: ReadonlySet<
       };
       const given = (call: ts.Node) =>
         ts.isCallExpression(call) ? call.arguments.map((each) => each.getText()).join(" ") : "";
-      if ((isStorage ? helpers : shared).has(called(node))) add("ts", 1, given(node));
+      if (readers.has(called(node))) add("ts", 1, given(node));
       if (!isStorage) return;
       if (isUse(node) && pieces.has(node.text) && owner.split(".").at(-1) !== node.text)
         add("sql", 1, given(node.parent));
