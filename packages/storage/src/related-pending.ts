@@ -1,11 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  combineCompleteness,
   compareBinary,
   COMPLETE,
   identifiersIn,
   mergedIssueSpansIn,
   sharesIdentifier,
   spansOverlap,
+  type PendingCompleteness,
   type ScanCompleteness,
 } from "@work-intelligence/core";
 import { MAX_STORED_CHANGED_FILES_JSON_BYTES } from "./applies-to-match.js";
@@ -15,9 +17,11 @@ import { filesHolding, filesIn, listedFiles } from "./listed-files.js";
 import type { OutstandingItemFocus } from "./outstanding-item-service.js";
 import { createPathQueryCounter } from "./path-query-counter.js";
 import { prepared, rowsOf } from "./prepared-statements.js";
+import { SESSION_PATHS } from "./projector/session-paths.js";
 import { windowHit } from "./query/scan-window.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { parseQueryWords, pathKeys, type PathContext } from "./search-text.js";
+import { readChangedFiles } from "./stored-json.js";
 import { createTermCounter } from "./term-counter.js";
 
 /** One item of the answer: its marks, not its content. */
@@ -55,6 +59,8 @@ interface SourceFacts {
   paths: number;
   /** Its list of changed files is above the read bound, so its paths were not compared. */
   filesSkipped: boolean;
+  /** Nobody can read a part of its list, so an item that only its paths would relate is not found. */
+  filesUnreadable: boolean;
 }
 
 interface SourceRow {
@@ -90,6 +96,9 @@ const SOURCE_WEIGHT_STEPS = 20;
 const RELATED_PENDING_LIMIT = 5;
 const MAX_LEADING_DUPLICATES = 3;
 const CHANGED_FILES_WINDOW_ID = "outstanding.changedFiles";
+
+/** What every answer by path says of a Session whose list nobody can read: the index of paths passes it over. */
+const PATHS_SKIPPED: PendingCompleteness = { state: "pending", projection: SESSION_PATHS.name, reason: "skipped" };
 
 /** With more last segments than this, the key of every file costs less than a search for each of them. */
 const SEGMENTS_IN_TEXT = 12;
@@ -170,6 +179,7 @@ function readSources(
       recalled: recalled.get(row.id) ?? 0,
       paths: row.files === null ? 0 : countPaths(filesOf(row.files).map(keyOf)) * PATH_WEIGHT,
       filesSkipped: row.files === null,
+      filesUnreadable: readChangedFiles(row.files).unreadable,
     });
   return facts;
 }
@@ -247,6 +257,7 @@ export function relatedPendingAnswer(db: DatabaseSync, input: OutstandingItemFoc
   const best: ScoredItem[] = [];
   const leading: ScoredItem[] = [];
   const skipped = new Set<SourceFacts>();
+  let unreadable = false;
   let related = 0;
   let pending = 0;
   for (const row of readItems(db, input)) {
@@ -254,18 +265,20 @@ export function relatedPendingAnswer(db: DatabaseSync, input: OutstandingItemFoc
     if (excluded.has(row.id)) continue;
     const source = sources.get(row.source_session_id)!;
     if (source.filesSkipped) skipped.add(source);
+    unreadable ||= source.filesUnreadable;
     const item = scoreItem(row, source);
     if (item.possibleDuplicateOf !== undefined) keepFirst(leading, item, inDisplayOrder, MAX_LEADING_DUPLICATES);
     if (!isRelated(item)) continue;
     related += 1;
     keepFirst(best, item, bestFirst, RELATED_PENDING_LIMIT);
   }
+  const cut = skipped.size
+    ? [windowHit(CHANGED_FILES_WINDOW_ID, skipped.size, MAX_STORED_CHANGED_FILES_JSON_BYTES, "work_budget")]
+    : [];
   return {
     picks: [...leading, ...best.filter((item) => !leading.includes(item))].slice(0, RELATED_PENDING_LIMIT),
     total: related + leading.filter((item) => !isRelated(item)).length,
     pending,
-    completeness: skipped.size
-      ? windowHit(CHANGED_FILES_WINDOW_ID, skipped.size, MAX_STORED_CHANGED_FILES_JSON_BYTES, "work_budget")
-      : COMPLETE,
+    completeness: combineCompleteness(unreadable ? PATHS_SKIPPED : COMPLETE, cut) as ScanCompleteness,
   };
 }

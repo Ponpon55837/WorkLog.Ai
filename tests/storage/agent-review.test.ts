@@ -240,6 +240,16 @@ describe("Agent review requests", () => {
     expect(context).toMatchObject({ items: [{ id: kept.decisionIds[0] }] });
   });
 
+  it("names what a candidate overlaps where nobody can read it, and gives the rest of it", () => {
+    const fixture = setup();
+    const candidate = proposeCandidate(fixture, finalize(fixture, "source", []).sessionId, "Pin the ladder");
+    fixture.db.prepare("UPDATE knowledge_candidates SET overlaps_json = '[7]' WHERE id = ?").run(candidate);
+    const [page] = contextPages(fixture, { requestId: openReview(fixture).id });
+    expect(page!.items).toMatchObject([
+      { id: candidate, state: "open", title: "Pin the ladder", overlaps: [], unreadable: ["overlaps"] },
+    ]);
+  });
+
   it("persists how many eligible items the 500 item cap left out", () => {
     const fixture = setup();
     const { sessionId } = finalize(fixture, "a", ["Seed decision"]);

@@ -53,6 +53,16 @@ function files(json: string, project: { name: string; root: string }): string[] 
   }
 }
 
+/** Whether a list says less than every file: it is no list, or an entry of it is no text. */
+function unread(json: string): boolean {
+  try {
+    const list: unknown = JSON.parse(json);
+    return !Array.isArray(list) || list.some((path) => typeof path !== "string");
+  } catch {
+    return true;
+  }
+}
+
 export function relatedPendingTruth(db: DatabaseSync, focus: TruthFocus) {
   const rows = (
     db
@@ -71,7 +81,7 @@ export function relatedPendingTruth(db: DatabaseSync, focus: TruthFocus) {
   const mine = spans(focus.identifierText ?? "");
   const mineVersions = new Set(versions(focus.identifierText ?? ""));
   if (![focus.terms, focus.paths, focus.sources, mine, [...mineVersions], steps.flat()].some((list) => list.length))
-    return { items: [], total: 0 };
+    return { items: [], total: 0, unread: false };
   const all = rows
     .map((r) => {
       const text = fold(r.text);
@@ -117,5 +127,6 @@ export function relatedPendingTruth(db: DatabaseSync, focus: TruthFocus) {
       step: r.step < 0 ? undefined : r.step,
     })),
     total: order.length,
+    unread: focus.paths.length > 0 && rows.some((r) => unread(r.files)),
   };
 }

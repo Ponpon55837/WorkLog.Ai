@@ -244,7 +244,7 @@ function world(seed: number) {
 describe("related pending items", () => {
   it(`answers as scoring every item does (${HISTORIES} histories)`, { timeout: 600_000 }, () => {
     let asked = 0;
-    const seen = { full: 0, done: 0, step: 0, empty: 0 };
+    const seen = { full: 0, done: 0, step: 0, empty: 0, unread: 0 };
     for (let seed = FIRST; seed < FIRST + HISTORIES; seed += 1) {
       const { f, r, steps, focus } = world(seed);
       for (let step = 0; step < STEPS; step += 1) {
@@ -254,10 +254,12 @@ describe("related pending items", () => {
         // once.
         input.task = [...truth.terms, ...truth.terms].join(" ");
         truth.terms = truth.terms.filter((term) => term.length > 1 || /\p{Script=Han}/u.test(term));
-        const wanted = relatedPendingTruth(f.db, truth);
+        const { unread, ...wanted } = relatedPendingTruth(f.db, truth);
         const answer = related(f, input);
         const label = `history ${seed}, step ${step}: ${JSON.stringify(input)}`;
-        expect(answer.completeness, label).toEqual({ state: "complete" });
+        expect(answer.completeness, label).toEqual(
+          unread ? { state: "pending", projection: "session_paths", reason: "skipped" } : { state: "complete" },
+        );
         expect(
           {
             items: answer.items.map((i) => ({
@@ -275,10 +277,10 @@ describe("related pending items", () => {
         if (wanted.items.some((i) => i.done)) seen.done += 1;
         if (wanted.items.some((i) => i.step !== undefined)) seen.step += 1;
         if (wanted.total === 0) seen.empty += 1;
+        if (unread) seen.unread += 1;
       }
     }
     if (process.env.RELATED_PENDING_HISTORIES) console.log(JSON.stringify({ histories: HISTORIES, asked, seen }));
-    if (HISTORIES >= 60)
-      for (const count of [seen.full, seen.done, seen.step, seen.empty]) expect(count).toBeGreaterThan(5);
+    if (HISTORIES >= 60) for (const count of Object.values(seen)) expect(count).toBeGreaterThan(5);
   });
 });

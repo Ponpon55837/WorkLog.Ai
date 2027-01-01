@@ -85,24 +85,25 @@ const OID: Leaf = { width: 66 };
 const NEXT_ACTIONS = {
   complete_start_record: "finalize again, same key",
   started_at_missing: "work_update_session_metadata { sessionId, startedAt }, only with evidence",
-  verification_missing:
-    "work_update_session_metadata { sessionId, verification } with the confirmed result, or not_run",
+  verification_missing: "the same tool { sessionId, verification } with the confirmed result, or not_run",
   changed_files_unconfirmed:
     "check the diff, then work_update_session_metadata { sessionId, changedFiles } ([] only if none changed)",
-  change_status_missing:
-    'work_update_session_metadata { sessionId, changedFilesMode: "merge", changedFileChanges } from the diff',
+  change_status_missing: 'the same tool { sessionId, changedFilesMode: "merge", changedFileChanges } from the diff',
   summary_sections_missing: "work_update_session_work_summary { sessionId, mode: replace }, all five sections",
-  decisions_unsaid: "work_update_session_work_summary { sessionId, mode: patch, decisions with places, nextSteps }",
+  summary_sections_unreadable: "the same call: stored text damaged",
+  decisions_unsaid: "the same tool { sessionId, mode: patch, decisions with places, nextSteps }",
+  gaps_without_next_steps: "the same tool { sessionId, mode: patch, nextSteps }",
   verification_gaps_missing:
     "unverified scope named: resend verification whole with gaps via work_update_session_metadata",
-  gaps_without_next_steps: "work_update_session_work_summary { sessionId, mode: patch, nextSteps }",
   knowledge_page_maintenance:
     "work_get_knowledge_page_context with reviewOnly: true (slugs: work_get_context pendingRequests.knowledgePages)",
 } as const;
 type NextCode = keyof typeof NEXT_ACTIONS;
 const NEXT_CODES = Object.keys(NEXT_ACTIONS) as NextCode[];
-/** The widest `next`: a result has one gaps hint at most, so the shorter of its two codes adds nothing. */
-const WIDEST_NEXT = NEXT_CODES.filter((code) => code !== "gaps_without_next_steps");
+/** The widest `next`: a result has one gaps hint and one of the sections, so the shorter code of each pair adds nothing. */
+const WIDEST_NEXT = NEXT_CODES.filter(
+  (code) => code !== "gaps_without_next_steps" && code !== "summary_sections_missing",
+);
 
 /** What each non-zero `counts` key says, for the same table; the detail is one read away. */
 const COUNT_MEANINGS = {
@@ -628,7 +629,9 @@ function nextCodes(input: FinalizeReceiptRequest, result: FinalizedResult): Next
   if (result.verificationFollowUp) next.push("verification_missing");
   if (result.changedFilesFollowUp) next.push("changed_files_unconfirmed");
   if (result.changedFileChangesFollowUp) next.push("change_status_missing");
-  if (result.workSummaryFollowUp) next.push("summary_sections_missing");
+  if (result.workSummaryFollowUp) {
+    next.push(session.unreadable?.includes("workSummary") ? "summary_sections_unreadable" : "summary_sections_missing");
+  }
   if (result.decisionsUnsaid) next.push("decisions_unsaid");
   if (result.verificationGapsHint) {
     next.push(session.verification?.gaps?.length ? "gaps_without_next_steps" : "verification_gaps_missing");

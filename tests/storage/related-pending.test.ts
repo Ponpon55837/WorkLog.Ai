@@ -154,6 +154,29 @@ describe("a source Session with too long a list of changed files", () => {
   });
 });
 
+describe("a source Session whose list of changed files nobody can read", () => {
+  const SKIPPED = { state: "pending", projection: "session_paths", reason: "skipped" };
+  const PATHS = ["src/lease.ts"];
+
+  it.each([["7"], ["{}"], ["["], ["[7]"], ['["src/lease.ts"'], ['["src/other.ts",null]']])(
+    "may leave out an item, and the answer says so: %s",
+    (text) => {
+      const f = fixture();
+      const owner = f.project("files");
+      const source = f.finalize(owner, "a", { completedAt: at(10), files: PATHS, nextSteps: ["Tidy the drawer"] });
+      const input = { projectId: owner.id, task: "zebra", paths: PATHS };
+      expect(relatedPending(f, input)).toMatchObject({ total: 1, completeness: { state: "complete" } });
+      f.db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run(text, source);
+      expect(relatedPending(f, input)).toMatchObject({ total: 0, completeness: SKIPPED });
+      expect(relatedPending(f, { ...input, paths: [] }).completeness).toEqual({ state: "complete" });
+      const excludeItemIds = itemIds(f, source);
+      expect(relatedPending(f, { ...input, excludeItemIds }).completeness).toEqual({ state: "complete" });
+      f.db.prepare("UPDATE sessions SET changed_files_json = '[]' WHERE id = ?").run(source);
+      expect(relatedPending(f, input)).toMatchObject({ total: 0, completeness: { state: "complete" } });
+    },
+  );
+});
+
 describe("what related pending items read", () => {
   const input = { task: "lease renewal", paths: ["src/lease.ts"] };
 

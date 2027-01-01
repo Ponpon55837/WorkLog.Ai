@@ -989,7 +989,11 @@ export function getVerificationFollowUp(session: WorkSessionRecord): Verificatio
   const message =
     session.verification?.status === "not_run"
       ? "Verification is marked not_run. Re-check the completed work and call work_update_session_metadata with passed or failed when a confirmed result is available; keep not_run only when no verification was actually executed."
-      : "Verification was not supplied. If verification was completed, call work_update_session_metadata with this sessionId and the confirmed result; otherwise explicitly report status not_run.";
+      : `${
+          session.unreadable?.includes("verification")
+            ? "The stored verification cannot be read."
+            : "Verification was not supplied."
+        } If verification was completed, call work_update_session_metadata with this sessionId and the confirmed result; otherwise explicitly report status not_run.`;
   return {
     required: true,
     sessionId: session.id,
@@ -1004,8 +1008,11 @@ export function getChangedFilesFollowUp(session: WorkSessionRecord): ChangedFile
   return {
     required: true,
     sessionId: session.id,
-    message:
-      "No changedFiles metadata was supplied. Inspect the working tree and worktree diff before finishing; call work_update_session_metadata with the confirmed file list, using [] only when the work intentionally changed no files.",
+    message: `${
+      session.unreadable?.includes("changedFiles")
+        ? "The stored changedFiles cannot be read."
+        : "No changedFiles metadata was supplied."
+    } Inspect the working tree and worktree diff before finishing; call work_update_session_metadata with the confirmed file list, using [] only when the work intentionally changed no files.`,
   };
 }
 
@@ -1037,7 +1044,10 @@ export function getWorkSummaryFollowUp(session: WorkSessionRecord): WorkSummaryF
   return {
     required: true,
     sessionId: session.id,
-    message:
-      "Work summary sections were not supplied. Provide outcomes (confirmed results), scope (important changed areas), decisions (explicit choices only), verification (actual results and unverified coverage), and nextSteps (objective current open state/limitations only; no future recommendations) as concise arrays. Use [] when a section has no supported facts.",
+    message: `${
+      session.unreadable?.includes("workSummary")
+        ? "The stored work summary sections cannot be read."
+        : "Work summary sections were not supplied."
+    } Provide outcomes (confirmed results), scope (important changed areas), decisions (explicit choices only), verification (actual results and unverified coverage), and nextSteps (objective current open state/limitations only; no future recommendations) as concise arrays. Use [] when a section has no supported facts.`,
   };
 }

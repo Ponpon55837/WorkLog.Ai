@@ -803,6 +803,10 @@
       }
     },
     "packages/storage/src/related-pending.ts": {
+      "readSources": {
+        "count": 1,
+        "reason": "whether the list of a source Session can be read, which the answer says"
+      },
       "readSources.filesOf": {
         "count": 2,
         "reason": "changed files of the Sessions behind a pending item"
