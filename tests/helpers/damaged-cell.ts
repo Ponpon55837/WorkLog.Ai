@@ -213,6 +213,11 @@ function enrich(w: WriteWorld): void {
   db.exec(REPLACEMENT);
   buildProjections(store);
   fill(FILLED_LAST);
+  // What was proposed of a Session before it changed is refused as stale, whatever a text of it says.
+  store.cancelOutstandingCleanupRequest(ids.cleanup!);
+  const cleanup = store.requestOutstandingCleanup({ projectRoot: root, idempotencyKey: "cleanup again" });
+  if (!("request" in cleanup)) throw new Error(cleanup.outcome);
+  ids.cleanup = cleanup.request.id;
 }
 
 export interface Touch {

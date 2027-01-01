@@ -14,11 +14,13 @@ import {
 import type { AgentStore } from "@work-intelligence/storage";
 import { ID_RULE } from "./agent-form.js";
 import {
+  KEY_CONFLICT,
   REDACTIONS,
   SERVER,
   SKIPPED,
   VALUE_UNREADABLE,
   answerBounds,
+  keyConflictReceipt,
   putRedactions,
   putServer,
   skippedReceipt,
@@ -173,7 +175,7 @@ const SAVE_SHAPES = {
   },
   invalid_review_token: INVALID_TOKEN,
   invalid_cursor: INVALID_CURSOR,
-  idempotency_conflict: { outcome: oneOf("idempotency_conflict"), server: SERVER },
+  idempotency_conflict: KEY_CONFLICT,
   section_not_found: { outcome: oneOf("section_not_found"), missing: SENT_HEADINGS, server: SERVER },
   page_limit_exceeded: {
     outcome: oneOf("page_limit_exceeded"),
@@ -388,12 +390,8 @@ export function toKnowledgePageSaveReceipt(
     case "invalid_review_token":
     case "invalid_cursor":
       return refusedReceipt(result, around);
-    case "idempotency_conflict": {
-      const receipt = new Receipt(SAVE_SHAPES.idempotency_conflict);
-      receipt.put("outcome", result.outcome);
-      putServer(receipt, around.server);
-      return receipt.value;
-    }
+    case "idempotency_conflict":
+      return keyConflictReceipt(result, around);
     case "invalid_sources": {
       const receipt = new Receipt(SAVE_SHAPES.invalid_sources);
       const refused = new Set(result.sessionIds);

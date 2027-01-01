@@ -197,7 +197,7 @@ function notPromoted(refused: Exclude<ReviewSessionDecisionResult, { outcome: "s
     case "decision_promoted":
       return decisionPromotedText(refused.decision);
     case "idempotency_conflict":
-      return t("knowledge.decisionKnowledgeDiffers");
+      return refused.cause ? refused.reason : t("knowledge.decisionKnowledgeDiffers");
     case "not_found":
       return t("knowledge.theSourceSessionNoLonger");
     default:

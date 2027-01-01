@@ -6,7 +6,9 @@
  *   r new in a list
  *   anywhere else (a list, a sum,   the same of anything around it, or a word that more is lacking than in W: a count
  *   a record that reads r)          `unreadable…` or `…Unreadable`, a reason `…_unreadable`, an answer no longer `complete`,
- *                                   a new sentence in the text itself, or, for the length of a list, its entries' words
+ *                                   a new sentence in the text itself, or, for the length of a list, its entries' words;
+ *                                   for a list cut short its own flag (`partial`, `<list>Truncated`), and for the notes of
+ *                                   a write the note of a text it replaced
  *
  * That an answer differs is no word of its own, and what one record says of itself tells nothing of another.
  */
@@ -118,7 +120,28 @@ const sentences = (value: unknown) =>
     .split(/[。.;；|]|\\n/u)
     .filter((sentence) => /unreadable|cannot be read|could not be read|讀不懂|讀不出來/iu.test(sentence));
 
-function isTold({ around, said, whole }: Place, names: readonly string[], row: string | undefined): boolean {
+/** The notes of a write over a text that may be the user's, each shown only where the write found one. */
+const TEXT_KEPT: ReadonlySet<unknown> = new Set(["text_replaced", "earlier_version_text"]);
+const keptNotes = (object: Json): number =>
+  isObject(object.notes) && Array.isArray(object.notes.items)
+    ? object.notes.items.filter((note) => isObject(note) && TEXT_KEPT.has(note.code)).length
+    : 0;
+
+/** A flag of its own on a list cut short: `partial` is of the object it stands in, `<list>Truncated` of that list alone. */
+function isCutShort({ path, around }: Place): boolean {
+  return around.some(([here, there]) =>
+    Object.keys(here).some(
+      (key) =>
+        here[key] === true &&
+        there[key] !== true &&
+        ((key === "partial" && here !== around[0]?.[0]) ||
+          (key.endsWith("Truncated") && path.includes(`.${key.replace(/Truncated$/u, "")}`))),
+    ),
+  );
+}
+
+function isTold(place: Place, names: readonly string[], row: string | undefined): boolean {
+  const { path, around, said, whole } = place;
   const isNamed = ({ unreadable }: Json) =>
     unreadable === true || (Array.isArray(unreadable) && names.some((name) => unreadable.includes(name)));
   const held = (object: Json) => Object.values(object).filter(isObject);
@@ -127,14 +150,23 @@ function isTold({ around, said, whole }: Place, names: readonly string[], row: s
     [object, ...held(object)].some((each) => each.id === row) ||
     Object.entries(object).some(([key, value]) => value === row && /^(?!newest|latest|previous)\w+Id$/u.test(key));
   const objects = around.map(([object]) => object);
+  if (isCutShort(place)) return true;
+  if (/^\.(?:notes|replaced)\b/u.test(path)) return keptNotes(objects[0] ?? {}) > keptNotes(around[0]?.[1] ?? {});
   const ofRow = row === undefined ? -1 : objects.map(isOfRow).lastIndexOf(true);
 
   const before = new Set(sentences(whole));
   const isSaid = sentences(said).some((sentence) => !before.has(sentence));
   const [object, other] = around.at(-1) ?? [{}, {}];
+  // An answer may hold what the row said under a name of its own, and names that.
+  const isPlaceNamed = Array.isArray(object.unreadable) && object.unreadable.includes(path.split(".").at(-1));
   const isReason = Object.keys(object).some((key) => REASON.test(String(object[key])) && object[key] !== other[key]);
   if (ofRow >= 0)
-    return isSaid || isReason || objects.slice(ofRow).some((each) => isNamed(each) || held(each).some(isNamed));
+    return (
+      isSaid ||
+      isReason ||
+      isPlaceNamed ||
+      objects.slice(ofRow).some((each) => isNamed(each) || held(each).some(isNamed))
+    );
 
   // The length of a list says what its entries say.
   const marked = (object: Json) =>
@@ -142,12 +174,24 @@ function isTold({ around, said, whole }: Place, names: readonly string[], row: s
       .length;
   return (
     isSaid ||
+    isPlaceNamed ||
     objects.some(isNamed) ||
     around.some(([here, there]) => lacks(here) > lacks(there)) ||
     (typeof said === "number" && marked(object) > marked(other)) ||
     (whole === "complete" && (said === "pending" || said === "partial"))
   );
 }
+
+/** Of a request for what Sessions lack, which Sessions it is about: one nobody can read is among them, since it may lack it. */
+const isAskedFor = ({ path }: Place, column: Column): boolean =>
+  /^\.request\.sourceSession(?:Count|Ids)\b/u.test(path) &&
+  (column === "sessions.changed_files_json" || column === "sessions.verification_json");
+
+/** Whether the two answers differ in nothing but the Sessions a request rightly asks about. */
+export const isOnlyAskedFor = (whole: unknown, said: unknown, column: Column): boolean => {
+  const places = differences(whole, said, "", []);
+  return places.length > 0 && places.every((place) => isAskedFor(place, column));
+};
 
 /** The places of `said` that lack something without a word of it. */
 export function unsaid(whole: unknown, said: unknown, column: Column, row: unknown): string[] {
@@ -159,7 +203,7 @@ export function unsaid(whole: unknown, said: unknown, column: Column, row: unkno
   return [
     ...new Set(
       differences(whole, said, "", [])
-        .filter((place) => !isOther(place) && !isTold(place, names, id))
+        .filter((place) => !isOther(place) && !isAskedFor(place, column) && !isTold(place, names, id))
         .map(({ path }) => path),
     ),
   ];

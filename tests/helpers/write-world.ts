@@ -31,7 +31,7 @@ const MINUTE = 60_000;
 export interface Seeded {
   readonly root: string;
   readonly projectId: string;
-  readonly ids: Readonly<Record<string, string>>;
+  readonly ids: Record<string, string>;
 }
 
 export interface WriteWorld extends Seeded {

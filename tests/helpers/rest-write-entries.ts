@@ -248,9 +248,10 @@ export const REQUEST_WRITES: Readonly<Record<string, RestEntry>> = {
   "POST /api/reports/summaries": { input: ({ ids }) => ({ body: reportOf(ids.report!, ids.first!) }) },
   "DELETE /api/reports/summaries/:summaryId": { input: ({ ids }) => ({ params: { summaryId: ids.summary } }) },
   "PATCH /api/reports/summaries/:summaryId/presentation": {
-    input: ({ ids }) => ({
+    copied: ({ user, ids }) => ({ revision: String(user.getReportPresentation(ids.summary!).revision) }),
+    input: ({ ids, found }) => ({
       params: { summaryId: ids.summary },
-      body: { expectedRevision: 0, state: { pinned: ["highlights"], hidden: [], overrides: [] } },
+      body: { expectedRevision: Number(found.revision), state: { pinned: ["highlights"], hidden: [], overrides: [] } },
     }),
   },
   "POST /api/backfill/metadata-requests": {

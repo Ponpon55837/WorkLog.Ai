@@ -74,7 +74,9 @@ export function sentBefore(
   if (!row) return undefined;
   if (row.knowledge_id === knowledgeId) {
     const { after, changedFields } = readFields("knowledge_audit", row, ["after", "changedFields"]).values;
-    if (!after || !changedFields) return { outcome: "idempotency_conflict", reason: REASON_ZH.knowledgeKeyUnreadable };
+    if (!after || !changedFields) {
+      return { outcome: "idempotency_conflict", cause: "unconfirmed", reason: REASON_ZH.knowledgeKeyUnreadable };
+    }
     const stored: StoredOperation = { after: withKnowledgeDefaults(after as KnowledgeSnapshot), changedFields };
     if (asked(stored)) return stored;
   }

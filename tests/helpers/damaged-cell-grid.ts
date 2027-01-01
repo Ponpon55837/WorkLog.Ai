@@ -34,7 +34,7 @@ import {
   type Hit,
 } from "./damaged-cell.js";
 import { plain, tryCells, type Cell, type Row } from "./damaged-cell-known.js";
-import { unreadableIn, unsaid } from "./damaged-cell-told.js";
+import { isOnlyAskedFor, unreadableIn, unsaid } from "./damaged-cell-told.js";
 import { changesBetween, COUNTED, rowsOf, type Rows } from "./row-changes.js";
 import { DERIVED, type Answer, type Call, type WriteEntry, type WriteWorld } from "./write-world.js";
 
@@ -54,9 +54,6 @@ const KEPT_AS_EVENT: ReadonlySet<Column> = new Set([
   "sessions.verification_json",
   "sessions.work_summary_json",
 ]);
-/** A list of files is read without its entries that are no texts, so a write replaces what can be read, as of a good one. */
-const isReadInPart = ({ column, damage }: Cell<Damage | Compared>) =>
-  column === "sessions.changed_files_json" && damage === "members of another type";
 /** Columns whose missing text is "not known" to every reader already, which is the right answer for a bad one too. */
 const NOT_KNOWN: ReadonlySet<Column> = new Set(["knowledge_pages.review_basis_json", "sessions.request_fingerprint"]);
 /**
@@ -64,7 +61,7 @@ const NOT_KNOWN: ReadonlySet<Column> = new Set(["knowledge_pages.review_basis_js
  * and the basis of a page, which says that it lacks the files of a source (`lack`), so that no Session is passed over.
  */
 const RIGHTLY_ANOTHER =
-  / (source_)?fingerprint$|^metadata_backfill_requests source_session_ids_json$|^knowledge_pages review_basis_json$/u;
+  / (?:source_|session_)?fingerprint$|^metadata_backfill_requests source_session_ids_json$|^knowledge_pages review_basis_json$/u;
 const isReplaced = (column: Column) =>
   REPLACED.has(column) || KEPT_AS_EVENT.has(column) || column.endsWith(".vv") || DERIVED.test(column);
 
@@ -133,6 +130,11 @@ interface Outcome {
 const isDeclined = ({ failed, refused, body }: Answer) =>
   failed || refused || JSON.stringify(body).includes('"progress_stale"');
 
+/** What a call answers that does none of its work. */
+const REFUSED = /^(?:rejected|skipped|not_found|version_conflict)$|_conflict$|_rejected$|_not_ready$|^invalid_/u;
+const outcomeOf = ({ body }: Answer): string =>
+  typeof body === "object" && body !== null && "outcome" in body ? String(body.outcome) : "";
+
 /** How often an answer says that it lacks something, or that a text it wrote over may be the user's: nothing shows whose. */
 const TELLS =
   /unreadable\w*"(?!:(?:0|false|null))|cannot be read|"state":"(?:pending|partial)"|"partial":true|Truncated":true|"text_replaced"/giu;
@@ -147,13 +149,14 @@ function saidWrongly({ answer, own, row }: Outcome, whole: Outcome, empty: Outco
   // What only the bad text leads to is out of reach; an answer that says so misses no more than beside an empty one.
   const reachable = isTold && DERIVED.test(column) ? new Set() : idsIn((isTold ? empty : whole).answer.body);
   const missed = [...idsIn(whole.answer.body)].filter((id) => reachable.has(id) && !named.has(id) && !own.has(id));
+  const wholeBody: unknown = JSON.parse(saidBy(whole.answer));
+  const saidBody: unknown = JSON.parse(said);
+  const isAsIfEmpty = said === saidBy(empty.answer) && !isTold && !isOnlyAskedFor(wholeBody, saidBody, column);
   return [
     ...(missed.length > 0 ? [`misses ${missed.length} other records`] : []),
-    ...(said === saidBy(empty.answer) && !isTold ? ["answers as if it was empty"] : []),
+    ...(isAsIfEmpty ? ["answers as if it was empty"] : []),
     ...(said.includes(MARK) && !isTold ? ["gives the bad text as a value"] : []),
-    ...unsaid(JSON.parse(saidBy(whole.answer)), JSON.parse(said), column, row).map(
-      (place) => `says nothing at ${place}`,
-    ),
+    ...unsaid(wholeBody, saidBody, column, row).map((place) => `says nothing at ${place}`),
   ];
 }
 
@@ -259,8 +262,7 @@ class Subject {
         !answer.failed &&
         isOverwritten(db, cell.column, hit!) &&
         (await this.isKeptOtherwise(hit!)),
-      replaced:
-        cell && KEPT_AS_EVENT.has(cell.column) && !isReadInPart(cell) ? textReplaced(db, cell.column, hit!) : undefined,
+      replaced: cell && KEPT_AS_EVENT.has(cell.column) ? textReplaced(db, cell.column, hit!) : undefined,
     };
   }
 
@@ -291,6 +293,7 @@ export function tryDamagedCells(entries: Readonly<Record<string, WriteEntry>>, c
       const subject = new Subject(worlds, entry, callOf(name), isReadAfter);
       const { answer } = await subject.onWhole();
       expect(answer.failed, JSON.stringify(answer.body)).toBe(false);
+      expect(outcomeOf(answer), "a call refused beside a good text tries nothing").not.toMatch(REFUSED);
       expect(unreadableIn(answer.body), JSON.stringify(answer.body)).toBe(0);
       const which = { rows: ["first", "last"], start: index } as const;
       await tryCells(title, await subject.columns(), which, (cell) => subject.resultOf(cell));

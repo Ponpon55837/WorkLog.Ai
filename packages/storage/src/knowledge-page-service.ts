@@ -80,7 +80,6 @@ import {
   PAGE_BODY_COLUMNS,
   PAGE_COLUMNS,
   pageColumnsSql,
-  sectionsText,
   shownSections,
   sessionCoverage,
   type CompletedSessionCursor,
@@ -452,6 +451,12 @@ const IDEMPOTENCY_CONFLICT_RESULT = {
   outcome: "idempotency_conflict" as const,
   reason:
     "This idempotencyKey already saved different sections for this page, so nothing was written. Use a new idempotencyKey for new content.",
+};
+const UNCONFIRMED_SAVE_RESULT = {
+  outcome: "idempotency_conflict" as const,
+  cause: "unconfirmed" as const,
+  reason:
+    "This idempotencyKey already saved a version of this page, but what it saved cannot be read, so it cannot be confirmed that this is the same content. Nothing was written. Read the page as it is now, and use a new idempotencyKey if it still has to change.",
 };
 
 const EMPTY_CUSTOM_PAGE_HINT =
@@ -1365,8 +1370,8 @@ interface SavedUnderKey {
   readonly row: PageRow;
   readonly input: SaveKnowledgePageInput;
   readonly dropped: DroppedSourceSessionIds;
-  /** Whether the call asks for what was saved. */
-  readonly same: boolean;
+  /** Whether the call asks for what was saved; "unknown" where a version it is compared with cannot be read. */
+  readonly same: boolean | "unknown";
   /** What an update of some sections changed; none for a save of the whole page. */
   readonly sectionChanges?: KnowledgePageSectionChanges;
 }
@@ -2108,23 +2113,31 @@ export class KnowledgePageService {
       )
       .get(row.id, sent.idempotencyKey) as { version: number; sections_json: string; created_at: string } | undefined;
     if (!saved) return undefined;
-    const { input, dropped } = this.reconcileSourceIds(sent, citingSections(saved), saved.created_at);
+    const made = parseStoredSections(saved.sections_json);
+    const { input, dropped } = this.reconcileSourceIds(sent, made.kind === "value" ? made.value : [], saved.created_at);
+    if (made.kind === "unreadable") return { row, input, dropped, same: "unknown" };
     const holds = (sections: readonly KnowledgePageSection[]) =>
-      sectionsText(saved.sections_json) === JSON.stringify(storedSections(sections).value);
+      JSON.stringify(made.value) === JSON.stringify(storedSections(sections).value);
     if (input.sections) return { row, input, dropped, same: holds(input.sections) };
     // Which version was updated is not stored, and an import gives the versions new numbers: any the update makes this
     // text of will do, the latest before the save first.
+    let isBaseUnread = false;
     for (const base of this.versionsApartFrom(row.id, saved)) {
-      const merged = mergeSections(base, input, publicSection);
+      isBaseUnread ||= base.kind === "unreadable";
+      if (base.kind === "unreadable") continue;
+      const merged = mergeSections(base.value, input, publicSection);
       if ("sections" in merged && holds(merged.sections)) {
         return { row, input, dropped, same: true, sectionChanges: merged.changes };
       }
     }
-    return { row, input, dropped, same: false };
+    return { row, input, dropped, same: isBaseUnread ? "unknown" : false };
   }
 
   /** The sections of each other version of the page, those made before `saved` first and the latest of them first. */
-  private *versionsApartFrom(pageId: string, saved: { version: number; created_at: string }) {
+  private *versionsApartFrom(
+    pageId: string,
+    saved: { version: number; created_at: string },
+  ): Generator<ReturnType<typeof parseStoredSections>> {
     const others = this.db
       .prepare(
         `SELECT id FROM knowledge_page_versions WHERE page_id = ? AND version <> ?
@@ -2132,14 +2145,14 @@ export class KnowledgePageService {
       )
       .all(pageId, saved.version, saved.created_at) as Array<{ id: string }>;
     const read = this.db.prepare("SELECT sections_json FROM knowledge_page_versions WHERE id = ?");
-    for (const { id } of others) yield citingSections(read.get(id) as { sections_json: string });
-    yield [];
+    for (const { id } of others) yield parseStoredSections((read.get(id) as { sections_json: string }).sections_json);
+    yield { kind: "value", value: [] };
   }
 
   /** What the key already answers; undefined while the progress the save asks for is still to be moved. */
   private repeatedSave(saved: SavedUnderKey): SaveKnowledgePageResult | undefined {
     // Reusing the key for other content would silently drop that content.
-    if (!saved.same) return IDEMPOTENCY_CONFLICT_RESULT;
+    if (saved.same !== true) return saved.same ? UNCONFIRMED_SAVE_RESULT : IDEMPOTENCY_CONFLICT_RESULT;
     const { row, input, sectionChanges } = saved;
     const through = input.checkedThroughSessionId;
     if (!sectionChanges || through === undefined || this.isCheckedThrough(row, through)) {

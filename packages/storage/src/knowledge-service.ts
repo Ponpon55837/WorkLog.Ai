@@ -1046,7 +1046,9 @@ export class KnowledgeService {
     if (same !== true) {
       return {
         outcome: "idempotency_conflict",
-        reason: same === "unknown" ? REASON_ZH.knowledgeKeyUnreadable : REASON_ZH.knowledgeKeyTaken,
+        ...(same === "unknown"
+          ? { cause: "unconfirmed", reason: REASON_ZH.knowledgeKeyUnreadable }
+          : { reason: REASON_ZH.knowledgeKeyTaken }),
       };
     }
     return this.trustedOnceCommitted({

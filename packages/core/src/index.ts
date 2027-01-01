@@ -1402,6 +1402,8 @@ export interface EvidenceSkippedResult extends Refused {
 
 export interface ReplayConflictResult {
   outcome: "idempotency_conflict";
+  /** What the key stored cannot be read, so nobody can tell whether this is the same request. */
+  cause?: "unconfirmed";
   reason: string;
 }
 
@@ -4831,7 +4833,7 @@ export type SaveKnowledgePageResult =
   | KnowledgePageTokenRefusal
   | KnowledgePageCursorRefusal
   /** The idempotencyKey already saved different sections for this page; nothing was written. */
-  | { outcome: "idempotency_conflict"; reason: string }
+  | ReplayConflictResult
   /** removeHeadings the page has no section for, as sent; nothing was written. */
   | { outcome: "section_not_found"; reason: string; headings: string[] }
   /** The merged page would have no sections, more than maxSections, or more than maxContentChars; nothing was written. */

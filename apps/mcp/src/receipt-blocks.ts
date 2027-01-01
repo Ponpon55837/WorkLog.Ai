@@ -10,6 +10,7 @@ import {
   type PolicyStatus,
   type RedactionSummary,
   type RefusalCause,
+  type ReplayConflictResult,
   type SensitiveDataKind,
   type StoredValueUnreadableResult,
   type UnresumableWindow,
@@ -311,6 +312,24 @@ export function putBacklog<Path extends "remaining" | "next.remaining">(
   receipt.put(`${path}.uncoveredSessions`, count(backlog.uncoveredSessions));
   receipt.put(`${path}.highValueSessions`, count(backlog.highValueSessions));
   if (backlog.unreadableRequests) receipt.put(`${path}.unreadableRequests`, count(backlog.unreadableRequests));
+}
+
+/** A key that stands for something else, or, with a cause, for something nobody can read. */
+export const KEY_CONFLICT = {
+  outcome: oneOf("idempotency_conflict"),
+  cause: oneOf("unconfirmed"),
+  server: SERVER,
+} as const satisfies Shape;
+
+export function keyConflictReceipt(
+  { outcome, cause }: ReplayConflictResult,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  const receipt = new Receipt(KEY_CONFLICT);
+  receipt.put("outcome", outcome);
+  receipt.put("cause", cause);
+  putServer(receipt, around.server);
+  return receipt.value;
 }
 
 /** An answer that is only a code: the description says what each means and what to do. */

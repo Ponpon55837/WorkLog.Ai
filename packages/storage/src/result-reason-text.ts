@@ -24,7 +24,7 @@ export const REASON_ZH = {
   knowledgeKeyOfAnotherWrite:
     "這個 operationId 已經用在另一次 Knowledge 寫入；這次沒有寫入。另一次操作請換一個 operationId。",
   knowledgeKeyUnreadable:
-    "這個 operationId 已經用過，但當時存下的內容讀不懂，無法確認這次是不是同一次操作；這次沒有寫入。請先看這則 Knowledge 目前的內容，還需要修改就換一個 operationId。",
+    "這個 operationId 或 idempotencyKey 已經用過，但當時存下的內容讀不懂，無法確認這次是不是同一次操作；這次沒有寫入。請先看這則 Knowledge 目前的內容，還需要寫入就換一個。",
   knowledgeChangedSinceRead:
     "這則 Knowledge 在讀取之後已被更新；這次沒有寫入。請先看過 knowledge 裡目前的內容，再決定要不要寫入。",
   knowledgeSourceVoided:
@@ -102,7 +102,7 @@ export const REASON_EN: Readonly<Record<ReasonName, string>> = {
   knowledgeKeyOfAnotherWrite:
     "This operationId was already used for another Knowledge write. Nothing was written. Use a new operationId for another operation.",
   knowledgeKeyUnreadable:
-    "This operationId was used before, but what it stored cannot be read, so it cannot be confirmed that this is the same operation. Nothing was written. Look at the Knowledge as it is now, and use another operationId if it still has to change.",
+    "This operationId or idempotencyKey was used before, but what it stored cannot be read, so it cannot be confirmed that this is the same operation. Nothing was written. Look at the Knowledge as it is now, and use another one if it still has to be written.",
   knowledgeChangedSinceRead:
     "This Knowledge was updated after it was read. Nothing was written. Read its current content in knowledge, then decide again.",
   knowledgeSourceVoided:
