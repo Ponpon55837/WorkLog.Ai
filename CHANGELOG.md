@@ -276,6 +276,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- In the command menu (`Ctrl+K`), Enter opens the section you chose even when its page changes while the menu is open (#582; Web). A section added above it, or two that traded places, used to leave another one selected, and Enter opened that without a word. When the chosen row is no longer there, none is selected and Enter does nothing until you choose again.
+  搜尋選單（`Ctrl+K`）開著時頁面有變動，按 Enter 開的仍是你選的那一節（#582；Web）。以前上面多了一節，或兩節對調，選取會落到別節，按 Enter 就開錯，也沒有說明。選過的那一列不在了，就不選任何一列，重新選之前按 Enter 不會有動作。
 - The date button of a report no longer moves when its period takes two lines (#659; Web). A period with two years in it, as in the days around New Year or in a year gone by, pushed everything below it down by 7 pixels in a narrow window.
   報告的期間文字排成兩行時，下面的日期鈕不再跟著移動（#659；Web）。期間寫出年份時（跨年那幾天，或看往年的月、季、年），視窗較窄就會折成兩行，把下面整塊往下推 7 像素。
 - A double click on a button that asks a question no longer answers it (#659, #747; Web). The second click landed beside the question and closed it, or on its confirm button. Both now need a click of their own.
