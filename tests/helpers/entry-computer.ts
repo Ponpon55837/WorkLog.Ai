@@ -38,7 +38,7 @@ export const workSummary = (lists: object) => ({
 
 /** `tracked`: false for a computer that gets the project from another one's file. */
 export async function entryComputer({ tracked = true } = {}) {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), "wi-entry-computer-")));
+  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-entry-computer-")));
   const root = join(directory, "orchard");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(join(directory, "data.sqlite"));

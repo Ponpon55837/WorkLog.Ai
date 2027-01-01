@@ -110,7 +110,7 @@ describe("project deletion", () => {
     const reopened = new WorkIntelligenceStore(join(linked, "work.sqlite"));
     stores.push(reopened);
     const { keptByRestore } = reopened.deleteProject(project.id, project.name);
-    expect(keptByRestore).toEqual({ folder: realpathSync(directory), count: 1 });
+    expect(keptByRestore).toEqual({ folder: realpathSync.native(directory), count: 1 });
   });
 
   it("backs up first, deletes related and cross-project data atomically, and keeps a content-free audit", () => {

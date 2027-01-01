@@ -16,6 +16,7 @@ import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { mountComposable } from "../helpers/mount-composable.js";
 import { openSession, sessionDetailResponder } from "../helpers/open-session.js";
 import { stubWindow } from "../helpers/fake-window.js";
+import { nextTask } from "../../helpers/waits.js";
 
 vi.mock("../../../apps/web/src/router", async () => {
   const { createTestRouter } = await import("../helpers/memory-router.js");
@@ -36,7 +37,7 @@ function mount<T>(run: () => T): T {
 
 const settle = async () => {
   for (let turn = 0; turn < 20; turn += 1) await nextTick();
-  await new Promise((resolve) => setTimeout(resolve, 0));
+  await nextTask();
 };
 
 beforeEach(async () => {

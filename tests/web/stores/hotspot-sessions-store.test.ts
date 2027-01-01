@@ -135,7 +135,7 @@ describe("hotspot Sessions store", () => {
     // The page asked for meanwhile is asked for again from the new first page.
     await vi.waitFor(() => expect(later).toHaveLength(2));
     later[0]!(listed(["b"], pending("behind")));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "the answer that came too late would have been applied");
     expect([store.pending, store.sessions.length]).toEqual([undefined, 1]);
     later[1]!(listed(["c"]));
     await reading;

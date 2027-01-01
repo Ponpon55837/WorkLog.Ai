@@ -24,6 +24,7 @@ import {
   resolveDesktopLauncher,
   runDesktopLauncher,
 } from "../../scripts/entry/desktop-integration.mjs";
+import { betweenPolls, letPass } from "../helpers/waits.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const scriptsDirectory = join(repositoryRoot, "scripts/entry");
@@ -150,7 +151,7 @@ async function waitForFile(path: string): Promise<string> {
   for (let attempt = 0; attempt < 100; attempt += 1) {
     const content = existsSync(path) ? readFileSync(path, "utf8") : "";
     if (content) return content;
-    await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+    await betweenPolls(50);
   }
   throw new Error(`${path} did not appear`);
 }
@@ -388,7 +389,7 @@ describe("runDesktopLauncher with an injected spawn", () => {
       host,
     });
     host.emit("SIGTERM");
-    await new Promise((resolveWait) => setTimeout(resolveWait, 50));
+    await letPass(50, "the signal has been handled, which the launcher does not report");
     return { child, killers };
   }
 
@@ -431,7 +432,7 @@ describe.skipIf(process.platform === "win32")("pnpm dashboard with the App recor
         WORK_INTELLIGENCE_PORT: String(answering.port),
       });
       expect(result.stdout).toBe(`Dashboard: http://127.0.0.1:${answering.port}\n`);
-      await new Promise((resolveWait) => setTimeout(resolveWait, 300));
+      await letPass(300, "a desktop App started by mistake would have written its arguments");
       expect(existsSync(desktop.appArguments)).toBe(false);
     } finally {
       await answering.close();

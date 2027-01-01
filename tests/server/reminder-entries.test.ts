@@ -9,6 +9,7 @@ import { bundleGroups, bundleOptions } from "../../scripts/bundle.mjs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { hookSandbox } from "../helpers/hook-sandbox.js";
 import { PROCESS_TIMEOUT_MS } from "../helpers/process-limit.js";
+import { temporaryDirectoryEnvironment } from "../helpers/temporary-environment.js";
 
 const sources = resolve(fileURLToPath(new URL("../../apps/mcp/src", import.meta.url)));
 /** The hooks' own build, as scripts/build-standalone.mjs makes it. */
@@ -101,9 +102,7 @@ describe("the bundled reminder entries", () => {
         WORK_INTELLIGENCE_CONFIG_DIR: join(base, ".work-intelligence"),
         CLAUDE_CONFIG_DIR: join(base, ".claude"),
         WORK_INTELLIGENCE_DB: database,
-        TMPDIR: temporary,
-        TMP: temporary,
-        TEMP: temporary,
+        ...temporaryDirectoryEnvironment(temporary),
       };
       const script = join(dist, "finalize-reminder.js");
       const run = spawnSync(process.execPath, [script], { input, env, encoding: "utf8", timeout: PROCESS_TIMEOUT_MS });

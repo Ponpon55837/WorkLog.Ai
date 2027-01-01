@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { letPass } from "../helpers/waits.js";
 
 const roots: string[] = [];
 test.afterAll(() => {
@@ -115,7 +116,7 @@ for (const { name, path, row, list } of SESSION_LISTS)
       await addWork(request, project, tag);
       const gone = `**/api/sessions/${NO_SUCH_ID}*`;
       await page.route(order === "before" ? list : gone, async (route) => {
-        await new Promise((resolve) => setTimeout(resolve, 1_200));
+        await letPass(1_200, "this answer comes after the other one");
         await route.continue();
       });
       await page.goto(`${path}${project.id}&session=${NO_SUCH_ID}`);

@@ -4,6 +4,7 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
+import { betweenPolls } from "../../helpers/waits.js";
 
 /** An API server with a database of its own, for a test that must not share records with the others. */
 export interface OwnServer {
@@ -34,7 +35,7 @@ async function waitForHealth(url: string, child: ChildProcess): Promise<void> {
     } catch {
       // Not listening yet; keep polling until the deadline.
     }
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await betweenPolls(100);
   }
   throw new Error("Timed out waiting for the isolated API server.");
 }

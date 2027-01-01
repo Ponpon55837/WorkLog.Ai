@@ -7,6 +7,7 @@ import { refresh } from "../../../apps/web/src/composables/useAppRefresh.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { formatDate } from "../../../apps/web/src/utils/format";
+import { letPass } from "../../helpers/waits.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn(), confirmAction: vi.fn(async () => true) }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
@@ -513,7 +514,7 @@ describe("Knowledge pages store: opening a page asked for from outside the list"
     await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBe(before + 1));
     store.reload().catch(() => undefined);
     await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBe(before + 2));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "the page would have been closed before its list is read");
     expect(store.openPageId).toBe("page-1");
     answer();
     await vi.waitFor(() => expect(store.openPageId).toBeNull());
@@ -557,9 +558,9 @@ describe("Knowledge pages store: opening a page asked for from outside the list"
   function writesDuringEveryRead(answer: () => unknown): void {
     harness.setResponder(async (request) => {
       if (request.url.pathname !== "/api/knowledge-pages") return responder(request);
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await letPass(1, "the read is under way when the change is announced");
       void refresh({ key: queryKeys.knowledge.pages });
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await letPass(1, "the read is under way when the change is announced");
       return answer();
     });
   }

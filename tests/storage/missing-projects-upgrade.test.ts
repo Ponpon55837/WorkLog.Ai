@@ -10,6 +10,7 @@ import { restoreDatabase } from "../../packages/storage/src/backup.js";
 import { addMissingProjects, describeMissingParents } from "../../packages/storage/src/missing-parents.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
 
 const GONE = "0a1b2c3d-gone-project";
 const AT = "2025-03-04T05:06:07.000Z";
@@ -163,7 +164,8 @@ describe("an upgrade of a database that holds rows of a project that is gone", (
     copyFileSync(join(fixtureDirectory, "schema-42.sqlite"), snapshot);
     damage(snapshot, (db) => {
       addSession(db, "orphan-session", GONE);
-      db.exec("UPDATE projects SET root_path = '/dev/old' WHERE id = (SELECT min(id) FROM projects)");
+      const { id } = db.prepare("SELECT min(id) AS id FROM projects").get() as { id: string };
+      setProjectRoot(db, "/dev/old", { id, form: "as-written" });
     });
     const restored = join(directory, "restored.sqlite");
 

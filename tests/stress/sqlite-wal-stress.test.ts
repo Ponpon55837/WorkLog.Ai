@@ -924,7 +924,7 @@ describe("SQLite WAL multi-process stress (DT-07)", () => {
         takeLock();
         while (!rests.resting) rests.countWrite();
         for (const [index] of RESET_MODES.entries()) {
-          while (rests.heldFor.length <= index && rests.rests === 0) await sleep(5);
+          while (rests.heldFor.length <= index && rests.rests === 0) await betweenPolls(5);
           db.exec("COMMIT");
           await rests.writersTurn;
           takeLock();

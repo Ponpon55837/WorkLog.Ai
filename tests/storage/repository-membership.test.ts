@@ -9,6 +9,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { repositoryOf } from "../../packages/storage/src/checkout-location.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
 
 /*
  *   Member(c, G) ⟺ real(c) ∈ Verified(G)      Verified(G) = the entries of G that are proven checkouts of G
@@ -58,7 +59,7 @@ function world({ renamed = false } = {}) {
   /** A second project at a folder that has one, as versions before one folder was one project could add it. */
   const addTwice = (name: string, root: string, status: ProjectStatus = "tracked"): string => {
     const id = add(name, join(base, `absent-${name}`), false, status);
-    inner.db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(canonicalizeProjectRoot(root), id);
+    setProjectRoot(inner.db, root, { id });
     return id;
   };
   const alias = join(base, "alias");
@@ -339,10 +340,7 @@ describe("a folder is one project by every name it has", () => {
       "the folder is registered as it is written",
       (_id, other, { addTwice }) => void addTwice("Late", other, "ignored"),
     ],
-    [
-      "the project is moved elsewhere",
-      (id, _other, { inner }) => void inner.db.prepare("UPDATE projects SET root_path = '/else' WHERE id = ?").run(id),
-    ],
+    ["the project is moved elsewhere", (id, _other, { inner }) => void setProjectRoot(inner.db, "/else", { id })],
   ] satisfies Array<[string, (id: string, other: string, made: World) => void]>)(
     "writes nothing when %s between the decision and the write",
     (_name, change) => {

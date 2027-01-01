@@ -7,6 +7,7 @@ import type {
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useOutstandingItemsStore } from "../../../apps/web/src/stores/outstanding-items.js";
+import { letPass } from "../../helpers/waits.js";
 
 const outstandingItem: ShownOutstandingItem = {
   id: "item-1",
@@ -247,7 +248,7 @@ describe("outstanding items store", () => {
 
   it("reads the pending total only while it is shown, without activating the list", async () => {
     const store = useOutstandingItemsStore();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "nothing signals that a request was not made");
     expect(harness.calls).toHaveLength(0);
 
     store.setPendingTotalActive(true);

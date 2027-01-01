@@ -4,6 +4,7 @@ import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/
 import { useProjectDataTransferStore } from "../../../apps/web/src/stores/project-data-transfer.js";
 import { useProjectExportStore } from "../../../apps/web/src/stores/project-export.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
+import { nextTask } from "../../helpers/waits.js";
 
 const CHOICE_KEY = "work-intelligence:export-projects";
 const storage = new Map<string, string>();
@@ -123,7 +124,7 @@ describe("the numbers of the choice", () => {
     answers.get("project-1,project-2")!();
     await settle();
     answers.get("project-1")!();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTask();
     expect(store.preview).toEqual(previewOf(["project-1", "project-2"]));
   });
 

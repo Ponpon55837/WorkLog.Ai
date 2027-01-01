@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useUserDecisionsStore } from "../../../apps/web/src/stores/user-decisions.js";
 import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/store-harness.js";
+import { letPass } from "../../helpers/waits.js";
 
 const COUNTS = { open: 3, unknown: 1000, done: 2, not_needed: 1, rule: 4, doneSelfReported: 1 };
 const UNMARKED = 37;
@@ -115,7 +116,7 @@ describe("the store of the user's decisions", () => {
     await vi.waitFor(() => expect(first(store)).toBe("rule-1"));
     late.done!();
     late.open!();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "the late answers are applied, and nothing changes");
     expect(first(store)).toBe("rule-1");
     expect(store.foot.total).toBe(4);
   });

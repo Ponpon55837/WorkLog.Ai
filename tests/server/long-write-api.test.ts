@@ -124,7 +124,7 @@ describe("the API and long writes", () => {
         body: JSON.stringify({ name: "renamed" }),
       }),
     );
-    await new Promise((wake) => setTimeout(wake, 500));
+    await letPass(500, "the rename is waiting for the long write before the read is sent");
     const read = performance.now();
     expect((await fetch(`http://127.0.0.1:${port}/api/health`)).status).toBe(200);
     expect(performance.now() - read).toBeLessThan(ANSWERS_WITHIN_MS);

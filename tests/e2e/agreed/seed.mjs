@@ -7,9 +7,9 @@ import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
-import { setTimeout as wait } from "node:timers/promises";
 import { finalizeSessionInputSchema } from "../../../packages/schema/dist/index.js";
 import { WorkIntelligenceStore } from "../../../packages/storage/dist/index.js";
+import { nextTask } from "../../helpers/waits.ts";
 
 const [mode, dataFile, base, database] = process.argv.slice(2);
 const input = JSON.parse(readFileSync(dataFile, "utf8"));
@@ -18,7 +18,7 @@ const at = (local) => new Date(`${local}:00${TZ}`).toISOString();
 
 async function call(method, path, data) {
   // The storage calls block the loop; a connection the server closed meanwhile must be seen as closed first.
-  await wait(1);
+  await nextTask();
   const response = await fetch(base + path, {
     method,
     headers: { "content-type": "application/json" },

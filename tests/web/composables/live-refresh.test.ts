@@ -12,6 +12,7 @@ import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { useRelatedWorkStore } from "../../../apps/web/src/stores/related-work.js";
 import { useTimelineStore } from "../../../apps/web/src/stores/timeline.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
+import { nextTask } from "../../helpers/waits.js";
 
 const PROJECTS = "/api/projects";
 const TIMELINE = "/api/insights/timeline";
@@ -48,7 +49,7 @@ const positioned = (body: unknown) =>
 const relatedCalls = () => harness.calls.filter(({ url }) => url.pathname.endsWith("/related")).length;
 
 /** Gives what a promise started a turn of the event loop to go on. */
-const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+const turn = nextTask;
 
 async function answerNext(): Promise<void> {
   await vi.waitFor(() => expect(held).not.toHaveLength(0));

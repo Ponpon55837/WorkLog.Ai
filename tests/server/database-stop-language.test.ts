@@ -26,7 +26,7 @@ afterEach(() => {
 type Database = "none" | "not one" | "of another program" | "newer" | "current";
 
 function databaseThatIs(database: Database): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "wi-stop-language-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-stop-language-")));
   temporaryRoots.push(root);
   const path = join(root, "a.sqlite");
   if (database === "not one") writeFileSync(path, "not a database, only text ".repeat(100));
