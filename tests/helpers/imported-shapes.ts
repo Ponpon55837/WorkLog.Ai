@@ -3,6 +3,7 @@ import {
   MAX_STORED_APPLIES_TO_ENTRIES,
   MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   readInstant,
+  VERIFICATION_STATUSES,
   type PROJECT_DATA_EXPORT_COLUMNS,
   type ProjectDataCarriedTable,
 } from "../../packages/core/src/index.js";
@@ -11,10 +12,11 @@ import {
 //
 //   written(v, c) ⊆ shape(c) = readable(c)   for every version v and column c
 //
-// They are wider than the `stored…Schema` of the same columns: no length (masking may lengthen a text), no set of names
-// (a retired status still reads), no refusal of a further key. Every restriction names a reader that fails without it,
-// or that would show the value as absent. An optional part may be null. A column whose JSON `null` says nothing has it
-// stored as SQL NULL (`withoutJsonNulls`); the columns that say nothing with `{}` or `[]` take no `null`.
+// They are wider than the `stored…Schema` of the same columns: no length (masking may lengthen a text), a set of names
+// only where no version had another (a retired status still reads), no refusal of a further key. Every restriction names a
+// reader that fails without it, or that would show the value as absent. An optional part may be null. A column whose JSON
+// `null` says nothing has it stored as SQL NULL (`withoutJsonNulls`); the columns that say nothing with `{}` or `[]` take
+// no `null`.
 
 const text = z.string();
 const anyList = z.array(z.unknown());
@@ -46,9 +48,12 @@ const workSummarySchema = z.looseObject({
 /** The request as sent, in any version's form: `readUpdateLogEntry` hashes it, or reads its own mark in an object. */
 const updateLogCellSchema = z.record(z.string(), z.unknown());
 
-/** `status`: `getVerificationFollowUp`; `summary`: the editor's `useSessionEditor`; `gaps`: that and the search. */
+/**
+ * `status`: `verificationStateSql`, which would say of another text that none was given; no version wrote another one.
+ * `summary`: the editor's `useSessionEditor`; `gaps`: that and the search.
+ */
 const verificationSchema = z.looseObject({
-  status: text,
+  status: z.enum(VERIFICATION_STATUSES),
   summary: text.nullish(),
   gaps: textListSchema.nullish(),
 });

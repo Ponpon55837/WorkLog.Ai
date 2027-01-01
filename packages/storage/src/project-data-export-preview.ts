@@ -41,20 +41,6 @@ function linksLeftOut(db: DatabaseSync, projectIds: readonly string[]): ProjectD
     .all(ids, ids, ids, ids) as unknown as ProjectDataLeftOutLinks[];
 }
 
-/** SQL: whether the report of all projects cites a Session of the chosen ones; NULL where nobody can read its list. */
-const CITES_CHOSEN_SQL = storedCaseSql(
-  "report.source_session_ids_json",
-  CELLS.report_summaries.source_session_ids_json,
-  {
-    value: `EXISTS (
-      SELECT 1 FROM json_each(report.source_session_ids_json) cited
-      CROSS JOIN ${throughIndex("idx_sessions_id_project", "source")} ON source.id = cited.value
-      WHERE source.project_id IN ${JSON_IDS})`,
-    absent: "0",
-    unreadable: "NULL",
-  },
-);
-
 /**
  * Reports a person has rewritten a part of: their own words, which writing the report anew does not bring back.
  *
@@ -65,12 +51,20 @@ const CITES_CHOSEN_SQL = storedCaseSql(
 function editedReports(db: DatabaseSync, projectIds: readonly string[]): { edited: number; unreadable: number } {
   const ids = JSON.stringify(projectIds);
   const isEdited = holdsOverridesSql("layout.state_json", "NULL");
+  const citesChosen = storedCaseSql("report.source_session_ids_json", CELLS.report_summaries.source_session_ids_json, {
+    value: `EXISTS (
+      SELECT 1 FROM json_each(report.source_session_ids_json) cited
+      CROSS JOIN ${throughIndex("idx_sessions_id_project", "source")} ON source.id = cited.value
+      WHERE source.project_id IN ${JSON_IDS})`,
+    absent: "0",
+    unreadable: "NULL",
+  });
   return db
     .prepare(
       `SELECT IFNULL(SUM(is_edited), 0) AS edited, COUNT(*) - COUNT(is_edited) AS unreadable
        FROM (
          SELECT (${isEdited})
-           AND CASE WHEN report.project_id IS NULL THEN ${CITES_CHOSEN_SQL} ELSE report.project_id IN ${JSON_IDS} END AS is_edited
+           AND CASE WHEN report.project_id IS NULL THEN ${citesChosen} ELSE report.project_id IN ${JSON_IDS} END AS is_edited
          FROM report_presentations layout
          CROSS JOIN ${throughIndex("sqlite_autoindex_report_summaries_1", "report")} ON report.id = layout.summary_id
          WHERE layout.revision = (SELECT MAX(revision) FROM report_presentations WHERE summary_id = layout.summary_id)

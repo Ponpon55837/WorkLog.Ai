@@ -1207,7 +1207,7 @@
       }
     },
     "packages/storage/src/project-data-export-preview.ts": {
-      "CITES_CHOSEN_SQL": {
+      "editedReports": {
         "count": 2,
         "reason": "whether a report of all projects cites a Session of the chosen ones; the unreadable list is counted apart"
       }

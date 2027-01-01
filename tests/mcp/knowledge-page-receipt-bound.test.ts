@@ -75,9 +75,9 @@ describe("static bounds", () => {
   it("every outcome of every operation is within one Agent answer", () => {
     console.info(`Knowledge page receipt bounds (characters): ${JSON.stringify(KNOWLEDGE_PAGE_RECEIPT_BOUNDS)}`);
     expect(KNOWLEDGE_PAGE_RECEIPT_BOUNDS).toEqual({
-      work_request_knowledge_page_update: { knowledge_page_update_requested: 923, invalid_page: 202, skipped: 253 },
+      work_request_knowledge_page_update: { knowledge_page_update_requested: 949, invalid_page: 202, skipped: 253 },
       work_save_knowledge_page: {
-        knowledge_page_saved: 11_121,
+        knowledge_page_saved: 11_181,
         not_found: 209,
         invalid_sources: 9_937,
         invalid_review_token: 202,
@@ -90,7 +90,7 @@ describe("static bounds", () => {
         skipped: 253,
       },
       work_mark_knowledge_page_checked: {
-        knowledge_page_checked: 703,
+        knowledge_page_checked: 729,
         not_found: 209,
         invalid_review_token: 202,
         invalid_cursor: 202,

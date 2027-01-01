@@ -193,7 +193,6 @@ function askedClauses({ origin, followUp }: DecisionFilter): { clauses: string[]
   };
 }
 
-/** Whether a list is of every waiting decision of its scope: no condition of it leaves one out. */
 /** What `SessionDecisionList.count` answers of the groups of every project it read. */
 function countGroups(groups: readonly DecisionGroup[], filter: DecisionFilter) {
   const states: DecisionFollowUpCounts = { open: 0, unknown: 0, done: 0, doneSelfReported: 0, not_needed: 0, rule: 0 };
@@ -212,6 +211,7 @@ function countGroups(groups: readonly DecisionGroup[], filter: DecisionFilter) {
   return { total, unspecifiedOriginCount, followUpCounts: unread > 0 ? { ...states, unreadable: unread } : states };
 }
 
+/** Whether a list is of every waiting decision of its scope: no condition of it leaves one out. */
 function listsEveryPending(input: ListSessionDecisionsInput): boolean {
   const { status, followUp, q, from, to, retired, origin } = input;
   return (
