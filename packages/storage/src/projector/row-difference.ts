@@ -20,7 +20,7 @@ export class KeptCountError extends SpoiledProjectionError {
 }
 
 /** Nobody can read a value the projection itself wrote. */
-export class UnreadableProjectionError extends SpoiledProjectionError {
+class UnreadableProjectionError extends SpoiledProjectionError {
   constructor(column: string) {
     super(`${column} holds a value that cannot be read.`);
   }
