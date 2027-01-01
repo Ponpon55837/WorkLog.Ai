@@ -1,4 +1,4 @@
-// node seed.mjs <repo> <new empty folder>: a project where one column of four records holds text nobody can read.
+// node seed.mjs <repo> <new empty folder>: a project where one column of five records holds text nobody can read.
 // Prints the cases as JSON and saves them in the folder. Give each run a folder of its own: a run may write.
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
