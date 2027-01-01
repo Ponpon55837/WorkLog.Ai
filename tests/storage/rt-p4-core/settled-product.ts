@@ -29,7 +29,6 @@ const SECRET = `ghp_${"D".repeat(36)}`;
 const MARK = redactText(SECRET).value;
 const SAYS: Readonly<Record<string, string>> = { "!": " UNMASKED", x: ` ${MARK}` };
 const wordsOf = (text: string) => `Fictional ${text.replace(/^[!x]/u, "")}${SAYS[text[0]!] ?? ""}`;
-const timeOf = (at: number) => new Date(Date.UTC(2027, 0, 1, 0, 0, at)).toISOString();
 
 export interface Outcome {
   imports: number;
@@ -42,11 +41,17 @@ export class Replay {
   private readonly pcs: Pc[];
   private readonly id: string;
   private readonly start: string;
+  /** A version is the later of when a row was made and when it changed, so the changes start where the rows were made. */
+  private readonly madeAt: number;
   public constructor(private readonly table: Table) {
     const made = first("A");
     this.pcs = [made, twin(made, "B"), twin(made, "C")];
     this.id = String(row(made, table, PLACE[table].where).id);
     this.start = this.read(0).vv;
+    this.madeAt = Date.now();
+  }
+  private timeOf(at: number): string {
+    return new Date(this.madeAt + at * 1000).toISOString();
   }
   private read(at: number): { text: string; vv: string; time: string } {
     const { column, time } = PLACE[this.table];
@@ -84,7 +89,7 @@ export class Replay {
     const model = new World(RULE, start, tally, () => {});
     model.rows.forEach(({ text, at }, i) => {
       this.count(i, this.start);
-      this.write(i, wordsOf(text), timeOf(at));
+      this.write(i, wordsOf(text), this.timeOf(at));
       this.countFirst(i);
     });
     const outcome: Outcome = { imports: 0, asked: 0 };
@@ -112,9 +117,9 @@ export class Replay {
       const { at, kind } = letter;
       if (!moved) return undefined;
       if (kind === "upgrade") this.countFirst(at);
-      else if (kind === "beside") this.write(at, this.read(at).text, timeOf(now));
+      else if (kind === "beside") this.write(at, this.read(at).text, this.timeOf(now));
       else {
-        this.write(at, wordsOf(rows[at]!.text), timeOf(now));
+        this.write(at, wordsOf(rows[at]!.text), this.timeOf(now));
         if (kind === "hide") dropFirstCodes(this.pcs[at]!.db, this.table, { id: this.id });
       }
       return undefined;
