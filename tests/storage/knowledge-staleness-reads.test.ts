@@ -71,7 +71,11 @@ function checkReads({ store, db }: Opened, seen: Record<"stale" | "contradicted"
   for (const { row, review } of truths) if (review && row.reason === 1) seen[review] += 1;
 }
 
-beforeEach(() => holdClock(["performance"]));
+// Every record is made before the Sessions, which complete in 2031.
+beforeEach(() => {
+  holdClock();
+  vi.setSystemTime(Date.UTC(2030, 0, 1));
+});
 
 describe("what the readers tell of later work", () => {
   it("equals the truth found Session by Session, in random histories", { timeout: 600_000 }, () => {
