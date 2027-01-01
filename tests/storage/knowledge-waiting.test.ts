@@ -1,6 +1,6 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   MAX_STORED_APPLIES_TO_JSON_BYTES,
   setAppliesToWorkCounter,
@@ -43,7 +43,12 @@ describe("what a Knowledge waits for", () => {
   });
 
   const opened: Opened[] = [];
-  afterEach(() => opened.splice(0).forEach(closeStore));
+  // Every record is made before the Sessions of `world`, which complete in 2031.
+  beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2030, 0, 1) }));
+  afterEach(() => {
+    opened.splice(0).forEach(closeStore);
+    vi.useRealTimers();
+  });
 
   function world() {
     const o = openStore();

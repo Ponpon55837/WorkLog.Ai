@@ -6,7 +6,7 @@
 // All were recorded again when the notes came with their total and an omission came to count against it: the items are
 // the same, but the first page of 200 Sessions has room for one pending decision less.
 import { createHash } from "node:crypto";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReportSpanningSessions, WorkReport } from "../../packages/core/src/index.js";
 import {
   agentContextFrameLength,
@@ -19,6 +19,10 @@ import { JANUARY, seedPeriod, type PeriodSeed } from "../helpers/report-period.j
 import { fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 const CAPACITY = 24_000;
+
+// Recorded before the month of the report: a synthesis asked for then has none of its Sessions.
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2028, 0, 1) }));
+afterEach(() => void vi.useRealTimers());
 
 const isUuid = (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(value);
 
