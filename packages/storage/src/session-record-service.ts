@@ -150,13 +150,7 @@ import {
   redactValue,
   type UnpairedTags,
 } from "./secret-redaction.js";
-import {
-  keepUnreadable,
-  keptUnlisted,
-  storedValueUnreadable,
-  unreadableFields,
-  unreadableIn,
-} from "./unreadable-cells.js";
+import { keepUnreadable, keptUnlisted, storedValueUnreadable, unreadableIn } from "./unreadable-cells.js";
 import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
@@ -1864,10 +1858,9 @@ export class SessionRecordService {
       // The detail is what an editor shows and an Agent reads before a write: it carries what the write is made against.
       session:
         row.change_seq === undefined
-          ? { ...toSession(row), ...unreadableFields(row) }
+          ? toSession(row)
           : {
               ...toSession(row),
-              ...unreadableFields(row),
               writeRevision: sessionRevision(readConnectionDatabaseId(this.db), row.change_seq),
             },
       project,

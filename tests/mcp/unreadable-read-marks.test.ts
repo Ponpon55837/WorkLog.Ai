@@ -1,4 +1,4 @@
-// One record read names the stored value nobody can read, instead of showing it as empty.
+// A record that is read names the stored value nobody can read, instead of showing it as empty.
 import { describe, expect, it } from "vitest";
 import { entryComputer, workSummary, type Answered, type EntryComputer } from "../helpers/entry-computer.js";
 
@@ -26,6 +26,20 @@ describe("one record of work", () => {
     expect(await person()).not.toHaveProperty("unreadable");
     for (const view of VIEWS) expect(await agent(view), JSON.stringify(view)).not.toHaveProperty("unreadable");
   });
+
+  it("is named so by every list that holds the record, beside one that reads", async () => {
+    const c = await entryComputer();
+    const ids = [await c.finalize("bad", workSummary({})), await c.finalize("good", workSummary({}))];
+    c.store.databaseHandle.prepare("UPDATE sessions SET work_summary_json = '{' WHERE id = ?").run(ids[0]!);
+    const day = (await c.person("GET", `/sessions/${ids[0]}`)).session as Answered;
+    const range = `period=month&date=${String(day.completedAt).slice(0, 10)}&timeZone=UTC`;
+    for (const path of ["/sessions", "/sessions?limit=50", `/reports?${range}`]) {
+      const answer = await c.person("GET", path);
+      const listed = (answer.items ?? answer.sessions) as Answered[];
+      const marks = Object.fromEntries(listed.map((session) => [session.id, session.unreadable]));
+      expect(marks, path).toEqual({ [ids[0]!]: ["workSummary"], [ids[1]!]: undefined });
+    }
+  });
 });
 
 describe("a Knowledge page", () => {
@@ -47,6 +61,28 @@ describe("a Knowledge page", () => {
     const { agent, person } = await page(text);
     expect(person.unreadable).toEqual(["sections"]);
     expect(agent.unreadable).toEqual(["sections"]);
+  });
+
+  it("asks for a look at sections nobody can read", async () => {
+    const { person } = await page("{");
+    expect(person.needsReview).toBe(true);
+    expect((await page("[]")).person).not.toHaveProperty("needsReview");
+  });
+
+  it("is another reminder than that of a page without sections, so that no answer to one hides the other", async () => {
+    const c = await entryComputer();
+    const page = { slug: "gates", title: "Gates", question: "Which are shut?" };
+    await c.agent("work_request_knowledge_page_update", { projectRoot: c.root, ...page });
+    const revision = async (text: string) => {
+      damage(c, "knowledge_pages", "sections_json", text);
+      const items = (await c.person("GET", "/attention")).items as Answered[];
+      const all = items.flatMap((item) => [item, ...((item.preview ?? []) as Answered[])]);
+      return all.find((item) => item.kind === "knowledge_page" && item.sourceRevision)?.sourceRevision;
+    };
+    const [empty, again, bad] = [await revision("[]"), await revision("[ ]"), await revision("{")];
+    expect(bad).toMatch(/^[0-9a-f]{64}$/u);
+    expect(again).toBe(empty);
+    expect(bad).not.toBe(empty);
   });
 
   it("names nothing beside sections that read", async () => {

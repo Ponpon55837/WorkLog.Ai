@@ -43,6 +43,7 @@ import {
   parseWorkSummarySections,
   storedValue,
 } from "./stored-json.js";
+import { isUnreadableSummary } from "./summary-lists.js";
 import { CELLS } from "./stored-cells.js";
 import type { SessionRow } from "./session-repository.js";
 import { LONG_SEGMENT_WARNING_DAYS } from "./work-timestamps.js";
@@ -659,6 +660,12 @@ export function sessionCheckout(value: string | null | undefined): SessionChecko
   return (value ?? undefined) as SessionCheckout | undefined;
 }
 
+/** The work summary of a Session, or that nobody can read what is stored as one. */
+function storedSummary(json: string | null): Pick<WorkSessionRecord, "workSummary" | "unreadable"> {
+  const workSummary = parseWorkSummarySections(json);
+  return { workSummary, ...(!workSummary && isUnreadableSummary(json) ? { unreadable: ["workSummary"] } : {}) };
+}
+
 export function toSession(row: SessionRow): WorkSessionRecord {
   return {
     id: row.id,
@@ -668,7 +675,7 @@ export function toSession(row: SessionRow): WorkSessionRecord {
     idempotencyKey: row.idempotency_key,
     title: row.title,
     summary: row.summary,
-    workSummary: parseWorkSummarySections(row.work_summary_json),
+    ...storedSummary(row.work_summary_json),
     redactionCount: row.redaction_count ?? 0,
     status: row.status,
     executionStatus: row.execution_status ?? "completed",

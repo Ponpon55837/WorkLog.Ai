@@ -132,12 +132,12 @@ const notes = computed(() => {
           },
         ]
       : []),
-    ...(page.needsReview
+    ...(page.reviewSections
       ? [
           {
             text: t("knowledge.pageSourcesChanged"),
             hint: t("knowledge.sectionsToCheck", {
-              value: page.reviewSections?.map((section) => section.heading).join(t("common.listSeparator")),
+              value: page.reviewSections.map((section) => section.heading).join(t("common.listSeparator")),
             }),
             testid: "knowledge-page-review",
           },

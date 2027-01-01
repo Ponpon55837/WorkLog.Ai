@@ -862,7 +862,7 @@ export interface WorkSessionRecord {
    * against. It changes on every write of the Session and never returns to an earlier value.
    */
   writeRevision?: string;
-  /** Where one Session was read: the fields stored with a value nobody can read, left out of this record. Not empty: not known. */
+  /** The fields stored with a value nobody can read, left out of this record. Not empty: not known. */
   unreadable?: Array<"workSummary">;
   redactionCount?: number;
   agentClient?: string;

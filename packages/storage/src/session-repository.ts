@@ -45,7 +45,6 @@ import { withWords, type SearchedText, type SessionConditions } from "./session-
 import { indexedTextMatches, sessionTextMatches } from "./session-text-search.js";
 import { readFinalizeCell, type StoredCall } from "./finalize-log-entry.js";
 import { sessionRevision } from "./session-text-writes.js";
-import { unreadableFields } from "./unreadable-cells.js";
 import {
   byIdList,
   idListJson,
@@ -1051,7 +1050,7 @@ export class SessionRepository {
 
   /** One Session read by id carries its write revision: what a save or a private selection is made against. */
   private withRevision(row: SessionRow): WorkSessionRecord {
-    const record = { ...this.mapSession(row), ...unreadableFields(row) };
+    const record = this.mapSession(row);
     return row.change_seq === undefined
       ? record
       : { ...record, writeRevision: sessionRevision(readConnectionDatabaseId(this.db), row.change_seq) };

@@ -124,8 +124,11 @@ export function parseStoredSections(json: string | null): StoredKnowledgePageSec
 export const hasUnreadableSections = (json: string): boolean =>
   decode(CELLS.knowledge_pages.sections_json, json).kind === "unreadable";
 
-export const unreadablePageFields = (row: Pick<PageRow, "sections_json">): Pick<KnowledgePageRecord, "unreadable"> =>
-  hasUnreadableSections(row.sections_json) ? { unreadable: ["sections"] } : {};
+/** What a page says where nobody can read its sections: whether a source of theirs needs a check is then not known. */
+export const unreadablePageFields = (
+  row: Pick<PageRow, "sections_json">,
+): Pick<KnowledgePageRecord, "unreadable" | "needsReview"> =>
+  hasUnreadableSections(row.sections_json) ? { unreadable: ["sections"], needsReview: true } : {};
 
 /** Equal for two stored texts exactly when their readers see the same sections, or neither can be read and both say the same. */
 export function sectionsText(json: string): string {

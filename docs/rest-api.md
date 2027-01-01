@@ -534,7 +534,7 @@ Knowledge 的提醒 `reason` 是 `review`、原因是來源 Session 已作廢（
 
 存著的 JSON 內容壞掉或型別不對時，伺服器不會把它當成空的。
 
-- 讀單筆 Session（`GET /api/sessions/:id`，以及寫入後回傳的 `session`）時帶 `unreadable: ["workSummary"]`；知識頁帶 `unreadable: ["sections"]`，這時 `sections` 是空陣列。有這個欄位就不能把缺少的內容當成沒有；讀得懂時沒有這個欄位。
+- 讀到的 Session（單筆、清單、儀表板、報告，以及寫入後回傳的 `session`）帶 `unreadable: ["workSummary"]`；知識頁的內容帶 `unreadable: ["sections"]`，這時 `sections` 是空陣列，而 `needsReview` 是 `true`。有這個欄位就不能把缺少的內容當成沒有；讀得懂時沒有這個欄位。
 - 只送其中一部分時（`workSummary` 的幾段、`changedFilesMode: "merge"` 的檔案清單）不寫入，回答 `{ outcome: "stored_value_unreadable", field, reason }`；`field` 是 `workSummary`、`changedFiles`、`changedFilesProvenance`、`changedFileChanges` 或 `sections`。`/api/sessions/:id/edits` 與 `/api/sessions/:id/work-summary` 回 409，結果放在 `details`；`/api/sessions/:id/metadata` 回 200。
 - 送完整內容時照常寫入（工作摘要是五段都送），讀不懂的原文留在歷史事件的 `details.previous.unreadable`，憑證已遮蔽。知識頁整頁重存不留損壞的原文，已保存的版本仍在。
 - 被換掉的工作摘要讀不懂時，新清單沒列到的都先留著：未結項仍待處理，決策離開清單但留在紀錄裡。回答帶 `keptUnlisted: { items, decisions }`，重送同一個值時相同。

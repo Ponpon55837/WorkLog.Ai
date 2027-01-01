@@ -5,6 +5,7 @@ import { throughIndex } from "./database-schema.js";
 import { isKept, keptCounts } from "./knowledge-page-counts.js";
 import { digestKnowledgePages, type KnowledgePageDigests, type LeftOutKnowledgePage } from "./knowledge-page-digest.js";
 import {
+  hasUnreadableSections,
   PAGE_BODY_COLUMNS,
   PAGE_COLUMNS,
   pageColumnsSql,
@@ -85,7 +86,7 @@ export function readPagesById(db: DatabaseSync, ids: readonly string[]): PageRow
 
 /**
  * Which of `rows` have a source to check: from the kept state, or from the sources while it is behind, which `sourcesOf`
- * gives. `isCurrent` is `isKept` of their projects, from a caller that has read it.
+ * gives. So has one whose sections nobody can read. `isCurrent` is `isKept` of their projects, from a caller that has read it.
  */
 export function pagesToReview<Row extends PageKey>(
   db: DatabaseSync,
@@ -99,7 +100,12 @@ export function pagesToReview<Row extends PageKey>(
   const sections = new Map(sources.map((row) => [row.id, parseStoredSections(row.sections_json)]));
   const cited = readCitedSources(db, sources, sections);
   const stale = new Set(
-    sources.filter((row) => reviewSectionsOf(row, sections.get(row.id)!, cited).length > 0).map(({ id }) => id),
+    sources
+      .filter(
+        (row) =>
+          hasUnreadableSections(row.sections_json) || reviewSectionsOf(row, sections.get(row.id)!, cited).length > 0,
+      )
+      .map(({ id }) => id),
   );
   return (row) => stale.has(row.id);
 }

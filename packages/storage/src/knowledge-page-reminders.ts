@@ -108,7 +108,11 @@ function pageReminderFacts(
 ): ReminderFacts {
   return {
     ...(waiting?.undetermined ? { undetermined: waiting.undetermined } : {}),
-    own: [page.title, page.question, page.sections.map(({ heading, content }) => [heading, content])],
+    own: [
+      page.title,
+      page.question,
+      page.unreadable ?? page.sections.map(({ heading, content }) => [heading, content]),
+    ],
     related: [
       ...requests.map((id) => `requested:${id}`),
       ...page.sections.flatMap(({ sourceSessionIds }) => sourceSessionIds.map((id) => `source:${id}`)),
@@ -197,7 +201,7 @@ export class KnowledgePageReminders {
                 page.version,
                 page.updatedAt,
                 requests.get(page.id) ?? [],
-                page.reviewSections,
+                page.unreadable ?? page.reviewSections,
                 basis.get(page.id)?.basis,
                 after.get(page.id),
                 late.get(page.id)?.length ?? 0,
