@@ -33,15 +33,14 @@ const NOT_READERS: Record<ReadKind, RegExp | undefined> = {
  * projector its own queue of owed work.
  */
 const PROJECTOR_PARSERS = [
-  "packages/storage/src/projector/graph-file-counts.ts listedNames",
+  "packages/storage/src/projector/graph-file-counts.ts namesRead",
   "packages/storage/src/projector/knowledge-applies.ts storedEntries",
   "packages/storage/src/projector/knowledge-page-state.ts derivePage",
   "packages/storage/src/projector/knowledge-page-state.ts needsSourceCheck",
   "packages/storage/src/projector/knowledge-page-state.ts passedSessions",
   "packages/storage/src/projector/knowledge-waiting.ts store",
   "packages/storage/src/projector/knowledge-waiting.ts store.valueOf",
-  "packages/storage/src/projector/knowledge-waiting.ts toSubject",
-  "packages/storage/src/projector/projector.ts doWork",
+  "packages/storage/src/projector/row-difference.ts projectionValue",
   "packages/storage/src/projector/session-paths.ts readList",
 ];
 
@@ -88,7 +87,10 @@ describe("stored JSON and search_paths read ratchets", () => {
 
   it.each([
     ["JSON.parse", "function a(row: any) { return JSON.parse(row.tags_json); }", { parse: { a: 1 } }],
-    ["a shared reader", "function a(row: any) { return parseChangedFiles(row.files); }", { parse: { a: 1 } }],
+    ["a shared reader", "function a(row: any) { return readChangedFiles(row.files).files; }", { parse: { a: 1 } }],
+    ["a cell", "const a = (row: any) => decode(CELLS.knowledge.tags_json, row.tags_json);", { parse: { a: 1 } }],
+    ["the fields of a record", 'const a = (row: any) => readFields("sessions", row, ["x"]);', { parse: { a: 1 } }],
+    ["an expression of a cell", "const a = (c: string) => storedCountSql(c, CELL);", { sql: { a: 1 } }],
     [
       "a new helper and its caller",
       "function parseTags(v: string) { return JSON.parse(v); }\nconst b = (row: any) => parseTags(row.tags_json);",

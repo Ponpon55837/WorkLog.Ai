@@ -4,9 +4,11 @@ import ts from "typescript";
 
 /*
  * What the two read ratchets count in the storage sources, keyed by file and enclosing function (never by line):
- * - `parse`: a `JSON.parse` call, or a call of a reader helper. A helper is a function of these sources named `parse…`
- *   that reaches `JSON.parse`, directly or through another helper, so a new caller of one counts like a new parse.
- * - `sql`: a SQLite JSON function or operator in a string, except where its input is a bound parameter.
+ * - `parse`: a `JSON.parse` or `decode` call, or a call of a reader helper. A helper is a function named `parse…`, or any
+ *   function of `READER_FILES`, that reaches one of the two, directly or through another helper, so a new caller of one
+ *   counts like a new parse.
+ * - `sql`: a SQLite JSON function or operator in a string, except where its input is a bound parameter, and a call of
+ *   an expression `stored-cell-sql.ts` exports.
  * - `searchPaths`: a string naming the `search_paths` table.
  */
 
@@ -21,6 +23,9 @@ export interface Source {
 }
 
 const HELPER_NAME = /^parsed?[A-Z]/;
+/** The files that hold the shared readers of stored cells, whatever a reader is called. */
+const READER_FILES = /\/(?:stored-json|stored-fields|knowledge-page-row|listed-files)\.ts$/;
+const SQL_READERS = /\/stored-cell-sql\.ts$/;
 const SQL_READ =
   /(?:\bjsonb?_(?:each|tree|extract|type|array_length|valid)\s*\((?!\s*(?:\?|@\w|:\w|\$[A-Za-z_]))|->>|->(?=\s*['?]))/g;
 // Its indexes too: a read through a named index does not spell the table.
@@ -74,18 +79,36 @@ function readerHelpers(sources: readonly Source[]): Set<string> {
     walk(source, (node, owner) => {
       const called = calledName(node);
       if (called === undefined) return;
+      const isReader = READER_FILES.test(source.file);
       for (const name of owner.split(".")) {
-        if (!HELPER_NAME.test(name)) continue;
+        if (!isReader && !HELPER_NAME.test(name)) continue;
         calls.set(name, (calls.get(name) ?? new Set()).add(called));
       }
     });
   }
-  const helpers = new Set<string>(["JSON.parse"]);
+  const helpers = new Set<string>(["JSON.parse", "decode"]);
   for (let size = 0; size !== helpers.size;) {
     size = helpers.size;
     for (const [name, called] of calls) if ([...called].some((each) => helpers.has(each))) helpers.add(name);
   }
   return helpers;
+}
+
+/** The functions `stored-cell-sql.ts` exports: each makes SQL that reads one stored cell. */
+function sqlReaders(sources: readonly Source[]): Set<string> {
+  const names = new Set<string>();
+  for (const source of sources) {
+    if (!SQL_READERS.test(source.file)) continue;
+    walk(source, (node) => {
+      const exported =
+        ts.isFunctionDeclaration(node) || (ts.isVariableDeclaration(node) && ts.isVariableStatement(node.parent.parent))
+          ? ts.getCombinedModifierFlags(node) & ts.ModifierFlags.Export
+          : 0;
+      const name = exported ? nameOf(node) : undefined;
+      if (name !== undefined) names.add(name);
+    });
+  }
+  return names;
 }
 
 function literalText(node: ts.Node): string | undefined {
@@ -97,6 +120,7 @@ function literalText(node: ts.Node): string | undefined {
 export function scanStoredReads(sources: readonly Source[]): Record<ReadKind, ReadCounts> {
   const found: Record<ReadKind, ReadCounts> = { parse: {}, sql: {}, searchPaths: {} };
   const helpers = readerHelpers(sources);
+  const expressions = sqlReaders(sources);
   for (const source of sources) {
     const add = (kind: ReadKind, owner: string, count: number): void => {
       if (count === 0) return;
@@ -104,7 +128,9 @@ export function scanStoredReads(sources: readonly Source[]): Record<ReadKind, Re
       file[owner] = (file[owner] ?? 0) + count;
     };
     walk(source, (node, owner) => {
-      if (helpers.has(calledName(node) ?? "")) add("parse", owner, 1);
+      const called = calledName(node) ?? "";
+      if (helpers.has(called)) add("parse", owner, 1);
+      if (expressions.has(called)) add("sql", owner, 1);
       const text = literalText(node);
       if (text === undefined) return;
       // SQL comments quote expressions as prose.
