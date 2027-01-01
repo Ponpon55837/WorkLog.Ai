@@ -287,7 +287,7 @@ export class PageHistory {
     const near = () => Math.max(0, now - this.next(8));
     const sections = Array.from({ length: this.next(3) }, () => ({
       heading: "h",
-      body: "b",
+      content: "b",
       sourceSessionIds: this.few(ids, 2),
       ...(this.next(3) ? { sourcedThrough: this.next(6) ? instant(5) : null } : {}),
     }));

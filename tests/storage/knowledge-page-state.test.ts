@@ -13,7 +13,7 @@ import { answerPage, askPage } from "../helpers/page-request-rows.js";
 
 const at = (n: number) => `2026-01-01T00:00:0${n}.000Z`;
 const PASSED = '{"status":"passed"}';
-const DONE = [{ heading: "h", body: "b", sourceSessionIds: ["src"], sourcedThrough: at(9) }];
+const DONE = [{ heading: "h", content: "b", sourceSessionIds: ["src"], sourcedThrough: at(9) }];
 
 let opened: Opened;
 let db: DatabaseSync;
