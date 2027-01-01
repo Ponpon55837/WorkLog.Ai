@@ -243,6 +243,36 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
     expect(fixed.finalized + structuredExtra + questions).toBeLessThanOrEqual(FINALIZE_RECEIPT_BUDGET);
   });
 
+  it.each([[["changedFiles"]], [["verification"]], [["verification", "changedFiles"]]])(
+    "(1b) what nobody can read (%j) is named in no more characters than saying it takes, and is not said to differ",
+    (unreadable) => {
+      const answer = (damaged: object) =>
+        holds(
+          JSON.stringify(damaged),
+          toFinalizeReceipt(
+            { changedFiles: ["a.ts"] },
+            everything({ session: session({ verification: { status: "passed", gaps: ["x"] }, ...damaged }) }),
+            { server: SERVER },
+          ),
+        );
+      const intact = answer({});
+      const damaged = answer({
+        unreadable,
+        ...(unreadable.includes("changedFiles") ? { changedFiles: [] } : {}),
+        ...(unreadable.includes("verification") ? { verification: undefined } : {}),
+      });
+      expect(intact.text.session).toMatchObject({ verificationStatus: "passed", changedFilesDiffer: true });
+      expect(damaged.text.session).toMatchObject({ unreadable });
+      const said = Object.keys(damaged.text.session as object);
+      expect(said.includes("changedFilesCount") || said.includes("changedFilesDiffer")).toBe(
+        !unreadable.includes("changedFiles"),
+      );
+      expect(said.includes("verificationStatus")).toBe(!unreadable.includes("verification"));
+      const widestCount = "9999999".length - "2".length;
+      expect(damaged.measured.T).toBeLessThanOrEqual(intact.measured.T + widestCount);
+    },
+  );
+
   it("(2) a finalized result with every part present and every value 2,000,000 escapes wide", () => {
     const { text, measured } = holds(
       "finalized, everything, widest values",

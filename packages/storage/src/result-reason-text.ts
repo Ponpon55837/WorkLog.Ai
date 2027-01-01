@@ -23,6 +23,8 @@ export const REASON_ZH = {
     "這個 idempotencyKey 已經記錄過內容不同的 Knowledge；這次沒有寫入。要另外記錄請換一個 idempotencyKey。",
   knowledgeKeyOfAnotherWrite:
     "這個 operationId 已經用在另一次 Knowledge 寫入；這次沒有寫入。另一次操作請換一個 operationId。",
+  knowledgeKeyUnreadable:
+    "這個 operationId 已經用過，但當時存下的內容讀不懂，無法確認這次是不是同一次操作；這次沒有寫入。請先看這則 Knowledge 目前的內容，還需要修改就換一個 operationId。",
   knowledgeChangedSinceRead:
     "這則 Knowledge 在讀取之後已被更新；這次沒有寫入。請先看過 knowledge 裡目前的內容，再決定要不要寫入。",
   knowledgeSourceVoided:
@@ -50,6 +52,8 @@ export const REASON_ZH = {
     "這個 idempotencyKey 已被其他紀錄使用，這次沒有寫入任何內容；請改用新的 idempotencyKey 再結案。",
   finalizeUnconfirmed:
     "同一 idempotencyKey 的紀錄是升級前完成或匯入而來，沒有留下當時的請求，無法確認這次送來的內容和當時相同，這次沒有寫入任何內容；紀錄還在，請先讀取這筆 Session，缺少的內容用對應的更新工具補上。同一件工作不要改用新的 idempotencyKey。",
+  finalizeUnreadable:
+    "同一 idempotencyKey 的紀錄，驗證狀態讀不懂，無法確認那件工作是否已經完成；這次沒有寫入任何內容。紀錄還在，請先讀取這筆 Session，再用對應的更新工具送完整的驗證與缺少的內容。同一件工作不要改用新的 idempotencyKey。",
   finalizeDiffers:
     "同一 idempotencyKey 已經完成過，這次送來的內容和當時不同，這次沒有寫入任何內容；要修改這筆 Session 請用對應的更新工具，要另記一筆請改用新的 idempotencyKey。",
   evidenceVoided:
@@ -97,6 +101,8 @@ export const REASON_EN: Readonly<Record<ReasonName, string>> = {
     "This idempotencyKey already recorded Knowledge with different content. Nothing was written. Use another idempotencyKey to record it separately.",
   knowledgeKeyOfAnotherWrite:
     "This operationId was already used for another Knowledge write. Nothing was written. Use a new operationId for another operation.",
+  knowledgeKeyUnreadable:
+    "This operationId was used before, but what it stored cannot be read, so it cannot be confirmed that this is the same operation. Nothing was written. Look at the Knowledge as it is now, and use another operationId if it still has to change.",
   knowledgeChangedSinceRead:
     "This Knowledge was updated after it was read. Nothing was written. Read its current content in knowledge, then decide again.",
   knowledgeSourceVoided:
@@ -130,6 +136,8 @@ export const REASON_EN: Readonly<Record<ReasonName, string>> = {
     "Another record already uses this idempotencyKey. Nothing was written. Finalize with a new idempotencyKey.",
   finalizeUnconfirmed:
     "The record of this idempotencyKey was finished before an upgrade or was imported, and its original request was not kept, so it cannot be confirmed that this content is the same. Nothing was written. The record is still there: read that Session first, and add what is missing with the matching update tool. Do not use a new idempotencyKey for the same work.",
+  finalizeUnreadable:
+    "The verification of the record of this idempotencyKey cannot be read, so it cannot be told whether that work was finished. Nothing was written. The record is still there: read that Session first, then send a whole verification and what is missing with the matching update tools. Do not use a new idempotencyKey for the same work.",
   finalizeDiffers:
     "This idempotencyKey was already finalized with different content. Nothing was written. Change that Session with the matching update tool, or use a new idempotencyKey to record another one.",
   evidenceVoided:
@@ -174,6 +182,7 @@ export const REASONS_OF_OUTCOME: Readonly<Record<string, readonly ReasonName[]>>
     "candidateKeyTaken",
     "knowledgeKeyTaken",
     "knowledgeKeyOfAnotherWrite",
+    "knowledgeKeyUnreadable",
     "backfillKeyTaken",
     "synthesisKeyTaken",
     "keyNamesSeveralRecords",
@@ -181,6 +190,7 @@ export const REASONS_OF_OUTCOME: Readonly<Record<string, readonly ReasonName[]>>
     "keyNamesDeletedRecord",
     "keyHeldByOtherRecord",
     "finalizeUnconfirmed",
+    "finalizeUnreadable",
     "finalizeDiffers",
     "evidenceDiffers",
     "evidenceNotHere",

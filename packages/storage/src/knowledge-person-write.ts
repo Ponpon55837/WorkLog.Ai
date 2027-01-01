@@ -72,8 +72,9 @@ export function sentBefore(
     "SELECT knowledge_id, after_json, changed_fields_json FROM knowledge_audit WHERE id = ?",
   ).get(operationId) as { knowledge_id: string; after_json: string; changed_fields_json: string } | undefined;
   if (!row) return undefined;
-  const { after, changedFields } = readFields("knowledge_audit", row, ["after", "changedFields"]).values;
-  if (after && changedFields && row.knowledge_id === knowledgeId) {
+  if (row.knowledge_id === knowledgeId) {
+    const { after, changedFields } = readFields("knowledge_audit", row, ["after", "changedFields"]).values;
+    if (!after || !changedFields) return { outcome: "idempotency_conflict", reason: REASON_ZH.knowledgeKeyUnreadable };
     const stored: StoredOperation = { after: withKnowledgeDefaults(after as KnowledgeSnapshot), changedFields };
     if (asked(stored)) return stored;
   }

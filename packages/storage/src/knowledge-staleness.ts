@@ -212,11 +212,11 @@ function breadthLabels(
   const labels = new Map<string, Pick<KnowledgeStaleness, "reason" | "appliesToBreadth">>();
   for (const group of walkGroups(subjects)) {
     const found = breadthTouched(windows, db, group[0]!.projectId, group);
-    const sessions = found?.window.sessions ?? 0;
+    const window = found?.window ?? { sessions: 0, unreadable: 0 };
     for (const { id } of group) {
       const count = found?.touched.get(id) ?? 0;
-      const appliesToBreadth = appliesToBreadthOf(count, sessions);
-      const broad = isBroadAppliesTo(count, sessions);
+      const appliesToBreadth = appliesToBreadthOf(count, window);
+      const broad = isBroadAppliesTo(count, window.sessions);
       labels.set(id, {
         reason: broad ? "broad_applies_to" : "applies_to_changed",
         ...(appliesToBreadth ? { appliesToBreadth } : {}),

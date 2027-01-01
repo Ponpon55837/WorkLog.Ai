@@ -497,6 +497,7 @@ export class SessionRecordService {
     const sentVerification = normalizeVerification(verification);
     return {
       previous,
+      wasUnreadable: unreadable !== undefined,
       next,
       unchanged,
       effects,
@@ -556,6 +557,7 @@ export class SessionRecordService {
       outcome: "updated",
       session,
       previous: written.previous,
+      ...(written.wasUnreadable ? { unreadable: ["previous"] } : {}),
       ...(written.unchanged ? { unchanged: written.unchanged } : {}),
       redactions: written.redactions,
       ...(privateTagWarnings ? { privateTagWarnings } : {}),

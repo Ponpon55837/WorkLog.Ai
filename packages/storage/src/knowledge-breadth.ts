@@ -43,10 +43,9 @@ const ANCHORS_IN_TEXT = 30;
 /** What one unit of the budget pays of a text search: 200 lists of 20 paths take about 0.03 ms. */
 const CHARACTERS_SEARCHED_PER_UNIT = 16;
 
-/** A stored value that is not valid JSON, not an array, or above the load bound counts as no files, so it never throws. */
-const FOCUSED_SESSION_SQL = `(CASE WHEN octet_length(changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
-                              THEN IFNULL(${storedCountSql("changed_files_json", CELLS.sessions.changed_files_json)}, 0)
-                              ELSE 0 END) BETWEEN 1 AND ${CHANGED_FILES_NORMAL}`;
+/** A list above the load bound counts as no files, so it is never loaded; NULL where nobody can read it. */
+const FILE_COUNT_SQL = `(CASE WHEN octet_length(changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
+                         THEN ${storedCountSql("changed_files_json", CELLS.sessions.changed_files_json)} ELSE 0 END)`;
 
 /** How many windows a connection keeps: a process shows one or two projects at a time. */
 const KEPT_WINDOWS = 8;
@@ -80,9 +79,17 @@ export class BreadthWindows extends DataRevisionCache<KeptWindow> {
   }
 }
 
-export function appliesToBreadthOf(touching: number, sessions: number): KnowledgeAppliesToBreadth | undefined {
+export function appliesToBreadthOf(
+  touching: number,
+  { sessions, unreadable }: Pick<BreadthWindow, "sessions" | "unreadable">,
+): KnowledgeAppliesToBreadth | undefined {
   if (sessions <= 0) return undefined;
-  return { share: Math.round((touching / sessions) * 1000) / 1000, sessions, windowLimit: BREADTH_SCAN_LIMIT };
+  return {
+    share: Math.round((touching / sessions) * 1000) / 1000,
+    sessions,
+    windowLimit: BREADTH_SCAN_LIMIT,
+    ...(unreadable > 0 ? { unreadable } : {}),
+  };
 }
 
 export function isBroadAppliesTo(touching: number, sessions: number): boolean {
@@ -98,6 +105,8 @@ interface Holder {
 /** The project's newest focused Sessions. What was worked out for one rule is kept for the next. */
 export interface BreadthWindow {
   readonly sessions: number;
+  /** Newest Sessions whose files nobody can read: they take a place in the window and are in no other number. */
+  readonly unreadable: number;
   readonly context: PathContext;
   readonly lists: readonly ListedFiles[];
   /** How long the lists are together. */
@@ -118,15 +127,16 @@ export function breadthWindowOf(
 ): BreadthWindow | undefined {
   const rows = prepared(
     db,
-    `SELECT changed_files_json FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
-       WHERE s.project_id = ? AND s.voided_at IS NULL AND ${FOCUSED_SESSION_SQL}
+    `SELECT changed_files_json, ${FILE_COUNT_SQL} IS NULL AS unreadable FROM ${throughIndex("idx_sessions_project_voided_completed", "s")}
+       WHERE s.project_id = ? AND s.voided_at IS NULL AND IFNULL(${FILE_COUNT_SQL}, 1) BETWEEN 1 AND ${CHANGED_FILES_NORMAL}
        ORDER BY s.completed_at DESC, s.walk_seq DESC
        LIMIT ?`,
-  ).all(projectId, BREADTH_SCAN_LIMIT) as Array<{ changed_files_json: string }>;
-  const texts = rows.map((row) => row.changed_files_json);
+  ).all(projectId, BREADTH_SCAN_LIMIT) as Array<{ changed_files_json: string; unreadable: number }>;
+  const texts = rows.flatMap((row) => (row.unreadable ? [] : [row.changed_files_json]));
   if (!texts.every((text) => chargeStoredJson(budget, text))) return undefined;
   return {
     sessions: texts.length,
+    unreadable: rows.length - texts.length,
     context,
     lists: texts.map(listedFiles),
     characters: texts.reduce((total, text) => total + text.length, 0),
@@ -298,7 +308,7 @@ export function scanAppliesToBreadth(
   if (!found) return { broad: false, unchecked: true };
   const { sessions } = found.window;
   const count = found.touched.get(subject.id)!;
-  const breadth = appliesToBreadthOf(count, sessions);
+  const breadth = appliesToBreadthOf(count, found.window);
   const broad = isBroadAppliesTo(count, sessions);
   return { ...(breadth ? { breadth: { ...breadth, broad } } : {}), broad, unchecked: false };
 }

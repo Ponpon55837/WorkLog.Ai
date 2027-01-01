@@ -656,8 +656,11 @@ describe("work_void_session", () => {
     const idOmitted = `,"idOmitted":"too_wide"`.length;
     const structured = JSON.stringify(textResult(toSessionVoidReceipt(result, AROUND)).structuredContent).length;
     const partial = `,"partiallyVerified":true`.length;
+    const unreadable = `,"unreadable":["changedFiles","verification"]`.length;
     const counts = 2 * ("9999999".length - "9".length);
-    expect(bound - structured).toBe(idOmitted + partial + 2 * ("in_progress".length - "not_run".length) + counts);
+    expect(bound - structured).toBe(
+      idOmitted + partial + unreadable + 2 * ("in_progress".length - "not_run".length) + counts,
+    );
     expect(text!.text.length).toBeLessThan(structured);
   });
 

@@ -27,6 +27,35 @@ it("counts a verification nobody can read apart from those that are missing", as
   expect(await followUps()).toMatchObject({ verificationMissing: 0, verificationUnreadable: 1 });
 });
 
+it("names in a receipt what it cannot say of a Session, instead of no files and no check", async () => {
+  const { c, sessionId } = await oneSession();
+  damage(c, sessionId, "changed_files_json");
+  damage(c, sessionId, "verification_json");
+  const { session } = await c.agent("work_update_session_title", { sessionId, title: "Pruned" });
+  expect(session).toMatchObject({ unreadable: ["verification", "changedFiles"] });
+  expect(session).not.toHaveProperty("changedFilesCount");
+  expect(session).not.toHaveProperty("verificationStatus");
+});
+
+it("does not complete a record that may be finished already, and writes nothing of the call", async () => {
+  const c = await entryComputer();
+  const sessionId = await c.finalize("work", { title: "Begun", verification: { status: "in_progress" } });
+  damage(c, sessionId, "verification_json");
+  const read = () => c.store.databaseHandle.prepare("SELECT * FROM sessions WHERE id = ?").get(sessionId);
+  const before = read();
+  const answer = await c.agent("work_finalize_session", {
+    projectRoot: c.root,
+    idempotencyKey: "work",
+    title: "Done",
+    summary: "All of it.",
+    changedFiles: [],
+    workSummary: { outcomes: ["Done"], scope: [], decisions: [], verification: [], nextSteps: [] },
+    verification: { status: "passed" },
+  });
+  expect(answer).toMatchObject({ outcome: "idempotency_conflict", cause: "unconfirmed", sessionId });
+  expect(read()).toEqual(before);
+});
+
 it("keeps the text of an unreadable summary that a newer copy replaces", async () => {
   const importNewer = async (isDamaged: boolean) => {
     const { c, sessionId } = await oneSession();

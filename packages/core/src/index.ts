@@ -1558,6 +1558,8 @@ export interface KnowledgeAppliesToBreadth {
   sessions: number;
   /** How many of the newest the share is of by definition: more in the project do not make it a cut answer. */
   windowLimit: number;
+  /** Of those newest, the Sessions whose changed files nobody can read: they are in no other number here. */
+  unreadable?: number;
 }
 
 export interface KnowledgeWriteBreadth extends KnowledgeAppliesToBreadth {
@@ -3423,7 +3425,8 @@ export interface WorkSummaryFollowUp {
   message: string;
 }
 
-export interface UpdatedSessionVerificationResult {
+/** `previous` is missing where the record had none, and named in `unreadable` where nobody can read the one it had. */
+export interface UpdatedSessionVerificationResult extends Unreadable<"previous"> {
   outcome: "updated";
   session: WorkSessionRecord;
   previous?: VerificationSummary;

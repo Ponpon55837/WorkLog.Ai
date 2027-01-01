@@ -30,6 +30,7 @@ import {
   count,
   instant,
   oneOf,
+  subsetOf,
   within,
   type Leaf,
   type Shape,
@@ -95,6 +96,9 @@ export const REVISION: Leaf = { width: CURSOR_DATABASE_HASH_LENGTH + 1 + String(
 
 export const EXECUTION_STATUSES = everyCode<ExecutionStatus>({ completed: true });
 
+/** Of what a receipt says of a Session, the parts nobody can read: what each would say is then left out. */
+export const UNREADABLE_PARTS = subsetOf("changedFiles", "verification");
+
 /** Which Session was written and what it is now; everything else of it is read with work_get_session. */
 export const SESSION = {
   id: ID,
@@ -107,12 +111,22 @@ export const SESSION = {
   verificationStatus: oneOf(...VERIFICATION_STATUSES),
   partiallyVerified: TRUE,
   changedFilesCount: COUNT,
+  unreadable: UNREADABLE_PARTS,
   voidedAt: INSTANT,
 } as const satisfies Shape;
 
 /** A stored time as it is, or the unknown code for text an import put there: a time that is held is never silent. */
 export const storedInstant = (value: unknown): string | undefined =>
   value === undefined || value === null ? undefined : (instant(value) ?? UNKNOWN_CODE);
+
+/** How many changed files the Session holds, and which of the two parts a receipt says nothing of: nobody can read it. */
+export function readableParts({ changedFiles, unreadable = [] }: WorkSessionRecord) {
+  const parts = unreadable.filter((part) => part === "changedFiles" || part === "verification");
+  return {
+    changedFilesCount: parts.includes("changedFiles") ? undefined : count(changedFiles.length),
+    unreadable: parts.length > 0 ? parts : undefined,
+  };
+}
 
 export function putSession(receipt: Holding<{ readonly session: typeof SESSION }>, session: WorkSessionRecord): void {
   const id = within(session.id, ID);
@@ -127,9 +141,11 @@ export function putSession(receipt: Holding<{ readonly session: typeof SESSION }
   receipt.put("session.updatedAt", storedInstant(session.updatedAt));
   // What the next private selection of this Session is made against.
   receipt.put("session.writeRevision", within(session.writeRevision, REVISION));
+  const { changedFilesCount, unreadable } = readableParts(session);
   receipt.put("session.verificationStatus", session.verification?.status);
   receipt.put("session.partiallyVerified", recordedVerification(session.verification).partiallyVerified);
-  receipt.put("session.changedFilesCount", count(session.changedFiles.length));
+  receipt.put("session.changedFilesCount", changedFilesCount);
+  receipt.put("session.unreadable", unreadable);
   if (session.voided) receipt.put("session.voidedAt", storedInstant(session.voided.at) ?? UNKNOWN_CODE);
 }
 

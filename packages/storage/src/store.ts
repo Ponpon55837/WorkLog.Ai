@@ -3682,14 +3682,16 @@ export class AgentStore {
     });
     if (verdict === "rewrite") return undefined;
     if (verdict === "differs") {
-      const unconfirmed = stored.fingerprint === null;
+      // A start record is completed in place, and nobody can tell whether this is one.
+      const unreadable = existing.unreadable?.includes("verification") === true;
+      const unconfirmed = unreadable || stored.fingerprint === null;
       return {
         outcome: "idempotency_conflict",
         idempotencyKey: input.idempotencyKey,
         sessionId: existing.id,
         existingSummary: existing.summary,
         ...(unconfirmed ? { cause: "unconfirmed" as const } : {}),
-        reason: unconfirmed ? REASON_ZH.finalizeUnconfirmed : REASON_ZH.finalizeDiffers,
+        reason: REASON_ZH[unreadable ? "finalizeUnreadable" : unconfirmed ? "finalizeUnconfirmed" : "finalizeDiffers"],
         // That tool replaces the summary: an unconfirmed record may hold a later correction of it.
         ...(unconfirmed || this.sameSummaryText(input, text, existing.summary)
           ? {}

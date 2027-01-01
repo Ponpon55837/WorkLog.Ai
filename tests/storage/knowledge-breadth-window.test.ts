@@ -40,14 +40,14 @@ function covers(pattern: string, path: string): boolean {
   return `/${path}/`.includes(`/${pattern}/`) || (path !== "" && `/${pattern}`.endsWith(`/${path}`));
 }
 
-/** The files a stored list counts as; a list that is no JSON array, or is too long to load, has none. */
-function listed(text: string): unknown[] {
+/** The files a stored list counts as: none when it is too long to load, `undefined` when it is no JSON array. */
+function listed(text: string): unknown[] | undefined {
   if (Buffer.byteLength(text) > MAX_STORED_CHANGED_FILES_JSON_BYTES) return [];
   try {
     const files: unknown = JSON.parse(text);
-    return Array.isArray(files) ? files : [];
+    return Array.isArray(files) ? files : undefined;
   } catch {
-    return [];
+    return undefined;
   }
 }
 
@@ -62,11 +62,13 @@ function truth(db: DatabaseSync, project: Project, rule: readonly string[]) {
     .all(project.id) as Array<{ completed_at: string; walk_seq: number; files: string }>;
   const focused = rows
     .map((row) => ({ ...row, files: listed(row.files) }))
-    .filter(({ files }) => files.length >= 1 && files.length <= 20)
+    .filter(({ files }) => !files || (files.length >= 1 && files.length <= 20))
     .sort((a, b) =>
       a.completed_at === b.completed_at ? b.walk_seq - a.walk_seq : a.completed_at < b.completed_at ? 1 : -1,
     );
-  const window = focused.slice(0, 200);
+  const newest = focused.slice(0, 200);
+  const window = newest.flatMap(({ files }) => (files ? [{ files }] : []));
+  const unreadable = newest.length - window.length;
   if (window.length === 0) return { broad: false, unchecked: false };
   const touching = window.filter(({ files }) =>
     files.some(
@@ -79,6 +81,7 @@ function truth(db: DatabaseSync, project: Project, rule: readonly string[]) {
       share: Math.round((touching / window.length) * 1000) / 1000,
       sessions: window.length,
       windowLimit: 200,
+      ...(unreadable > 0 ? { unreadable } : {}),
       broad,
     },
     broad,
@@ -189,7 +192,18 @@ describe("the Sessions a breadth is taken over", () => {
     add([...Array.from({ length: 20 }, (_, i) => i), "src/a.ts"]);
     for (const text of ["null", "{}", '{"a":"src/a.ts"}', "[", "not json", '"src/a.ts"']) add(text);
     add(JSON.stringify(["src/a.ts", "x".repeat(MAX_STORED_CHANGED_FILES_JSON_BYTES)]));
-    expect(scan("src/a.ts")).toMatchObject({ touching: 2, sessions: 3 });
+    expect(scan("src/a.ts")).toMatchObject({ touching: 2, sessions: 3, unreadable: 6 });
+  });
+
+  it("gives a list nobody can read its place in the window, and never an answer about it", () => {
+    const { add, scan } = world();
+    add(["src/a.ts"]);
+    for (let i = 0; i < 198; i += 1) add(["docs/a.md"]);
+    expect(scan("src/a.ts")).not.toHaveProperty("unreadable");
+    add("[");
+    expect(scan("src/a.ts")).toMatchObject({ touching: 1, sessions: 199, unreadable: 1 });
+    add("[");
+    expect(scan("src/a.ts")).toMatchObject({ touching: 0, sessions: 198, unreadable: 2 });
   });
 
   it("orders by the time, then by the order of arrival", () => {
@@ -326,7 +340,7 @@ describe("a window kept for the next read", () => {
     const sessions = () => scanAppliesToBreadth(db, project.id, context, ["a.ts"], windows).breadth?.sessions;
     const windowsRead = (read: () => unknown) =>
       [...withReadProbe(db, read).totals.bySql]
-        .filter(([sql]) => sql.startsWith("SELECT changed_files_json FROM sessions"))
+        .filter(([sql]) => sql.startsWith("SELECT changed_files_json, "))
         .reduce((sum, [, { executions }]) => sum + executions, 0);
     add(["a.ts"]);
     const twice = () => runImmediateTransaction(db, () => [sessions(), sessions()]);

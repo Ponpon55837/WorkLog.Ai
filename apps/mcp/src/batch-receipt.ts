@@ -348,6 +348,7 @@ const VERDICT_SHAPES = {
       omittedCount: COUNT,
     },
     results: verdictGroups([...AGENT_REVIEW_RESULT_OUTCOMES, UNKNOWN_CODE]),
+    unreadable: subsetOf("results"),
     knowledgeIds: byPosition(BATCH_LIMITS.verdicts, ID),
     knowledgeIdsOmitted: COUNT,
     knowledgeOutcome: verdictGroups([...AGENT_REVIEW_KNOWLEDGE_OUTCOMES, UNKNOWN_CODE]),
@@ -363,6 +364,7 @@ const VERDICT_SHAPES = {
       // null: not known.
       total: COUNT,
       morePagesWaiting: COUNT,
+      unreadable: subsetOf("knowledgePages"),
       completeness: {
         state: oneOf("pending", "partial"),
         reason: oneOf(...PENDING_REASONS, "scan_window"),
@@ -408,7 +410,7 @@ function matchVerdicts(
 /** The listed pages and `morePagesWaiting` make up the total; while that is not known, only what was left out here. */
 function putCompletion(
   receipt: Receipt<typeof VERDICT_SHAPES.agent_review_verdicts_submitted>,
-  { knowledgePages: pages, total, completeness }: Completion,
+  { knowledgePages: pages, total, completeness, unreadable }: Completion,
 ): void {
   const leaf = VERDICT_SHAPES.agent_review_verdicts_submitted.completion.knowledgePages;
   const listed = pages.filter(({ slug }) => within(slug, SLUG)).slice(0, BATCH_LIMITS.completionPages);
@@ -421,6 +423,7 @@ function putCompletion(
   receipt.put("completion.total", total === null ? null : count(total));
   const omitted = (total ?? pages.length) - listed.length;
   if (omitted > 0) receipt.put("completion.morePagesWaiting", count(omitted));
+  if (unreadable) receipt.put("completion.unreadable", unreadable);
   if (!completeness || completeness.state === "complete") return;
   receipt.put("completion.completeness.state", completeness.state);
   receipt.put("completion.completeness.reason", completeness.reason);
@@ -463,7 +466,9 @@ export function toAgentReviewVerdictsReceipt(
   receipt.put("request.skippedCount", count(result.request.skippedCount));
   receipt.put("request.openCount", count(result.request.openCount));
   receipt.put("request.omittedCount", count(result.request.omittedCount));
-  receipt.put("results", groupBy(shape.results, outcomes));
+  // Of a submission sent again whose stored results nobody can read, no verdict has an outcome to tell.
+  if (result.unreadable) receipt.put("unreadable", result.unreadable);
+  else receipt.put("results", groupBy(shape.results, outcomes));
   let idsOmitted = 0;
   matched.forEach(({ result: entry }, index) => {
     if (!entry?.knowledgeId) return;
@@ -496,7 +501,7 @@ export function toAgentReviewVerdictsReceipt(
   if (result.completion) putCompletion(receipt, result.completion);
   // The store counts while it writes and keeps no count, so a replay has none.
   putRedactions(receipt, result.redactions);
-  if (outcomes.some(([code]) => isIdMiss(code))) receipt.put("idRule", ID_RULE);
+  if (!result.unreadable && outcomes.some(([code]) => isIdMiss(code))) receipt.put("idRule", ID_RULE);
   putServer(receipt, around.server);
   return receipt.value;
 }

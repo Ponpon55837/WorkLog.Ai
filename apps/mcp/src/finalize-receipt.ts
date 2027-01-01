@@ -29,6 +29,8 @@ import {
   putServer,
   skippedReceipt,
   type ReceiptSurroundings,
+  UNREADABLE_PARTS,
+  readableParts,
 } from "./receipt-blocks.js";
 import {
   BOOL,
@@ -299,6 +301,7 @@ const FINALIZED = {
     verificationStatus: oneOf(...VERIFICATION_STATUSES),
     partiallyVerified: TRUE,
     changedFilesCount: COUNT,
+    unreadable: UNREADABLE_PARTS,
     changedFilesDiffer: TRUE,
     checkout: oneOf(...CHECKOUT_KINDS),
     elsewhere: TRUE,
@@ -402,13 +405,20 @@ const LIST_FRAME = `{"items":[],}`.length + boundOf(SEARCHED_LIST);
 const QUESTION_FRAME = `{"omitted":${MAX_SECTION_ITEMS}}`.length;
 const frameOf = (key: ListKey, frame: number) => JSON.stringify(key).length + 2 + frame;
 
+const { unreadable: _inPlaceOfOthers, ...WIDEST_SESSION } = FINALIZED.session;
+const WIDEST: Record<FinalizeResult["outcome"], Shape> = {
+  ...SHAPES,
+  finalized: { ...FINALIZED, session: WIDEST_SESSION },
+};
+
 /**
  * @internal test-only: the two static bounds. `fixed[o]` is the widest receipt of outcome `o` with every list empty,
  * `structuredExtra` what structuredContent adds, and `questions` the frames of the two questions, which take the room the
  * fixed part leaves. The limit holds for every receipt iff every fixed bound plus the two is within it.
+ *   |unreadable = P| <= sum over P of the keys left out for it => `session.unreadable` widens no receipt
  */
 export const FINALIZE_RECEIPT_BOUNDS = {
-  fixed: Object.fromEntries(Object.entries(SHAPES).map(([outcome, shape]) => [outcome, boundOf(shape)])) as Record<
+  fixed: Object.fromEntries(Object.entries(WIDEST).map(([outcome, shape]) => [outcome, boundOf(shape)])) as Record<
     FinalizeResult["outcome"],
     number
   >,
@@ -637,11 +647,13 @@ function finalizedReceipt(
   if (session.startedAt && !input.startedAt && result.startedAtSource !== "reported") {
     receipt.put("session.startedAtSource", result.startedAtSource);
   }
+  // changedFilesCount = |persisted|, where it can be read; changedFilesDiffer ⟺ ¬Equal(submitted, persisted), in order, O(k).
+  const { changedFilesCount, unreadable } = readableParts(session);
   receipt.put("session.verificationStatus", session.verification?.status);
   receipt.put("session.partiallyVerified", recordedVerification(session.verification).partiallyVerified);
-  // changedFilesCount = |persisted|; changedFilesDiffer ⟺ ¬Equal(submitted, persisted), in order, O(k).
-  receipt.put("session.changedFilesCount", count(session.changedFiles.length));
-  if (input.changedFiles && !sameList(input.changedFiles, session.changedFiles)) {
+  receipt.put("session.changedFilesCount", changedFilesCount);
+  receipt.put("session.unreadable", unreadable);
+  if (changedFilesCount !== undefined && input.changedFiles && !sameList(input.changedFiles, session.changedFiles)) {
     receipt.put("session.changedFilesDiffer", true);
   }
   receipt.put("position", result.position);

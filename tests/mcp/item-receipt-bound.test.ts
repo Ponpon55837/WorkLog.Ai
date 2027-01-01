@@ -81,13 +81,13 @@ describe("static bounds", () => {
         skipped: 253,
       },
       work_record_knowledge: {
-        knowledge_recorded: 1010,
+        knowledge_recorded: 1031,
         idempotency_conflict: 176,
         not_found: 233,
         rejected: 684,
         skipped: 253,
       },
-      work_update_knowledge: { knowledge_updated: 1369, rejected: 797, not_found: 233, skipped: 253 },
+      work_update_knowledge: { knowledge_updated: 1390, rejected: 797, not_found: 233, skipped: 253 },
     });
     for (const outcomes of Object.values(ITEM_RECEIPT_BOUNDS)) {
       expect(Math.max(...Object.values(outcomes))).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
@@ -299,8 +299,9 @@ describe("Knowledge", () => {
       ...receiptOf,
     });
     const idOmitted = `,"idOmitted":"too_wide"`.length;
+    const unreadable = `,"unreadable":9999999`.length;
     expect(ITEM_RECEIPT_BOUNDS.work_record_knowledge.knowledge_recorded - JSON.stringify(record).length).toBe(
-      idOmitted,
+      idOmitted + unreadable,
     );
     const updated = { outcome: "knowledge_updated", ...written } as any;
     expect(made("work_update_knowledge", toKnowledgeUpdateReceipt(updated, AROUND))).toEqual({

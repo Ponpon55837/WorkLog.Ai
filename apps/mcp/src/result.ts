@@ -14,7 +14,9 @@ function buildSessionStructuredContent(value: StructuredContent): StructuredCont
         ? session.changedFilesCount
         : Array.isArray(changedFiles)
           ? changedFiles.length
-          : 0;
+          : session?.unreadable
+            ? undefined
+            : 0;
   const verification =
     session?.verification ??
     value.verification ??
@@ -28,7 +30,7 @@ function buildSessionStructuredContent(value: StructuredContent): StructuredCont
     ...(isRecord(verification) && verification.status === "in_progress"
       ? {}
       : { executionStatus: typeof session?.executionStatus === "string" ? session.executionStatus : "completed" }),
-    changedFilesCount,
+    ...(changedFilesCount === undefined ? {} : { changedFilesCount }),
     verification,
   };
 }

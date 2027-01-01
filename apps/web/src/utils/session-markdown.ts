@@ -39,7 +39,7 @@ function withStanding(item: string, index: number, decisions: SessionDetail["dec
 }
 
 /** What the record cannot show because its stored text is unreadable. */
-function unreadableQuotes(parts: readonly string[]): string[] {
+function unreadableQuotes(parts: readonly string[] = []): string[] {
   const note = unreadableNote(parts.filter((part) => part !== "workSummary"));
   const quotes = note ? [`> ${note}`] : [];
   if (parts.includes("workSummary")) quotes.push(`> ${t("session.summaryUnreadable")}`);
@@ -65,7 +65,7 @@ export function sessionMarkdown(detail: SessionDetail): string {
   ];
   blocks.push(meta.join("\n"));
 
-  blocks.push(...unreadableQuotes(session.unreadable ?? []));
+  blocks.push(...unreadableQuotes(session.unreadable));
 
   const summary = session.summary.trim();
   if (summary) blocks.push(summaryMarkdown(summary));
