@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -19,7 +19,7 @@ interface FinalizeTestOptions {
 }
 
 function createTrackedProject(name: string): { store: WorkIntelligenceStore; root: string; projectId: string } {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-items-"));
+  const root = makeTemporaryDirectory("work-intelligence-outstanding-items-");
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
@@ -195,7 +195,7 @@ describe("outstanding items", () => {
 
   it("resolves only pending items in the finalized tracked project and reports bounded warnings", () => {
     const first = createTrackedProject("Outstanding first project");
-    const secondRoot = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-cross-project-"));
+    const secondRoot = makeTemporaryDirectory("work-intelligence-outstanding-cross-project-");
     tempDirs.push(secondRoot);
     const secondProject = first.store.addProject("Outstanding second project", secondRoot);
     first.store.updateProject(secondProject.id, { status: "tracked" });
@@ -282,7 +282,7 @@ describe("outstanding items", () => {
       reason: "Synthetic source correction.",
     });
 
-    const secondRoot = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-mixed-cross-project-"));
+    const secondRoot = makeTemporaryDirectory("work-intelligence-outstanding-mixed-cross-project-");
     tempDirs.push(secondRoot);
     const otherProject = first.store.addProject("Outstanding mixed other fixture", secondRoot);
     first.store.updateProject(otherProject.id, { status: "tracked" });
@@ -454,7 +454,7 @@ describe("outstanding items", () => {
   });
 
   it("rolls back both finalize transitions and audit rows when superseded audit insertion fails", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-finalize-rollback-"));
+    const root = makeTemporaryDirectory("work-intelligence-outstanding-finalize-rollback-");
     tempDirs.push(root);
     const store = builtBeforeReads(new WorkIntelligenceStore(join(root, "store.sqlite")));
     stores.push(store);
@@ -705,7 +705,7 @@ describe("outstanding items", () => {
 
   it("skips an entire batch when one member belongs to a paused project", () => {
     const first = createTrackedProject("Outstanding batch tracked fixture");
-    const secondRoot = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-batch-paused-"));
+    const secondRoot = makeTemporaryDirectory("work-intelligence-outstanding-batch-paused-");
     tempDirs.push(secondRoot);
     const pausedProject = first.store.addProject("Outstanding batch paused fixture", secondRoot);
     first.store.updateProject(pausedProject.id, { status: "tracked" });
@@ -730,7 +730,7 @@ describe("outstanding items", () => {
 
   it("skips an entire batch whichever of its projects is paused", () => {
     const { store, root, projectId } = createTrackedProject("Outstanding batch first fixture");
-    const otherRoot = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-batch-other-"));
+    const otherRoot = makeTemporaryDirectory("work-intelligence-outstanding-batch-other-");
     tempDirs.push(otherRoot);
     const other = store.addProject("Outstanding batch other fixture", otherRoot);
     store.updateProject(other.id, { status: "tracked" });
@@ -937,7 +937,7 @@ describe("outstanding items", () => {
   });
 
   it("rolls back every status and audit when one batch audit insert fails", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-batch-rollback-"));
+    const root = makeTemporaryDirectory("work-intelligence-outstanding-batch-rollback-");
     tempDirs.push(root);
     const store = builtBeforeReads(new WorkIntelligenceStore(join(root, "store.sqlite")));
     stores.push(store);
@@ -1161,7 +1161,7 @@ describe("outstanding items", () => {
     const voidedItem = findOutstandingItem(store, projectId, "Quartz ledger voided item");
     store.setSessionVoid({ sessionId: voidedSource.session.id, voided: true, reason: "Synthetic source correction." });
 
-    const pausedRoot = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-digest-paused-"));
+    const pausedRoot = makeTemporaryDirectory("work-intelligence-outstanding-digest-paused-");
     tempDirs.push(pausedRoot);
     const pausedProject = store.addProject("Outstanding digest paused fixture", pausedRoot);
     store.updateProject(pausedProject.id, { status: "tracked" });

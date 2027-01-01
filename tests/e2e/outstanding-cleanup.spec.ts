@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { basename } from "node:path";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import type { OutstandingCleanupContextResult } from "../../packages/core/src/index.js";
 import { tt, ttPattern } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** The panel has no refresh button; returning to the tab invalidates active queries like an SSE change. */
 async function refreshInBackground(page: Page): Promise<void> {
@@ -16,7 +16,7 @@ async function seed(
   count = 12,
 ): Promise<{ projectId: string; folder: string; evidenceId: string; sourceId: string }> {
   // A row shows the folder right before its count, so the name ends in a letter: a digit would read as part of the count.
-  const root = `${mkdtempSync(join(tmpdir(), "cleanup-browser-fictional-"))}-root`;
+  const root = `${makeTemporaryDirectory("cleanup-browser-fictional-")}-root`;
   mkdirSync(root);
   const projectResponse = await request.post("/api/projects", {
     data: { name: "Cleanup Browser Fixture", rootPath: root },

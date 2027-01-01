@@ -3,6 +3,7 @@ import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useGraphStore } from "../../../apps/web/src/stores/graph.js";
 import { useTimelineStore } from "../../../apps/web/src/stores/timeline.js";
+import { eventually } from "../../helpers/eventually.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 
@@ -50,14 +51,14 @@ describe("timeline store", () => {
   it("requests the chosen range up to today and reports a skipped project", async () => {
     const store = useTimelineStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.timeline).not.toBeNull());
+    await eventually(() => expect(store.timeline).not.toBeNull());
     expect(store.timeline).toMatchObject({ from: "2031-02-19", to: "2031-03-20" });
 
     store.range = "7";
-    await vi.waitFor(() => expect(store.timeline?.from).toBe("2031-03-14"));
+    await eventually(() => expect(store.timeline?.from).toBe("2031-03-14"));
 
     store.projectId = "paused";
-    await vi.waitFor(() => expect(store.timelineError).toBe("此專案已暫停記錄。"));
+    await eventually(() => expect(store.timelineError).toBe("此專案已暫停記錄。"));
     expect(store.timeline).toBeNull();
   });
 });
@@ -101,7 +102,7 @@ describe("timeline pages", () => {
     });
     const store = useTimelineStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.timelineHasMore).toBe(true));
+    await eventually(() => expect(store.timelineHasMore).toBe(true));
     expect(
       harness.calls.find((call) => call.url.pathname === "/api/insights/timeline")?.url.searchParams.get("limit"),
     ).toBe("500");
@@ -116,7 +117,7 @@ describe("graph path", () => {
   it("finds a path between two nodes, reads its steps, and clears it", async () => {
     const store = useGraphStore();
     store.findGraphPath("session:a", "file:p:b");
-    await vi.waitFor(() => expect(store.graphPath?.found).toBe(true));
+    await eventually(() => expect(store.graphPath?.found).toBe(true));
     expect(store.graphPath?.steps.map((step) => step.edge.id)).toEqual(["edge-1"]);
     const request = harness.calls.find((call) => call.url.pathname === "/api/graph/path");
     expect(request?.url.searchParams.get("from")).toBe("session:a");

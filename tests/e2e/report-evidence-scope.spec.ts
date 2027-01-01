@@ -1,10 +1,9 @@
 // #631: an evidence filter stays visible on every report tab, and every export says it is applied before it is sent.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { filterSelect } from "./helpers/filter-select.js";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 test.afterAll(() => {
@@ -17,7 +16,7 @@ function runTag(): string {
 }
 
 async function weekWithFourEvidence(request: APIRequestContext, tag: string): Promise<string> {
-  const root = mkdtempSync(join(tmpdir(), "scope-fictional-"));
+  const root = makeTemporaryDirectory("scope-fictional-");
   roots.push(root);
   const project = (await (
     await request.post("/api/projects", { data: { name: `Scope ${tag}`, rootPath: root } })
@@ -140,7 +139,7 @@ test("a later event of a Session is found from the evidence tab and exported wit
 }) => {
   const tag = runTag();
   const finalize = async (name: string, events: Array<{ type: string; summary: string }>) => {
-    const root = mkdtempSync(join(tmpdir(), "events-fictional-"));
+    const root = makeTemporaryDirectory("events-fictional-");
     roots.push(root);
     const project = (await (
       await request.post("/api/projects", { data: { name: `${name} ${tag}`, rootPath: root } })

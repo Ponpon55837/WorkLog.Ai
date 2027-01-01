@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { tt, ttPattern } from "../helpers/i18n.js";
 import { addPage, addWork, closeShop, openShop, paste, read, send, type Shop } from "./shop.js";
+import { letPass } from "../../helpers/waits.js";
 
 let shop: Shop;
 
@@ -76,7 +77,7 @@ test("M3: a permanent deletion shows that it is under way", async ({ page, reque
   const id = await addWork(request, shop, "Paint the door");
   await send(request, "patch", `${shop.server.url}/api/sessions/${id}/void`, { voided: true, reason: "Test" });
   await page.route("**/api/sessions/*", async (route) => {
-    if (route.request().method() === "DELETE") await new Promise((resolve) => setTimeout(resolve, 4_000));
+    if (route.request().method() === "DELETE") await letPass(4_000, "a deletion that takes a while");
     await route.continue();
   });
   await page.goto(`${shop.server.url}/sessions?session=${id}`);

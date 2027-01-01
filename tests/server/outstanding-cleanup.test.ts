@@ -1,11 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler, type ApiHandler } from "../../apps/server/src/server.js";
+import { clockAdvances } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ handler: ApiHandler; store: WorkIntelligenceStore; root: string }> = [];
 
@@ -58,7 +59,7 @@ async function requestJson<T>(
 }
 
 function createFixture(name: string) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-cleanup-api-"));
+  const root = makeTemporaryDirectory("work-intelligence-cleanup-api-");
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject(name, root);
   store.updateProject(project.id, { status: "tracked" });
@@ -112,7 +113,7 @@ describe("outstanding cleanup REST routes", () => {
       body: { projectId: project.id, idempotencyKey: "cleanup-rest-issues-request" },
     });
     const requestId = creation.body.request.id;
-    await new Promise((resolve) => setTimeout(resolve, 15));
+    await clockAdvances();
     const later = finalize(store, root, "cleanup-rest-issues-later", "Later", [], new Date().toISOString());
     const context = await requestJson<{ completedAfterRequest: { total: number; sessions: Array<{ id: string }> } }>(
       handler,

@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   identifiersIn,
@@ -10,6 +8,7 @@ import {
   spansOverlap,
 } from "../../packages/core/src/outstanding-item-relevance.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
@@ -107,7 +106,7 @@ describe("issue span false positives", () => {
 
 describe("possibleDuplicateOf in the finalize receipt", () => {
   it("lists pending items of the project that share an issue with a stored nextStep first, with its index", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-duplicates-"));
+    const root = makeTemporaryDirectory("work-intelligence-duplicates-");
     roots.push(root);
     const store = new WorkIntelligenceStore(":memory:");
     stores.push(store);
@@ -146,7 +145,7 @@ describe("possibleDuplicateOf in the finalize receipt", () => {
 
 describe("possiblyDone ranking in the finalize receipt", () => {
   it("ranks pending items sharing an issue or version with this Session first and labels them", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-identifiers-"));
+    const root = makeTemporaryDirectory("work-intelligence-identifiers-");
     roots.push(root);
     const store = new WorkIntelligenceStore(":memory:");
     stores.push(store);
@@ -185,7 +184,7 @@ describe("possiblyDone ranking in the finalize receipt", () => {
   });
 
   it("keeps at most three duplicate-marked items first so possiblyDone items still show, counting each item once", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-duplicate-limit-"));
+    const root = makeTemporaryDirectory("work-intelligence-duplicate-limit-");
     roots.push(root);
     const store = new WorkIntelligenceStore(":memory:");
     stores.push(store);

@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +10,7 @@ import type {
 } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #696: a `full` read of a written page delivers the newest window, a suffix of the Sessions after the page's position.
 // The position after a save is `max(old, c_j)` with `j` the longest delivered prefix, so it moves to the newest Session
@@ -79,7 +79,7 @@ function newStore(): WorkIntelligenceStore {
 function fixture() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2030, 10, 28));
-  const root = mkdtempSync(join(tmpdir(), "wi-full-read-position-"));
+  const root = makeTemporaryDirectory("wi-full-read-position-");
   tempDirs.push(root);
   mkdirSync(join(root, "harbor"));
   const projectRoot = canonicalizeProjectRoot(join(root, "harbor"));

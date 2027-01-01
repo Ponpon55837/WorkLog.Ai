@@ -1,6 +1,5 @@
 // Migration 90: the CHECK of three request tables takes one more status, by its stored text alone.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,6 +9,7 @@ import { allowElsewhereStatus } from "../../packages/storage/src/request-status-
 import { copySample } from "../helpers/sample-copy.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 import { insertShared } from "../helpers/shared-request.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const WIDENED = ["agent_review_requests", "outstanding_cleanup_requests", "knowledge_candidate_requests"];
 const TABLES = Object.keys(REQUEST_STATUS_LEVELS) as RequestTable[];
@@ -32,7 +32,7 @@ const SOUND = { integrity: [{ integrity_check: "ok" }], keys: [] };
 
 /** The real current schema as it was before the migration, with one request of each kind and its child rows. */
 function before(): { path: string; db: DatabaseSync } {
-  const directory = mkdtempSync(join(tmpdir(), "wi-elsewhere-"));
+  const directory = makeTemporaryDirectory("wi-elsewhere-");
   undo.push(() => rmSync(directory, { recursive: true, force: true }));
   const path = join(directory, "work.sqlite");
   const store = new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } });

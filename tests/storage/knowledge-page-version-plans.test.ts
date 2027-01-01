@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import type { Completeness, KnowledgePageVersionListResult } from "../../package
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copyRows } from "../helpers/repro-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The version list and the previous-version seek have one correct plan: the covering list index, which never reads a
 // version's row and its sections. The reads name it (`INDEXED BY`), so the plan is the statement's, not the planner's.
@@ -45,7 +45,7 @@ function handle(store: WorkIntelligenceStore): DatabaseSync {
 
 /** A file whose project holds one page, `architecture`, with one version whose sections hold `content`. */
 function versionFile(content: string): VersionFile {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-version-plans-"));
+  const root = makeTemporaryDirectory("work-intelligence-version-plans-");
   roots.push(root);
   const path = join(root, "work-intelligence.sqlite");
   const options = { backup: { directory: join(root, "backups") } };

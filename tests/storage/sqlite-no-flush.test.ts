@@ -1,9 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Guards tests/helpers/sqlite-no-flush.ts: the setup file must reach the connections the product code opens, or the
 // suites silently go back to paying a disk flush per commit (the Windows CI stalls).
@@ -11,7 +11,7 @@ const SYNCHRONOUS_OFF = 0;
 const directories: string[] = [];
 
 function temporaryDatabase(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-no-flush-"));
+  const directory = makeTemporaryDirectory("wi-no-flush-");
   directories.push(directory);
   return join(directory, "test.sqlite");
 }

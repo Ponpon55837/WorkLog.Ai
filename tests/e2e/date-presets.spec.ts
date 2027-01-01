@@ -1,10 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { textIn, tt, type MessageKey } from "./helpers/i18n.js";
 import { openOverview } from "./helpers/overview.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const runId = randomUUID().slice(0, 8);
 // Midday in Taipei is the same calendar day for a server in any zone from UTC-4 to UTC+8.
@@ -36,7 +34,7 @@ let projectId = "";
 test.use({ timezoneId: "Asia/Taipei" });
 
 test.beforeAll(async ({ request }) => {
-  const root = mkdtempSync(join(tmpdir(), "date-presets-fictional-"));
+  const root = makeTemporaryDirectory("date-presets-fictional-");
   const project = await request.post("/api/projects", { data: { name: `Date Presets ${runId}`, rootPath: root } });
   expect(project.ok(), await project.text()).toBeTruthy();
   projectId = ((await project.json()) as { id: string }).id;

@@ -1,13 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { holdClock } from "../helpers/held-clock.js";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput, KnowledgeRecord } from "../../packages/core/src/index.js";
 import { matchesAppliesTo } from "../../packages/storage/src/applies-to-match.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -23,7 +22,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-knowledge-trust-"));
+  const root = makeTemporaryDirectory("work-intelligence-knowledge-trust-");
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   buildProjections(store);

@@ -1,10 +1,10 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { summarizeFiles, summarizeShapes } from "../../scripts/agent-usage-report.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SECRET = "FICTIONAL-SECRET-CONTENT-123";
 const FAKE_PATH = "/home/fictional/project-x";
@@ -38,7 +38,7 @@ const toolUse = (id: string, name: string) => ({
 });
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "usage-report-"));
+  root = makeTemporaryDirectory("usage-report-");
   const usage = { input_tokens: 10, cache_read_input_tokens: 100, cache_creation_input_tokens: 5 };
   const lines = [
     user("2026-01-01T00:00:00Z", `${SECRET} ${FAKE_PATH}`),
@@ -220,7 +220,7 @@ const rolloutName = (id: string, stamp = "2026-02-01T00-00-00") => `rollout-${st
 
 describe("Codex rollouts", () => {
   beforeAll(() => {
-    codexRoot = mkdtempSync(join(tmpdir(), "usage-report-codex-"));
+    codexRoot = makeTemporaryDirectory("usage-report-codex-");
   });
   afterAll(() => {
     rmSync(codexRoot, { recursive: true, force: true });
@@ -821,7 +821,7 @@ describe("--json with a forked conversation and --since", () => {
     ["an older compressed parent", "zst", ["--since", since], [50, 5, 1, 1, childBytes, 1, parentBytes]],
     ["no parent file", "none", ["--since", since], [150, 15, 2, 1, childBytes, 0, 0]],
   ])("reports what the parser read with %s", (_name, kind, args, expected) => {
-    const dir = mkdtempSync(join(root, "probe-"));
+    const dir = makeTemporaryDirectory("probe-", root);
     const name = (id: string) => `rollout-2026-02-01T12-00-00-${id}.jsonl`;
     if (kind !== "none") {
       const path = join(dir, kind === "zst" ? `${name(parentId)}.zst` : name(parentId));

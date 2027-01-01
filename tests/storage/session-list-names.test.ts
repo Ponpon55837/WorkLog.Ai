@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { itemWeight, type WorkSessionRecord } from "../../packages/core/src/index.js";
@@ -10,6 +9,7 @@ import { agentReportFrameLength, agentSourceWeight } from "../../packages/storag
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { CONNECTION_IDENTITY_SQL } from "../../packages/storage/src/data-revision-cache.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // A Session list's project names (G1, G2). Across projects a page without a budget reads its rows, then the names of the
 // projects on that page in one statement; a walk of P pages is exec = P + Σ[d_i > 0] + [P >= 2] (P page statements, a name
@@ -86,7 +86,7 @@ function reopen(directory: string) {
 }
 
 function fixture(counts: Record<string, number>, options: { paused?: boolean } = {}) {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-session-names-"));
+  const directory = makeTemporaryDirectory("work-intelligence-session-names-");
   directories.push(directory);
   const store = new WorkIntelligenceStore(join(directory, "work-intelligence.sqlite"));
   stores.push(store);

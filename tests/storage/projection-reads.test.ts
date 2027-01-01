@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -17,6 +16,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { mulberry32 } from "../helpers/graph-world.js";
 import { at, copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659: a reader of some of a projection's tables is behind only by the types that can change those tables. So while it
 // is told it is not behind, those tables are the ones a rebuild from the facts makes. Synthetic data only.
@@ -57,7 +57,7 @@ function review(store: WorkIntelligenceStore, projectId: string) {
 
 /** What the facts alone give: a copy of the database with the projection built again. */
 function rebuilt(f: Fixture): WorkIntelligenceStore {
-  const directory = mkdtempSync(join(tmpdir(), "projection-reads-"));
+  const directory = makeTemporaryDirectory("projection-reads-");
   directories.push(directory);
   const path = join(directory, "copy.db");
   f.db.prepare("VACUUM INTO ?").run(path);
@@ -80,7 +80,7 @@ function world(random: () => number) {
   const f = fixture();
   buildProjections(f.store);
   const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)]!;
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "projection-reads-root-")));
+  const root = makeTemporaryDirectory("projection-reads-root-");
   directories.push(root);
   const projects = [f.project("alpha"), f.project("beta")];
   let serial = 0;

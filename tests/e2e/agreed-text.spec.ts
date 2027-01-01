@@ -1,8 +1,7 @@
 // Text by text against the agreed screens: the same fictional records in both, every element with words,
 // every control, icon, bar and separator compared.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, rmSync, mkdtempSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { expect, test } from "@playwright/test";
@@ -18,6 +17,7 @@ import {
 } from "./agreed/measure.mjs";
 import { MUTANTS } from "./agreed/mutants.mjs";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const preload = pathToFileURL(resolve("tests/e2e/agreed/fake-now.mjs")).href;
 const out = process.env.AGREED_MATCH_OUT;
@@ -28,7 +28,7 @@ test.use({ viewport: { width: 1440, height: 900 } });
 test("the eight screens read as the agreed ones do", async ({ browser, browserName }) => {
   test.skip(browserName !== "chromium", "measured in one engine");
   test.setTimeout(90_000);
-  const directory = mkdtempSync(join(tmpdir(), "agreed-input-"));
+  const directory = makeTemporaryDirectory("agreed-input-");
   const servers: OwnServer[] = [];
   try {
     const input = await agreedData(browser);

@@ -1,14 +1,14 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { readRegularTextFile } from "../../apps/mcp/src/regular-file-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const tempDirs: string[] = [];
 
 function tempDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-hook-read-"));
+  const directory = makeTemporaryDirectory("work-intelligence-hook-read-");
   tempDirs.push(directory);
   return directory;
 }

@@ -8,6 +8,7 @@ import {
   type ExecFileLike,
   type SpawnAclLike,
 } from "../../packages/desktop-core/src/runtime/index.js";
+import { letPass } from "../helpers/waits.js";
 
 const USER = "S-1-5-21-1111111111-2222222222-3333333333-1001";
 const PROFILE_SDDL = `O:${USER}G:DUD:PAI(A;OICI;FA;;;${USER})(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)`;
@@ -241,7 +242,7 @@ describe("the prewarmed tier-1 PowerShell", () => {
       const exec = fakeExec();
       const reader = createWindowsAclReader(exec, env, spawn);
       reader.prewarm?.();
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await letPass(5, "the prewarm has settled, which it does not report");
       const report = await assertWindowsAcl(["a"], reader);
       expect(report).toMatchObject({ tier: "dotnet", attempts: [{ tier: "dotnet", ok: true }] });
       expect(report.prewarmMs).toBeUndefined();
@@ -254,7 +255,7 @@ describe("the prewarmed tier-1 PowerShell", () => {
       const exec = fakeExec();
       const reader = createWindowsAclReader(exec, env, spawn);
       reader.prewarm?.();
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await letPass(5, "the prewarm has settled, which it does not report");
       const report = await assertWindowsAcl(["a"], reader);
       expect(report).toMatchObject({ tier: "dotnet", attempts: [{ tier: "dotnet", ok: true }] });
       expect(report.prewarmMs).toBeUndefined();
@@ -268,7 +269,7 @@ describe("the prewarmed tier-1 PowerShell", () => {
       const exec = fakeExec();
       const reader = createWindowsAclReader(exec, env, spawn);
       reader.prewarm?.();
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await letPass(5, "the prewarm has settled, which it does not report");
       const report = await assertWindowsAcl(["a"], reader);
       expect(report.tier).toBe("get-acl");
       expect(report.attempts.map((attempt) => [attempt.tier, attempt.ok, attempt.failure])).toEqual([
@@ -365,7 +366,7 @@ describe("nodeSpawn", () => {
       "process.stdout.write('ready\\n');require('node:fs').closeSync(0);setTimeout(()=>process.stdout.write('done'),300)",
     );
     await child.ready;
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await letPass(100, "the child has closed its input");
     child.send("x".repeat(1_000_000));
     await expect(child.exited).resolves.toEqual({ stdout: "ready\ndone" });
   });

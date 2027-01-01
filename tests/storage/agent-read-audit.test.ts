@@ -1,6 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import {
   WorkIntelligenceStore,
   extractAgentReadRecords,
 } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function createFixture() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-read-audit-"));
+  const root = makeTemporaryDirectory("work-intelligence-read-audit-");
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
@@ -331,7 +331,7 @@ describe("agent read audit", () => {
   });
 
   it("drops the audit row instead of waiting when another connection holds the write lock", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-read-audit-lock-"));
+    const root = makeTemporaryDirectory("work-intelligence-read-audit-lock-");
     tempDirs.push(root);
     const databasePath = join(root, "audit.sqlite");
     const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
@@ -388,7 +388,7 @@ describe("agent read audit", () => {
 
   it("counts the reads of tracked projects and of none, one range of an index each", () => {
     const { store, project } = createFixture();
-    const other = store.addProject("Audit Paused", mkdtempSync(join(tmpdir(), "wi-audit-paused-")));
+    const other = store.addProject("Audit Paused", makeTemporaryDirectory("wi-audit-paused-"));
     tempDirs.push(other.rootPath);
     const now = "2026-02-01T00:00:00.000Z";
     const add = (agentClient: string, projectId?: string) =>

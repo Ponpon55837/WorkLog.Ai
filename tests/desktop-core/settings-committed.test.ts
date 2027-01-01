@@ -1,10 +1,10 @@
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ShellState } from "../../apps/desktop/src/main/state.js";
 import type { DesktopSettingsV1 } from "../../packages/desktop-core/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 
@@ -37,7 +37,7 @@ function failFolderSync(folder: string): void {
 // Windows never flushes a folder, so there is nothing to fail there.
 describe.skipIf(process.platform === "win32")("a settings write that landed but was not flushed (#666)", () => {
   it("is a written one: no throw, memory and disk agree, and it is noted", async () => {
-    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-committed-")));
+    const root = makeTemporaryDirectory("wi-committed-");
     directories.push(root);
     const file = join(root, "settings.json");
     writeFileSync(file, JSON.stringify(settings));

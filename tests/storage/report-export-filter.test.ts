@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ReportEvidenceKind } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const WEEK = { period: "week", date: "2030-01-10" } as const;
 type Filter = { evidenceKind?: ReportEvidenceKind; evidenceQuery?: string };
@@ -17,7 +16,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-export-filter-"));
+  const root = makeTemporaryDirectory("work-intelligence-export-filter-");
   roots.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);

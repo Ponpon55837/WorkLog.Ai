@@ -1,9 +1,8 @@
 // #632: previous and next in the Session panel go past the loaded rows of the work history.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The list is virtual: a tall window renders the first rows at once.
 test.use({ viewport: { width: 1280, height: 2000 } });
@@ -20,7 +19,7 @@ function runTag(): string {
 
 /** Sessions of one project, listed as `Review batch 1` (newest) onward. */
 async function sessionsOf(request: APIRequestContext, tag: string, count = 12) {
-  const root = mkdtempSync(join(tmpdir(), "adjacent-fictional-"));
+  const root = makeTemporaryDirectory("adjacent-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", { data: { name: `Batch ${tag}`, rootPath: root } });
   const project = (await created.json()) as { id: string };

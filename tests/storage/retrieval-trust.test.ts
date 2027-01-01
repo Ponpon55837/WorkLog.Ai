@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   AgentKnowledgeQueryResult,
@@ -13,6 +11,7 @@ import type {
 import { staleFlags } from "../../packages/storage/src/stale-flags.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -28,7 +27,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-retrieval-trust-"));
+  const root = makeTemporaryDirectory("work-intelligence-retrieval-trust-");
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   buildProjections(store);

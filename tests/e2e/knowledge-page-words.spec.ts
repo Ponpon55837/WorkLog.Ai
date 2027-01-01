@@ -1,10 +1,9 @@
 // The default Knowledge pages are stored under their Chinese titles; English shows them in English and stores nothing.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
 import { textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const STORED_TITLE = "架構與慣例";
 const OWN_TITLE = "果園的陷阱";
@@ -14,7 +13,7 @@ test.afterAll(() => {
 });
 
 test("a default page is read in English and saved under the title it had", async ({ page, request }) => {
-  const root = mkdtempSync(join(tmpdir(), "knowledge-page-words-fictional-"));
+  const root = makeTemporaryDirectory("knowledge-page-words-fictional-");
   roots.push(root);
   const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const project = (await (

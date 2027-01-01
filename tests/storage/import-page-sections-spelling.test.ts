@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ProjectDataExport, ProjectDataImportResult, ProjectDataRow } from "../../packages/core/src/index.js";
@@ -8,11 +6,12 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659: two stored texts of a Knowledge page's sections are the same page when its readers see the same sections,
 // whatever the order of their keys. Synthetic data only.
 
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-sections-spelling-"));
+const directory = makeTemporaryDirectory("work-intelligence-sections-spelling-");
 const stores: WorkIntelligenceStore[] = [];
 let world: ProjectDataExport;
 let session: string;
@@ -96,7 +95,7 @@ describe.each(IMPORT_PATHS)("sections in another key order (%s)", (path: ImportP
 it.each(["sections", "upsertSections"] as const)(
   "replays a save of %s whose stored sections are in another key order",
   (given) => {
-    const root = mkdtempSync(join(directory, "replay-"));
+    const root = makeTemporaryDirectory("replay-", directory);
     const store = open();
     const project = store.addProject("Fictional orchard", root);
     store.updateProject(project.id, { status: "tracked" });

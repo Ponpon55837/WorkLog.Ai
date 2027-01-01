@@ -1,12 +1,11 @@
 // The decisions the user made and what became of each: every number and state on screen is the server's own.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { filterSelect } from "./helpers/filter-select.js";
 import { textIn, tt, type MessageKey } from "./helpers/i18n.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const LEFT = "匯出檔的欄位還沒換成分";
 const DECISION = "金額一律用分儲存";
@@ -41,7 +40,7 @@ function withStore<T>(task: (store: WorkIntelligenceStore) => T): T {
 }
 
 function addProject(name: string): Project {
-  const root = mkdtempSync(join(tmpdir(), "decisions-fictional-"));
+  const root = makeTemporaryDirectory("decisions-fictional-");
   roots.push(root);
   return withStore((store) => {
     const { id } = store.addProject(name, root);

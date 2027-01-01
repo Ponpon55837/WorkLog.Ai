@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -27,6 +26,7 @@ import {
   type System,
   type World,
 } from "./taken-over-oracle.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface Home {
   root: string;
@@ -64,7 +64,7 @@ function makeCheckout(folder: string): void {
 }
 
 function makeHome(): Home {
-  const root = mkdtempSync(join(tmpdir(), "setup-owner-"));
+  const root = makeTemporaryDirectory("setup-owner-");
   made.push(root);
   const home = join(root, "home");
   const checkout = join(root, "checkout");

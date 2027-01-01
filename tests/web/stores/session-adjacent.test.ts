@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { OPEN_NEXT_STEP, useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
+import { letPass } from "../../helpers/waits.js";
+import { eventually } from "../../helpers/eventually.js";
 
 vi.mock("../../../apps/web/src/composables/useToast", () => ({
   useToast: () => ({ showToast: vi.fn() }),
@@ -49,7 +51,7 @@ async function openFromList(sessionId: string) {
   const store = useSessionsStore();
   store.searchTerm = "review";
   store.setSessionsListActive(true);
-  await vi.waitFor(() => expect(store.sessions).toHaveLength(50));
+  await eventually(() => expect(store.sessions).toHaveLength(50));
   await store.openListedSession(sessionId);
   return store;
 }
@@ -67,7 +69,7 @@ describe("previous and next of a listed Session", () => {
     });
     const store = await openFromList("s50");
     expect(shown(store)).toBe("s50");
-    await vi.waitFor(() => expect(store.position).toEqual({ index: 49, total: 60 }));
+    await eventually(() => expect(store.position).toEqual({ index: 49, total: 60 }));
     expect(failed).toBe(true);
   });
 
@@ -75,10 +77,10 @@ describe("previous and next of a listed Session", () => {
     const store = await openFromList("s50");
     expect(store.position).toEqual({ index: 49, total: 60 });
     store.openAdjacentSession(1);
-    await vi.waitFor(() => expect(shown(store)).toBe("s51"));
+    await eventually(() => expect(shown(store)).toBe("s51"));
     expect(store.position).toEqual({ index: 50, total: 60 });
     store.openAdjacentSession(-1);
-    await vi.waitFor(() => expect(shown(store)).toBe("s50"));
+    await eventually(() => expect(shown(store)).toBe("s50"));
     for (const { url } of adjacentCalls()) {
       expect(url.searchParams.get("q")).toBe("review");
       expect(url.searchParams.has("page")).toBe(false);
@@ -89,9 +91,9 @@ describe("previous and next of a listed Session", () => {
   it("closes on a list long enough to hold the Session read last", async () => {
     const store = await openFromList("s50");
     store.openAdjacentSession(1);
-    await vi.waitFor(() => expect(shown(store)).toBe("s51"));
+    await eventually(() => expect(shown(store)).toBe("s51"));
     store.closeSessionDetail();
-    await vi.waitFor(() => expect(store.sessionRows).toBe(100));
+    await eventually(() => expect(store.sessionRows).toBe(100));
     expect(store.closedFromList).toBe("s51");
     expect(store.searchTerm).toBe("review");
   });
@@ -100,14 +102,14 @@ describe("previous and next of a listed Session", () => {
     const store = useSessionsStore();
     store.verificationFilter = OPEN_NEXT_STEP;
     store.setSessionsListActive(true);
-    await vi.waitFor(() => expect(store.sessions).toHaveLength(50));
+    await eventually(() => expect(store.sessions).toHaveLength(50));
     await store.openListedSession("s50");
     store.openAdjacentSession(1);
-    await vi.waitFor(() => expect(shown(store)).toBe("s51"));
+    await eventually(() => expect(shown(store)).toBe("s51"));
     for (const { url } of adjacentCalls()) expect(url.searchParams.get("openItems")).toBe("only");
     store.verificationFilter = "failed";
     store.closeSessionDetail();
-    await vi.waitFor(() => expect(store.closedFromList).toBe("s51"));
+    await eventually(() => expect(store.closedFromList).toBe("s51"));
     expect(store.verificationFilter).toBe(OPEN_NEXT_STEP);
   });
 
@@ -119,13 +121,13 @@ describe("previous and next of a listed Session", () => {
       return respond(request);
     });
     for (let press = 0; press < 3; press += 1) store.openAdjacentSession(1);
-    await vi.waitFor(() => expect(held).toHaveLength(3));
+    await eventually(() => expect(held).toHaveLength(3));
     // The last request answers first; the earlier ones answer after it and change nothing.
     held.pop()!();
-    await vi.waitFor(() => expect(held).toHaveLength(3));
+    await eventually(() => expect(held).toHaveLength(3));
     for (const release of held.splice(0)) release();
-    await vi.waitFor(() => expect(shown(store)).toBe("s6"));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await eventually(() => expect(shown(store)).toBe("s6"));
+    await letPass(20, "nothing signals that a request was not made");
     expect(shown(store)).toBe("s6");
     expect(harness.count("/api/sessions/s7")).toBe(0);
   });
@@ -134,7 +136,7 @@ describe("previous and next of a listed Session", () => {
     const store = await openFromList("s5");
     store.openAdjacentSession(1);
     store.dismissSessionDetail();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "nothing signals that a request was not made");
     expect(shown(store)).toBeUndefined();
   });
 
@@ -142,11 +144,11 @@ describe("previous and next of a listed Session", () => {
     const store = await openFromList("s50");
     listed = listed.filter((id) => id !== "s50");
     store.openAdjacentSession(1);
-    await vi.waitFor(() => expect(store.leftFilter).toBe(true));
+    await eventually(() => expect(store.leftFilter).toBe(true));
     expect(store.position.index).toBe(-1);
     expect(shown(store)).toBe("s50");
     store.closeSessionDetail();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "a page change after closing would have been made");
     expect(store.sessionRows).toBe(50);
   });
 
@@ -155,7 +157,7 @@ describe("previous and next of a listed Session", () => {
     await store.openSessionDetail("s50", { origin: { kind: "list", ids: ["s50", "s2"] } });
     expect(store.position).toEqual({ index: 0, total: 2 });
     store.openAdjacentSession(1);
-    await vi.waitFor(() => expect(shown(store)).toBe("s2"));
+    await eventually(() => expect(shown(store)).toBe("s2"));
     store.closeSessionDetail();
     expect(adjacentCalls()).toHaveLength(0);
   });

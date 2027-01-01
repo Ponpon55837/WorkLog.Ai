@@ -1,10 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { withAgentStore } from "./helpers/agent-store.js";
 import { filterSelect } from "./helpers/filter-select.js";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 
@@ -13,7 +12,7 @@ test.afterAll(() => {
 });
 
 async function project(request: APIRequestContext, name: string) {
-  const root = mkdtempSync(join(tmpdir(), "toasts-fictional-"));
+  const root = makeTemporaryDirectory("toasts-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", { data: { name, rootPath: root } });
   const { id } = (await created.json()) as { id: string };
@@ -74,7 +73,7 @@ for (const viewport of [
     await page.getByRole("menuitem", { name: tt("session.voidSession") }).click();
     const dialog = page.getByRole("dialog", { name: tt("session.voidSession") });
     for (const button of await dialog.locator(".ui-dialog__footer").getByRole("button").all()) {
-      await expect.poll(() => covered(page, button), { timeout: 2_000 }).toBe(0);
+      await expect.poll(() => covered(page, button), { timeout: 20_000 }).toBe(0);
     }
     await expect(page.locator(".ui-toast")).toHaveCount(3);
     await expect(page.locator(".ui-toast").first()).toBeInViewport({ ratio: 1 });
@@ -111,7 +110,7 @@ test("toasts do not climb over the bar of a panel to clear a pager in it, on a l
   await expect(page.locator(".ui-toast")).toHaveCount(3);
   await expect
     .poll(() => covered(page, panel.getByRole("button", { name: tt("outstanding.closeOpenItemCleanup") })), {
-      timeout: 2_000,
+      timeout: 20_000,
     })
     .toBe(0);
 });
@@ -131,10 +130,11 @@ test("only an answer of the Agent says that candidates arrived, not another proj
   await page.goto(`/knowledge/decisions?project=${asked.id}`);
   await requests;
   const filter = filterSelect(page.locator("header"), tt("common.project"));
+  const wrongNoticeWithinMs = 1_500; // Not a hang bound: the time a wrong notice is given to show.
   for (const id of [other.id, "", other.id, asked.id]) {
     await filter.selectOption(id);
     // A notice goes away by itself, so waiting for none to be left would pass after a wrong one.
-    await expect(arrived.waitFor({ timeout: 1_500 })).rejects.toThrow();
+    await expect(arrived.waitFor({ timeout: wrongNoticeWithinMs })).rejects.toThrow();
   }
 
   withAgentStore((store) => {

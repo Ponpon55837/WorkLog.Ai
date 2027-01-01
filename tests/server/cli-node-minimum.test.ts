@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli-core.js";
@@ -8,12 +7,13 @@ import { databasePath } from "../../apps/server/src/config.js";
 import { isolatedEnvironment } from "../helpers/isolated-environment.js";
 import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** The lowest supported release, read from the range. */
 const MINIMUM_NODE_VERSION = /^>=(\d+\.\d+\.\d+)/.exec(SUPPORTED_NODE_RANGE)![1]!;
 
 const RUNNING_NODE_VERSION = process.versions.node;
-const scratch = mkdtempSync(join(tmpdir(), "wi-cli-node-minimum-"));
+const scratch = makeTemporaryDirectory("wi-cli-node-minimum-");
 const restoreSource = join(scratch, "synthetic-backup.sqlite");
 
 /** The check reads `process.versions.node`, so a supported Node.js stands in for an older one by overriding it. */

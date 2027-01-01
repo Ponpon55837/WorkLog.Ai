@@ -1,7 +1,6 @@
 // Computers that ask for an update of one Knowledge page, answer it in every way there is, and carry files to one another.
 // The clock is frozen, so a test says which writes share a millisecond. Synthetic data only.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, vi } from "vitest";
@@ -14,6 +13,7 @@ import type {
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importThrough, type ImportPath } from "./import-paths.js";
 import { undoMigrationsAfter } from "./schema-migration-fixture.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 export const SLUG = "architecture";
 /** The schema whose pages held the time of one request in a cell: the one before the requests were rows. */
@@ -34,7 +34,7 @@ export const closeAfterTest = (computer: { readonly store: WorkIntelligenceStore
   void computers.push(computer);
 
 export function newDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-page-requests-"));
+  const directory = makeTemporaryDirectory("wi-page-requests-");
   directories.push(directory);
   return directory;
 }

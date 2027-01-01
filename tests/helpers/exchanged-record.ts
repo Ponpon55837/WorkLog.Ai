@@ -1,6 +1,5 @@
 // One record that several computers finish, correct, hide a block of and exchange by export and import only.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { vi } from "vitest";
@@ -14,6 +13,7 @@ import { buildProjections, builtBeforeReads } from "./build-projections.js";
 import { importThrough, type ImportPath } from "./import-paths.js";
 import { everyProject } from "./every-project.js";
 import { countByTime } from "./row-versions.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 const START = Date.UTC(2031, 0, 1);
 const KEY = "Work that every computer finishes";
@@ -45,7 +45,7 @@ export class ExchangedRecord {
   readonly computers: Computer[];
   readonly root: string;
   sessionId = "";
-  private readonly directory = mkdtempSync(join(tmpdir(), "wi-exchanged-record-"));
+  private readonly directory = makeTemporaryDirectory("wi-exchanged-record-");
   private minute = 0;
   private keys = 0;
 

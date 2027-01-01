@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import type { GitObservedChanges } from "../../packages/storage/src/git-change-observation.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observedChanges, observedHead, readFor, seenFor } from "../helpers/git-scope.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 function setup(tracked = true, repository = true) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-observed-changes-"));
+  const root = makeTemporaryDirectory("work-intelligence-observed-changes-");
   tempDirs.push(root);
   // Git is asked only in a checkout (#706 A3 r3): a project folder that is none has no plan.
   if (repository) {

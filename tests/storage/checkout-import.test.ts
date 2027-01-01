@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { importedGitFacts } from "../../packages/storage/src/imported-git-facts.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { countedUp } from "../helpers/row-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const OID = "d".repeat(40);
 const OID64 = "e".repeat(64);
@@ -20,7 +20,7 @@ afterEach(() => {
 const handle = (store: WorkIntelligenceStore) => (store as unknown as { db: DatabaseSync }).db;
 
 function fixture(name: string) {
-  const directory = mkdtempSync(join(tmpdir(), `work-intelligence-checkout-import-${name}-`));
+  const directory = makeTemporaryDirectory(`work-intelligence-checkout-import-${name}-`);
   directories.push(directory);
   const root = join(directory, "orchard");
   mkdirSync(root);

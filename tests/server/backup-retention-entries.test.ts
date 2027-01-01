@@ -1,9 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { listDatabaseBackups, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Before the CLI's configuration is read: the setting every process that rotates backups has to honor (#700).
 vi.hoisted(() => {
@@ -24,7 +24,7 @@ afterAll(() => {
 function withSixBackups(databasePath?: string): { databasePath: string; directory: string; oldest: string } {
   let path = databasePath;
   if (path === undefined) {
-    const root = mkdtempSync(join(tmpdir(), "wi-retention-entries-"));
+    const root = makeTemporaryDirectory("wi-retention-entries-");
     roots.push(root);
     path = join(root, "work-intelligence.sqlite");
   }

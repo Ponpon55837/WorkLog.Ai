@@ -1,12 +1,13 @@
 // Importing a project whose row here is only the placeholder an upgrade added for it (#736).
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataExport, ProjectDataImportStrategy } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -34,10 +35,10 @@ function open(path: string): WorkIntelligenceStore {
   return store;
 }
 
-function edit(path: string, sql: string, ...values: Array<string | null>): void {
+function edit(path: string, work: (db: DatabaseSync) => void): void {
   const db = new DatabaseSync(path);
   try {
-    db.prepare(sql).run(...values);
+    work(db);
   } finally {
     db.close();
   }
@@ -57,7 +58,7 @@ const placeholderName = (id: string) => `找不到的專案 Missing project (${i
 
 /** A file with a real project and its Session, and a database that holds that project's placeholder only. */
 function world(): World {
-  const directory = mkdtempSync(join(tmpdir(), "wi-missing-import-"));
+  const directory = makeTemporaryDirectory("wi-missing-import-");
   directories.push(directory);
   const root = canonicalizeProjectRoot(join(directory, "alpha"));
   const source = open(join(directory, "source.sqlite"));
@@ -75,15 +76,15 @@ function world(): World {
   const bundle = source.exportProjectData({ projectIds: [id] });
   const path = join(directory, "destination.sqlite");
   const store = open(path);
-  edit(
-    path,
-    "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES (?, ?, ?, 'paused', ?, ?)",
+  const placeholder = {
     id,
-    placeholderName(id),
-    placeholderRoot(id),
-    AT,
-    AT,
-  );
+    name: placeholderName(id),
+    root_path: placeholderRoot(id),
+    status: "paused",
+    created_at: AT,
+    updated_at: AT,
+  };
+  edit(path, (db) => insertProject(db, placeholder, "as-written"));
   return { bundle, id, root, store, path, directory };
 }
 
@@ -117,7 +118,7 @@ describe("importing the project a placeholder stands for", () => {
 
   it("keeps a name the user gave and the later update time", () => {
     const here = world();
-    edit(here.path, "UPDATE projects SET name = 'My alpha', updated_at = '2099-01-01T00:00:00.000Z'");
+    edit(here.path, (db) => db.exec("UPDATE projects SET name = 'My alpha', updated_at = '2099-01-01T00:00:00.000Z'"));
 
     here.store.importProjectData({ bundle: here.bundle });
 

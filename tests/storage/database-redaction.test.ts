@@ -1,7 +1,6 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { indexSearch } from "../helpers/build-projections.js";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
@@ -9,6 +8,7 @@ import { DERIVED_TABLES } from "../../packages/storage/src/projector/derived-tab
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { indexedChunks } from "../helpers/indexed-chunks.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const tempDirs: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
@@ -24,7 +24,7 @@ afterEach(() => {
 
 describe("database redaction", () => {
   it("masks architecture JSON values during maintenance without corrupting its source", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-architecture-redaction-"));
+    const directory = makeTemporaryDirectory("work-intelligence-architecture-redaction-");
     tempDirs.push(directory);
     const databasePath = join(directory, "test.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
@@ -73,7 +73,7 @@ describe("database redaction", () => {
   });
 
   it("masks changed-file references in stored rows and leaves their paths", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-provenance-redaction-"));
+    const directory = makeTemporaryDirectory("work-intelligence-provenance-redaction-");
     tempDirs.push(directory);
     const databasePath = join(directory, "test.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
@@ -120,7 +120,7 @@ describe("database redaction", () => {
   });
 
   it("keeps dry-run read-only and backs up before one transactional rewrite", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-redaction-"));
+    const directory = makeTemporaryDirectory("work-intelligence-redaction-");
     tempDirs.push(directory);
     const databasePath = join(directory, "test.sqlite");
     const backupDirectory = join(directory, "backups");
@@ -246,7 +246,7 @@ describe("database redaction", () => {
   });
 
   it("masks Agent review reasons stored on decisions and snapshot items", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-review-redaction-"));
+    const directory = makeTemporaryDirectory("work-intelligence-review-redaction-");
     tempDirs.push(directory);
     const databasePath = join(directory, "test.sqlite");
     const projectRoot = join(directory, "project");
@@ -308,7 +308,7 @@ describe("database redaction", () => {
    * text columns, so no foreign-key action may fire and a row that already breaks a foreign key must not stop it.
    */
   it("rewrites under foreign_keys = ON without firing foreign-key actions, even beside a broken reference", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-redaction-fk-"));
+    const directory = makeTemporaryDirectory("work-intelligence-redaction-fk-");
     tempDirs.push(directory);
     const databasePath = join(directory, "test.sqlite");
     const projectRoot = join(directory, "project");
@@ -381,7 +381,7 @@ describe("database redaction", () => {
 
   // #672 N5: the apply connection's settings meet a file that is not a database first; the answer names the file.
   it("calls a file that is not a database invalid without sending the user to check permissions", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-redaction-not-sqlite-"));
+    const directory = makeTemporaryDirectory("work-intelligence-redaction-not-sqlite-");
     tempDirs.push(directory);
     const databasePath = join(directory, "notes.sqlite");
     writeFileSync(databasePath, "Synthetic notes that are not a database. ".repeat(200), "utf8");

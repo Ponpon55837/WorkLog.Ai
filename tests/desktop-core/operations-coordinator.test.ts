@@ -1,5 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -12,6 +11,7 @@ import {
   type OperationStep,
 } from "../../packages/desktop-core/src/index.js";
 import { makeClock, newInput } from "./operations-helpers.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const dirs: string[] = [];
 
@@ -111,7 +111,7 @@ describe("OperationCoordinator", () => {
   });
 
   it("returns the stored result after completion, even from a re-created coordinator on the same journal file", async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), "wi-coord-"));
+    const dir = makeTemporaryDirectory("wi-coord-");
     dirs.push(dir);
     const file = path.join(dir, "journal.json");
     const first = setup(new FileOperationJournalStore(file));

@@ -1,9 +1,8 @@
 // The frame every page shares: one search, the key hints, and F.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -14,7 +13,7 @@ test.afterAll(() => {
 
 async function seed(request: APIRequestContext) {
   const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const root = mkdtempSync(join(tmpdir(), "frame-fictional-"));
+  const root = makeTemporaryDirectory("frame-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", { data: { name: `Frame ${tag}`, rootPath: root } });
   const project = (await created.json()) as { id: string };

@@ -13,6 +13,7 @@ import {
   type WindowsAclReader,
 } from "../../packages/desktop-core/src/runtime/index.js";
 import { installFixture, makeRoot } from "./runtime-helpers.js";
+import { letPass } from "../helpers/waits.js";
 
 const WIN = { platform: "win32" as const, uid: undefined };
 const SID = "S-1-5-21-1-2-3-1001";
@@ -200,7 +201,7 @@ describe("ensureBundledRuntime: one tier-1 spawn per install with the real reade
 
   it("spawns tier one once, hands it the existing runtime paths, runs no one-shot PowerShell, and reports the prewarm", async () => {
     const exec = vi.fn<ExecFileLike>();
-    const { spawn, sent, killed } = spawner(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    const { spawn, sent, killed } = spawner(() => letPass(30, "the prewarm takes a while to answer"));
     const result = await ensureBundledRuntime(root, bundleRoot, options(createWindowsAclReader(exec, env, spawn)));
     expect(result.status).toBe("installed");
     expect(exec).not.toHaveBeenCalled();

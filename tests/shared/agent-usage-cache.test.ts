@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { summarizeFiles, UsageCache } from "../../packages/shared/src/agent-usage/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
 
@@ -35,7 +35,7 @@ function freshPaths(): { log: string; cacheFile: string } {
 }
 
 beforeAll(() => {
-  base = mkdtempSync(join(tmpdir(), "usage-cache-"));
+  base = makeTemporaryDirectory("usage-cache-");
 });
 
 afterAll(() => {

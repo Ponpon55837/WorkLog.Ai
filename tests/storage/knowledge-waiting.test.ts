@@ -16,6 +16,7 @@ import { runImmediateTransaction } from "../../packages/storage/src/sqlite-trans
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
 import { all } from "../helpers/projector-toy.js";
 import { checkRebuilt, checkWaiting, waitingHeld, WaitingHistory } from "../helpers/knowledge-waiting-world.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
 
 const HISTORIES = Number(process.env.WAITING_HISTORIES ?? 40);
 const FIRST = Number(process.env.WAITING_FIRST ?? 0);
@@ -514,7 +515,7 @@ describe("what a Knowledge waits for", () => {
     // One record is read first, with the new root, then the Session, and the project's other records last.
     w.patterns(moved, [`${root}/*.ts`]);
     w.db.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run('["a.ts"]', session);
-    w.db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(root, w.id);
+    setProjectRoot(w.db, root, { id: w.id });
     slice(w.db, SESSION_PATHS, "changes", 1);
     slice(w.db, SESSION_PATHS, "changes", 1);
     expect(all(w.db, "SELECT DISTINCT context FROM knowledge_waiting")).toHaveLength(2);

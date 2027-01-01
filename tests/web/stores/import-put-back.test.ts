@@ -4,6 +4,7 @@ import type { ProjectDataImportPreview } from "@work-intelligence/core";
 import { useProjectDataTransferStore } from "../../../apps/web/src/stores/project-data-transfer.js";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const mocks = vi.hoisted(() => ({ confirmAction: vi.fn(async () => true) }));
 vi.mock("../../../apps/web/src/composables/useConfirm", () => ({ confirmAction: mocks.confirmAction }));
@@ -75,7 +76,7 @@ async function staged() {
 }
 
 const settled = (store: ReturnType<typeof useProjectDataTransferStore>) =>
-  vi.waitFor(() => expect(store.importPreviewLoading).toBe(false));
+  eventually(() => expect(store.importPreviewLoading).toBe(false));
 
 beforeEach(() => {
   refusal = undefined;
@@ -132,7 +133,7 @@ describe("putting deleted projects back", () => {
       return respond(request);
     });
     store.choosePutBack("hive", true);
-    await vi.waitFor(() => expect(sent(PREVIEW)).toEqual([["hive"]]));
+    await eventually(() => expect(sent(PREVIEW)).toEqual([["hive"]]));
     await harness.invalidateAll();
     answer();
     await settled(store);

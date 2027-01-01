@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +6,7 @@ import type { KnowledgePageContext, KnowledgePageSection, ProjectDataExport } fr
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * One machine, random writes. The invariant is checked by a model written here from the rows: every Session the page's
@@ -71,7 +71,7 @@ function world(seed: number) {
   const one = <T>(values: readonly T[]) => values[below(values.length)]!;
   const chance = (share: number) => random() < share;
 
-  const root = mkdtempSync(join(tmpdir(), "wi-progress-property-"));
+  const root = makeTemporaryDirectory("wi-progress-property-");
   tempDirs.push(root);
   mkdirSync(join(root, "apiary"));
   const projectRoot = canonicalizeProjectRoot(join(root, "apiary"));

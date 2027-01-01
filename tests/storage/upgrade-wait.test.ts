@@ -10,6 +10,7 @@ import { initializeWorkIntelligenceDatabase, WorkIntelligenceStore } from "../..
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 import { BarrierSandbox, inspectDatabase } from "../helpers/old-writer-barrier.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
 
 vi.mock("../../packages/storage/src/database-open.js", async (original) => {
   const actual = await original<typeof import("../../packages/storage/src/database-open.js")>();
@@ -177,7 +178,7 @@ describe("waiting for another process's upgrade", () => {
       return row?.root_path;
     };
     const db = new DatabaseSync(databasePath);
-    db.prepare("UPDATE projects SET root_path = ?").run(`${root}/`);
+    setProjectRoot(db, `${root}/`, { form: "as-written" });
     db.close();
 
     const other = announceLongWrite(databasePath, 0);

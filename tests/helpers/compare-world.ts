@@ -1,9 +1,9 @@
-import { cpSync, mkdirSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { DATABASE_NAME } from "./restore-world.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 /*
  * A live database, its backups and the writes a person or an Agent makes, for the preview before a whole backup is
@@ -85,7 +85,7 @@ export class CompareWorld {
   }
 
   static create(roots: string[]): CompareWorld {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-compare-"));
+    const root = makeTemporaryDirectory("work-intelligence-compare-");
     roots.push(root);
     return new CompareWorld(root).seed();
   }

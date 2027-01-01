@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,6 +6,7 @@ import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { useSequentialIds } from "../helpers/sequential-ids.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // 10 and 1,000 unrelated proposals: the deleted Session's evidence reads the same keys in both (useSequentialIds).
 useSequentialIds();
@@ -44,7 +44,7 @@ function finalize(store: WorkIntelligenceStore, root: string, key: string, nextS
  * are about and cite. Copies of one file share every ID, so two copies differ only by what is added to each.
  */
 function deletionFile() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-session-delete-reads-"));
+  const directory = makeTemporaryDirectory("work-intelligence-session-delete-reads-");
   directories.push(directory);
   const root = join(directory, "workspace");
   mkdirSync(root);

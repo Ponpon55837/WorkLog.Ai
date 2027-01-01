@@ -1,6 +1,5 @@
 // What every status of every request table can still do, one row per (table, status).
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +8,7 @@ import { loadUncoveredBacklogSessions } from "../../packages/storage/src/knowled
 import { CARRIED_REQUESTS, projectFileRequests, requestMerge } from "../../packages/storage/src/request-merge.js";
 import { SessionDeletionError } from "../../packages/storage/src/index.js";
 import { newDatabase } from "../helpers/new-database.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const TABLES = {
   metadata_backfill_requests: ["pending", "processing", "completed", "failed", "cancelled"],
@@ -30,7 +30,7 @@ afterEach(() => {
 });
 
 function world() {
-  const parent = mkdtempSync(join(tmpdir(), "wi-status-cells-"));
+  const parent = makeTemporaryDirectory("wi-status-cells-");
   undo.push(() => rmSync(parent, { recursive: true, force: true }));
   const root = join(parent, "p");
   mkdirSync(root);

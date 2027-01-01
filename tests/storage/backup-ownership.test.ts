@@ -1,14 +1,4 @@
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -24,6 +14,7 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * #700: the rotation removes only what it can show is this database's own: a single-file copy (rollback-journal header)
@@ -35,7 +26,7 @@ afterEach(() => {
 });
 
 function root(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-backup-ownership-"));
+  const directory = makeTemporaryDirectory("wi-backup-ownership-");
   roots.push(directory);
   return directory;
 }

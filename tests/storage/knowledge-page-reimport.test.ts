@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +6,7 @@ import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SLUG = "architecture";
 const stores: WorkIntelligenceStore[] = [];
@@ -28,7 +28,7 @@ const tick = () => vi.advanceTimersByTime(1000);
 const nextKey = () => `reimport-${(keys += 1)}`;
 
 function folder(): string {
-  const parent = mkdtempSync(join(tmpdir(), "wi-page-reimport-"));
+  const parent = makeTemporaryDirectory("wi-page-reimport-");
   directories.push(parent);
   mkdirSync(join(parent, "apiary"));
   return canonicalizeProjectRoot(join(parent, "apiary"));

@@ -1,7 +1,6 @@
 // The edges of the Sessions text search and its index (#659), one named case each; `session-text-history.test.ts` asks
 // the same of random histories.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -22,6 +21,7 @@ import { copyRows } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
 import { assertTextIndexMatchesFacts } from "../helpers/session-text-truth.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const opened: Opened[] = [];
 const directories: string[] = [];
@@ -480,7 +480,7 @@ describe("the index and the substring test in one snapshot", () => {
 describe("the build of the index", () => {
   /** The files as they are now, as a computer that lost its power would find them. */
   function crashed(directory: string): string {
-    const copy = mkdtempSync(join(tmpdir(), "work-intelligence-crash-"));
+    const copy = makeTemporaryDirectory("work-intelligence-crash-");
     directories.push(copy);
     for (const name of ["w.sqlite", "w.sqlite-wal"]) {
       if (existsSync(join(directory, name))) copyFileSync(join(directory, name), join(copy, name));

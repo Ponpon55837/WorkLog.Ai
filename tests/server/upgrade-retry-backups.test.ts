@@ -1,10 +1,10 @@
-import { copyFileSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { preflightDatabase } from "../../apps/server/src/database-preflight.js";
 import { startApi } from "../../apps/server/src/start-api.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const FIXTURE = join(import.meta.dirname, "../fixtures/upgrade/schema-45.sqlite");
 const previousExitCode = process.exitCode;
@@ -44,7 +44,7 @@ const kept = () =>
 
 beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  root = mkdtempSync(join(tmpdir(), "wi-upgrade-retry-"));
+  root = makeTemporaryDirectory("wi-upgrade-retry-");
   path = join(root, "work.sqlite");
   backups = join(root, "backups");
   copyFileSync(FIXTURE, path);

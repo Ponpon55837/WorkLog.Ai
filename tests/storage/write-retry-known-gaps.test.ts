@@ -2,8 +2,7 @@
  * Two places the rows of `write-retry-contract.ts` do not reach: a rule confirmed without a key, where the
  * `it.fails` says what would hold if a resend met the contract, and the read that completes a request.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
@@ -13,11 +12,12 @@ import { fingerprintConnection } from "../helpers/database-fingerprint.js";
 import { watchWrites } from "../helpers/write-faults.js";
 import { expectOutcome, recorded, session, type World } from "../helpers/write-retry-flows.js";
 import { confirmedByReview } from "../helpers/write-retry-flows-reviews.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let world: World;
 
 beforeEach(() => {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-write-retry-gaps-"));
+  const directory = makeTemporaryDirectory("work-intelligence-write-retry-gaps-");
   const root = join(directory, "orchard");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(":memory:");

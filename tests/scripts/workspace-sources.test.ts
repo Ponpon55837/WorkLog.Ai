@@ -1,9 +1,12 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
-import { describe, expect, it } from "vitest";
+import { build, stop } from "esbuild";
+import { afterAll, describe, expect, it } from "vitest";
 import { workspaceSources } from "../../scripts/bundle.mjs";
+
+// esbuild keeps a process running for the next build.
+afterAll(() => stop());
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 

@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659 M-r1: what a backup prunes is decided once, from the folder before it takes its name (P), holds no backup still in
 // use because of the group it is in (G, tests/storage/backup-prune-groups.test.ts), and is bound to the files themselves,
@@ -64,7 +64,7 @@ interface Place {
 }
 
 function place(): Place {
-  const root = fs.mkdtempSync(join(tmpdir(), "work-intelligence-prune-interleave-"));
+  const root = makeTemporaryDirectory("work-intelligence-prune-interleave-");
   tempDirs.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const directory = join(root, "backups");

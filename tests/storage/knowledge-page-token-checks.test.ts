@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +6,7 @@ import type { KnowledgePageContext, ProjectDataExport } from "../../packages/cor
 import { markKnowledgePageCheckedInputSchema, saveKnowledgePageInputSchema } from "../../packages/schema/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SLUG = "architecture";
 const SECTION = { heading: "Hive", content: "Excluders go first." };
@@ -28,7 +28,7 @@ function newStore(): WorkIntelligenceStore {
 const databaseOf = (store: WorkIntelligenceStore) => (store as unknown as { db: DatabaseSync }).db;
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "wi-page-token-"));
+  const root = makeTemporaryDirectory("wi-page-token-");
   tempDirs.push(root);
   mkdirSync(join(root, "apiary"));
   const projectRoot = canonicalizeProjectRoot(join(root, "apiary"));

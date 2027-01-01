@@ -4,13 +4,15 @@ import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/
 import { useProjectDataTransferStore } from "../../../apps/web/src/stores/project-data-transfer.js";
 import { useProjectExportStore } from "../../../apps/web/src/stores/project-export.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
+import { nextTask } from "../../helpers/waits.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const CHOICE_KEY = "work-intelligence:export-projects";
 const storage = new Map<string, string>();
 let harness: ReturnType<typeof createStoreHarness>;
 let listed: string[];
 
-const settle = () => vi.waitFor(() => expect(useProjectExportStore().preview).toBeDefined());
+const settle = () => eventually(() => expect(useProjectExportStore().preview).toBeDefined());
 const gone = () => jsonResponse({ code: "project_not_found", error: "Project not found" }, 404);
 const idsOf = (request: StoreRequest) => (request.body as { projectIds: string[] }).projectIds;
 
@@ -117,13 +119,13 @@ describe("the numbers of the choice", () => {
       return new Promise((resolve) => answers.set(idsOf(request).join(), () => resolve(answer(request))));
     });
     store.chooseProject("project-1", true);
-    await vi.waitFor(() => expect(answers.size).toBe(1));
+    await eventually(() => expect(answers.size).toBe(1));
     store.chooseProject("project-2", true);
-    await vi.waitFor(() => expect(answers.size).toBe(2));
+    await eventually(() => expect(answers.size).toBe(2));
     answers.get("project-1,project-2")!();
     await settle();
     answers.get("project-1")!();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTask();
     expect(store.preview).toEqual(previewOf(["project-1", "project-2"]));
   });
 
@@ -139,7 +141,7 @@ describe("the numbers of the choice", () => {
     store.chooseProject("project-2", true);
     await nextTick();
     expect(store.preview).toBeUndefined();
-    await vi.waitFor(() => expect(store.previewFailed).toBe(true));
+    await eventually(() => expect(store.previewFailed).toBe(true));
     expect(store.preview).toBeUndefined();
     harness.setResponder(answer);
     store.reloadPreview();
@@ -189,7 +191,7 @@ describe("projects that change elsewhere", () => {
     listed = ["project-1", "project-3"];
     if (asked === "export") await store.exportChosen();
     else store.allChosen = true;
-    await vi.waitFor(() => expect(store.goneCount).toBe(1));
+    await eventually(() => expect(store.goneCount).toBe(1));
     expect(store.chosenIds).toEqual(listed);
     await settle();
     expect(store.preview).toEqual(previewOf(listed));

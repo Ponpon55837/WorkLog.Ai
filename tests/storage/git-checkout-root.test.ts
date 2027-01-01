@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +8,8 @@ import { applySchemaMigrations, restoreStoredTimeTriggers } from "../../packages
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { requestCellLast, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { counterOf, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
+import { appendToRootSql, setProjectRoot } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Migration 70 adds `projects.git_checkout_root`, the checkout a user lets Git be read in for a project inside it
 // (#706 A4). A grant belongs to a (project, root) pair, and the grant to follow worktrees to a (project, root,
@@ -143,14 +144,13 @@ describe("the grants of a project end with what they were given for (M10)", () =
     db.exec("UPDATE projects SET git_checkout_root = '/fictional' WHERE id = 'p1'");
     db.exec("UPDATE projects SET follow_worktrees = 1 WHERE id = 'p1'");
     expect(grants(db)).toEqual({ follow: 1, root: "/fictional" });
-    db.exec("UPDATE projects SET root_path = root_path, name = 'Renamed' WHERE id = 'p1'");
+    db.exec(`${appendToRootSql("")}, name = 'Renamed' WHERE id = 'p1'`);
     expect(grants(db)).toEqual({ follow: 1, root: "/fictional" });
-    db.exec("UPDATE projects SET root_path = '/fictional/moved' WHERE id = 'p1'");
+    setProjectRoot(db, "/fictional/moved", { id: "p1", form: "as-written" });
     expect(grants(db)).toEqual({ follow: 0, root: null });
     // The statement that moves the project cannot also grant.
-    db.exec(
-      "UPDATE projects SET root_path = '/fictional/again', git_checkout_root = '/fictional', follow_worktrees = 1 WHERE id = 'p1'",
-    );
+    const also = { git_checkout_root: "/fictional", follow_worktrees: 1 };
+    setProjectRoot(db, "/fictional/again", { id: "p1", also, form: "as-written" });
     expect(grants(db)).toEqual({ follow: 0, root: null });
   });
 
@@ -168,7 +168,7 @@ describe("the grants of a project end with what they were given for (M10)", () =
     db.exec("PRAGMA recursive_triggers = ON");
     db.exec("UPDATE projects SET git_checkout_root = '/fictional' WHERE id = 'p1'");
     db.exec("UPDATE projects SET follow_worktrees = 1 WHERE id = 'p1'");
-    db.exec("UPDATE projects SET root_path = '/fictional/moved' WHERE id = 'p1'");
+    setProjectRoot(db, "/fictional/moved", { id: "p1", form: "as-written" });
     expect(grants(db)).toEqual({ follow: 0, root: null });
     expect(() => db.exec("UPDATE projects SET git_checkout_root = '' WHERE id = 'p1'")).toThrow(
       /CHECK constraint failed/,
@@ -181,7 +181,7 @@ describe("a grant is this machine's: export and import (M17)", () => {
   const handle = (store: WorkIntelligenceStore) => (store as unknown as { db: DatabaseSync }).db;
 
   function machine(name: string) {
-    const directory = mkdtempSync(join(tmpdir(), `work-intelligence-grant-${name}-`));
+    const directory = makeTemporaryDirectory(`work-intelligence-grant-${name}-`);
     cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
     const root = join(directory, "orchard");
     mkdirSync(root);

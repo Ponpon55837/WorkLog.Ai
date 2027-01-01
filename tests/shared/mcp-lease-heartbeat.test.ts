@@ -1,8 +1,7 @@
-import { mkdtempSync, renameSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { renameSync, rmSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { registerMcpLease } from "../../packages/shared/src/mcp-runtime.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:fs", async (original) => {
   const actual = await original<typeof import("node:fs")>();
@@ -18,7 +17,7 @@ describe("writing an MCP lease under a file lock", () => {
   let release: (() => void) | undefined;
 
   beforeEach(() => {
-    root = mkdtempSync(join(tmpdir(), "wi-lease-lock-"));
+    root = makeTemporaryDirectory("wi-lease-lock-");
     vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
   });
 

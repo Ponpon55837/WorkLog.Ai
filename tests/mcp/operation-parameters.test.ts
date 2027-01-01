@@ -1,6 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -10,6 +8,7 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { parseMcpInput } from "../../apps/mcp/src/input.js";
 import { ID_RULE } from "../../apps/mcp/src/agent-form.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const CONTRACT_URI = "work-intelligence://agent/tool-contracts";
 const MCP_DOC = readFileSync(fileURLToPath(new URL("../../docs/mcp-tools.md", import.meta.url)), "utf8");
@@ -47,7 +46,7 @@ afterEach(async () => {
 });
 
 async function connect() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-params-"));
+  const root = makeTemporaryDirectory("work-intelligence-params-");
   const store = new WorkIntelligenceStore(":memory:");
   const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
   const client = new Client({ name: "test-client", version: "1.0.0" });
@@ -272,7 +271,7 @@ describe("unknown argument errors", () => {
 describe("work_list_outstanding_cleanup_requests projectRoot filter", () => {
   it("filters to one project and applies the project policy gate", async () => {
     const { client, store, root } = await connect();
-    const otherRoot = mkdtempSync(join(tmpdir(), "work-intelligence-params-other-"));
+    const otherRoot = makeTemporaryDirectory("work-intelligence-params-other-");
     cleanups.push(() => rmSync(otherRoot, { recursive: true, force: true }));
     const project = store.addProject("Filter project", root);
     const other = store.addProject("Other project", otherRoot);

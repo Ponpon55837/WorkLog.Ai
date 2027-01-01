@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import type { ProjectRecord } from "../../packages/core/src/index.js";
 import {
@@ -15,6 +14,7 @@ import {
   safeProjectPath,
   safeProjectPaths,
 } from "../../packages/project-policy/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 function project(status: ProjectRecord["status"]): ProjectRecord {
   return {
@@ -84,7 +84,7 @@ describe("ProjectPolicyGate", () => {
 
   it("covers Windows path normalization while restoring the host platform", async () => {
     const platform = Object.getOwnPropertyDescriptor(process, "platform");
-    const parent = mkdtempSync(join(tmpdir(), "work-intelligence-policy-platform-"));
+    const parent = makeTemporaryDirectory("work-intelligence-policy-platform-");
     const root = join(parent, "MiXeD-Project");
     mkdirSync(root);
     writeFileSync(join(root, "File.ts"), "inside", "utf8");
@@ -104,7 +104,7 @@ describe("ProjectPolicyGate", () => {
   });
 
   it("caches synchronous path checks and fails closed for missing existing paths", () => {
-    const parent = mkdtempSync(join(tmpdir(), "work-intelligence-policy-sync-"));
+    const parent = makeTemporaryDirectory("work-intelligence-policy-sync-");
     const root = join(parent, "project");
     mkdirSync(join(root, "src"), { recursive: true });
     writeFileSync(join(root, "src", "inside.ts"), "inside", "utf8");
@@ -125,7 +125,7 @@ describe("ProjectPolicyGate", () => {
   });
 
   it("rejects existing symlink paths that resolve outside the project root", () => {
-    const parent = mkdtempSync(join(tmpdir(), "work-intelligence-policy-"));
+    const parent = makeTemporaryDirectory("work-intelligence-policy-");
     const root = join(parent, "project");
     const outside = join(parent, "outside");
     mkdirSync(root);
@@ -147,7 +147,7 @@ describe("ProjectPolicyGate", () => {
   });
 
   it("resolves a batch asynchronously while preserving order and policy boundaries", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "work-intelligence-policy-"));
+    const parent = makeTemporaryDirectory("work-intelligence-policy-");
     const root = join(parent, "project");
     const outside = join(parent, "outside");
     mkdirSync(join(root, "src"), { recursive: true });
@@ -184,7 +184,7 @@ describe("ProjectPolicyGate", () => {
   });
 
   it("rejects an asynchronous symlink escape", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "work-intelligence-policy-"));
+    const parent = makeTemporaryDirectory("work-intelligence-policy-");
     const root = join(parent, "project");
     const outside = join(parent, "outside");
     mkdirSync(root);
@@ -208,7 +208,7 @@ describe("ProjectPolicyGate", () => {
   });
 
   it("allows lexical paths for an async not-yet-created root but denies existing reads", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "work-intelligence-policy-missing-"));
+    const parent = makeTemporaryDirectory("work-intelligence-policy-missing-");
     const root = join(parent, "not-created");
 
     try {

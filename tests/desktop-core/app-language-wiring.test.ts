@@ -1,6 +1,5 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -10,6 +9,7 @@ import {
   launcherShimPath,
   type ShellLocale,
 } from "../../packages/desktop-core/dist/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const { ensured, registrations, plans, showOpenDialog } = vi.hoisted(() => ({
   ensured: vi.fn(),
@@ -83,7 +83,7 @@ function firstRunPage(state: ReturnType<typeof appState>) {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "wi-wiring-"));
+  root = makeTemporaryDirectory("wi-wiring-");
   const home = join(root, "home");
   mkdirSync(join(home, ".codex"), { recursive: true });
   mkdirSync(join(home, ".claude"), { recursive: true });

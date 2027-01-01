@@ -1,5 +1,4 @@
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -8,11 +7,12 @@ import {
   writeFileAtomic,
   type AtomicFileDeps,
 } from "../../packages/desktop-core/src/internal/atomic-file.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let dir = "";
 
 beforeEach(async () => {
-  dir = await fs.mkdtemp(path.join(os.tmpdir(), "desktop-atomic-"));
+  dir = makeTemporaryDirectory("desktop-atomic-");
 });
 
 afterEach(async () => {

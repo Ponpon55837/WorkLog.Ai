@@ -3,23 +3,14 @@
 // the closing step of a phase (docs/testing.md), run by hand, so nothing else executes them. The refusal comes before
 // anything is built, so it is judged here on a manifest and a ledger the test writes itself: with none open the real
 // command goes on to build the base version, which is no smoke test, and the repository's own manifest may have none.
-import {
-  cpSync,
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { phaseEnded } from "../../packages/storage/bench/lib/work-gates.mjs";
 import { spawnBounded } from "../helpers/bounded-process.js";
 import { commands } from "../helpers/process-limit.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 const directories: string[] = [];
@@ -35,7 +26,7 @@ function symlinkTo(target: string) {
 }
 
 function temporaryRoot() {
-  const root = mkdtempSync(join(tmpdir(), "wi-phase-end-"));
+  const root = makeTemporaryDirectory("wi-phase-end-");
   directories.push(root);
   return root;
 }

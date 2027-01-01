@@ -1,20 +1,12 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { BarrierSandbox } from "./old-writer-barrier.js";
+import { projectInsertSql } from "./project-rows.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 /*
  * What the restore tests of #659 M-r2 share: a database with a backup to restore over it, plain reads of either file
@@ -38,7 +30,7 @@ export function initializeStaging(database: DatabaseSync): void {
 
 /** A database holding `live` (default `Live`) and a backup to restore holding `Apiary` and `Beehive`. */
 export function restoreWorld(roots: string[], live: readonly string[] = ["Live"]): RestoreWorld {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-restore-"));
+  const root = makeTemporaryDirectory("work-intelligence-restore-");
   roots.push(root);
   const databasePath = join(root, DATABASE_NAME);
   const source = join(root, "source.sqlite");
@@ -164,7 +156,7 @@ export class OtherProcess {
   private asked = 0;
 
   public constructor(root: string) {
-    this.directory = mkdtempSync(join(root, "child-"));
+    this.directory = makeTemporaryDirectory("child-", root);
     this.child = spawn(process.execPath, ["-e", CHILD_SCRIPT, this.directory], {
       stdio: ["ignore", "ignore", "inherit"],
     });
@@ -206,7 +198,15 @@ let projectSequence = 0;
 /** SQL that adds one project (data_revision + 1). */
 export function insertProject(name = `Marker${++projectSequence}`): string {
   const id = `00000000-0000-4000-8000-${String(++projectSequence).padStart(12, "0")}`;
-  return `INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('${id}', '${name}', '/synthetic/${id}', 'tracked', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`;
+  const at = "2026-12-01T00:00:00.000Z";
+  return projectInsertSql({
+    id,
+    name,
+    root_path: `/synthetic/${id}`,
+    status: "tracked",
+    created_at: at,
+    updated_at: at,
+  });
 }
 
 /** SQL that adds one Agent read (audit_revision + 1). */

@@ -1,11 +1,12 @@
 // A committed sample database (tests/fixtures/upgrade, tests/fixtures/time-hashes) copied for one test, its projects on
 // this machine.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach } from "vitest";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+import { setProjectRoot } from "./project-rows.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 export interface SampleCopy {
   /** The copy's own temporary folder, removed after the test. */
@@ -31,7 +32,7 @@ afterEach(() => {
  * it). A test whose subject is a recorded path itself writes its own rows instead.
  */
 export function copySample(sample: string): SampleCopy {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-sample-"));
+  const directory = makeTemporaryDirectory("work-intelligence-sample-");
   directories.push(directory);
   mkdirSync(join(directory, "data"));
   const databasePath = join(directory, "data", "work-intelligence.sqlite");
@@ -43,12 +44,11 @@ export function copySample(sample: string): SampleCopy {
       id: string;
       root_path: string;
     }>;
-    const update = db.prepare("UPDATE projects SET root_path = ? WHERE id = ?");
     projects.forEach((project, index) => {
       const folder = join(directory, "projects", String(index));
       mkdirSync(folder, { recursive: true });
       const root = canonicalizeProjectRoot(folder);
-      update.run(root, project.id);
+      setProjectRoot(db, root, { id: project.id });
       roots.set(project.root_path, root);
     });
   } finally {

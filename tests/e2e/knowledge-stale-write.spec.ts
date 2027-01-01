@@ -1,11 +1,10 @@
 // #747: a person saves or confirms on a screen that shows what is no longer stored. What only a browser can show is
 // checked here: two tabs of one app, the draft still in its fields, and a save that works once the latest version was
 // looked at. Synthetic data only.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Stored = { id: string; title: string; body: string; tags: string[]; lastConfirmedAt?: string };
 
@@ -19,7 +18,7 @@ test.afterAll(() => {
 
 async function seeded(request: APIRequestContext) {
   const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const root = mkdtempSync(join(tmpdir(), "stale-write-fictional-"));
+  const root = makeTemporaryDirectory("stale-write-fictional-");
   roots.push(root);
   const project = (await (
     await request.post("/api/projects", { data: { name: `Walled garden ${tag}`, rootPath: root } })

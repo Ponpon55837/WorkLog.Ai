@@ -1,10 +1,10 @@
 import { createServer, request as httpRequest, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore; root: string }> = [];
 
@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 async function startServer(): Promise<{ baseUrl: string; root: string }> {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-static-test-"));
+  const root = makeTemporaryDirectory("work-intelligence-static-test-");
   const webDirectory = join(root, "web");
   mkdirSync(join(webDirectory, "assets"), { recursive: true });
   writeFileSync(join(webDirectory, "index.html"), "<!doctype html><title>Work Intelligence</title>");

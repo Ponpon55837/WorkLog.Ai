@@ -1,12 +1,12 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli-core.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import type { DisplayLanguage } from "../../scripts/entry/display-language.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const byteLimit = vi.hoisted(() => ({ value: 256 * 1024 * 1024 }));
 
@@ -29,7 +29,7 @@ const servers: Server[] = [];
 
 /** Alpha holds three rows (project, Session, event) and Beta six, so only Alpha fits under the limit of 6. */
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-export-refusal-"));
+  const root = makeTemporaryDirectory("work-intelligence-export-refusal-");
   roots.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);

@@ -1,7 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useSessionDecisionsStore } from "../../../apps/web/src/stores/session-decisions.js";
 import { useWorkKnowledgePendingStore } from "../../../apps/web/src/stores/work-knowledge-pending.js";
 import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/store-harness.js";
+import { letPass } from "../../helpers/waits.js";
+import { eventually } from "../../helpers/eventually.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 
@@ -33,7 +35,7 @@ describe("session decisions store batch review", () => {
       if (!url.pathname.endsWith("/review")) return { outcome: "session_decisions", items: [], pendingCount: 0 };
       inFlight += 1;
       peak = Math.max(peak, inFlight);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await letPass(5, "the reviews overlap, so their peak can be counted");
       inFlight -= 1;
       return reviewed(url.pathname.split("/")[3]!);
     });
@@ -83,11 +85,11 @@ describe("session decisions store batch review", () => {
   it("refreshes the decision lists once for the whole run", async () => {
     const store = useSessionDecisionsStore();
     store.setListActive(true);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "the first reads of the list are done before they are counted");
     const before = harness.count("/api/session-decisions");
 
     await store.reviewDecisions(inputs(6));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "a second refresh of the list would have been asked for");
 
     expect(harness.count("/api/session-decisions") - before).toBe(1);
   });
@@ -111,17 +113,17 @@ describe("work knowledge pending store", () => {
       url.searchParams.get("projectId") === "project-1" ? waiting(4, 3) : waiting(13),
     );
     const store = useWorkKnowledgePendingStore();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "a read made while the page is closed would have been sent");
     expect(harness.count(path)).toBe(0);
 
     store.scope = { projectId: "" };
     expect(store.tabTotal).toBeUndefined();
     expect(store.tabListed).toBeUndefined();
-    await vi.waitFor(() => expect(store.tabTotal).toBe(13));
+    await eventually(() => expect(store.tabTotal).toBe(13));
     expect(harness.count(path)).toBe(1);
 
     store.scope = { projectId: "project-1" };
-    await vi.waitFor(() => expect(store.tabTotal).toBe(4));
+    await eventually(() => expect(store.tabTotal).toBe(4));
     expect(store.tabLists?.decisions.putAway).toHaveLength(3);
     // The reader steps through what is put away too: 4 + 2 + 1.
     expect(store.tabListed).toBe(7);
@@ -131,8 +133,8 @@ describe("work knowledge pending store", () => {
     harness.setResponder(() => jsonResponse({ error: "boom" }, 500));
     const failed = useWorkKnowledgePendingStore();
     failed.scope = { projectId: "" };
-    await vi.waitFor(() => expect(harness.count(path)).toBeGreaterThan(0));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await eventually(() => expect(harness.count(path)).toBeGreaterThan(0));
+    await letPass(20, "the failed answer is applied, and nothing changes");
     expect(failed.tabTotal).toBeUndefined();
   });
 
@@ -140,7 +142,7 @@ describe("work knowledge pending store", () => {
     harness.setResponder(() => ({ ...waiting(5, 2), total: undefined, stale: undefined }));
     const store = useWorkKnowledgePendingStore();
     store.scope = { projectId: "" };
-    await vi.waitFor(() => expect(store.tabLists?.decisions.putAway).toHaveLength(2));
+    await eventually(() => expect(store.tabLists?.decisions.putAway).toHaveLength(2));
     expect(store.tabTotal).toBeUndefined();
     expect(store.tabListed).toBeUndefined();
   });
@@ -153,7 +155,7 @@ describe("work knowledge pending store", () => {
     );
     const store = useWorkKnowledgePendingStore();
     store.scope = { projectId: "project-2" };
-    await vi.waitFor(() => expect(store.tabTotal).toBe(0));
+    await eventually(() => expect(store.tabTotal).toBe(0));
     expect(store.tabLists).toBeUndefined();
   });
 });
@@ -175,7 +177,7 @@ describe("session decisions store list", () => {
       const store = useSessionDecisionsStore();
       expect(store.decisionsTotal).toBeUndefined();
       store.setListActive(true);
-      await vi.waitFor(() => expect(store.decisionsTotal).toBe(total));
+      await eventually(() => expect(store.decisionsTotal).toBe(total));
       expect(store.decisions).toHaveLength(listed);
     },
   );

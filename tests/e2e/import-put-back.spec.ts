@@ -1,9 +1,10 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { tt, ttPattern } from "./helpers/i18n.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Deleting projects leaves audits other specs do not expect, so it runs its own API server and database.
 let server: OwnServer;
@@ -30,7 +31,7 @@ function exportThenDelete(names: readonly string[], deleted: readonly string[]):
   const store = new WorkIntelligenceStore(server.database);
   try {
     const projects = names.map((name) => {
-      const projectRoot = mkdtempSync(join(root, "project-"));
+      const projectRoot = makeTemporaryDirectory("project-", root);
       const { id } = store.addProject(name, projectRoot);
       store.updateProject(id, { status: "tracked" });
       const sessions = ["gone", "stays"].map((key) => {

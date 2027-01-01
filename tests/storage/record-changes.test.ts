@@ -15,6 +15,7 @@ import { buildProjections } from "../helpers/build-projections.js";
 import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { changeSeqs, counterOf, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
+import { insertProject } from "../helpers/project-rows.js";
 
 const SAMPLE = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
 
@@ -269,13 +270,10 @@ describe("record_changes", () => {
 
   it("queues cascaded, nulled, upserted and multi-row writes, one counter step for each row", () => {
     const db = database();
-    const project = (id: string) =>
-      db
-        .prepare(
-          `INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-           VALUES (?, ?, ?, 'tracked', ?, ?)`,
-        )
-        .run(id, id, `/fictional/${id}`, TIME, TIME);
+    const project = (id: string) => {
+      const row = { id, name: id, root_path: `/fictional/${id}`, status: "tracked" };
+      insertProject(db, { ...row, created_at: TIME, updated_at: TIME });
+    };
     const session = (id: string) =>
       db
         .prepare(

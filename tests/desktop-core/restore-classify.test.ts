@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -16,6 +16,7 @@ import {
   viewOf,
   type DatabaseRestoreOutcome,
 } from "../../packages/desktop-core/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -173,7 +174,7 @@ describe("agent lease counting", () => {
   }
 
   it("counts only fresh mcp leases", async () => {
-    const root = mkdtempSync(join(tmpdir(), "wi-agent-leases-"));
+    const root = makeTemporaryDirectory("wi-agent-leases-");
     roots.push(root);
     lease(root, "rt1", "a.lease", "mcp", 1_000);
     lease(root, "rt1", "b.lease", "serve", 1_000);

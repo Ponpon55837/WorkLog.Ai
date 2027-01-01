@@ -2,8 +2,7 @@
 // back with the same content. A history that starts from older data over a limit gets every such value listed instead.
 // RT_HISTORIES and RT_FILES run more than the minute this takes by default (RT_SHARD/RT_SHARDS split them).
 import { Buffer } from "node:buffer";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { describe, expect, it } from "vitest";
@@ -29,6 +28,7 @@ import {
   V,
 } from "../helpers/write-bounds.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SHARD = Number(process.env.RT_SHARD ?? 0);
 const SHARDS = Number(process.env.RT_SHARDS ?? 1);
@@ -269,7 +269,7 @@ function history(seedNumber: number, tally: Tally) {
   const over = oracle(bundle);
   // written ⊆ exported: a history adds no limit the older data was not already over.
   for (const one of over) expect(before).toContain(one);
-  const directory = mkdtempSync(join(tmpdir(), "rt659-"));
+  const directory = makeTemporaryDirectory("rt659-");
   const target = join(directory, "export.json");
   try {
     if (over.length > 0) {
@@ -388,7 +388,7 @@ describe("write bounds: random data", () => {
 
   it("never exports what the import refuses for having no project", () => {
     const f = fixture({ onDisk: true });
-    const directory = mkdtempSync(join(tmpdir(), "rt659-"));
+    const directory = makeTemporaryDirectory("rt659-");
     const target = join(directory, "export.json");
     const tally = { refused: 0, imported: 0 };
     // An empty database, then random rounds of projects added and deleted for good, ending empty again.
@@ -442,7 +442,7 @@ describe("write bounds: random data", () => {
     f.store.finalizeSession(finalizeSessionInputSchema.parse(finalizeInput(root, "e5")) as never);
     const bundle = f.store.exportProjectData({ projectIds: [id] });
     (bundle.tables.sessions[0] as unknown as Record<string, unknown>).summary = "x".repeat(R + 1);
-    const directory = mkdtempSync(join(tmpdir(), "rt659-"));
+    const directory = makeTemporaryDirectory("rt659-");
     try {
       writeFileSync(join(directory, "a.json"), JSON.stringify(bundle));
       expect(() =>

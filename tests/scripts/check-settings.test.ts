@@ -1,13 +1,13 @@
 // The check settings themselves (#656, #702): coverage runs the same tests as the plain run, a red job uploads its
 // reports, and a pass that needed a re-run says so. All read from the files, none from a second list of them.
-import { globSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { globSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { spawnBounded } from "../helpers/bounded-process.js";
 import { ciTestReport } from "../helpers/ci-test-report.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const directories: string[] = [];
@@ -202,7 +202,7 @@ describe("a pass that needed a re-run", () => {
   });
 
   it("writes one summary line and one warning, and does not fail", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-rerun-note-"));
+    const directory = makeTemporaryDirectory("wi-rerun-note-");
     directories.push(directory);
     const summary = join(directory, "summary.md").replaceAll("\\", "/");
     const action = parse(readFileSync(join(root, NOTE, "action.yml"), "utf8")) as { runs: { steps: Step[] } };

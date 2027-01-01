@@ -1,10 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Where the store writes a sentence for a person it gives the code of the same fact: a reader of the answer never reads
 // the sentence to tell one cause from another.
@@ -17,7 +16,7 @@ afterEach(() => {
 function setup() {
   const store = new WorkIntelligenceStore(":memory:");
   const tracked = (name: string) => {
-    const root = mkdtempSync(join(tmpdir(), "wi-answer-codes-"));
+    const root = makeTemporaryDirectory("wi-answer-codes-");
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const project = store.addProject(name, root);
     store.updateProject(project.id, { status: "tracked" });

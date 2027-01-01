@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -11,6 +10,7 @@ import { projectDataExportSchema } from "../../packages/schema/src/index.js";
 import { ProjectDataTransferError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const NEW_COLUMNS = {
   session_decisions: ["retired_at"],
@@ -24,7 +24,7 @@ const stores: WorkIntelligenceStore[] = [];
 const roots: string[] = [];
 
 function source() {
-  const root = mkdtempSync(join(tmpdir(), "wi-format-version-"));
+  const root = makeTemporaryDirectory("wi-format-version-");
   roots.push(root);
   const projectRoot = join(root, "project");
   mkdirSync(projectRoot);

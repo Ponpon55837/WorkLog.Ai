@@ -1,12 +1,12 @@
 // The explicit cleanup and the general re-read over a stored list and its rows: a listed row holds its field's item,
 // every other row is read by itself and beside the others, and each mode is pinned by what it keeps. Synthetic data.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { redactDatabase, type PrivateBlockCleanupScope } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Any = Record<string, any>;
 const directories: string[] = [];
@@ -35,7 +35,7 @@ interface Fixture {
 
 /** One Session whose list and rows hold the words as a database of an older version does: in plain. */
 function legacy({ items = ITEMS, retired = RETIRED }: Fixture = {}) {
-  const directory = mkdtempSync(join(tmpdir(), "list-cleanup-"));
+  const directory = makeTemporaryDirectory("list-cleanup-");
   directories.push(directory);
   const databasePath = join(directory, "test.sqlite");
   const store = new WorkIntelligenceStore(databasePath);

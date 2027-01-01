@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Kind = "cleanup" | "review";
 
@@ -28,7 +28,7 @@ afterEach(() => {
 
 /** A project whose Sessions each hold one item of `kind`, with the steps a request of that kind goes through. */
 function project(kind: Kind) {
-  const parent = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-request-settlement-")));
+  const parent = makeTemporaryDirectory("wi-request-settlement-");
   directories.push(parent);
   const root = join(parent, "p");
   mkdirSync(root);

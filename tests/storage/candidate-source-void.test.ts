@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,6 +6,7 @@ import type { KnowledgeCandidateInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 function setup(file = false) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-source-void-"));
+  const root = makeTemporaryDirectory("work-intelligence-source-void-");
   tempDirs.push(root);
   // Permanent deletion backs the database up first, so it needs a file.
   const store = new WorkIntelligenceStore(file ? join(root, "work.sqlite") : ":memory:");

@@ -4,7 +4,6 @@ import {
   lstatSync,
   lutimesSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -26,6 +25,7 @@ import {
   registerMcpProcess,
 } from "../../packages/shared/src/mcp-runtime.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const { testTmpDirectory } = vi.hoisted(() => ({
   testTmpDirectory: `${process.cwd()}/.test-sandbox/runtime-${process.pid}`,
@@ -63,7 +63,7 @@ interface TestLease {
 }
 
 function createFixture(): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-runtime-test-"));
+  const root = makeTemporaryDirectory("work-intelligence-runtime-test-");
   roots.push(root);
   return createMcpRuntimeFixture(join(root, "install"));
 }
@@ -302,6 +302,22 @@ describe("MCP runtime build identity and process leases", () => {
       expect(seen).not.toEqual(build);
     });
 
+    // Marks read after the files would already include this build's, and the next check would look no further.
+    it("looks at the files again after a build left its marks while they were being read", () => {
+      const root = createFixture();
+      utimesSync(root, new Date(0), new Date(0));
+      vi.mocked(fs.readdirSync).mockImplementationOnce((...args) => {
+        const marker = join(root, ".work-intelligence-build-in-progress");
+        writeFileSync(marker, "building");
+        rmSync(marker);
+        return actualFs.readdirSync(...args);
+      });
+      expect(readMcpBuildIdentity(root)).toBeDefined();
+      vi.mocked(fs.readdirSync).mockClear();
+      readMcpBuildIdentity(root, "marks");
+      expect(fs.readdirSync).toHaveBeenCalled();
+    });
+
     // The one difference: nothing marks an edit by hand, so only the check before a write looks for it.
     it("sees a file edited by hand only after the next full check, and then until it is put back", () => {
       const { root, build, quick } = known();
@@ -366,7 +382,7 @@ describe("MCP runtime build identity and process leases", () => {
 
   describe("standalone runtime layout (bundles only, no packages/*/dist)", () => {
     function createStandaloneFixture(): string {
-      const root = mkdtempSync(join(tmpdir(), "work-intelligence-standalone-test-"));
+      const root = makeTemporaryDirectory("work-intelligence-standalone-test-");
       roots.push(root);
       const libexec = join(root, "install");
       mkdirSync(join(libexec, "apps/mcp/dist"), { recursive: true });
@@ -877,7 +893,7 @@ describe("MCP lease scope under the desktop App", () => {
   const now = new Date("2026-11-19T12:00:00.000Z");
 
   function twoRuntimes(): { backendRoot: string; mcpRoot: string; appRoot: string } {
-    const base = mkdtempSync(join(testTmpDirectory, "app-scope-"));
+    const base = makeTemporaryDirectory("app-scope-", testTmpDirectory);
     roots.push(base);
     const appRoot = join(base, "App Runtime Root");
     mkdirSync(appRoot, { recursive: true });

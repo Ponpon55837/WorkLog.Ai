@@ -1,12 +1,12 @@
-import { mkdtempSync, rmSync, statSync } from "node:fs";
+import { rmSync, statSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { emptyDerivedTables, runFtsWrite, withFtsWrites } from "../../packages/storage/src/sqlite-fts.js";
 import { withoutBusyWait } from "../../packages/storage/src/sqlite-transaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const MAX_SAFE_ROWID = "9007199254740991";
 const FILLER_ROWS = 20_000;
@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 function tempDir(): string {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-fts-test-"));
+  const directory = makeTemporaryDirectory("work-intelligence-fts-test-");
   tempDirs.push(directory);
   return directory;
 }

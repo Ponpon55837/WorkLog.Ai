@@ -1,9 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const scriptPath = join(repositoryRoot, "scripts", "prepare-release.mjs");
@@ -24,7 +24,7 @@ function runPreparation({
   version?: string;
   changelog?: string;
 } = {}) {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-release-test-"));
+  const directory = makeTemporaryDirectory("work-intelligence-release-test-");
   temporaryDirectories.push(directory);
   const runnerTemp = join(directory, "runner-temp");
   const packagePath = join(directory, "package.json");

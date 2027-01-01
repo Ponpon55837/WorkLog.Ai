@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
@@ -13,6 +12,7 @@ import {
   migrationsAfter,
   MIN_INTERRUPTED_UPGRADE_WAL_BYTES,
 } from "../helpers/schema-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The interruption drills (migration-interruption, upgrade-space, upgrade-kill-process, database-initialization and the
 // desktop smoke) are only as strong as the upgrade they interrupt. These checks fail when a change of the starting
@@ -34,7 +34,7 @@ describe("the interrupted-upgrade drill", () => {
   });
 
   it("writes at least the WAL the full-disk and kill drills rely on", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-drill-wal-"));
+    const root = makeTemporaryDirectory("work-intelligence-drill-wal-");
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     createOldSchemaDatabase(databasePath, join(root, "project"));
@@ -49,7 +49,7 @@ describe("the interrupted-upgrade drill", () => {
   });
 
   it("rewinds a file with data to the last release's schema, which upgrades to the latest", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-drill-release-"));
+    const root = makeTemporaryDirectory("work-intelligence-drill-release-");
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     createOldSchemaDatabase(databasePath, join(root, "project"), LAST_RELEASED_SCHEMA_VERSION);

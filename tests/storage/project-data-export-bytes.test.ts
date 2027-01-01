@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +10,7 @@ import {
 } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 const worlds: SeededProjectDataWorld[] = [];
@@ -23,7 +23,7 @@ afterEach(() => {
 
 /** Two projects with a row in every table, none of which holds anything an export masks. */
 function world(): { directory: string } & SeededProjectDataWorld {
-  const directory = mkdtempSync(join(tmpdir(), "wi-export-bytes-"));
+  const directory = makeTemporaryDirectory("wi-export-bytes-");
   directories.push(directory);
   const seeded = seedProjectDataWorld(directory);
   worlds.push(seeded);

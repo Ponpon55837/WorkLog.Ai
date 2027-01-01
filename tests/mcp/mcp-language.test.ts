@@ -3,9 +3,8 @@
 // English is checked on a real process over stdio. Each process gets its language from its own record file, so the
 // machine's locale decides nothing here.
 import { createHash } from "node:crypto";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -14,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { knowledgePageContract, QUOTED_TEXT, reportSynthesisContract } from "../../apps/mcp/src/contracts.js";
 import enUS from "../../apps/web/src/i18n/locales/en-US.json" with { type: "json" };
 import zhTW from "../../apps/web/src/i18n/locales/zh-TW.json" with { type: "json" };
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const ENTRY = fileURLToPath(new URL("../../apps/mcp/src/index.ts", import.meta.url));
 const TSX = pathToFileURL(
@@ -68,7 +68,7 @@ afterAll(() => {
 
 /** A real MCP process with its own config, database and recorded language. */
 async function connect(language: "zh-TW" | "en-US") {
-  const directory = mkdtempSync(join(tmpdir(), "wi-mcp-text-"));
+  const directory = makeTemporaryDirectory("wi-mcp-text-");
   directories.push(directory);
   writeFileSync(join(directory, "display-language.json"), JSON.stringify({ language }));
   const env = {

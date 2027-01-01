@@ -23,7 +23,7 @@ const sha256 = (path: string): string => createHash("sha256").update(readFileSyn
 
 describe("the settled preflight on a database this user cannot write", () => {
   it.each(["DELETE", "WAL"] as const)("answers the plain read and leaves the file as it was (%s)", async (mode) => {
-    const directory = realpathSync(lockTestFolder("wi-preflight-unwritable-"));
+    const directory = realpathSync.native(lockTestFolder("wi-preflight-unwritable-"));
     folders.push(directory);
     const path = join(directory, "work-intelligence.sqlite");
     new WorkIntelligenceStore(path).close();

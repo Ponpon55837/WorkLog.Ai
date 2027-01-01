@@ -1,8 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useKnowledgeForkStore } from "../../../apps/web/src/stores/knowledge-fork.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const FORK = "/api/knowledge/old/fork";
 const KEEP = `${FORK}/keep`;
@@ -29,7 +30,7 @@ async function open() {
   await useProjectsStore().loadProjects();
   const store = useKnowledgeForkStore();
   store.show(target());
-  await vi.waitFor(() => expect(store.answer ?? store.error).toBeTruthy());
+  await eventually(() => expect(store.answer ?? store.error).toBeTruthy());
   return store;
 }
 const shown = (store: ReturnType<typeof useKnowledgeForkStore>) => store.fork?.rules.map(({ id }) => id);

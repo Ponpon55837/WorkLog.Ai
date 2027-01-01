@@ -5,8 +5,7 @@
 // The first two cases are the red team's reproductions (rt-675-impl M-1, M-2) with their prints turned into
 // assertions; the scan reads every column of every table, not the masked list, so it cannot agree with a list by
 // construction. Synthetic data only.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -15,6 +14,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { everyProject } from "../helpers/every-project.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Any = Record<string, any>;
 const S = (f: string) => `RTSECRET${f}xyz`;
@@ -47,7 +47,7 @@ function scan(path: string, needle: string): string[] {
 }
 
 function world() {
-  const dir = mkdtempSync(join(tmpdir(), "copies675-"));
+  const dir = makeTemporaryDirectory("copies675-");
   directories.push(dir);
   const root = join(dir, "project");
   mkdirSync(root);

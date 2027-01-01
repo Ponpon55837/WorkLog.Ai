@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,10 +6,11 @@ import { REPORT_SOURCE_SESSION_LIMIT, emptyReportPresentation } from "../../pack
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedLargeReportPresentation } from "../helpers/report-presentation-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ root: string; store: WorkIntelligenceStore }> = [];
 function seed(count: number) {
-  const root = mkdtempSync(join(tmpdir(), "wi-presentation-sources-"));
+  const root = makeTemporaryDirectory("wi-presentation-sources-");
   const store = new WorkIntelligenceStore(":memory:");
   resources.push({ root, store });
   return { store, ...seedLargeReportPresentation(store, root, count) };
@@ -96,7 +96,7 @@ describe("a report of every project (#567)", () => {
   /** Two projects with one Session each, and a report whose two blocks cite one of them each. */
   function seedTwoProjects() {
     const store = new WorkIntelligenceStore(":memory:");
-    const root = mkdtempSync(join(tmpdir(), "wi-presentation-projects-"));
+    const root = makeTemporaryDirectory("wi-presentation-projects-");
     resources.push({ root, store });
     const [ownRoot, otherRoot] = [join(root, "own"), join(root, "other")] as const;
     for (const folder of [ownRoot, otherRoot]) mkdirSync(folder);

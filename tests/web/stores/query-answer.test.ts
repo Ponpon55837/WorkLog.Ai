@@ -5,6 +5,7 @@ import { queryAnswer, readEnded } from "../../../apps/web/src/stores/query-answe
 import { useQuery } from "../../../apps/web/src/composables/useStoreQuery.js";
 import { withinTime } from "../../../apps/web/src/utils/within-time.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
+import { nextTask } from "../../helpers/waits.js";
 
 interface Read {
   answer: (value: string) => void;
@@ -29,7 +30,7 @@ function setUp() {
 }
 
 /** Every promise that can settle without a further answer has. */
-const quiet = () => new Promise((resolve) => setTimeout(resolve, 0));
+const quiet = nextTask;
 
 beforeEach(() => {
   harness = createStoreHarness();

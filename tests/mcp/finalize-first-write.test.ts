@@ -1,12 +1,11 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { FINALIZE_RECEIPT_BUDGET } from "../../apps/mcp/src/finalize-receipt.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The receipt of a finalize sent again: what the first call wrote and left out is repeated, the rest is as of now.
 
@@ -18,7 +17,7 @@ afterEach(async () => {
 const MISSING = "00000000-0000-4000-8000-0000000000bb";
 
 async function connect() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-first-write-")));
+  const root = makeTemporaryDirectory("work-intelligence-first-write-");
   const store = new WorkIntelligenceStore(":memory:");
   store.updateProject(store.addProject("Fictional orchard", root).id, { status: "tracked" });
   const server = createWorkIntelligenceMcpServer(store, "0.1.0-test", LATEST_SCHEMA_VERSION);

@@ -1,6 +1,5 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
-import os from "node:os";
+import { rm } from "node:fs/promises";
 import path from "node:path";
 import process from "node:process";
 import { execFile, execFileSync } from "node:child_process";
@@ -24,6 +23,7 @@ import {
   currentUserSid,
   securePrivateDirectory,
 } from "../../scripts/desktop-runtime-spike/secure-directory.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const USER = "S-1-5-21-1111111111-2222222222-3333333333-1001";
 const OTHER = "S-1-5-21-1111111111-2222222222-3333333333-1002";
@@ -749,7 +749,7 @@ describe.runIf(process.platform === "win32")("the real Windows reader (Windows o
   const ps7Env = { ...process.env, PSModulePath: `${PS7_MODULES}${process.env.PSModulePath ?? ""}` };
 
   async function directory(prepare: (dir: string) => void): Promise<string> {
-    const dir = await mkdtemp(path.join(os.tmpdir(), "wi-acl-"));
+    const dir = makeTemporaryDirectory("wi-acl-");
     prepare(dir);
     return dir;
   }

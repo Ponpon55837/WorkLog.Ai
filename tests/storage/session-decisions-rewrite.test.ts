@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -12,6 +11,7 @@ import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { everyProject } from "../helpers/every-project.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface Machine {
   store: WorkIntelligenceStore;
@@ -44,7 +44,7 @@ afterEach(() => {
 });
 
 function machine(name = "a"): Machine {
-  const parent = mkdtempSync(join(tmpdir(), "wi-decision-rewrite-"));
+  const parent = makeTemporaryDirectory("wi-decision-rewrite-");
   tempDirs.push(parent);
   const root = join(parent, `${name}-project`);
   mkdirSync(root);

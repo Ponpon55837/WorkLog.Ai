@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import os from "node:os";
+import { copyFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import process from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
@@ -15,6 +14,7 @@ import {
 } from "../../packages/shared/src/windows-system-tool.js";
 import { currentUserSid } from "../../scripts/desktop-runtime-spike/secure-directory.mjs";
 import { execBounded } from "../helpers/bounded-process.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const REAL_SID = /^S-1-5-21(?:-\d+)+$/;
 const WHOAMI_ARGUMENTS = ["/user", "/fo", "csv", "/nh"];
@@ -28,7 +28,7 @@ afterEach(() => {
 
 /** A directory that holds a fake `whoami.exe` (a copy of node.exe, which rejects `/user` as Git's coreutils one does). */
 function directoryWithFakeWhoami(): string {
-  const directory = mkdtempSync(path.join(os.tmpdir(), "wi-fake-whoami-"));
+  const directory = makeTemporaryDirectory("wi-fake-whoami-");
   directories.push(directory);
   copyFileSync(process.execPath, path.join(directory, "whoami.exe"));
   return directory;

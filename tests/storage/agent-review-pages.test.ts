@@ -1,6 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentReviewRequest, SubmitAgentReviewVerdictsResult } from "../../packages/core/src/index.js";
@@ -11,6 +10,7 @@ import { isProjectionCurrent } from "../../packages/storage/src/projector/projec
 import { buildProjections } from "../helpers/build-projections.js";
 import { answerPage } from "../helpers/page-request-rows.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Completion = NonNullable<
   Extract<SubmitAgentReviewVerdictsResult, { outcome: "agent_review_verdicts_submitted" }>["completion"]
@@ -27,7 +27,7 @@ afterEach(() => {
 });
 
 function setup(databaseName = ":memory:") {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-pages-"));
+  const directory = makeTemporaryDirectory("work-intelligence-agent-review-pages-");
   tempDirs.push(directory);
   const store = new WorkIntelligenceStore(databaseName === ":memory:" ? databaseName : join(directory, databaseName));
   stores.push(store);
@@ -214,7 +214,7 @@ describe("Agent review completion pages", () => {
     const exported = bundle.tables.agent_review_requests.find((row) => row.id === request.id);
     expect(exported?.completion_pages_json).toBe(fixture.stored(request.id));
 
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-pages-import-"));
+    const directory = makeTemporaryDirectory("work-intelligence-agent-review-pages-import-");
     tempDirs.push(directory);
     const destination = new WorkIntelligenceStore(join(directory, "destination.sqlite"));
     stores.push(destination);

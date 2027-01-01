@@ -1,14 +1,18 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { build } from "esbuild";
+import { build, stop } from "esbuild";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { bundleGroups, bundleOptions } from "../../scripts/bundle.mjs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { hookSandbox } from "../helpers/hook-sandbox.js";
 import { PROCESS_TIMEOUT_MS } from "../helpers/process-limit.js";
+import { temporaryDirectoryEnvironment } from "../helpers/temporary-environment.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+
+// esbuild keeps a process running for the next build.
+afterAll(() => stop());
 
 const sources = resolve(fileURLToPath(new URL("../../apps/mcp/src", import.meta.url)));
 /** The hooks' own build, as scripts/build-standalone.mjs makes it. */
@@ -40,7 +44,7 @@ async function followedWorktree(base: string) {
 }
 
 beforeAll(async () => {
-  output = mkdtempSync(join(tmpdir(), "work-intelligence-reminder-bundle-"));
+  output = makeTemporaryDirectory("work-intelligence-reminder-bundle-");
   // The standalone package's layout: each entry reads the Node.js minimum from the package.json three folders up.
   const { engines } = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8")) as {
     engines: { node: string };
@@ -89,7 +93,7 @@ describe("the bundled reminder entries", () => {
   });
 
   it("the hooks answer in a followed worktree, loading what that takes from the built files", async () => {
-    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-followed-")));
+    const base = makeTemporaryDirectory("work-intelligence-followed-");
     try {
       const { database, input } = await followedWorktree(base);
       const temporary = join(base, "tmp");
@@ -101,9 +105,7 @@ describe("the bundled reminder entries", () => {
         WORK_INTELLIGENCE_CONFIG_DIR: join(base, ".work-intelligence"),
         CLAUDE_CONFIG_DIR: join(base, ".claude"),
         WORK_INTELLIGENCE_DB: database,
-        TMPDIR: temporary,
-        TMP: temporary,
-        TEMP: temporary,
+        ...temporaryDirectoryEnvironment(temporary),
       };
       const script = join(dist, "finalize-reminder.js");
       const run = spawnSync(process.execPath, [script], { input, env, encoding: "utf8", timeout: PROCESS_TIMEOUT_MS });

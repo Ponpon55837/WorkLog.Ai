@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { normalizeReference } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const FORMATS = [
   { objectFormat: "sha1", length: 40 },
@@ -30,7 +30,7 @@ function git(cwd: string, ...args: string[]): string {
 
 /** A one-commit repository of the given object format, as a tracked project. */
 function trackedRepository(objectFormat: string): { store: WorkIntelligenceStore; root: string; head: string } {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-object-format-")));
+  const root = makeTemporaryDirectory("work-intelligence-object-format-");
   tempDirs.push(root);
   git(root, "init", "-q", "-b", "main", `--object-format=${objectFormat}`);
   git(root, "config", "commit.gpgsign", "false");

@@ -1,11 +1,11 @@
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { inspectDatabaseReadOnlyMetadata } from "../../apps/server/src/database-inspection.js";
 import { preflightDatabase } from "../../apps/server/src/database-preflight.js";
 import { startApi } from "../../apps/server/src/start-api.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const GONE = "0a1b2c3d-gone-project";
 const LOST_EVENT = "UPDATE work_events SET session_id = 'ghost' WHERE rowid = (SELECT MIN(rowid) FROM work_events)";
@@ -15,7 +15,7 @@ let path: string;
 let backups: string;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "wi-orphan-restore-"));
+  root = makeTemporaryDirectory("wi-orphan-restore-");
   path = join(root, "work.sqlite");
   backups = join(root, "backups");
 });

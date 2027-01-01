@@ -1,12 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // A row that repeats its target's Session in a column of its own (`void_audit.session_id`, a review item's
 // `source_session_id`) is deleted by that column when the Session is deleted for good. A file that makes the two differ
@@ -21,7 +20,7 @@ afterEach(() => {
 });
 
 function seedWorld(): SeededProjectDataWorld {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-session-columns-"));
+  const root = makeTemporaryDirectory("work-intelligence-session-columns-");
   tempDirs.push(root);
   const world = seedProjectDataWorld(root);
   stores.push(world.store);

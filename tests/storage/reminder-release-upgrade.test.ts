@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { gunzipSync } from "node:zlib";
@@ -8,6 +7,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { shownReminders } from "../helpers/attention-pages.js";
 import { copySample } from "../helpers/sample-copy.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * `fixtures/reminders/release-1.7.36.sqlite.gz` holds reminders the 1.7.36 build itself hid (`generate.mjs` there). This
@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 function released(): { path: string; backups: string } {
-  const directory = mkdtempSync(join(tmpdir(), "wi-release-reminders-"));
+  const directory = makeTemporaryDirectory("wi-release-reminders-");
   directories.push(directory);
   const sample = join(directory, "release.sqlite");
   writeFileSync(sample, gunzipSync(readFileSync(FIXTURE)));

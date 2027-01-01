@@ -1,11 +1,11 @@
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { afterEach, describe, expect, it } from "vitest";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const ENTRY = fileURLToPath(new URL("../../apps/mcp/src/index.ts", import.meta.url));
 const TSX = pathToFileURL(
@@ -36,7 +36,7 @@ async function connect(directory: string, environment: Record<string, string>): 
 }
 
 function temporary(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-late-open-"));
+  const directory = makeTemporaryDirectory("wi-late-open-");
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
   return directory;
 }

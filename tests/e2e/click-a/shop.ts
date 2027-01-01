@@ -1,10 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import { WorkIntelligenceStore } from "../../../packages/storage/dist/index.js";
 import { saveKnowledgePageAfterReading } from "../helpers/agent-store.js";
 import { startOwnServer, type OwnServer } from "../helpers/own-server.js";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
 
 /** A fictional shop on a server of its own, filled through the REST API. */
 export interface Shop {
@@ -32,7 +31,7 @@ export async function read<T>(request: APIRequestContext, url: string): Promise<
 
 export async function openShop(request: APIRequestContext): Promise<Shop> {
   const server = await startOwnServer("click-a");
-  const root = mkdtempSync(join(tmpdir(), "click-a-fictional-"));
+  const root = makeTemporaryDirectory("click-a-fictional-");
   const { id } = await send<{ id: string }>(request, "post", `${server.url}/api/projects`, {
     name: "Harbour shop",
     rootPath: root,

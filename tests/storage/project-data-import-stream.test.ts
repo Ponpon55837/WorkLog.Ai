@@ -1,6 +1,5 @@
 import { Buffer } from "node:buffer";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
@@ -15,6 +14,7 @@ import {
   type ProjectDataImportEnvelope,
 } from "../../packages/storage/src/index.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional data only. The reader scans bytes in 1 MiB chunks, so a token that straddles a chunk boundary is the
 // risky case. The API only takes whole buffers and files, so each case is shifted by leading whitespace until the
@@ -30,7 +30,7 @@ const stores: WorkIntelligenceStore[] = [];
 let spillCounter = 0;
 
 function createRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "wi-import-stream-"));
+  const root = makeTemporaryDirectory("wi-import-stream-");
   roots.push(root);
   return root;
 }

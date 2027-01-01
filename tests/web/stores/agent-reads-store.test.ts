@@ -1,10 +1,11 @@
 import { useQueryCache } from "@pinia/colada";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { nextTick } from "vue";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useAgentReadsStore } from "../../../apps/web/src/stores/agent-reads.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
+import { eventually } from "../../helpers/eventually.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 
@@ -52,7 +53,7 @@ describe("agent reads store", () => {
     expect(harness.count("/api/agent-reads")).toBe(0);
 
     store.setListActive(true);
-    await vi.waitFor(() => expect(store.loaded).toBe(true));
+    await eventually(() => expect(store.loaded).toBe(true));
     const params = harness.calls.filter((call) => call.url.pathname === "/api/agent-reads").at(-1)!.url.searchParams;
     expect(params.get("projectId")).toBe("project-1");
     expect(params.get("agent")).toBe("fiction-client");
@@ -69,7 +70,7 @@ describe("agent reads store", () => {
     expect(store.statsLoaded).toBe(false);
 
     store.setListActive(true);
-    await vi.waitFor(() => expect(store.statsLoaded).toBe(true));
+    await eventually(() => expect(store.statsLoaded).toBe(true));
     const params = harness.calls.filter((call) => call.url.pathname === "/api/agent-reads/stats").at(-1)!.url
       .searchParams;
     expect(params.get("projectId")).toBe("project-1");
@@ -80,7 +81,7 @@ describe("agent reads store", () => {
 
     const before = harness.count("/api/agent-reads/stats");
     await useQueryCache().invalidateQueries({ key: queryKeys.agentReads.all });
-    await vi.waitFor(() => expect(harness.count("/api/agent-reads/stats")).toBeGreaterThan(before));
+    await eventually(() => expect(harness.count("/api/agent-reads/stats")).toBeGreaterThan(before));
   });
 
   it("starts over on a filter change but keeps a length restored together with the filters", async () => {

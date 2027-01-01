@@ -1,6 +1,5 @@
 // One file of any choice of projects: 1, 2, all but one, all. The preview, the file and an import of it say the same.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -12,8 +11,9 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { fixtureId, seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
-const directory = mkdtempSync(join(tmpdir(), "wi-export-projects-"));
+const directory = makeTemporaryDirectory("wi-export-projects-");
 const stores: WorkIntelligenceStore[] = [];
 let world: SeededProjectDataWorld;
 let store: WorkIntelligenceStore;
@@ -203,7 +203,7 @@ describe("the preview of a choice", () => {
   });
 
   it("follows a project that is renamed, paused or deleted", () => {
-    const folder = mkdtempSync(join(directory, "changes-"));
+    const folder = makeTemporaryDirectory("changes-", directory);
     const target = new WorkIntelligenceStore(join(folder, "here.db"), { backup: { directory: join(folder, "b") } });
     stores.push(target);
     const one = addProject(target, folder, "one");
@@ -236,7 +236,7 @@ describe("a choice that cannot be exported", () => {
 
   it("stops at a value an import would refuse", () => {
     const target = empty();
-    const folder = mkdtempSync(join(directory, "long-"));
+    const folder = makeTemporaryDirectory("long-", directory);
     const { id } = addProject(target, folder, "long");
     const write = (length: number) =>
       target.databaseHandle.prepare("UPDATE sessions SET summary = ?").run("x".repeat(length));
@@ -275,7 +275,7 @@ describe("the counts of every project", () => {
   });
 
   it("and the preview read only indexes, and no step more when projects that are not chosen grow", () => {
-    const folder = mkdtempSync(join(directory, "steps-"));
+    const folder = makeTemporaryDirectory("steps-", directory);
     const target = empty();
     const { id, session } = addProject(target, folder, "chosen");
     const { session: other } = addProject(target, folder, "linked");

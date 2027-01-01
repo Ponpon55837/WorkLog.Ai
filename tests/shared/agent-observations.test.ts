@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -10,13 +9,14 @@ import {
   readHostObservations,
   type HostObservation,
 } from "../../packages/shared/src/agent-observations.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const A = "a".repeat(64);
 const B = "b".repeat(64);
 let root = "";
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "shared-observations-"));
+  root = makeTemporaryDirectory("shared-observations-");
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 

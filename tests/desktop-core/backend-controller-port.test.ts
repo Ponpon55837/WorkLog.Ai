@@ -1,6 +1,5 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBackendController, type BackendControllerOptions } from "../../apps/desktop/src/main/backend.js";
@@ -11,6 +10,7 @@ import {
   type BackendInfo,
   type DesktopSettingsV1,
 } from "../../packages/desktop-core/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const IDENTITY = {
   realPath: "/synthetic/data/work.sqlite",
@@ -40,7 +40,7 @@ function info(port: number): BackendInfo {
 function setup(
   options: { startResult?: "ok" | "fail"; stopped?: boolean; refused?: boolean; prepareFails?: boolean } = {},
 ) {
-  const root = mkdtempSync(join(tmpdir(), "wi-backend-port-"));
+  const root = makeTemporaryDirectory("wi-backend-port-");
   directories.push(root);
   const settingsFile = join(root, "settings.json");
   const settings: DesktopSettingsV1 = {
@@ -142,7 +142,7 @@ describe("a port change in the backend controller", () => {
 
   it("stops the new backend and fails when the settings cannot be written", async () => {
     // A file where the settings directory must be makes the atomic write fail.
-    const root = mkdtempSync(join(tmpdir(), "wi-backend-port-bad-"));
+    const root = makeTemporaryDirectory("wi-backend-port-bad-");
     directories.push(root);
     const broken = setupBrokenWrite(root);
     expect(await broken.controller.startOnPort({ port: NEW, from: OLD })).toEqual({

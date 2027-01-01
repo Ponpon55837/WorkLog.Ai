@@ -1,6 +1,5 @@
 // The compact excerpt of a search hit is cut at 110 units; an emoji across the cut must not be halved. Synthetic data.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -8,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -16,7 +16,7 @@ afterEach(async () => {
 
 /** The `work_search` hits of a store holding one Session. */
 async function searchOneSession(title: string, summary: string, q: string): Promise<Array<{ excerpt: string }>> {
-  const directory = mkdtempSync(join(tmpdir(), "wi-excerpt-"));
+  const directory = makeTemporaryDirectory("wi-excerpt-");
   const root = join(directory, "project");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(":memory:");

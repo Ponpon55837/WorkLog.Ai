@@ -1,5 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,12 +8,13 @@ import { restoreDatabase, type RestorePathRemap } from "../../packages/storage/s
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { projectRootMoves } from "../../packages/storage/src/project-path-remap.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
 
 function directory(): string {
-  const made = mkdtempSync(join(tmpdir(), "work-intelligence-restore-remap-"));
+  const made = makeTemporaryDirectory("work-intelligence-restore-remap-");
   directories.push(made);
   return made;
 }

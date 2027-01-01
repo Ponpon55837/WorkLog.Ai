@@ -1,14 +1,13 @@
 // #747: what a person sends from an old screen, through the routes the web uses. Synthetic data only.
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { knowledgeContentOf, type KnowledgeContent, type KnowledgeRecord } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let store: WorkIntelligenceStore;
 let server: Server;
@@ -36,7 +35,7 @@ const patch = (body: object, headers?: Record<string, string>) =>
   send("PATCH", `/api/knowledge/${rule.id}`, body, headers);
 
 beforeEach(async () => {
-  root = mkdtempSync(join(tmpdir(), "work-intelligence-stale-write-api-"));
+  root = makeTemporaryDirectory("work-intelligence-stale-write-api-");
   store = new WorkIntelligenceStore(":memory:");
   store.updateProject(store.addProject("Fictional orchard", root).id, { status: "tracked" });
   const recorded = store.recordKnowledge(

@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { summarizeFiles, type UsageReport } from "../../packages/shared/src/agent-usage/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const PARENT = "aaaaaaaa-0000-4000-8000-000000000001";
 const CHILD = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -90,7 +90,7 @@ async function inBothOrders(parent: unknown[], child: unknown[], options: Parame
 
 describe("Codex forked usage does not depend on scan order", () => {
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "wi-codex-fork-order-"));
+    root = makeTemporaryDirectory("wi-codex-fork-order-");
   });
   afterAll(() => rmSync(root, { recursive: true, force: true }));
 

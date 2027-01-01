@@ -3,7 +3,6 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readlinkSync,
   realpathSync,
@@ -39,6 +38,7 @@ import {
   type RunMarkers,
 } from "./browser-process.js";
 import { isStrictPackagedRun, STRICT_OPT_IN_VARIABLE } from "./installer-profile.js";
+import { makeTemporaryDirectory } from "../../../../tests/helpers/temporary-directory.js";
 
 export { portIsFree, processIsAlive, profileDirectories };
 
@@ -136,7 +136,7 @@ export async function createSandbox(options: {
   unsafeUserData?: boolean;
 }): Promise<PackagedSandbox> {
   // `.native` expands Windows 8.3 names and macOS `/var`, so every path matches what the App reports.
-  const root = realpathSync.native(mkdtempSync(join(os.tmpdir(), "wi 打包 smoke ")));
+  const root = makeTemporaryDirectory("wi 打包 smoke ");
   browsersBeforeTests ??= browserBaseline();
   const home = join(root, "home 用户");
   const userData = join(root, "user data 数据");

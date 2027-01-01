@@ -1,14 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { AxeBuilder } from "@axe-core/playwright";
 import { textIn } from "./helpers/i18n.js";
 import { openOverview } from "./helpers/overview.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let root = "";
 test.beforeAll(async ({ request }) => {
-  root = mkdtempSync(join(tmpdir(), "dashboard-layout-fictional-"));
+  root = makeTemporaryDirectory("dashboard-layout-fictional-");
   const project = await (
     await request.post("/api/projects", { data: { name: "Activity Orchard", rootPath: root } })
   ).json();

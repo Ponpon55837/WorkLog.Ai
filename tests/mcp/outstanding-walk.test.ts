@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -18,6 +16,7 @@ import {
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { agentOutstandingItem } from "../../apps/mcp/src/outstanding-list.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => unknown> = [];
 
@@ -27,7 +26,7 @@ afterEach(async () => {
 
 /** A tracked project whose pending items have the advisor's probe shape: 80 to 320 characters, one in 40 at 4,000. */
 async function connectWithItems(count: number) {
-  const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-walk-"));
+  const projectRoot = makeTemporaryDirectory("work-intelligence-outstanding-walk-");
   cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
   const store = new WorkIntelligenceStore(":memory:");
   cleanups.push(() => store.close());

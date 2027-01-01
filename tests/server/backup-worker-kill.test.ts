@@ -1,12 +1,13 @@
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { isDatabaseBusyError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { BackupWorkerClient } from "../../apps/server/src/backup-worker-client.js";
 import type { ProjectDataImportUpload } from "../../apps/server/src/routes/router.js";
 import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
+import { betweenPolls } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The export holds the 2,000 generated Sessions and the one template Session they are made from.
 const IMPORTED_SESSIONS = 2_001;
@@ -17,7 +18,7 @@ interface WorkerState {
 }
 
 function createRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-worker-kill-"));
+  const root = makeTemporaryDirectory("work-intelligence-worker-kill-");
   roots.push(root);
   return root;
 }
@@ -69,7 +70,7 @@ async function untilWriteLockHeld(
   while (!probe.held()) {
     if (settled()) throw new Error("The import finished before its write lock was seen.");
     if (Date.now() > deadline) throw new Error("Timed out waiting for the import to take the write lock.");
-    await new Promise((resolve) => setTimeout(resolve, 2));
+    await betweenPolls(2);
   }
 }
 
@@ -96,7 +97,7 @@ function fixture(): {
   const bundleFile = join(root, "export.json");
   writeSyntheticProjectExport(bundleFile, IMPORTED_SESSIONS - 1);
   const largeUpload = (): ProjectDataImportUpload => {
-    const directory = mkdtempSync(join(root, "import-"));
+    const directory = makeTemporaryDirectory("import-", root);
     const path = join(directory, "import.json");
     writeImportRequest(bundleFile, path);
     return { path, directory };

@@ -7,10 +7,10 @@
 import console from "node:console";
 import process from "node:process";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.ts";
 const [dist, shard = "0/1"] = process.argv.slice(2);
 const load = (file) => import(pathToFileURL(`${dist}/${file}`).href);
 const { WorkIntelligenceStore } = await load("store.js");
@@ -20,7 +20,7 @@ const { initializeWorkIntelligenceDatabase } = await load("database-initializati
 const fixture = fileURLToPath(new URL("../fixtures/upgrade/schema-46.sqlite", import.meta.url));
 
 function run(change) {
-  const root = mkdtempSync(join(tmpdir(), "biu-"));
+  const root = makeTemporaryDirectory("biu-");
   const answers = {};
   const violations = [];
   const at = (name, action) => {

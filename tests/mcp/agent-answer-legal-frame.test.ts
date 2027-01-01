@@ -1,7 +1,5 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   AGENT_ANSWER_CHARACTERS,
@@ -12,6 +10,7 @@ import {
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { connect, times } from "./write-receipt-bounds/harness.js";
 import { hours } from "./write-receipt-bounds/shared.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The frame of an answer (all but its rows) under the write limits. Of ordinary text it is within H beside rows, so it is
 // never cut; a wider one is whole while the rows leave the room, and else gives up only the ends of its longest texts.
@@ -29,7 +28,7 @@ async function widestWorld(filler: string) {
   const refused =
     (process.platform === "win32" && filler < " ") || (process.platform === "darwin" && Buffer.byteLength(filler) > 1);
   const letter = refused ? "x" : filler;
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-frame-")));
+  const base = makeTemporaryDirectory("wi-frame-");
   let root = base;
   // A folder's name takes at most 255 bytes.
   const longest = Math.floor(240 / Buffer.byteLength(letter));

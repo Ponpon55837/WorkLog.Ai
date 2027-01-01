@@ -1,12 +1,11 @@
 // The numbers on a project's own page are the ones its list and its deletion give, whether it is recorded or not.
 // Synthetic data only.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { addWork, read, send } from "./click-a/shop.js";
 import { textIn, tt } from "./helpers/i18n.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const STATUSES = ["tracked", "paused", "ignored", "unregistered"] as const;
 
@@ -15,7 +14,7 @@ let root: string;
 
 test.beforeEach(async () => {
   server = await startOwnServer("project-counts");
-  root = mkdtempSync(join(tmpdir(), "project-counts-fictional-"));
+  root = makeTemporaryDirectory("project-counts-fictional-");
 });
 
 test.afterEach(async () => {

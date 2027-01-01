@@ -1,12 +1,31 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { fingerprint, FORBIDDEN_PORT, isolatedEnvironment, SENTINEL_PORT } from "../helpers/isolated-environment.js";
+import {
+  fingerprint,
+  FORBIDDEN_PORT,
+  isolatedEnvironment,
+  openFilesUnder,
+  SENTINEL_PORT,
+} from "../helpers/isolated-environment.js";
 import { isolatedEnvironmentSetup } from "../helpers/isolated-environment-setup.js";
+import { processesLeft } from "../helpers/processes-left.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const repositoryRoot = resolve(import.meta.dirname, "../..");
 
@@ -28,6 +47,56 @@ function isInside(parent: string, child: string): boolean {
   const path = relative(parent, child);
   return path !== "" && !path.startsWith("..") && !isAbsolute(path);
 }
+
+describe.runIf(process.platform === "linux")("the files a test leaves open", () => {
+  it("names a held file, removed or not, and neither a closed one nor a removed .spill", () => {
+    const folder = makeTemporaryDirectory("wi-open-files-");
+    const [kept, removed, spill] = ["kept.db", "removed.db", "removed.spill"].map((name) => join(folder, name));
+    const held = [kept!, removed!, spill!].map((path) => openSync(path, "w"));
+    rmSync(removed!);
+    rmSync(spill!);
+    expect(openFilesUnder(folder).sort()).toEqual([kept, `${removed} (deleted)`]);
+    held.forEach((descriptor) => closeSync(descriptor));
+    expect(openFilesUnder(folder)).toEqual([]);
+    rmSync(folder, { recursive: true });
+  });
+});
+
+describe.runIf(process.platform === "linux")("the processes a test leaves running", () => {
+  const waits = "process.stdout.write('ready'); setInterval(() => {}, 1_000)";
+
+  it("names a child, and neither one that ended nor one that was told to stop", async () => {
+    const folder = makeTemporaryDirectory("wi-processes-");
+    const child = spawn(process.execPath, ["-e", waits], { stdio: ["ignore", "pipe", "inherit"] });
+    await once(child.stdout, "data");
+    expect(await processesLeft(folder, 0)).toEqual([expect.stringMatching(new RegExp(`^${child.pid} .*setInterval`))]);
+    child.kill("SIGKILL");
+    expect(await processesLeft(folder)).toEqual([]);
+  });
+
+  it("names the child of a child that is gone, by the folder in its environment", async () => {
+    const folder = makeTemporaryDirectory("wi-processes-");
+    const script = `const { spawn } = require("node:child_process");
+      const child = spawn(process.execPath, ["-e", ${JSON.stringify(waits)}], { detached: true, stdio: "ignore" });
+      process.stdout.write(String(child.pid)); child.unref();`;
+    const started = spawnSync(process.execPath, ["-e", script], {
+      encoding: "utf8",
+      env: { ...process.env, WI_SYNTHETIC_FOLDER: folder },
+    });
+    expect(await processesLeft(folder, 0)).toEqual([expect.stringMatching(new RegExp(`^${started.stdout} `))]);
+    process.kill(Number(started.stdout), "SIGKILL");
+    expect(await processesLeft(folder)).toEqual([]);
+  });
+});
+
+describe("the temporary directory of a test", () => {
+  it.runIf(process.platform === "linux")("is behind a link, so a path that was not resolved differs", () => {
+    expect(realpathSync.native(os.tmpdir())).not.toBe(os.tmpdir());
+    const folder = makeTemporaryDirectory("wi-linked-");
+    expect(folder).toBe(realpathSync.native(folder));
+    expect(isInside(isolatedEnvironment.root, folder)).toBe(true);
+  });
+});
 
 describe("test isolation guard (runtime)", () => {
   it("points the home directory at a fresh temp directory instead of the real home", () => {
@@ -68,7 +137,7 @@ describe("test isolation guard (runtime)", () => {
   });
 
   it("notices a file written into an existing subfolder of the checkout's data/ (recursive fingerprint)", () => {
-    const data = mkdtempSync(join(isolatedEnvironment.root, "checkout-data-"));
+    const data = makeTemporaryDirectory("checkout-data-", isolatedEnvironment.root);
     mkdirSync(join(data, "backups"));
     const before = fingerprint(data, true);
     writeFileSync(join(data, "backups", "snapshot.sqlite"), "synthetic");

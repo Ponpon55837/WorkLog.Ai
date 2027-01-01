@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
@@ -11,6 +10,7 @@ import { runReadTransaction } from "../../packages/storage/src/sqlite-transactio
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { copyRows } from "../helpers/repro-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The Sessions list against a truth of its own: every row read without a filter, tested one by one and sorted here. A
 // history is a random run of writes (Sessions added now or in the past, completed again, voided, restored, deleted;
@@ -22,7 +22,7 @@ const SEED = Number(process.env.WI_ORDER_SEED ?? 0);
 /** One Agent client as given and as stored since names are masked: a filter by the given name reads both. */
 const MASKED_AGENT = `codex ghp_${"a1B2".repeat(9)}`;
 const AGENTS = ["codex", "claude-code", ...storedCallerNames(MASKED_AGENT)];
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-session-order-"));
+const directory = makeTemporaryDirectory("work-intelligence-session-order-");
 let store: WorkIntelligenceStore;
 let db: DatabaseSync;
 let projects: string[] = [];

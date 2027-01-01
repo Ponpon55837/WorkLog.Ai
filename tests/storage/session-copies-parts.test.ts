@@ -2,8 +2,7 @@
 // is cut to them by interval intersection, and each row of the block's own section is judged alone:
 //   F_a  the row ends with it        F_j  the row equals it        F_b  the row starts with it
 // Synthetic data only.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import { listTextOf, privateBlocksOf } from "../../packages/core/src/index.js";
 import { redactUpdatedValue } from "../../packages/storage/src/secret-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { BarrierSandbox, freePort } from "../helpers/old-writer-barrier.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Any = Record<string, any>;
 type Table = "outstanding_items" | "session_decisions" | "outstanding_cleanup_request_items";
@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 function world() {
-  const dir = mkdtempSync(join(tmpdir(), "copies718-parts-"));
+  const dir = makeTemporaryDirectory("copies718-parts-");
   directories.push(dir);
   const root = join(dir, "project");
   mkdirSync(root);

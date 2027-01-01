@@ -1,10 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
 import { TOOLS_INSET, toolsInset } from "./helpers/reader-edges.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const LONG = 200;
 let root = "";
@@ -43,7 +42,7 @@ async function continues(request: APIRequestContext, from: string, to: string): 
 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(120_000);
-  root = mkdtempSync(join(tmpdir(), "threads-fictional-"));
+  root = makeTemporaryDirectory("threads-fictional-");
   const project = await request.post("/api/projects", { data: { name: "Thread Harbour", rootPath: root } });
   projectId = ((await project.json()) as { id: string }).id;
   expect((await request.patch(`/api/projects/${projectId}`, { data: { status: "tracked" } })).ok()).toBeTruthy();
@@ -321,7 +320,7 @@ test("keeps the loaded rows, the chosen record and the scroll position across a 
 
 test("keeps every loaded page of the thread list across a write elsewhere", async ({ page, request }) => {
   test.setTimeout(90_000);
-  const harbour = mkdtempSync(join(tmpdir(), "threads-list-fictional-"));
+  const harbour = makeTemporaryDirectory("threads-list-fictional-");
   const project = await request.post("/api/projects", { data: { name: "Kite Field", rootPath: harbour } });
   const listProjectId = ((await project.json()) as { id: string }).id;
   expect((await request.patch(`/api/projects/${listProjectId}`, { data: { status: "tracked" } })).ok()).toBeTruthy();
@@ -359,7 +358,7 @@ test("keeps every loaded page of the thread list across a write elsewhere", asyn
 });
 
 test("keeps the chosen record when an earlier one becomes the thread's start", async ({ page, request }) => {
-  const harbour = mkdtempSync(join(tmpdir(), "threads-start-fictional-"));
+  const harbour = makeTemporaryDirectory("threads-start-fictional-");
   const project = await request.post("/api/projects", { data: { name: "Reed Marsh", rootPath: harbour } });
   const startProjectId = ((await project.json()) as { id: string }).id;
   expect((await request.patch(`/api/projects/${startProjectId}`, { data: { status: "tracked" } })).ok()).toBeTruthy();

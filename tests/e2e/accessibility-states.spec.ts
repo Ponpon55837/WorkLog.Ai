@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { navMenu } from "./helpers/nav.js";
 import { filterSelect } from "./helpers/filter-select.js";
 import { textIn, type Locale, type MessageKey } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Unique per module load: a failed test restarts the worker and re-runs beforeAll against the same server, so fixed names would be seeded twice.
 const runId = randomUUID().slice(0, 8);
@@ -53,7 +52,7 @@ async function useLocale(page: Page, locale: Locale): Promise<void> {
 }
 
 test.beforeAll(async ({ request }) => {
-  root = mkdtempSync(join(tmpdir(), "a11y-states-fictional-"));
+  root = makeTemporaryDirectory("a11y-states-fictional-");
   const project = await request.post("/api/projects", { data: { name: projectName, rootPath: root } });
   expect(project.ok()).toBeTruthy();
   const projectId = ((await project.json()) as { id: string }).id;

@@ -1,7 +1,6 @@
 // A read by project answers as a read by id of the project's current request: the open one, or else the newest one
 // when that one is in progress on another computer.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,6 +9,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { insertShared } from "../helpers/shared-request.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface Kind {
   table: string;
@@ -78,7 +78,7 @@ let folder: string;
 let stores: WorkIntelligenceStore[];
 
 beforeEach(() => {
-  folder = mkdtempSync(join(tmpdir(), "wi-current-request-"));
+  folder = makeTemporaryDirectory("wi-current-request-");
   stores = [];
 });
 afterEach(() => {

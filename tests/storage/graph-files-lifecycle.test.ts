@@ -18,6 +18,7 @@ import { totalsOfFacts } from "../helpers/graph-totals-truth.js";
 import { all, run } from "../helpers/projector-toy.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { closeStore, openStore, settle, type Opened } from "../helpers/session-paths-world.js";
+import { letPass } from "../helpers/waits.js";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const WORKER = join(ROOT, "tests/helpers/graph-files-worker.ts");
@@ -83,7 +84,7 @@ it("two processes that write and sweep at once keep every entry once, and each r
     reader.databaseHandle.exec("COMMIT");
     expect(answered).toEqual(facts);
     sizes.add(facts.totalNodesByKind.session);
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await letPass(5, "the writing process commits between two reads");
   }
   reader.close();
   expect(await done).toEqual(["done", "done"]);

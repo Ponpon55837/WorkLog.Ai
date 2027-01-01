@@ -1,4 +1,4 @@
-import { linkSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync, copyFileSync } from "node:fs";
+import { linkSync, mkdirSync, rmSync, symlinkSync, writeFileSync, copyFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, parse, resolve, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,11 +10,12 @@ import {
   sameFileIdentity,
   type FileIdentity,
 } from "../../packages/shared/src/file-identity.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 
 function tempDir(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-file-identity-"));
+  const directory = makeTemporaryDirectory("wi-file-identity-");
   directories.push(directory);
   return directory;
 }

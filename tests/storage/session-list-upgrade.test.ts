@@ -1,15 +1,15 @@
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The indexes of the Sessions list after an upgrade are those of a database created today: from the oldest layouts
 // that never had migration 83's, and from the schema just before it.
 
-const directory = mkdtempSync(join(tmpdir(), "wi-session-list-upgrade-"));
+const directory = makeTemporaryDirectory("wi-session-list-upgrade-");
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 function open(path: string): void {

@@ -9,6 +9,8 @@ import { LongWriteInProgressError } from "../../packages/storage/src/sqlite-erro
 import { ANSWERS_WITHIN_MS, holdLongWrite } from "../helpers/held-by-long-write.js";
 import { LongWriteWorld } from "../helpers/long-write.js";
 import { freePort } from "../helpers/old-writer-barrier.js";
+import { letPass } from "../helpers/waits.js";
+import { eventually } from "../helpers/eventually.js";
 
 const worlds: LongWriteWorld[] = [];
 
@@ -46,7 +48,7 @@ describe("the API and long writes", () => {
     const client = worker(world);
     const catchUp = new DeletionCatchUp(world.open(), client);
     catchUp.start();
-    await vi.waitFor(() => expect(owes(world)).toBe(false), 20_000);
+    await eventually(() => expect(owes(world)).toBe(false));
     const { lifetime } = client as unknown as { lifetime?: { child: { pid: number } } };
     const pid = lifetime!.child.pid;
     expect(() => process.kill(pid, 0)).not.toThrow();
@@ -79,7 +81,7 @@ describe("the API and long writes", () => {
     try {
       const rename = () => ask("PATCH", `/api/projects/${id}`, { name: "renamed" });
       const writes = [rename(), rename()];
-      await new Promise((wake) => setTimeout(wake, 700));
+      await letPass(700, "the two writes are waiting before the third is sent");
       writes.push(rename());
       for (const [method, path] of [
         ["GET", "/api/health"],
@@ -123,7 +125,7 @@ describe("the API and long writes", () => {
         body: JSON.stringify({ name: "renamed" }),
       }),
     );
-    await new Promise((wake) => setTimeout(wake, 500));
+    await letPass(500, "the rename is waiting for the long write before the read is sent");
     const read = performance.now();
     expect((await fetch(`http://127.0.0.1:${port}/api/health`)).status).toBe(200);
     expect(performance.now() - read).toBeLessThan(ANSWERS_WITHIN_MS);
@@ -155,13 +157,13 @@ describe("the API and long writes", () => {
     const catchUp = new DeletionCatchUp(world.open(), worker(world));
     const holder = await world.worker({ type: "hold", announced: true });
     catchUp.start();
-    await vi.waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringContaining("still has to be")), 20_000);
+    await eventually(() => expect(said).toHaveBeenCalledWith(expect.stringContaining("still has to be")));
     expect(owes(world)).toBe(true);
     holder.go();
     await holder.exited;
 
     catchUp.start();
-    await vi.waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringContaining("was rewritten")), 20_000);
+    await eventually(() => expect(said).toHaveBeenCalledWith(expect.stringContaining("was rewritten")));
     expect(owes(world)).toBe(false);
     await catchUp.stop();
   }, 60_000);
@@ -180,7 +182,7 @@ describe("the API and long writes", () => {
     holder.go();
     await holder.exited;
     // A worker left behind would pay now.
-    await new Promise((wake) => setTimeout(wake, 3_000));
+    await letPass(3_000, "a worker left behind would have paid by then");
     expect(owes(world)).toBe(true);
   }, 40_000);
 

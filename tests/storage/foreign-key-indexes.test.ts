@@ -1,13 +1,13 @@
 // Deleting a row makes SQLite look for its children by every foreign key that points at it. Every table here is a child
 // or a parent in the cascade of a project, so every foreign key counts: a lookup is one seek by the key's own column,
 // or the key is named below with the reason one read of the whole table is enough.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { copySample } from "../helpers/sample-copy.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface ForeignKey {
   child: string;
@@ -81,7 +81,7 @@ function readWhole(db: DatabaseSync): string[] {
 function openedDatabase(path?: string): DatabaseSync {
   let databasePath = path;
   if (!databasePath) {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-foreign-keys-"));
+    const directory = makeTemporaryDirectory("work-intelligence-foreign-keys-");
     directories.push(directory);
     databasePath = join(directory, "fresh.sqlite");
   }
