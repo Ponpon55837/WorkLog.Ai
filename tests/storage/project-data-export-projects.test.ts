@@ -253,8 +253,25 @@ describe("the counts of every project", () => {
   it("are those of each project's own file", () => {
     const counts = store.listProjectDataCounts();
     expect(counts.map(({ projectId }) => projectId)).toEqual([...projectIds].sort());
-    for (const { projectId, ...rest } of counts)
+    for (const { projectId, voidedSessions: _, ...rest } of counts)
       expect(rest).toEqual(store.previewProjectDataExport({ projectIds: [projectId] }).counts);
+  });
+
+  it("say how many of the works in each file are voided", () => {
+    const [chosen] = projectIds;
+    const { sessions } = store.exportProjectData({ projectIds: [chosen!] }).tables;
+    const sessionId = sessions[0]!.id;
+    const voided = () =>
+      new Map(store.listProjectDataCounts().map(({ projectId, voidedSessions }) => [projectId, voidedSessions]));
+    const inFile = (projectId: string) =>
+      store
+        .exportProjectData({ projectIds: [projectId] })
+        .tables.sessions.filter((session) => session.voided_at !== null).length;
+    store.setSessionVoid({ sessionId, voided: true, reason: "Synthetic." });
+    expect(voided()).toEqual(new Map(projectIds.map((projectId) => [projectId, projectId === chosen ? 1 : 0])));
+    for (const projectId of projectIds) expect(voided().get(projectId)).toBe(inFile(projectId));
+    store.setSessionVoid({ sessionId, voided: false });
+    expect(voided().get(chosen!)).toBe(0);
   });
 
   it("and the preview read only indexes, and no step more when projects that are not chosen grow", () => {
