@@ -46,7 +46,8 @@ function listOf(text: unknown, note: (reason: string) => void): unknown[] {
 }
 
 function statusOf(text: unknown, note: (reason: string) => void): string {
-  if (text === null) return "not_supplied";
+  // Nothing is stored, so nothing is unreadable.
+  if (text === null || text === "" || text === "null") return "not_supplied";
   let value: unknown;
   try {
     value = typeof text === "string" ? JSON.parse(text) : undefined;

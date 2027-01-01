@@ -40,7 +40,9 @@ const SUBJECTS: readonly Subject[] = [
     title: "Title 0",
     columns: ["work_summary_json", "verification_json"],
     says: [
-      (n) => JSON.stringify({ outcomes: [`Outcome ${n}.`] }),
+      // The decision and the next step of `first`, whose rows stay: a summary without them is none the product leaves.
+      (n) =>
+        JSON.stringify({ outcomes: [`Outcome ${n}.`], decisions: ["Keep it dry."], nextSteps: ["Measure the valve."] }),
       (n) => JSON.stringify({ status: "passed", summary: `Run ${n}.` }),
     ],
     damaged: [(n) => `{"outcomes":["lost-${n}`, (n) => `["lost-${n}"]`],

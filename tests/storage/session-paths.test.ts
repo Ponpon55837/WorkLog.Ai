@@ -407,7 +407,7 @@ describe("what cannot be read", () => {
       paths: ["kept.ts"],
     },
     { column: "verification_json", value: "[", reasons: ["invalid_json"], paths: ["kept.ts"] },
-    { column: "verification_json", value: "null", reasons: ["invalid_json"], paths: ["kept.ts"] },
+    { column: "verification_json", value: "null", reasons: [], paths: ["kept.ts"] },
     { column: "verification_json", value: "{}", reasons: ["invalid_json"], paths: ["kept.ts"] },
     { column: "verification_json", value: '{"status":5}', reasons: ["invalid_json"], paths: ["kept.ts"] },
     { column: "verification_json", value: '{"status":"other"}', reasons: ["invalid_json"], paths: ["kept.ts"] },
