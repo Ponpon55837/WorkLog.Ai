@@ -325,7 +325,8 @@
           "completedAt": "2026-09-03T12:06:00.000Z",
           "changedFilesCount": 0,
           "verification": "not_supplied"
-        }
+        },
+        "unreadable": ["changedFiles"]
       },
       {
         "id": "evidence:E:pnpm test --filter part-6",
@@ -785,6 +786,9 @@
       "knowledge": 3,
       "evidence": 7,
       "file": 10
+    },
+    "unreadableSessions": {
+      "changedFiles": 1
     },
     "sourceProjectIds": ["P:beta", "P:alpha"],
     "sourceSessionIds": [
@@ -1441,6 +1445,9 @@
       "evidence": 7,
       "file": 10
     },
+    "unreadableSessions": {
+      "changedFiles": 1
+    },
     "sourceProjectIds": ["P:beta", "P:alpha"],
     "sourceSessionIds": ["S:Session 22", "S:Session 21"],
     "truncation": {
@@ -1645,6 +1652,9 @@
       "evidence": 7,
       "file": 10
     },
+    "unreadableSessions": {
+      "changedFiles": 1
+    },
     "sourceProjectIds": ["P:beta", "P:alpha"],
     "sourceSessionIds": ["S:Session 22", "S:Session 21"],
     "truncation": {
@@ -1739,6 +1749,9 @@
       "knowledge": 3,
       "evidence": 7,
       "file": 10
+    },
+    "unreadableSessions": {
+      "changedFiles": 1
     },
     "sourceProjectIds": ["P:beta", "P:alpha"],
     "sourceSessionIds": ["S:Session 22"],
@@ -1998,6 +2011,9 @@
       "evidence": 4,
       "file": 5
     },
+    "unreadableSessions": {
+      "changedFiles": 1
+    },
     "sourceProjectIds": ["P:alpha"],
     "sourceSessionIds": ["S:Session 21", "S:Session 18", "S:Session 15", "S:Session 12"],
     "truncation": {
@@ -2243,6 +2259,9 @@
       "knowledge": 3,
       "evidence": 7,
       "file": 10
+    },
+    "unreadableSessions": {
+      "changedFiles": 1
     },
     "sourceProjectIds": ["P:beta", "P:alpha"],
     "sourceSessionIds": ["S:Session 22", "S:Session 21", "S:Session 19"],
@@ -2550,6 +2569,9 @@
       "knowledge": 3,
       "evidence": 7,
       "file": 10
+    },
+    "unreadableSessions": {
+      "changedFiles": 1
     },
     "sourceProjectIds": ["P:beta", "P:alpha"],
     "sourceSessionIds": ["S:Session 22", "S:Session 21", "S:Session 19", "S:Session 18"],
@@ -2978,7 +3000,8 @@
           "completedAt": "2026-09-03T12:06:00.000Z",
           "changedFilesCount": 0,
           "verification": "not_supplied"
-        }
+        },
+        "unreadable": ["changedFiles"]
       },
       {
         "id": "evidence:E:pnpm test --filter part-6",
