@@ -249,7 +249,7 @@ MCP client 的 stdio 設定可使用：
 | `pendingOutstandingItems` | 最多 5 筆 pending 未結項，依工作由新到舊排序，不重複列出同一回應 `recentSessions`／`relevant.sessions` 的 `openItems` 已列過的項目；每筆含穩定 id、source Session id／標題／完成時間、狀態與最多 500 字文字；`pendingOutstandingItemsTotal`（全部 pending，含上述已列過的）、`pendingOutstandingItemsOmitted`（總數減本欄筆數）、`pendingOutstandingItemsTruncated` 分別提供總數、省略數與文字截短數，單筆截短另標示 `textTruncated` | `work_list_outstanding_items` |
 | `recentDecisions` | 最近 Session 的 `workSummary.decisions`（最多 12 條），每條附來源 `sessionId`；同一 Session 的決策連續排列，只有第一條帶 `sessionTitle` 與 `completedAt`（與 `relevant.decisions` 相同）。有焦點時，已列在 `relevant.decisions` 的決策不重複；剩下的第一條會重新帶上標題與完成時間 | `work_get_session` |
 | `recentKnowledge` | 最近 12 筆 active Knowledge 的 id、kind、標題、tags 與 `excerpt`（最多 400 字，截斷時標示 `excerptTruncated`；附 `possiblyStale`／`needsReview`／`sourceState` 時要先核對；`possiblyStale` 另可帶 `staleReason`，見「可信度」） | `work_search_knowledge` |
-| `metadataFollowUps` | 只有筆數：`needsBackfill`、`changedFilesMissing`、`verificationMissing`、`verificationNotRun`，驗證讀不懂的另計在 `verificationUnreadable`（沒有時不帶） | `work_preview_metadata_backfill` |
+| `metadataFollowUps` | 只有筆數：`needsBackfill`、`changedFilesMissing`、`verificationMissing`、`verificationNotRun`，檔案清單或驗證讀不懂的另計在 `changedFilesUnreadable`、`verificationUnreadable`（沒有時不帶） | `work_preview_metadata_backfill` |
 
 `recentDecisions` 不取 note／closing 事件，因為那些多半是 commit、工作區狀態等流程記錄。metadata 缺口指 verification 尚未回報／明確 `not_run`，或 changed-files metadata 缺漏的已完成 Session；Agent 應以 preview 取得明細、檢查對應 worktree、diff 或 handoff，再用 metadata tool 回填已確認的內容，系統不會自行猜測檔案變更。
 
@@ -821,7 +821,7 @@ Knowledge 會出現在「知識」頁的「條目」分頁，也會由 `work_get
 
 每筆 verdict 都需要項目的 `seen` 與 1–2,000 字、以證據為依據的 `reason`。要裁決的欄位（決策的 `text`；候選與 Knowledge 的 `title`、`body`、`tags`、`references`、`appliesTo`）整段送出；長到一頁放不下才截短，這時沒有 `seen`，Agent 不能裁決，留給使用者。`seen` 是送出那一刻的內容與狀態（Knowledge 是它的版本，任何寫入都會改變；決策與候選是快照指紋），不需要另外保存讀取紀錄。使用者推翻過的項目不再是 `open`；已有結果的項目再次提交不會改寫它。決策可 `confirm`、`reject` 或 `promote`（建立 Knowledge，必須附 `knowledge` 草稿，其他 verdict 不得附）；候選可 `accept`（可附 `edits`）或 `reject`；Knowledge 可 `confirm`（仍成立，記錄一次確認）、`archive`（已不成立）或 `supersede`（改寫：必須附 `knowledge` 草稿，`title` 與 `body` 必填，省略的 `kind`、`tags`、`references`、`appliesTo` 沿用舊值，舊 Knowledge 經 `supersedesId` 封存）。Agent 要實際讀過目前的程式碼或項目的 `laterSessions` 才下判斷，證據不足就不提交，不可只因相關檔案有變動就 `archive`。沒有證據支持的項目不提交 verdict，留給使用者處理，不可猜測；`state` 為 `stale` 或 `reviewed` 的項目不給 verdict。每個項目在同一次提交只能出現一次，沒有 verdict 時必須設 `complete: true`。
 
-回條最長 7,851 字元，不重複項目 id，用判定在請求裡的位置（0 起算）指出是哪一筆：`results`、`knowledgeOutcome`、`knowledgeReason`、`warnings` 都是代碼對位置，`knowledgeIds` 是位置對新建的 Knowledge id。例如 `{ "results": { "applied": [0, 2], "skipped_stale": [1] }, "knowledgeIds": { "2": "…" } }`。`warnings` 的 `convention_withdrawn` 表示那筆 Knowledge 原本是使用者確認的專案慣例，這次變更撤回了它：要告訴使用者，使用者可在 Web 重新確認。
+回條最長 7,908 字元，不重複項目 id，用判定在請求裡的位置（0 起算）指出是哪一筆：`results`、`knowledgeOutcome`、`knowledgeReason`、`warnings` 都是代碼對位置，`knowledgeIds` 是位置對新建的 Knowledge id。例如 `{ "results": { "applied": [0, 2], "skipped_stale": [1] }, "knowledgeIds": { "2": "…" } }`。`warnings` 的 `convention_withdrawn` 表示那筆 Knowledge 原本是使用者確認的專案慣例，這次變更撤回了它：要告訴使用者，使用者可在 Web 重新確認。
 
 別的程序剛存進 Session 時，會先補上索引再試，最後一次在 5 秒內開始。磁碟滿或資料庫唯讀而補不了索引時不再試，直接回 `DATABASE_DISK_FULL` 或 `DATABASE_READ_ONLY`；已經存過的同一批內容照樣回原結果。紀錄的索引仍沒追上、無法判斷 Knowledge 是否變動時，整批回 `outcome: "rejected"`、`reason: "index_behind"` 與 `completeness`（`pending` 與原因）：什麼都沒寫入，稍後用同一個 `idempotencyKey` 與相同內容重送。
 

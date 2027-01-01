@@ -149,6 +149,12 @@ const beyondRequest = computed(() => Math.max(0, (listed.value.count ?? 0) - BAC
             :value="preview.totals.changedFilesMissing"
           />
           <UiStatCard
+            v-if="preview.totals.changedFilesUnreadable"
+            :label="metadataGapStatus.changed_files_unreadable.label"
+            :icon="metadataGapStatus.changed_files_unreadable.icon"
+            :value="preview.totals.changedFilesUnreadable"
+          />
+          <UiStatCard
             :label="metadataGapStatus.verification_missing.label"
             :icon="metadataGapStatus.verification_missing.icon"
             :value="preview.totals.verificationMissing"

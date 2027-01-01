@@ -3503,7 +3503,8 @@ export interface MetadataBackfillPreview {
     changedFilesMissing: number;
     verificationMissing: number;
     verificationNotRun: number;
-    /** Sessions with a verification nobody can read, where there are any: in `needsBackfill`, not in `verificationMissing`. */
+    /** Sessions with a list or a verification nobody can read, where there are any: in `needsBackfill`, in no other number. */
+    changedFilesUnreadable?: number;
     verificationUnreadable?: number;
   };
 }

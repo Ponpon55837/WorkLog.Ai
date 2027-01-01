@@ -15,6 +15,12 @@ export function changedFilesConfirmedSql(json: string, confirmed: string): strin
     ELSE 0 END`;
 }
 
+/** A list nobody can read, or one that holds an entry that is no text, as the record marks it: 1 or 0. O(f). */
+export function changedFilesUnreadableSql(json: string): string {
+  const { certain, unreadable } = storedCellSql(json, CHANGED_FILES);
+  return `CASE WHEN ${certain} THEN EXISTS (SELECT 1 FROM json_each(${json}) WHERE type <> 'text') ELSE ${unreadable} END`;
+}
+
 export function isChangedFilesMetadataConfirmed(value: string | null, confirmed: number | undefined): boolean {
   const files = readable(CHANGED_FILES, value);
   return isTexts(files) && (files.length > 0 || confirmed === 1);

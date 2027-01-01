@@ -39,7 +39,11 @@ import { BACKFILL_CONTEXT_PAGE_LIMIT, BACKFILL_PREVIEW_PAGE_LIMIT } from "@work-
 import { nowIso } from "@work-intelligence/shared";
 import { OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
 import { advancedAtSql } from "./version-rank.js";
-import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
+import {
+  changedFilesConfirmedSql,
+  changedFilesUnreadableSql,
+  isChangedFilesMetadataConfirmed,
+} from "./changed-files-confirmation.js";
 import { DataRevisionCache } from "./data-revision-cache.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { asMarkedAt, failStalledRequests, markActive, readContext, BACKFILL_REQUESTS } from "./stalled-requests.js";
@@ -117,6 +121,7 @@ type MetadataBackfillTotals = Extract<MetadataBackfillPreviewResult, { outcome: 
 type MetadataBackfillCountRow = {
   needs_backfill: number;
   changed_files_missing: number;
+  changed_files_unreadable: number;
   verification_missing: number;
   verification_not_run: number;
   verification_unreadable: number;
@@ -1007,17 +1012,19 @@ export class MetadataBackfillService {
 
   private scanMetadataBackfillFollowUps(projectId: string | undefined): MetadataBackfillScan {
     const parameters = projectId ? [projectId] : [];
-    const changedFilesMissing = changedFilesMetadataMissingSql("s");
+    const changedFilesAbsent = changedFilesMetadataMissingSql("s");
+    const changedFilesUnreadable = changedFilesUnreadableSql("s.changed_files_json");
     const verificationAbsent = verificationAbsentSql("s");
     const verificationMissing = verificationMissingSql("s");
     const verificationNotRun = verificationStatusNotRunSql("s");
     const verificationUnreadable = storedCellSql("s.verification_json", VERIFICATION).unreadable;
-    const needsBackfill = `(${changedFilesMissing} = 1 OR ${verificationAbsent} OR ${verificationNotRun} = 1)`;
+    const needsBackfill = `(${changedFilesAbsent} = 1 OR ${verificationAbsent} OR ${verificationNotRun} = 1)`;
     const row = this.db
       .prepare(
         "SELECT " +
           `COALESCE(SUM(CASE WHEN ${needsBackfill} THEN 1 ELSE 0 END), 0) AS needs_backfill, ` +
-          `COALESCE(SUM(CASE WHEN ${changedFilesMissing} = 1 THEN 1 ELSE 0 END), 0) AS changed_files_missing, ` +
+          `COALESCE(SUM(${changedFilesAbsent} AND NOT (${changedFilesUnreadable})), 0) AS changed_files_missing, ` +
+          `COALESCE(SUM(${changedFilesUnreadable}), 0) AS changed_files_unreadable, ` +
           `COALESCE(SUM(CASE WHEN ${needsBackfill} AND ${verificationMissing} = 1 THEN 1 ELSE 0 END), 0) AS verification_missing, ` +
           `COALESCE(SUM(CASE WHEN ${needsBackfill} AND ${verificationNotRun} = 1 THEN 1 ELSE 0 END), 0) AS verification_not_run, ` +
           `COALESCE(SUM(${verificationUnreadable}), 0) AS verification_unreadable, ` +
@@ -1030,6 +1037,7 @@ export class MetadataBackfillService {
       changedFilesMissing: row.changed_files_missing,
       verificationMissing: row.verification_missing,
       verificationNotRun: row.verification_not_run,
+      ...(row.changed_files_unreadable > 0 ? { changedFilesUnreadable: row.changed_files_unreadable } : {}),
       ...(row.verification_unreadable > 0 ? { verificationUnreadable: row.verification_unreadable } : {}),
       scannedSessions: row.scanned_sessions,
     };

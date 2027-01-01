@@ -2547,6 +2547,7 @@
       "failureReason": "Why it failed: {reason}",
       "metadata": "{count} {count:session is|sessions are} missing data.",
       "changedFilesMissing": "Missing changed files: {count}",
+      "changedFilesUnreadable": "File list cannot be read: {count}",
       "verificationMissing": "Missing verification: {count}",
       "verificationUnreadable": "Verification cannot be read: {count}",
       "verificationNotRun": "Verification not run: {count}",

@@ -2547,6 +2547,7 @@
       "failureReason": "失敗原因：{reason}",
       "metadata": "{count} 筆工作缺少資料。",
       "changedFilesMissing": "缺修改檔案：{count} 筆",
+      "changedFilesUnreadable": "檔案清單讀不出來：{count} 筆",
       "verificationMissing": "缺驗證紀錄：{count} 筆",
       "verificationUnreadable": "驗證紀錄讀不出來：{count} 筆",
       "verificationNotRun": "沒有執行驗證：{count} 筆",

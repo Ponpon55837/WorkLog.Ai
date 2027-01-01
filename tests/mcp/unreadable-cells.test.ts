@@ -27,6 +27,27 @@ it("counts a verification nobody can read apart from those that are missing", as
   expect(await followUps()).toMatchObject({ verificationMissing: 0, verificationUnreadable: 1 });
 });
 
+it("counts a file list nobody can read apart from those that are missing", async () => {
+  const { c, sessionId } = await oneSession();
+  const followUps = async () => (await c.agent("work_get_context", { projectRoot: c.root })).metadataFollowUps ?? {};
+  await c.agent("work_finalize_session", {
+    projectRoot: c.root,
+    idempotencyKey: "other",
+    title: "Other",
+    summary: "Synthetic.",
+    ...workSummary({}),
+    changedFiles: ["a.ts"],
+    verification: { status: "passed" },
+  });
+  const before = await followUps();
+  expect(before).not.toHaveProperty("changedFilesUnreadable");
+  damage(c, sessionId, "changed_files_json");
+  expect(await followUps()).toMatchObject({
+    changedFilesMissing: before.changedFilesMissing,
+    changedFilesUnreadable: 1,
+  });
+});
+
 it("names in a receipt what it cannot say of a Session, instead of no files and no check", async () => {
   const { c, sessionId } = await oneSession();
   damage(c, sessionId, "changed_files_json");

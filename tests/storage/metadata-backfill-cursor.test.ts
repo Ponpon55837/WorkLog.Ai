@@ -130,16 +130,21 @@ describe("work_preview_metadata_backfill by keyset cursor", () => {
       // included, and `truncated` is the walk's look-ahead (more than `limit` follow, or not).
       const walked = pages.flatMap((page) => page.items);
       expect(web.truncated).toBe(false);
-      const isUnreadable = (item: (typeof walked)[number]) => item.unreadable?.includes("verification") ?? false;
+      const isUnreadable = (item: (typeof walked)[number], part = "verification") =>
+        item.unreadable?.some((each) => each === part) ?? false;
       expect(web.totals).toEqual({
         needsBackfill: walked.length,
-        changedFilesMissing: walked.filter((item) => item.gaps.includes("changed_files")).length,
+        changedFilesMissing: walked.filter(
+          (item) => item.gaps.includes("changed_files") && !isUnreadable(item, "changedFiles"),
+        ).length,
+        changedFilesUnreadable: 3,
         verificationMissing: walked.filter((item) => item.verificationStatus === "not_supplied" && !isUnreadable(item))
           .length,
         verificationUnreadable: 3,
         verificationNotRun: walked.filter((item) => item.verificationStatus === "not_run").length,
       });
-      expect(walked.filter(isUnreadable)).toHaveLength(3);
+      expect(walked.filter((item) => isUnreadable(item))).toHaveLength(3);
+      expect(walked.filter((item) => isUnreadable(item, "changedFiles"))).toHaveLength(3);
       for (const limit of [walked.length, walked.length - 1]) {
         const cut = f.store.previewMetadataBackfill({ ...(projectRoot ? { projectRoot } : {}), limit });
         if (cut.outcome !== "backfill_preview") throw new Error(cut.outcome);
