@@ -77,6 +77,16 @@ it("cuts a search hit's excerpt around the word, whatever the case of its letter
   expect(hits[0].excerpt).toContain("ΔΡΟΜΟΣ");
 });
 
+it("finds a changed file by its name in either width", async () => {
+  const c = await entryComputer();
+  await c.finalize("files", { changedFiles: ["docs/草稿（二）.md", "src/other.ts"] });
+  buildProjections(c.store);
+  for (const q of ["(二)", "（二）"]) {
+    const { items } = await c.person("GET", `/insights/hotspots?from=2020-01-01&q=${encodeURIComponent(q)}`);
+    expect(items.map(({ path }: Answered) => path)).toEqual(["docs/草稿（二）.md"]);
+  }
+});
+
 it("gives a task the part of a page that holds a word of it, whatever the case of its letters", async () => {
   const c = await entryComputer();
   const source = await c.finalize("source");

@@ -325,6 +325,21 @@ describe("the search by file name", () => {
     }
   });
 
+  it.each([
+    ["(二)", "docs/草稿（二）.md"],
+    ["（二）", "docs/draft(二).md"],
+    ["ＡＰＩ", "src/api.ts"],
+    ["api", "docs/ＡＰＩ說明.md"],
+    ["ｓｒｃ／ａ", "src/a.ts"],
+    ["a b", "docs/a　b.md"],
+    ["a＼b", "docs/a＼b.md"],
+  ])("finds, for %s, the file %s", (q, file) => {
+    const { session, answer, current } = world();
+    session([file, "lib/other.ts"]);
+    current();
+    expect(answer({ q, from: FROM }).items.map((item) => item.path)).toEqual([file]);
+  });
+
   it("needs a start date over REST", () => {
     expect(hotspotQuerySchema.safeParse({ q: "a" }).success).toBe(false);
     expect(hotspotQuerySchema.safeParse({ q: "a", from: FROM }).success).toBe(true);

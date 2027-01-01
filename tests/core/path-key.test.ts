@@ -110,7 +110,7 @@ describe("pathNeedle", () => {
     ["./Src\\Deep//A.ts", "src/deep/a.ts"],
     ["/.//src/", "src/"],
     ["../src", "../src"],
-    ["ΟΔΟΣ", "οδοσ"],
+    ["ΟΔΟΣ", "οδος"],
     ["Cafe\u0301", "café"],
   ])("seeks %s as %s", (typed, sought) => {
     expect(pathNeedle(typed)).toBe(sought);
