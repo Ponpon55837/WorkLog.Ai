@@ -295,9 +295,13 @@ jobs:
 
       # withReadProbe reports VM steps here (StatementSync.stat, Node 26.8+); without them every probe throws instead
       # of skipping the VM-step assertions.
+      # The clock stands 5,200 days ahead, so a date written into a test is red before it comes (docs/testing.md,
+      # "撥快的時鐘"). Every other job keeps the real clock.
       - run: pnpm --filter @work-intelligence/storage test
         env:
           WI_REQUIRE_VM_STEPS: "1"
+          TEST_CLOCK_AHEAD_DAYS: "5200"
+          NODE_OPTIONS: --require=${{ github.workspace }}/tests/helpers/clock-ahead.mjs
 
       # The read work of every read-paths case against packages/storage/bench/work-baseline.json (docs/testing.md,
       # "讀取工作量"). VM steps follow the SQLite bundled with Node, so this step runs on the exact Node the baseline was

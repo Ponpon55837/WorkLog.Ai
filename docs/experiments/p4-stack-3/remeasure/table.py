@@ -56,7 +56,7 @@ for c,ms in cases.items():
     else: B.append((c,st,bool(ch)))
 o=[]
 p=o.append
-p('## 1. packages/storage/bench/work-baseline.json');p(f'量測：{at("work")}，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。\n')
+p('## 1. packages/storage/bench/work-baseline.json');p(f'量測：{at("work")}，Node 26.15.1，5,000 個 Session。「舊→新」的舊值是登記檔現值。「first read after 5,000 dirty documents」的資料與量測範圍，以及它和拆解實驗的差別，見第 12 節「兩個問過的地方」。\n')
 p('### 1a 這次改變的案例');p('| 案例 | 舊→新 | 原因｜分類 |');p('|---|---|---|')
 kinds=collections.Counter()
 for c,ch in A:
