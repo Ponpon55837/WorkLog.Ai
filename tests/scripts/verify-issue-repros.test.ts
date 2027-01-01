@@ -3,7 +3,7 @@
 // the closing step of a phase (docs/testing.md), run by hand, so nothing else executes them. The refusal comes before
 // anything is built, so it is judged here on a manifest and a ledger the test writes itself: with none open the real
 // command goes on to build the base version, which is no smoke test, and the repository's own manifest may have none.
-import { cpSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { cpSync, copyFileSync, globSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
@@ -73,6 +73,18 @@ describe("verify-issue-repros --phase-end", () => {
     expect(second.status).toBe(1);
     expect(second.stdout).toBe("#101: still open\n#102: still open\n");
     expect(second.stderr).toBe("Phase 2 cannot end: 2 reproductions are still open.\n");
+  });
+});
+
+describe("the reproductions CI runs", () => {
+  it("are those of every phase: no flag leaves one out", () => {
+    const workflows = globSync(".github/workflows/*.yml", { cwd: repository }).map((path) =>
+      readFileSync(join(repository, path), "utf8"),
+    );
+    const runs = workflows.flatMap((text) => text.match(/^\s*run: .*verify:repros.*$/gm) ?? []);
+    expect(runs.map((run) => run.trim())).toEqual(["run: pnpm run verify:repros 2>&1 | tee -a equivalence-report.txt"]);
+    const { scripts } = JSON.parse(readFileSync(join(repository, "package.json"), "utf8"));
+    expect(scripts["verify:repros"]).toBe("node scripts/verify-issue-repros.mjs");
   });
 });
 
