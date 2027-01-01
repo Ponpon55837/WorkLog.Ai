@@ -401,7 +401,7 @@
         "count": 1,
         "reason": "stored sections, marks, review token and Session summaries of page reads and saves"
       },
-      "KnowledgePageService.newSessionSections": {
+      "KnowledgePageService.filesOfSessions": {
         "count": 1,
         "reason": "stored sections, versions and review tokens of Knowledge pages"
       },
