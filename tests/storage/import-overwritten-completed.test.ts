@@ -43,7 +43,7 @@ describe("a start record completed in place", () => {
       ["replaced: no value", '{"field":"title","next":"a"}', "server"],
       ["replaced: no field", '{"next":"a"}', "unverified"],
       ["replaced: no details", null, "unverified"],
-      ["replaced: no JSON", '{"previous":', "unverified"],
+      ["kept: no JSON", '{"previous":', "unverified"],
       ["replaced: no object", '["previous"]', "unverified"],
     ];
     for (const [id, details, origin] of events) add.run(id, made.sessionId, details, made.time(), origin);

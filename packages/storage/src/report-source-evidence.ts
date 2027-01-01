@@ -103,7 +103,7 @@ export function buildSourceReportEvidence(
         sessionTitle: session.title,
         projectName: session.projectName,
         kind: "changed-files",
-        ...REPORT_EVIDENCE_TEXT.changedFiles["zh-TW"]({ count: session.changedFiles.length }),
+        ...REPORT_EVIDENCE_TEXT.changedFiles["zh-TW"](session),
         reference: session.changedFiles.slice(0, 3).join(", "),
         files: session.changedFiles,
       });

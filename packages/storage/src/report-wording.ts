@@ -37,7 +37,7 @@ function reportEvidenceIn(item: ReportEvidence, session: WorkSessionRecord, lang
     return { ...item, ...REPORT_EVIDENCE_TEXT.verification[language](session.verification) };
   }
   if (item.kind === "changed-files") {
-    return { ...item, ...REPORT_EVIDENCE_TEXT.changedFiles[language]({ count: session.changedFiles.length }) };
+    return { ...item, ...REPORT_EVIDENCE_TEXT.changedFiles[language](session) };
   }
   return item;
 }

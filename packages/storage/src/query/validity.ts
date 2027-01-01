@@ -46,7 +46,7 @@ export function sessionStands(row: { voided_at?: StateValue } | undefined): bool
  */
 export function SOURCE_STATE_SQL(alias: string): string {
   return `CASE WHEN NOT ${SESSION_STANDS_SQL(alias)} THEN 'voided'
-    WHEN ${SESSION_VERIFICATION_SQL(alias)} = 'failed' THEN 'verification_failed' END`;
+    WHEN ${STORED_VERIFICATION_SQL(alias)} = 'failed' THEN 'verification_failed' END`;
 }
 
 /**
@@ -167,8 +167,13 @@ const VERIFICATION = CELLS.sessions.verification_json;
 
 /** `SESSION_VERIFICATION_SQL`, or `unreadable` for a stored verification that nobody can read. */
 export function STORED_VERIFICATION_SQL(alias: string): string {
-  return storedCaseSql(`${alias}.verification_json`, VERIFICATION, {
-    value: readVerificationStateSql(`${alias}.verification_json`),
+  return storedVerificationSql(`${alias}.verification_json`);
+}
+
+/** The same of any place that holds a verification. */
+export function storedVerificationSql(json: string): string {
+  return storedCaseSql(json, VERIFICATION, {
+    value: readVerificationStateSql(json),
     absent: "'not_supplied'",
     unreadable: "'unreadable'",
   });

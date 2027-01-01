@@ -20,10 +20,11 @@ type Json = Readonly<Record<string, unknown>>;
 /** What an answer calls a column, where it is not its name without `_json` in camel case. */
 const OTHER_NAMES: Readonly<Record<Column, readonly string[]>> = {
   "agent_review_requests.completion_pages_json": ["knowledgePages"],
+  "knowledge_pages.sections_json": ["previousSections"],
   "report_summaries.source_session_ids_json": ["sources"],
 };
 
-const camel = (name: string) =>
+export const camel = (name: string) =>
   name.replace(/_json$/u, "").replace(/_(\w)/gu, (_, letter: string) => letter.toUpperCase());
 const namesOf = (column: Column): readonly string[] => [camel(parts(column)[1]), ...(OTHER_NAMES[column] ?? [])];
 
@@ -109,6 +110,7 @@ function lacks(object: Json, isSum = false): number {
     if (key === "unreadable") return sum + (isSum || typeof value === "number" || isObject(value) ? amount(value) : 0);
     if (/unreadable/iu.test(key)) return sum + amount(value);
     if (typeof value === "string" && REASON.test(value)) return sum + 1;
+    if (key === "unchanged") return sum + unreadableIn(value);
     if (key === "completeness") return sum + Number(isObject(value) && value.state !== "complete");
     return sum + (isSum || !isObject(value) ? 0 : lacks(value, true));
   }, 0);
@@ -127,8 +129,15 @@ const keptNotes = (object: Json): number =>
     ? object.notes.items.filter((note) => isObject(note) && TEXT_KEPT.has(note.code)).length
     : 0;
 
+/** How many fields a write names whose text, as far as anything here shows, may be the user's (`ReplacedText`). */
+export const fieldsReplaced = ({ replaced }: Json): number =>
+  isObject(replaced) && Array.isArray(replaced.items) ? replaced.items.length : 0;
+/** A write over a text nobody can read says so by its note, or by more fields under a note it has anyway. */
+const saysKept = (object: Json): number => keptNotes(object) + fieldsReplaced(object);
+
 /** A flag of its own on a list cut short: `partial` is of the object it stands in, `<list>Truncated` of that list alone. */
-function isCutShort({ path, around }: Place): boolean {
+function isCutShort({ path, around, said, whole }: Place): boolean {
+  if (whole === undefined && isObject(said) && said.partial === true) return true;
   return around.some(([here, there]) =>
     Object.keys(here).some(
       (key) =>
@@ -138,6 +147,26 @@ function isCutShort({ path, around }: Place): boolean {
           (key.endsWith("Truncated") && path.includes(`.${key.replace(/Truncated$/u, "")}`))),
     ),
   );
+}
+
+/** How many objects of an answer, at any depth, `isNamed` holds for. */
+const markedIn = (value: unknown, isNamed: (object: Json) => boolean): number =>
+  typeof value !== "object" || value === null
+    ? 0
+    : Object.values(value).reduce<number>(
+        (sum, each) => sum + markedIn(each, isNamed),
+        Number(isObject(value) && isNamed(value)),
+      );
+const isMoreMarked = (said: unknown, whole: unknown, isNamed: (object: Json) => boolean): boolean =>
+  markedIn(said, isNamed) > markedIn(whole, isNamed);
+
+/** A page no longer chosen, which the answer names with its mark among what it leaves out. */
+function isLeftOut({ path, around, whole }: Place, isNamed: (object: Json) => boolean): boolean {
+  if (!path.endsWith("(gone)") || !isObject(whole) || typeof whole.slug !== "string") return false;
+  const lists = around.flatMap(([object]) => (Array.isArray(object.omitted) ? object.omitted.filter(isObject) : []));
+  return lists
+    .flatMap(({ entries }) => (Array.isArray(entries) ? entries.filter(isObject) : []))
+    .some((entry) => entry.id === whole.slug && isNamed(entry));
 }
 
 function isTold(place: Place, names: readonly string[], row: string | undefined): boolean {
@@ -150,8 +179,11 @@ function isTold(place: Place, names: readonly string[], row: string | undefined)
     [object, ...held(object)].some((each) => each.id === row) ||
     Object.entries(object).some(([key, value]) => value === row && /^(?!newest|latest|previous)\w+Id$/u.test(key));
   const objects = around.map(([object]) => object);
-  if (isCutShort(place)) return true;
-  if (/^\.(?:notes|replaced)\b/u.test(path)) return keptNotes(objects[0] ?? {}) > keptNotes(around[0]?.[1] ?? {});
+  if (isCutShort(place) || isLeftOut(place, isNamed)) return true;
+  // How many hits a word has, and how much a context leaves out, are of records it marks where it shows them.
+  if (/\.(?:termHits|omitted)\[\]\.(?:count|duplicates)$/u.test(path))
+    return isMoreMarked(around[0]?.[0], around[0]?.[1], isNamed);
+  if (/^\.(?:notes|replaced)\b/u.test(path)) return saysKept(objects[0] ?? {}) > saysKept(around[0]?.[1] ?? {});
   const ofRow = row === undefined ? -1 : objects.map(isOfRow).lastIndexOf(true);
 
   const before = new Set(sentences(whole));
@@ -182,9 +214,10 @@ function isTold(place: Place, names: readonly string[], row: string | undefined)
   );
 }
 
-/** Of a request for what Sessions lack, which Sessions it is about: one nobody can read is among them, since it may lack it. */
-const isAskedFor = ({ path }: Place, column: Column): boolean =>
-  /^\.request\.sourceSession(?:Count|Ids)\b/u.test(path) &&
+/** Of a request for what Sessions lack, or of its preview, which Sessions it is about: one nobody can read is among them, since it may lack it. */
+const isAskedFor = ({ path, around }: Place, column: Column): boolean =>
+  (/^\.request\.sourceSession(?:Count|Ids)\b/u.test(path) ||
+    (path === ".total" && around[0]?.[0].outcome === "backfill_preview")) &&
   (column === "sessions.changed_files_json" || column === "sessions.verification_json");
 
 /** Whether the two answers differ in nothing but the Sessions a request rightly asks about. */

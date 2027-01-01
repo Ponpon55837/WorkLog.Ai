@@ -4,11 +4,19 @@
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { createApiHandler } from "../../apps/server/src/server.js";
-import { cancelOpen, reportOf, type Call, type WriteEntry, type WriteWorld } from "./write-world.js";
+import {
+  cancelOpen,
+  nextPageOf,
+  reportOf,
+  type Answer,
+  type Call,
+  type WriteEntry,
+  type WriteWorld,
+} from "./write-world.js";
 
 /** Routes other than GET that store no record of a project in their own request. */
 export const OUTSIDE: Readonly<Record<string, string>> = {
@@ -311,6 +319,17 @@ export const REQUEST_WRITES: Readonly<Record<string, RestEntry>> = {
   },
 };
 
+async function ask(server: Server, method: string, path: string, body?: object): Promise<Answer> {
+  const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, {
+    method,
+    headers: { "content-type": "application/json", connection: "close" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const { status } = response;
+  const answered = (await response.json()) as object;
+  return { failed: status >= 400, refused: status >= 400 && status < 500, body: { status, ...answered } };
+}
+
 export const callOf =
   (route: string): Call =>
   async (w, entry) => {
@@ -326,14 +345,12 @@ export const callOf =
     const server = createServer(handler);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
-      const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, {
-        method,
-        headers: { "content-type": "application/json", connection: "close" },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
-      const { status } = response;
-      const answered = (await response.json()) as object;
-      return { failed: status >= 400, refused: status >= 400 && status < 500, body: { status, ...answered } };
+      const first = await ask(server, method, path, body);
+      const cursor = entry.continues && nextPageOf(first.body);
+      if (!cursor) return first;
+      const more = `${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}`;
+      const next = await ask(server, method, `${path}${more}`);
+      return { ...next, body: { first: first.body, next: next.body } };
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

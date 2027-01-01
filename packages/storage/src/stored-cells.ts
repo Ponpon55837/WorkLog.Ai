@@ -211,9 +211,12 @@ export const CELLS = {
     }),
   },
   agent_review_requests: {
-    /** The list with its total, or the list alone as versions before 1.8.0 stored it. */
+    /** The list with its total, which is no less, or the list alone as versions before 1.8.0 stored it. */
     completion_pages_json: nullableCell(
-      eitherCell(reviewPages, objectCell({ total: integerCell, items: reviewPages })),
+      eitherCell(
+        reviewPages,
+        whereCell(objectCell({ total: integerCell, items: reviewPages }), ({ total, items }) => total >= items.length),
+      ),
     ),
   },
   agent_review_submissions: {

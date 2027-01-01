@@ -49,6 +49,8 @@ export interface WriteEntry {
   /** What the input repeats from a read, as the proof that it was read. */
   readonly copied?: (w: WriteWorld) => Record<string, string>;
   readonly input: (w: WriteWorld) => object;
+  /** The option by which the call asks for the next page too, with the cursor of the first. */
+  readonly continues?: "cursor" | "linksCursor";
   /** The fields of the answer that only a read after the commit fills: another process may leave them out or behind. */
   readonly supplements?: readonly string[];
 }
@@ -60,6 +62,13 @@ export interface Answer {
   readonly body: unknown;
 }
 export type Call = (w: WriteWorld, entry: WriteEntry) => Promise<Answer>;
+
+/** Where the next page of a list begins, wherever the answer says it. */
+export function nextPageOf(body: unknown): string | undefined {
+  if (typeof body !== "object" || body === null) return undefined;
+  if ("nextCursor" in body && typeof body.nextCursor === "string") return body.nextCursor;
+  return Object.values(body).reduce<string | undefined>((found, value) => found ?? nextPageOf(value), undefined);
+}
 
 /** Tables made from the others, which any read may catch up, and logs of the calls themselves. */
 export const DERIVED =

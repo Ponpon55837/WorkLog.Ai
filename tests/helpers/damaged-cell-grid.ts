@@ -34,7 +34,7 @@ import {
   type Hit,
 } from "./damaged-cell.js";
 import { plain, tryCells, type Cell, type Row } from "./damaged-cell-known.js";
-import { isOnlyAskedFor, unreadableIn, unsaid } from "./damaged-cell-told.js";
+import { camel, fieldsReplaced, isOnlyAskedFor, unreadableIn, unsaid } from "./damaged-cell-told.js";
 import { changesBetween, COUNTED, rowsOf, type Rows } from "./row-changes.js";
 import { DERIVED, type Answer, type Call, type WriteEntry, type WriteWorld } from "./write-world.js";
 
@@ -82,9 +82,16 @@ function textReplaced(db: DatabaseSync, column: Column, { rowid, text }: Hit): s
   return row !== undefined && row.text !== text ? text : undefined;
 }
 
+const hasVersionOf = (db: DatabaseSync, { record }: Hit): boolean =>
+  db
+    .prepare("SELECT 1 FROM knowledge_page_versions WHERE page_id = ? AND version = ?")
+    .get(record.id as string, record.version as number) !== undefined;
+
 /** Whether the row still stands while its bad text is nowhere any more. */
 function isOverwritten(db: DatabaseSync, column: Column, hit: Hit): boolean {
   if (!hit.text.includes(MARK) || isReplaced(column)) return false;
+  // Each version of a page keeps its sections in a row of its own.
+  if (column === "knowledge_pages.sections_json" && hasVersionOf(db, hit)) return false;
   return textReplaced(db, column, hit) !== undefined && !keeps(db, MARK);
 }
 
@@ -100,15 +107,33 @@ const NAMED_REFUSAL =
 
 type Left = ReadonlyMap<string, Rows>;
 
-const keptText = ({ details_json: json }: Record<string, unknown>): unknown =>
-  (JSON.parse(String(json ?? null)) as { previous?: { unreadable?: unknown } } | null)?.previous?.unreadable;
+interface Kept {
+  readonly field?: unknown;
+  readonly previous?: { readonly unreadable?: unknown };
+}
+function keptBy({ details_json: json }: Record<string, unknown>): Kept | null {
+  try {
+    return JSON.parse(String(json ?? null)) as Kept | null;
+  } catch {
+    return null; // The damaged text itself.
+  }
+}
 
-/** The rows with the events by their order, since one more event moves the made-up IDs on; without the one that keeps `text`. */
-function withoutKept(left: Left, text?: string): { left: Left; kept: number } {
-  const events = [...left.get("work_events")!.values()];
-  const others = events.filter((event) => text === undefined || keptText(event) !== text);
-  const byPlace = new Map(others.map((event, index) => [String(index), { ...event, id: null }]));
-  return { left: new Map([...left, ["work_events", byPlace]]), kept: events.length - others.length };
+/**
+ * The rows with the events by their order, since one more event moves the made-up IDs on; without the one that keeps the
+ * bad text, and without those the call made to keep the parts of a good one.
+ */
+function withoutKept({ before, left, replaced }: Outcome, column: Column): { left: Left; kept: number } {
+  const ofColumn = new RegExp(`^${camel(parts(column)[1])}(?:\\.|$)`, "u");
+  const events = [...left.get("work_events")!.entries()].map(([key, event]) => {
+    const kept = keptBy(event);
+    const isBad = replaced !== undefined && kept?.previous?.unreadable === replaced;
+    const isNew = !before.get("work_events")!.has(key);
+    return { event, isBad, isPart: isNew && ofColumn.test(String(kept?.field)) };
+  });
+  const others = events.filter(({ isBad, isPart }) => !isBad && !isPart);
+  const byPlace = new Map(others.map(({ event }, index) => [String(index), { ...event, id: null }]));
+  return { left: new Map([...left, ["work_events", byPlace]]), kept: events.filter(({ isBad }) => isBad).length };
 }
 
 /** What a call answers and leaves on one database. */
@@ -138,7 +163,9 @@ const outcomeOf = ({ body }: Answer): string =>
 /** How often an answer says that it lacks something, or that a text it wrote over may be the user's: nothing shows whose. */
 const TELLS =
   /unreadable\w*"(?!:(?:0|false|null))|cannot be read|"state":"(?:pending|partial)"|"partial":true|Truncated":true|"text_replaced"/giu;
-const tellsMore = (said: string, whole: string) => (said.match(TELLS)?.length ?? 0) > (whole.match(TELLS)?.length ?? 0);
+const tells = (said: string): number =>
+  (said.match(TELLS)?.length ?? 0) + fieldsReplaced(Object(JSON.parse(said)) as Readonly<Record<string, unknown>>);
+const tellsMore = (said: string, whole: string) => tells(said) > tells(whole);
 
 /** What is wrong in an answer beside a bad text. A derived table with one is made again, and the answer says it is behind. */
 function saidWrongly({ answer, own, row }: Outcome, whole: Outcome, empty: Outcome, column: Column): string[] {
@@ -182,7 +209,7 @@ function isMovedUnread({ before, left, row }: Outcome, column: Column): boolean 
 /** What a call left otherwise than it does beside a good text, and whether the bad one is still to be found. */
 function leftWrongly(outcome: Outcome, whole: Outcome, column: Column): string[] {
   const { answer, before, left, isLost, replaced } = outcome;
-  const own = withoutKept(left, replaced);
+  const own = withoutKept(outcome, column);
   // The Sessions of a request nobody can read are not known to be covered: they are asked about again, and it is said.
   const isAskedAgain = (change: string) =>
     change === "knowledge_candidate_requests +" && /"unreadableRequests":[1-9]/u.test(saidBy(answer));
@@ -191,13 +218,19 @@ function leftWrongly(outcome: Outcome, whole: Outcome, column: Column): string[]
     change.startsWith("knowledge_pages ") &&
     /"sections_unreadable"/u.test(saidBy(answer)) &&
     isDeepStrictEqual(left.get("knowledge_pages"), before.get("knowledge_pages"));
-  const moved = changesBetween(withoutKept(whole.left).left, own.left).filter(
+  // A step nobody can read is not said to be replaced: every item stays as it was, and it is said.
+  const isStepHeld = (change: string) =>
+    change.startsWith("outstanding_items ") &&
+    /"next_steps_unreadable"/u.test(saidBy(answer)) &&
+    isDeepStrictEqual(left.get("outstanding_items"), before.get("outstanding_items"));
+  const moved = changesBetween(withoutKept(whole, column).left, own.left).filter(
     (change) =>
       change !== parts(column).join(" ") &&
       !COUNTED.test(change) &&
       !RIGHTLY_ANOTHER.test(change) &&
       !isAskedAgain(change) &&
-      !isHeld(change),
+      !isHeld(change) &&
+      !isStepHeld(change),
   );
   return [
     ...(moved.length > 0 ? [`leaves another ${moved.join(", ")}`] : []),

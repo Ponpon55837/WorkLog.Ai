@@ -98,6 +98,7 @@ const READ_AGAIN = oneOf("work_get_knowledge_page_context");
 /** The longest slug the input takes: 40 characters of `a-z0-9-`. */
 const SLUG: Leaf = { width: 42 };
 const PAGE = {
+  unreadable: subsetOf("sections"),
   slug: SLUG,
   version: COUNT,
   status: oneOf(...everyCode<KnowledgePageStatus>({ empty: true, fresh: true, has_new_data: true })),
@@ -154,6 +155,7 @@ const SAVE_SHAPES = {
   knowledge_page_saved: {
     outcome: oneOf("knowledge_page_saved"),
     duplicate: BOOL,
+    unreadable: subsetOf("previousSections"),
     page: PAGE,
     sectionChanges: SECTION_CHANGES,
     next: READ_AGAIN,
@@ -279,6 +281,7 @@ function droppedSourcesOf(input: SaveRequest, dropped: NonNullable<SavedResult["
 }
 
 function putPage(receipt: Pick<Receipt<{ readonly page: typeof PAGE }>, "put">, page: KnowledgePageRecord): void {
+  if (page.unreadable) receipt.put("page.unreadable", page.unreadable);
   receipt.put("page.slug", page.slug);
   receipt.put("page.version", count(page.version));
   receipt.put("page.status", page.status);
@@ -342,6 +345,7 @@ function savedReceipt(input: SaveRequest, result: SavedResult, around: ReceiptSu
   const receipt = new Receipt(SAVE_SHAPES.knowledge_page_saved);
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
+  if (result.unreadable) receipt.put("unreadable", result.unreadable);
   putPage(receipt, result.page);
   if (result.sectionChanges) {
     receipt.put("sectionChanges", sectionChangesOf(input, result.sectionChanges));

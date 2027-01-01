@@ -37,9 +37,10 @@ interface ColumnCase {
 }
 
 const TEXT_LIST: ColumnCase = { unread: ["5", "{}", "null", '"a"', '["a",5]'], taken: ["[]", '["a","a"]'] };
+/** More and longer paths than a write takes today: an earlier version stored them. */
 const APPLIES_TO: ColumnCase = {
-  unread: [...TEXT_LIST.unread, JSON.stringify(Array(101).fill("a")), JSON.stringify(["a".repeat(4_097)])],
-  taken: [...TEXT_LIST.taken, JSON.stringify(["a".repeat(4_096)])],
+  ...TEXT_LIST,
+  taken: [...TEXT_LIST.taken, JSON.stringify(Array(101).fill("a")), JSON.stringify(["a".repeat(4_097)])],
 };
 const WORK_SUMMARY: ColumnCase = {
   unread: [

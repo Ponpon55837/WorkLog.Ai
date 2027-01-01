@@ -9,6 +9,8 @@
 import crypto from "node:crypto";
 import { copyFileSync } from "node:fs";
 import { constants, type DatabaseSync } from "node:sqlite";
+import { decode } from "../../packages/core/src/index.js";
+import { cellOf } from "../../packages/storage/src/stored-cells.js";
 import { buildProjections } from "./build-projections.js";
 import { DERIVED, WriteWorlds, type Call, type WriteEntry, type WriteWorld } from "./write-world.js";
 
@@ -94,14 +96,17 @@ export const isNone = (column: Column, damage: Damage) =>
 /** What a bad text is compared with: the same value written otherwise, so that the row was changed too, and no value. */
 export type Compared = "respelled" | "empty";
 
-/** The text in place of `text`. */
-export function damaged(text: string, damage: Damage | Compared): string {
+/** The text in place of `text`. Nothing is `null` where an object without its parts is no value. */
+export function damaged(column: Column, text: string, damage: Damage | Compared): string {
   if (damage === "respelled") return `${text} `;
   if (damage === "not JSON") return `{${MARK}`;
   if (damage === "null") return "null";
   if (damage === "a text") return JSON.stringify(MARK);
   const value = JSON.parse(text) as object;
-  if (damage === "empty") return Array.isArray(value) ? "[]" : "{}";
+  if (damage === "empty") {
+    const none = Array.isArray(value) ? "[]" : "{}";
+    return decode(cellOf(...parts(column))!, none).kind === "unreadable" ? "null" : none;
+  }
   const other = { [MARK]: MARK };
   if (damage === "the other container") return JSON.stringify(Array.isArray(value) ? other : [MARK]);
   if (Array.isArray(value)) {
@@ -318,7 +323,7 @@ export function damageCell(
   if (!cell) return undefined;
   const rowid = cell.damaged_row as Hit["rowid"];
   const was = String(cell[name]);
-  const text = damaged(was, damage);
+  const text = damaged(column, was, damage);
   try {
     db.prepare(`UPDATE ${table} SET ${name} = ? WHERE ${key} = ?`).run(text, rowid);
   } catch (error) {

@@ -1,8 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "./database-schema.js";
-import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { LIVE_DECISION_SQL, STORED_VERIFICATION_SQL, storedVerificationSql } from "./query/validity.js";
 import { CONTINUES_FAILED_LINK_SQL, INBOUND_LINK_COUNT_SQL } from "./query/link-candidates.js";
-import { verificationStateSql } from "./query/session-index-sql.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { uncoveringStatusSql } from "./request-statuses.js";
 import { CELLS, SUMMARY_DECISIONS } from "./stored-cells.js";
@@ -109,11 +108,11 @@ export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: strin
            EXISTS (
              SELECT 1 FROM ${throughIndex("idx_session_verification_updates_session", "u")}
              WHERE u.session_id = s.id
-               AND ${verificationStateSql("u.previous_json")} = 'failed'
-               AND ${verificationStateSql("u.resulting_json")} IN ('passed', 'partial')
+               AND ${storedVerificationSql("u.previous_json")} = 'failed'
+               AND ${storedVerificationSql("u.resulting_json")} IN ('passed', 'partial')
            )
            OR (
-             ${SESSION_VERIFICATION_SQL("s")} IN ('passed', 'partial')
+             ${STORED_VERIFICATION_SQL("s")} IN ('passed', 'partial')
              AND EXISTS (
                ${CONTINUES_FAILED_LINK_SQL}
              )

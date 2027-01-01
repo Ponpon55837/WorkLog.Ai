@@ -14,8 +14,8 @@ import type { WriteWorld } from "../helpers/write-world.js";
 
 /** Every table a file carries that has JSON. */
 const TABLES = PROJECT_DATA_CARRIED_TABLES.filter((table) => jsonColumnNames(table).length > 0);
-/** What an import leaves here as it is, so there is no second copy: a decision's rest is asked about, a report is joined. */
-const LEFT_ALONE: ReadonlySet<string> = new Set(["session_decisions", "knowledge_feedback"]);
+/** What an import leaves here as it is, so there is no second copy: a report is joined. */
+const LEFT_ALONE: ReadonlySet<string> = new Set(["knowledge_feedback"]);
 
 type Row = Record<string, unknown>;
 

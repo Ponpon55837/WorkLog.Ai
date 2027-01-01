@@ -37,7 +37,7 @@ import {
   updatedInPeriodSql,
   type SpanningRead,
 } from "./query/spanning-sessions.js";
-import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { STORED_VERIFICATION_SQL } from "./query/validity.js";
 import type { ReportDecisionReader } from "./report-decisions.js";
 import {
   periodSessions,
@@ -79,7 +79,7 @@ const REPORT_LIST: KeysetSpec<ListPlace> = {
 /** How many pieces of evidence of each kind a Session `s` has without a text query (`filterReportEvidence`). */
 const EVIDENCE_COUNT_SQL: Record<ReportEvidenceKind, string> = {
   handoff: `(NOT ${NO_HANDOFF_SQL})`,
-  verification: `(${SESSION_VERIFICATION_SQL("s")} <> 'not_supplied')`,
+  verification: `(${STORED_VERIFICATION_SQL("s")} NOT IN ('not_supplied', 'unreadable'))`,
   "changed-files": HAS_FILES_SQL,
   event: `EXISTS (SELECT 1 FROM ${throughIndex("idx_events_session_occurred", "e")}
     WHERE e.session_id = s.id AND e.type IN ('verification', 'note', 'closing'))`,
@@ -219,7 +219,7 @@ export class ReportListReader {
           scope,
           whole,
           (sessions) => sessions.filter(isUnverified),
-          `(${SESSION_VERIFICATION_SQL("s")} <> 'passed' AND ${HAS_FILES_SQL})`,
+          `(${STORED_VERIFICATION_SQL("s")} <> 'passed' AND ${HAS_FILES_SQL})`,
         ),
       decidedDecisions: () => this.decisions.decided(scope),
       evidence: () => {

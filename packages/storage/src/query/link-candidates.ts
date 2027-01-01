@@ -4,7 +4,7 @@ import { throughIndex } from "../database-schema.js";
 import { prepared, rebound, rowsOf } from "../prepared-statements.js";
 import { mergedInKeyOrder } from "./keyset.js";
 import { PAGE_ANCHORS, type PageAnchors } from "./page-anchors.js";
-import { LIVE_LINK_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
+import { LIVE_LINK_SQL, STORED_VERIFICATION_SQL } from "./validity.js";
 import { byIdList, idListJson, LIVE_SESSION_SQL, TRACKED_PROJECT_SQL } from "./single-candidate.js";
 
 /**
@@ -323,7 +323,7 @@ export function countTrackedLinks(db: DatabaseSync, sessionId: string): number {
 /** The Session `s` continues one whose verification failed; the body of an `EXISTS`. */
 export const CONTINUES_FAILED_LINK_SQL = `SELECT 1 FROM ${throughIndex("idx_session_links_from_walk", "l")}
                WHERE l.session_id = s.id AND l.relation = 'continues' AND ${LIVE_LINK_SQL("l")}
-                 AND (SELECT ${SESSION_VERIFICATION_SQL("continued")} FROM ${throughIndex("sqlite_autoindex_sessions_1", "continued")}
+                 AND (SELECT ${STORED_VERIFICATION_SQL("continued")} FROM ${throughIndex("sqlite_autoindex_sessions_1", "continued")}
                    WHERE continued.id = l.related_session_id) = 'failed'`;
 
 /** The live links made to the Session `s` by live Sessions, as a scalar subquery's body. */

@@ -23,24 +23,44 @@ export interface Source {
 }
 
 const HELPER_NAME = /^parsed?[A-Z]/;
-/** The files that hold the shared readers of stored cells, whatever a reader is called. */
+/** The files that hold the shared readers of stored cells, whatever a reader is called; those outside storage apart. */
 const READER_FILES = /\/(?:stored-json|stored-fields|knowledge-page-row|listed-files)\.ts$/;
+const SHARED_READERS =
+  /packages\/(?:core\/src\/(?:version-vector|time-columns|report-calendar)|schema\/src\/architecture-diagram)\.ts$/;
 const SQL_READERS = /\/stored-cell-sql\.ts$/;
 const SQL_READ =
   /(?:\bjsonb?_(?:each|tree|extract|type|array_length|valid)\s*\((?!\s*(?:\?|@\w|:\w|\$[A-Za-z_]))|->>|->(?=\s*['?]))/g;
 // Its indexes too: a read through a named index does not spell the table.
 const SEARCH_PATHS = /search_paths/g;
 
-export function storageSources(repositoryRoot: string): Source[] {
-  const directory = join(repositoryRoot, "packages", "storage", "src");
+/** The script of a component, each line where it stands in the file. */
+const scriptOf = (text: string): string =>
+  text
+    .split(/(<script[^>]*>|<\/script>)/u)
+    .map((part, index, all) => (all[index - 1]?.startsWith("<script") ? part : part.replace(/[^\n]/gu, " ")))
+    .join("");
+
+export function sourcesIn(repositoryRoot: string, ...folders: readonly string[]): Source[] {
+  const directory = join(repositoryRoot, ...folders, "src");
   return readdirSync(directory, { recursive: true, encoding: "utf8" })
-    .filter((file) => file.endsWith(".ts"))
+    .filter((file) => /\.(?:ts|vue)$/u.test(file))
     .sort()
-    .map((file) => ({
-      file: relative(repositoryRoot, join(directory, file)).split("\\").join("/"),
-      text: readFileSync(join(directory, file), "utf8"),
-    }));
+    .map((file) => {
+      const text = readFileSync(join(directory, file), "utf8");
+      return {
+        file: relative(repositoryRoot, join(directory, file)).split("\\").join("/"),
+        text: file.endsWith(".vue") ? scriptOf(text) : text,
+      };
+    });
 }
+
+export const storageSources = (repositoryRoot: string): Source[] => sourcesIn(repositoryRoot, "packages", "storage");
+
+/** Everything that can hold a stored text: the storage, what it shares, and the programs that show or send one. */
+export const readingSources = (repositoryRoot: string): Source[] => [
+  ...["core", "schema", "storage"].flatMap((name) => sourcesIn(repositoryRoot, "packages", name)),
+  ...["mcp", "server", "web"].flatMap((name) => sourcesIn(repositoryRoot, "apps", name)),
+];
 
 function nameOf(node: ts.Node): string | undefined {
   if (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) return node.name?.getText();
@@ -73,15 +93,15 @@ function calledName(node: ts.Node): string | undefined {
   return target.expression.kind === ts.SyntaxKind.ThisKeyword ? target.name.text : undefined;
 }
 
-function readerHelpers(sources: readonly Source[]): Set<string> {
+function readerHelpers(sources: readonly Source[], readerFiles = READER_FILES, helperName = HELPER_NAME): Set<string> {
   const calls = new Map<string, Set<string>>();
   for (const source of sources) {
     walk(source, (node, owner) => {
       const called = calledName(node);
       if (called === undefined) return;
-      const isReader = READER_FILES.test(source.file);
+      const isReader = readerFiles.test(source.file);
       for (const name of owner.split(".")) {
-        if (!isReader && !HELPER_NAME.test(name)) continue;
+        if (!isReader && !helperName.test(name)) continue;
         calls.set(name, (calls.get(name) ?? new Set()).add(called));
       }
     });
@@ -140,6 +160,93 @@ export function scanStoredReads(sources: readonly Source[]): Record<ReadKind, Re
     });
   }
   return found;
+}
+
+/** One function that reads stored JSON: in TypeScript or in SQL, how often, and the columns its reads name themselves. */
+export interface ReadPlace {
+  readonly place: string;
+  readonly how: "ts" | "sql";
+  readonly reads: number;
+  /** Without their tables: a read says `row.tags_json` of whatever row it is given. */
+  readonly names: readonly string[];
+}
+
+/** What a JSON function of a statement is given, up to its comma or its end. */
+const SQL_INPUT = /\bjsonb?_(?:each|tree|extract|type|array_length|valid)\s*\(\s*([\w.]+)|([\w.]+)\s*->/g;
+/** A constant or a function that is a piece of a statement. */
+const SQL_PIECE = /^[A-Z][A-Z0-9_]*$|Sql$/u;
+
+const DEFINITIONS = /\/(?:schema-migrations|database-schema)\.ts$/u;
+
+/** Whether an identifier uses what it names, and does not declare, import or export it. */
+function isUse(node: ts.Node): node is ts.Identifier {
+  if (!ts.isIdentifier(node)) return false;
+  const { parent } = node;
+  if (ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent) || ts.isTypeQueryNode(parent)) return false;
+  if (ts.isPropertyAccessExpression(parent)) return parent.expression === node;
+  if (ts.isPropertyAssignment(parent)) return parent.initializer === node;
+  return (parent as { name?: ts.Node }).name !== node;
+}
+
+const sqlOf = (node: ts.Node): string => (literalText(node) ?? "").replace(/--[^\n]*/g, "");
+
+/** Every piece of a statement that reads stored JSON itself or through another piece. */
+function readingPieces(sources: readonly Source[]): Set<string> {
+  const pieces = sqlReaders(sources);
+  const uses = new Map<string, Set<string>>();
+  for (const source of sources)
+    walk(source, (node, owner) => {
+      const [name = ""] = owner.split(".");
+      // What defines the tables names every column; the statements that read one stand elsewhere.
+      if (!SQL_PIECE.test(name) || DEFINITIONS.test(source.file)) return;
+      if (sqlOf(node).search(SQL_READ) >= 0) pieces.add(name);
+      if (isUse(node)) uses.set(name, (uses.get(name) ?? new Set()).add(node.text));
+    });
+  for (let size = -1; size !== pieces.size;) {
+    size = pieces.size;
+    for (const [name, used] of uses) if ([...used].some((each) => pieces.has(each))) pieces.add(name);
+  }
+  return pieces;
+}
+
+/** Every function of `sources` that reads stored JSON, with the columns of `columns` its reads name. */
+export function scanReadPlaces(sources: readonly Source[], columns: ReadonlySet<string>): ReadPlace[] {
+  const storage = sources.filter(({ file }) => file.startsWith("packages/storage/"));
+  const shared = readerHelpers(sources, SHARED_READERS, /^$/u);
+  const helpers = new Set([...readerHelpers(storage), ...shared]);
+  const pieces = readingPieces(storage);
+  const found = new Map<string, { place: string; how: "ts" | "sql"; reads: number; names: Set<string> }>();
+  for (const source of sources) {
+    const isStorage = source.file.startsWith("packages/storage/");
+    const file = source.file.replace(/^packages\/storage\/src\/|^(?:packages|apps)\//u, "");
+    // Outside the storage a `JSON.parse` is of a text from elsewhere, each listed in `stored-direct-reads.test.ts`.
+    const called = (node: ts.Node) => {
+      const name = calledName(node) ?? "";
+      return isStorage || SHARED_READERS.test(source.file) || name !== "JSON.parse" ? name : "";
+    };
+    walk(source, (node, owner) => {
+      const add = (how: "ts" | "sql", reads: number, text: string): void => {
+        if (reads === 0) return;
+        const key = `${how} ${file} ${owner}`;
+        const place = found.get(key) ?? { place: `${file} ${owner}`, how, reads: 0, names: new Set<string>() };
+        place.reads += reads;
+        for (const [name] of text.matchAll(/\w+/gu)) if (columns.has(name)) place.names.add(name);
+        found.set(key, place);
+      };
+      const given = (call: ts.Node) =>
+        ts.isCallExpression(call) ? call.arguments.map((each) => each.getText()).join(" ") : "";
+      if ((isStorage ? helpers : shared).has(called(node))) add("ts", 1, given(node));
+      if (!isStorage) return;
+      if (isUse(node) && pieces.has(node.text) && owner.split(".").at(-1) !== node.text)
+        add("sql", 1, given(node.parent));
+      const sql = sqlOf(node);
+      const inputs = [...sql.matchAll(SQL_INPUT)].map(([, input, left]) => input ?? left);
+      add("sql", sql.match(SQL_READ)?.length ?? 0, inputs.join(" "));
+    });
+  }
+  return [...found.values()]
+    .map(({ names, ...place }) => ({ ...place, names: [...names].sort() }))
+    .sort((a, b) => (`${a.place} ${a.how}` < `${b.place} ${b.how}` ? -1 : 1));
 }
 
 export type ReadAllowlist = Record<string, Record<string, { count: number; reason: string }>>;

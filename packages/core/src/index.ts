@@ -4629,7 +4629,10 @@ export interface KnowledgePageFocusedContext {
   outcome: "knowledge_page_context";
   focused: true;
   match: "sections" | "none";
-  page: Pick<KnowledgePageRecord, "slug" | "title" | "version" | "status" | "newSessionCount" | "updatedAt"> & {
+  page: Pick<
+    KnowledgePageRecord,
+    "slug" | "title" | "version" | "status" | "newSessionCount" | "updatedAt" | "unreadable"
+  > & {
     needsReview?: true;
     updateRequestsWaiting?: number;
   };
@@ -4816,7 +4819,7 @@ export interface KnowledgePageSectionChanges {
 
 export type SaveKnowledgePageResult =
   | StoredValueUnreadableResult
-  | {
+  | (Unreadable<"previousSections"> & {
       outcome: "knowledge_page_saved";
       duplicate: boolean;
       page: KnowledgePageRecord;
@@ -4833,7 +4836,7 @@ export type SaveKnowledgePageResult =
       droppedSourceSessionIds?: Array<{ heading: string; sessionIds: string[] }>;
       size?: KnowledgePageSize;
       splitSuggestion?: KnowledgePageSplitSuggestion;
-    }
+    })
   | { outcome: "not_found"; slug: string; reason: string }
   | { outcome: "invalid_sources"; reason: string; sessionIds: string[] }
   | KnowledgePageTokenRefusal

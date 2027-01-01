@@ -8,6 +8,7 @@ import {
   type SessionDecisionOrigin,
   type SessionDecisionReviewStatus,
   type VerificationSummary,
+  type WorkSessionRecord,
   type WorkReport,
 } from "@work-intelligence/core";
 
@@ -253,7 +254,7 @@ export const REPORT_HOTSPOT_TEXT: Worded<{ path: string; sessions: number; faile
 export const REPORT_EVIDENCE_TEXT: {
   handoff: Worded<void>;
   verification: Worded<VerificationSummary>;
-  changedFiles: Worded<{ count: number }>;
+  changedFiles: Worded<Pick<WorkSessionRecord, "changedFiles" | "unreadable">>;
 } = {
   handoff: {
     "zh-TW": () => ({ label: "Handoff snapshot", detail: "Closing handoff 已保存為 raw snapshot。" }),
@@ -276,13 +277,13 @@ export const REPORT_EVIDENCE_TEXT: {
     }),
   },
   changedFiles: {
-    "zh-TW": ({ count }) => ({
+    "zh-TW": ({ changedFiles: { length: count }, unreadable }) => ({
       label: "變更的檔案",
-      detail: `記錄 ${count} 個檔案變更；不等同 Git commit。`,
+      detail: `記錄 ${count} 個檔案變更${unreadable?.includes("changedFiles") ? "，清單另有讀不懂的內容" : ""}；不等同 Git commit。`,
     }),
-    "en-US": ({ count }) => ({
+    "en-US": ({ changedFiles: { length: count }, unreadable }) => ({
       label: "Changed files metadata",
-      detail: `${counted(count, "file change", "file changes")} recorded; not the same as a Git commit.`,
+      detail: `${counted(count, "file change", "file changes")} recorded${unreadable?.includes("changedFiles") ? ", and a part of the list that cannot be read" : ""}; not the same as a Git commit.`,
     }),
   },
 };

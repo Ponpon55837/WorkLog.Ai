@@ -1557,7 +1557,7 @@ export class ContextRecallService {
       ],
       scans,
     );
-    const hits = this.withTrust(recalled.hits, trusted).map((hit) => this.contextHit(hit));
+    const hits = this.withMarks(this.withTrust(recalled.hits, trusted), trusted).map((hit) => this.contextHit(hit));
     const knowledgeHits = hits.filter((hit) => hit.type === "knowledge");
     const knowledge = knowledgeHits.slice(0, RELEVANT_LIMIT);
     const pageEntries = knowledgeHits.flatMap((hit, rank): PathKnowledge[] => {

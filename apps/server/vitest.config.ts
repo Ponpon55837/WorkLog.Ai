@@ -73,6 +73,7 @@ export const serverAliases = {
   "@work-intelligence/schema": fileURLToPath(new URL("../../packages/schema/src/index.ts", import.meta.url)),
   "@work-intelligence/shared": fileURLToPath(new URL("../../packages/shared/src/index.ts", import.meta.url)),
   "@work-intelligence/storage": fileURLToPath(new URL("../../packages/storage/src/index.ts", import.meta.url)),
+  zod: fileURLToPath(new URL("./node_modules/zod", import.meta.url)),
 };
 
 // On Windows CI runners a fresh file can be briefly locked and SQLite waits up to its 5 s busy_timeout, so the
