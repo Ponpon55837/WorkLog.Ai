@@ -2548,6 +2548,7 @@
       "metadata": "{count} {count:session is|sessions are} missing data.",
       "changedFilesMissing": "Missing changed files: {count}",
       "verificationMissing": "Missing verification: {count}",
+      "verificationUnreadable": "Verification cannot be read: {count}",
       "verificationNotRun": "Verification not run: {count}",
       "fromWork": "The work this decision came from",
       "stillOpen": "Still unsolved",
@@ -3071,6 +3072,11 @@
     "changedFields": "Which fields changed cannot be read",
     "deletedCounts": "How much this deletion removed cannot be read. That does not mean nothing was removed.",
     "decisionLeft": "What was said when the work was saved is damaged and cannot be read",
-    "reportFiles": "the file list of {count} more Session cannot be read and is not counted|the file lists of {count} more Sessions cannot be read and are not counted"
+    "reportFiles": "the file list of {count} more Session cannot be read and is not counted|the file lists of {count} more Sessions cannot be read and are not counted",
+    "files": "File list cannot be read",
+    "verification": "Verification cannot be read",
+    "pages": "{count} more page is damaged and cannot be read, so it was not searched|{count} more pages are damaged and cannot be read, so they were not searched",
+    "sessionsLeftOut": "The verification of {count} more Session is damaged and cannot be read, so it may or may not fit this filter|The verification of {count} more Sessions is damaged and cannot be read, so they may or may not fit this filter",
+    "reviewPages": "The page list stored when this finished is damaged and cannot be read; the pages here are worked out from what is stored now."
   }
 }

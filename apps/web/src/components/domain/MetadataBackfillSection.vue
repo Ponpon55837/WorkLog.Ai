@@ -154,6 +154,12 @@ const beyondRequest = computed(() => Math.max(0, (listed.value.count ?? 0) - BAC
             :value="preview.totals.verificationMissing"
           />
           <UiStatCard
+            v-if="preview.totals.verificationUnreadable"
+            :label="metadataGapStatus.verification_unreadable.label"
+            :icon="metadataGapStatus.verification_unreadable.icon"
+            :value="preview.totals.verificationUnreadable"
+          />
+          <UiStatCard
             :label="metadataGapStatus.verification_not_run.label"
             :icon="metadataGapStatus.verification_not_run.icon"
             :value="preview.totals.verificationNotRun"
@@ -186,7 +192,7 @@ const beyondRequest = computed(() => Math.max(0, (listed.value.count ?? 0) - BAC
                 <time :title="formatDate(item.completedAt)">{{ formatDayTime(item.completedAt) }}</time>
                 {{
                   t("projects.filesHandoffSnapshots", {
-                    changedFilesCount: item.changedFilesCount,
+                    changedFilesCount: item.unreadable?.includes("changedFiles") ? "—" : item.changedFilesCount,
                     rawSnapshotCount: item.rawSnapshotCount,
                   })
                 }}

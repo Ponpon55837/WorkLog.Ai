@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Hotspot } from "@work-intelligence/core";
 import { formatDate, formatMonthDay } from "../../utils/format";
-import { verificationVisual } from "../../utils/status";
+import { rowVerificationVisual } from "../../utils/status";
 import UiButton from "../ui/UiButton.vue";
 import ChangeMark from "./ChangeMark.vue";
 import { t } from "../../i18n";
@@ -17,16 +17,16 @@ const emit = defineEmits<{ "open-session": [sessionId: string]; "all-sessions": 
     <ul>
       <li v-for="session in item.recentSessions" :key="session.id">
         <component
-          :is="verificationVisual(session.verificationStatus).icon"
+          :is="rowVerificationVisual(session).icon"
           :size="16"
-          :class="`hotspot-recent__tone--${verificationVisual(session.verificationStatus).tone}`"
+          :class="`hotspot-recent__tone--${rowVerificationVisual(session).tone}`"
           aria-hidden="true"
         />
         <span class="hotspot-recent__body">
           <UiButton variant="link" @click="emit('open-session', session.id)">{{ session.title }}</UiButton>
           <span class="hotspot-recent__meta"
             ><ChangeMark v-if="session.change" class="hotspot-recent__mark" :status="session.change" />
-            {{ verificationVisual(session.verificationStatus).label }}</span
+            {{ rowVerificationVisual(session).label }}</span
           >
         </span>
         <time class="hotspot-recent__meta" :datetime="session.completedAt" :title="formatDate(session.completedAt)">{{

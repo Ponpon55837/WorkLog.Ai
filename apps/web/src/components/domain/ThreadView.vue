@@ -4,7 +4,7 @@ import { PhCaretDown, PhDotsThree, PhGitBranch } from "@phosphor-icons/vue";
 import type { SessionDetail, ThreadFold, ThreadMember, ThreadOwedThing, ThreadRow } from "@work-intelligence/core";
 import type { FoldMembers } from "../../stores/threads";
 import { formatClock, formatShortDay, formatShortDayTime } from "../../utils/format";
-import { verificationVisual } from "../../utils/status";
+import { rowVerificationVisual } from "../../utils/status";
 import { threadTimeline } from "../../utils/thread-timeline";
 import UiButton from "../ui/UiButton.vue";
 import { t } from "../../i18n";
@@ -159,10 +159,10 @@ function foldText(fold: ThreadFold): string {
               },
             ]"
           >
-            <component :is="verificationVisual(entry.member.verificationStatus).icon" :size="16" aria-hidden="true" />
+            <component :is="rowVerificationVisual(entry.member).icon" :size="16" aria-hidden="true" />
           </span>
           <div class="thread-line__body">
-            <span class="sr-only">{{ verificationVisual(entry.member.verificationStatus).label }}</span>
+            <span class="sr-only">{{ rowVerificationVisual(entry.member).label }}</span>
             <button
               type="button"
               class="thread-line__title"

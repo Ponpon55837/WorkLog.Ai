@@ -41,6 +41,7 @@ import {
   decisionVerdictKind,
   outstandingItemStatusVisual,
   requestStatus,
+  rowVerificationVisual,
   trackingStatus,
   verificationOf,
   verificationStatus,
@@ -125,6 +126,13 @@ describe("status and label maps", () => {
     expect(metadataGapsOf({ gaps: ["verification"], verificationStatus: "not_supplied" })).toEqual([
       "verification_missing",
     ]);
+    const unreadable = ["changedFiles", "verification"];
+    expect(
+      metadataGapsOf({ gaps: ["changed_files", "verification"], verificationStatus: "not_supplied", unreadable }),
+    ).toEqual(["changed_files_unreadable", "verification_unreadable"]);
+    const row = { verificationStatus: "not_supplied", partiallyVerified: false } as const;
+    expect(rowVerificationVisual({ ...row, unreadable }).label).toBe(t("status.unreadable"));
+    expect(rowVerificationVisual({ ...row, unreadable: ["changedFiles"] })).toBe(verificationStatus.not_supplied);
     expect(
       mcpRuntimeStatusVisual({
         restartRequired: false,

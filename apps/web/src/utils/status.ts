@@ -78,7 +78,12 @@ function visual(tone: Tone, icon: IconComponent | undefined, label: MessageKey):
 }
 
 export type RequestStatus = ReportSynthesisRequest["status"] | MetadataBackfillRequest["status"];
-export type MetadataGapKind = "changed_files" | "verification_missing" | "verification_not_run";
+export type MetadataGapKind =
+  | "changed_files"
+  | "changed_files_unreadable"
+  | "verification_missing"
+  | "verification_not_run"
+  | "verification_unreadable";
 
 /** What is stored cannot be read, which is not the same as nothing stored. */
 export const unreadableStatus = visual("attention", PhWarningCircle, "status.unreadable");
@@ -374,6 +379,16 @@ export function verificationVisual(status: string): StatusVisual {
   return ownEntry(shownVerificationStatus, status, verificationStatus.not_supplied);
 }
 
+/** The visual of a row that holds only the status of its Session; `unreadable` names what nobody can read of it. */
+export function rowVerificationVisual(row: {
+  verificationStatus: SessionVerificationFilter;
+  partiallyVerified?: boolean;
+  unreadable?: readonly string[];
+}): StatusVisual {
+  if (row.unreadable?.includes("verification")) return unreadableStatus;
+  return verificationVisual(row.partiallyVerified ? "partial" : row.verificationStatus);
+}
+
 export const trackingStatus: Record<ProjectStatus, StatusVisual> = {
   tracked: visual("success", PhFolder, "status.tracked"),
   paused: visual("attention", PhFolder, "status.paused"),
@@ -398,7 +413,9 @@ export const candidateRequestVisual: Record<KnowledgeCandidateRequestStatus, Sta
 
 export const metadataGapStatus: Record<MetadataGapKind, StatusVisual> = {
   changed_files: visual("attention", PhFileDashed, "status.fileMetadataMissing"),
+  changed_files_unreadable: visual("attention", PhWarningCircle, "unreadable.files"),
   verification_missing: visual("attention", PhCircleDashed, "status.verificationNotReported"),
+  verification_unreadable: visual("attention", PhWarningCircle, "unreadable.verification"),
   verification_not_run: visual("neutral", PhMinusCircle, "status.explicitlyNotRun"),
 };
 
@@ -562,11 +579,13 @@ export function verificationOf(session: {
 export function metadataGapsOf(item: {
   gaps: readonly ("changed_files" | "verification")[];
   verificationStatus: ReportVerificationStatus;
+  unreadable?: readonly string[];
 }): MetadataGapKind[] {
   return item.gaps.map((gap) => {
     if (gap === "changed_files") {
-      return "changed_files";
+      return item.unreadable?.includes("changedFiles") ? "changed_files_unreadable" : "changed_files";
     }
+    if (item.unreadable?.includes("verification")) return "verification_unreadable";
     return item.verificationStatus === "not_run" ? "verification_not_run" : "verification_missing";
   });
 }

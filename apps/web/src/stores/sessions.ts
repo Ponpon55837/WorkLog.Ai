@@ -232,6 +232,8 @@ export const useSessionsStore = defineStore("sessions", () => {
   const sessions = computed(() => sessionList.data.value?.items ?? []);
   /** Knowledge whose source is each Session listed, by Session ID (the REST list counts it for its page). */
   const sessionsCreatedKnowledge = computed(() => sessionList.data.value?.createdKnowledge ?? {});
+  /** Sessions the verification filter cannot place, as nobody can read what was verified. */
+  const sessionsUnreadable = computed(() => sessionList.data.value?.unreadableSessions?.verification ?? 0);
   const sessionsLoading = sessionList.loading;
   const sessionsLoaded = computed(() => sessionList.data.value !== undefined);
   /** Names the list the filters ask for, before it is answered: another one starts at its top. */
@@ -588,6 +590,7 @@ export const useSessionsStore = defineStore("sessions", () => {
     sessionsCreatedKnowledge,
     sessionsLoading,
     sessionsLoaded,
+    sessionsUnreadable,
     sessionsListId,
     sessionsAppliedScope,
     sessionsError,

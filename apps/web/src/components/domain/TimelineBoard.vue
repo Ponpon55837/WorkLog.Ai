@@ -12,7 +12,7 @@ import { useTodayStore } from "../../stores/today";
 import { formatClock, formatDate, localDate } from "../../utils/format";
 import type { GraphTab } from "../../utils/graph-tabs";
 import { listPosition } from "../../utils/list-position";
-import { verificationVisual } from "../../utils/status";
+import { rowVerificationVisual } from "../../utils/status";
 import {
   knowledgeEventIcons,
   knowledgeEventLabels,
@@ -96,7 +96,7 @@ const rangeLabel = computed(() => rangeOptions.find((option) => option.value ===
 const isEmpty = computed(() => Boolean(timeline.value) && entries.value.length === 0);
 
 function shownStatus(session: TimelineSession) {
-  return verificationVisual(session.partiallyVerified ? "partial" : session.verificationStatus);
+  return rowVerificationVisual(session);
 }
 
 function select(entry: TimelineEntry, event: MouseEvent): void {

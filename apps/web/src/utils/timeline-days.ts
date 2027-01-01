@@ -17,7 +17,9 @@ export interface TimelineDayStack {
   inProgress: number;
   /** Not run and not supplied: finished with nothing verified. */
   unverified: number;
-  /** The actual status of the unverified Sessions read so far. */
+  /** The part of `unverified` whose verification nobody can read. */
+  unreadable: number;
+  /** The actual status of the other unverified Sessions read so far. */
   unverifiedStatuses: { status: ReportVerificationStatus; count: number }[];
   /** Unverified Sessions that are on pages not read yet, so their status is not known here. */
   unverifiedUnread: number;
@@ -62,9 +64,12 @@ export function timelineDayStacks(
     const total = counts?.sessions ?? 0;
     const inProgress = counts?.inProgress ?? 0;
     const unverified = total - (counts?.passed ?? 0) - (counts?.failed ?? 0) - inProgress;
+    const unreadable = counts?.unreadable ?? 0;
     const loaded = sessions.get(date) ?? [];
     const unverifiedStatuses = unverifiedOrder.flatMap((status) => {
-      const count = loaded.filter((session) => session.verificationStatus === status).length;
+      const count = loaded.filter(
+        (session) => session.verificationStatus === status && !session.unreadable?.includes("verification"),
+      ).length;
       return count > 0 ? [{ status, count }] : [];
     });
     days.push({
@@ -75,8 +80,12 @@ export function timelineDayStacks(
       failed: counts?.failed ?? 0,
       inProgress,
       unverified,
+      unreadable,
       unverifiedStatuses,
-      unverifiedUnread: Math.max(0, unverified - unverifiedStatuses.reduce((sum, entry) => sum + entry.count, 0)),
+      unverifiedUnread: Math.max(
+        0,
+        unverified - unreadable - unverifiedStatuses.reduce((sum, entry) => sum + entry.count, 0),
+      ),
       eventKinds: [...new Set((events.get(date) ?? []).map((event) => event.kind))],
     });
   }

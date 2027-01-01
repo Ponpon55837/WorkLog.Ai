@@ -31,6 +31,11 @@ const SCENARIOS: Record<string, [NextStepStatus, string | undefined, string | un
     "neutral 後來的工作結案",
     "由「補測換日」結案，該工作的驗證：未執行",
   ],
+  "a later Session whose verification cannot be read": [
+    done({ closedBy: "later_session", closedBySession: { ...closer("not_supplied"), unreadable: ["verification"] } }),
+    "neutral 後來的工作結案",
+    "由「補測換日」結案，該工作的驗證：無法讀取",
+  ],
   "a voided later Session": [
     done({ closedBy: "later_session", closedBySession: closer(), closingDoubt: "voided" }),
     "attention 結案的工作已作廢",

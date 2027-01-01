@@ -2,7 +2,7 @@ import type { ClosingSession, ItemClosing, NextStepStatus } from "@work-intellig
 import type { Tone } from "../components/ui/types";
 import { t } from "../i18n";
 import { formatCount } from "./format";
-import { verificationVisual } from "./status";
+import { rowVerificationVisual } from "./status";
 
 type ClosedItem = ItemClosing & Pick<NextStepStatus, "status">;
 
@@ -75,10 +75,11 @@ export function closingMarks(item: ClosedItem): ClosingMark[] {
     const label = item.closedBy === "cleanup_review" ? "outstanding.evidenceGone" : "outstanding.closerVoided";
     marks.push({ tone: "attention", label: t(label) });
   }
-  const verification = item.closedBySession?.verification;
+  const closer = item.closedBySession;
+  const verification = closer?.verification;
   if (verification === "failed") marks.push({ tone: "danger", label: t("outstanding.closerFailed") });
   else if (verification && verification !== "passed") {
-    const status = verificationVisual(verification).label;
+    const status = rowVerificationVisual({ verificationStatus: verification, unreadable: closer.unreadable }).label;
     marks.push({ tone: "neutral", label: t("outstanding.closerVerification", { status }) });
   }
   return marks;

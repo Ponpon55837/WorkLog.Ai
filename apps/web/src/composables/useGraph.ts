@@ -6,7 +6,7 @@ import { useSessionsStore } from "../stores/sessions";
 import { useKnowledgeActions } from "./useKnowledge";
 import { graphNodeLabel, graphNodeLabelTail } from "../utils/format";
 import { statusLabels } from "../utils/labels";
-import { verificationVisual } from "../utils/status";
+import { unreadableStatus, verificationVisual } from "../utils/status";
 import { t } from "../i18n";
 
 function splitFilePath(path: string): { name: string; folder: string } {
@@ -30,7 +30,8 @@ export function useGraph() {
     if (node.kind === "session") {
       // Missing verification is historical not_supplied (未回報), never not_run.
       const status = String(node.metadata.verification ?? "not_supplied");
-      const { label } = verificationVisual(status);
+      const { label } = node.unreadable?.includes("verification") ? unreadableStatus : verificationVisual(status);
+      if (node.unreadable?.includes("changedFiles")) return `${label} · ${t("unreadable.files")}`;
       return t("graph.files", { label, value: String(node.metadata.changedFilesCount ?? 0) });
     }
     if (node.kind === "knowledge") return String(node.metadata.kind ?? "knowledge");

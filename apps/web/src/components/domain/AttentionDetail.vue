@@ -212,6 +212,9 @@ onBeforeUnmount(() => detailStore.show(null));
           {{ t("attention.detail.changedFilesMissing", { count: answer.preview.totals.changedFilesMissing }) }}
         </li>
         <li>{{ t("attention.detail.verificationMissing", { count: answer.preview.totals.verificationMissing }) }}</li>
+        <li v-if="answer.preview.totals.verificationUnreadable">
+          {{ t("attention.detail.verificationUnreadable", { count: answer.preview.totals.verificationUnreadable }) }}
+        </li>
         <li>{{ t("attention.detail.verificationNotRun", { count: answer.preview.totals.verificationNotRun }) }}</li>
       </ul>
     </template>

@@ -8,6 +8,7 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import { useRelatedWorkStore } from "../../stores/related-work";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatDate } from "../../utils/format";
+import { unreadableNote } from "../../utils/unreadable";
 import { t } from "../../i18n";
 
 const props = defineProps<{ sessionId: string }>();
@@ -19,13 +20,20 @@ const reasonLabel = computed(() =>
     ? {
         source_unavailable: t("related.sourceUnavailable"),
         files_unconfirmed: t("related.filesUnconfirmed"),
+        files_unreadable: t("unreadable.files"),
         no_files: t("related.noFiles"),
         too_many_files: t("related.tooManyFiles"),
       }[data.value.reason]
     : "",
 );
+const unreadable = computed(() => (data.value?.reason ? undefined : unreadableNote(data.value?.unreadable)));
 // Nothing to point at, and nothing that says the search fell short: the section is left out.
-const empty = computed(() => Boolean(data.value && !data.value.items.length && !data.value.coverage.partial));
+const empty = computed(() => {
+  const found = data.value;
+  return Boolean(
+    found && !found.items.length && !found.coverage.partial && !found.unreadable && found.reason !== "files_unreadable",
+  );
+});
 watch(
   () => props.sessionId,
   (id) => related.setSource(id),
@@ -44,6 +52,7 @@ onBeforeUnmount(() => related.setSource(""));
       <UiSkeleton v-else-if="!data" variant="text" :count="2" />
       <template v-else>
         <UiFlash v-if="data.coverage.partial" tone="attention">{{ t("related.partial") }}</UiFlash>
+        <UiFlash v-if="unreadable" tone="attention">{{ unreadable }}</UiFlash>
         <p v-if="data.reason">{{ reasonLabel }}</p>
         <p v-else-if="!data.items.length">{{ t("related.empty") }}</p>
         <ul v-else class="related-work__list">

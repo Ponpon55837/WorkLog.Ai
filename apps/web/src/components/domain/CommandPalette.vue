@@ -50,6 +50,7 @@ const {
   knowledgeFailed,
   knowledgePages,
   moreKnowledgePages,
+  unreadableKnowledgePages,
   knowledgePagesPartial,
   knowledgePagesFailed,
   searchingKnowledgePages,
@@ -84,6 +85,7 @@ const notices = computed(() => {
     ...(knowledgeFailed.value ? [failed("Knowledge")] : []),
     ...(knowledgePagesFailed.value ? [failed(t("common.knowledgePages"))] : []),
     ...(moreKnowledgePages.value ? [t("palette.moreKnowledgePages", { count: moreKnowledgePages.value })] : []),
+    ...(unreadableKnowledgePages.value ? [t("unreadable.pages", { count: unreadableKnowledgePages.value })] : []),
     ...(knowledgePagesPartial.value ? [t("palette.knowledgePagesPartial")] : []),
   ];
 });

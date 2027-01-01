@@ -319,6 +319,9 @@ function totalsText(request: AgentReviewRequest): string {
           >
         </li>
       </ul>
+      <p v-if="latestCompletedRequest?.unreadable" class="agent-review-request__line">
+        {{ t("unreadable.reviewPages") }}
+      </p>
       <p v-if="pagesListed.note" class="agent-review-request__line" data-testid="agent-review-pages-listed">
         {{ pagesListed.note }}
       </p>

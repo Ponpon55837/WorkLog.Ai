@@ -53,6 +53,28 @@ describe("timelineDayStacks", () => {
     });
   });
 
+  it("sets apart what nobody can read from what nobody reported, and counts it on no page to come", () => {
+    const row = {
+      id: "s4",
+      projectId: "p",
+      title: "four",
+      completedAt: at(2),
+      verificationStatus: "not_supplied",
+    } as const;
+    const day = { date: "2031-03-02", sessions: 2, passed: 0, failed: 0, partial: 0, unreadable: 1 };
+    const [, stack] = timelineDayStacks({
+      ...timeline,
+      sessions: [row, { ...row, id: "s5", unreadable: ["verification"] }],
+      totals: { ...timeline.totals!, days: [day] },
+    });
+    expect(stack).toMatchObject({
+      unverified: 2,
+      unreadable: 1,
+      unverifiedStatuses: [{ status: "not_supplied", count: 1 }],
+      unverifiedUnread: 0,
+    });
+  });
+
   it("does not call work in progress unverified, also when its page is not loaded", () => {
     const days = [{ date: "2031-03-01", sessions: 2, passed: 0, failed: 0, partial: 0, inProgress: 2 }];
     const [first] = timelineDayStacks({ ...timeline, totals: { ...timeline.totals!, days } });

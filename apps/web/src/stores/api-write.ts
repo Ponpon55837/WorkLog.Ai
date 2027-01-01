@@ -128,6 +128,7 @@ const SHOWN_BY = {
   synthesis: [
     { key: queryKeys.attention.detail },
     { key: queryKeys.attention.list },
+    { key: queryKeys.projects.deletionImpact },
     { key: queryKeys.reportPresentation },
     { key: queryKeys.reports.synthesis },
     { key: queryKeys.sessions.voidImpact },

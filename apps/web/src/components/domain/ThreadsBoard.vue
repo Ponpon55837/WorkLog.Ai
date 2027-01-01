@@ -25,7 +25,7 @@ import { useThreadsStore } from "../../stores/threads";
 import { formatShortDay, formatShortDayTime } from "../../utils/format";
 import type { GraphTab } from "../../utils/graph-tabs";
 import { listPosition } from "../../utils/list-position";
-import { verificationVisual } from "../../utils/status";
+import { rowVerificationVisual } from "../../utils/status";
 import { t } from "../../i18n";
 
 const tab = defineModel<GraphTab>("tab", { required: true });
@@ -116,7 +116,7 @@ const lead = computed(() => {
     count: current.sessionCount,
     time: formatShortDayTime(current.latestAt),
     title: current.latestTitle,
-    status: latest?.kind === "session" ? verificationVisual(latest.verificationStatus).label : "",
+    status: latest?.kind === "session" ? rowVerificationVisual(latest).label : "",
   };
   const start = current.rows[0];
   const together = start?.kind === "session" ? start.continuedByCount : 0;
@@ -139,6 +139,10 @@ const range = computed(() => {
     to: formatShortDay(current.latestAt),
   });
 });
+
+function latestVisual({ latestVerificationStatus: verificationStatus, unreadable }: ThreadSummary) {
+  return rowVerificationVisual({ verificationStatus, unreadable });
+}
 
 function rowMeta(item: ThreadSummary): string {
   const parts = [item.projectName, t("threads.sessions", { count: item.sessionCount })];
@@ -248,11 +252,11 @@ onBeforeUnmount(() => store.setActive(false));
           >
             <template #icon>
               <component
-                :is="verificationVisual(item.latestVerificationStatus).icon"
+                :is="latestVisual(item).icon"
                 :size="18"
-                :class="`threads__icon--${verificationVisual(item.latestVerificationStatus).tone}`"
+                :class="`threads__icon--${latestVisual(item).tone}`"
                 role="img"
-                :aria-label="verificationVisual(item.latestVerificationStatus).label"
+                :aria-label="latestVisual(item).label"
               />
             </template>
             <template #title>{{ item.startTitle }}</template>

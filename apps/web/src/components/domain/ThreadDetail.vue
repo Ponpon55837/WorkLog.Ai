@@ -4,7 +4,7 @@ import { PhArrowRight, PhGitBranch } from "@phosphor-icons/vue";
 import type { SessionDecisionRecord, SessionDetail, ThreadMember, ThreadOwedThing } from "@work-intelligence/core";
 import { changedPaths } from "../../utils/changed-files";
 import { formatDate, formatDuration, formatShortDayTime } from "../../utils/format";
-import { verificationVisual } from "../../utils/status";
+import { rowVerificationVisual } from "../../utils/status";
 import UiIconButton from "../ui/UiIconButton.vue";
 import ChangedFileList from "./ChangedFileList.vue";
 import { t } from "../../i18n";
@@ -16,7 +16,7 @@ const props = defineProps<{
 }>();
 const emit = defineEmits<{ open: [sessionId: string]; select: [sessionId: string] }>();
 
-const status = computed(() => verificationVisual(props.member.verificationStatus));
+const status = computed(() => rowVerificationVisual(props.member));
 const when = computed(() => {
   const session = props.detail?.session;
   const time = formatShortDayTime(props.member.completedAt);

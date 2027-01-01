@@ -49,6 +49,8 @@ export const useCommandPaletteStore = defineStore("command-palette", () => {
   const knowledgePages = computed(() => pageResult.value?.items ?? []);
   /** Matching pages beyond those listed; 0 while the search was cut, which cannot say. */
   const moreKnowledgePages = computed(() => pageResult.value?.morePages ?? 0);
+  /** Pages that were not searched whole, as nobody can read their sections. */
+  const unreadableKnowledgePages = computed(() => pageResult.value?.unreadablePages ?? 0);
   /** The search stopped at its budget, so a page not listed may still match. */
   const knowledgePagesPartial = computed(() => pageResult.value?.completeness.state === "partial");
   const knowledgePagesFailed = computed(() => enabled.value && Boolean(pageQuery.error.value));
@@ -70,6 +72,7 @@ export const useCommandPaletteStore = defineStore("command-palette", () => {
     knowledgeFailed,
     knowledgePages,
     moreKnowledgePages,
+    unreadableKnowledgePages,
     knowledgePagesPartial,
     knowledgePagesFailed,
     searchingKnowledgePages,

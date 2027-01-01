@@ -70,6 +70,7 @@ const {
   sessionsListId,
   sessionsAppliedScope,
   sessionsError,
+  sessionsUnreadable,
   searchTerm,
   selectedProjectId,
   selectedAgent,
@@ -451,6 +452,9 @@ onBeforeUnmount(() => {
           ><UiButton size="sm" @click="retrySessions">{{ t("common.retry") }}</UiButton></template
         >
       </UiFlash>
+      <UiFlash v-else-if="sessionsUnreadable > 0" tone="attention" data-testid="sessions-unreadable">{{
+        t("unreadable.sessionsLeftOut", { count: sessionsUnreadable })
+      }}</UiFlash>
     </template>
 
     <section id="sessions-panel-sessions" ref="listTop" role="tabpanel" aria-labelledby="sessions-tab-sessions">

@@ -5,7 +5,7 @@ import { PhCornersOut, PhMagnifyingGlassMinus, PhMagnifyingGlassPlus } from "@ph
 import type { TimelineSession } from "@work-intelligence/core";
 import { useTimelineStore } from "../../stores/timeline";
 import { formatDate, formatTimeOfDay, localDate, weekdayLabel } from "../../utils/format";
-import { verificationVisual } from "../../utils/status";
+import { rowVerificationVisual, unreadableStatus, verificationVisual } from "../../utils/status";
 import { timelineDayStacks, type TimelineDayStack } from "../../utils/timeline-days";
 import {
   knowledgeEventIcons,
@@ -84,6 +84,7 @@ function dayLabel(day: TimelineDayStack): string {
       .map((key) => `${stackLabels[key]} ${day[key]}`),
     ...day.unverifiedStatuses.map((entry) => `${verificationVisual(entry.status).label} ${entry.count}`),
     ...(day.inProgress > 0 ? [`${stackLabels.inProgress} ${day.inProgress}`] : []),
+    ...(day.unreadable > 0 ? [`${unreadableStatus.label} ${day.unreadable}`] : []),
     ...(day.unverifiedUnread > 0 ? [t("graph.unverifiedNotLoaded", { count: day.unverifiedUnread })] : []),
     ...day.eventKinds.map((kind) => knowledgeEventLabels[kind]),
   ];
@@ -96,7 +97,7 @@ function dayLabel(day: TimelineDayStack): string {
 }
 
 function shownStatus(session: TimelineSession) {
-  return verificationVisual(session.partiallyVerified ? "partial" : session.verificationStatus);
+  return rowVerificationVisual(session);
 }
 
 function openSession(sessionId: string): void {

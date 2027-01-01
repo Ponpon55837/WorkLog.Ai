@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { formatClock, formatDate } from "../../utils/format";
 import type { TimelineSession } from "@work-intelligence/core";
-import { verificationVisual } from "../../utils/status";
+import { rowVerificationVisual } from "../../utils/status";
 import { knowledgeEventIcons, knowledgeEventLabels, type TimelineDayGroup } from "../../utils/timeline-entries";
 import UiButton from "../ui/UiButton.vue";
 import { t } from "../../i18n";
@@ -15,7 +15,7 @@ const sessions = computed(() => props.group.entries.filter((entry) => entry.sess
 const events = computed(() => props.group.entries.filter((entry) => entry.event));
 
 function shownStatus(session: TimelineSession) {
-  return verificationVisual(session.partiallyVerified ? "partial" : session.verificationStatus);
+  return rowVerificationVisual(session);
 }
 </script>
 
