@@ -358,7 +358,11 @@ interface ChangedSession {
 
 type ReturnedSession = { id: string; completedAt: string };
 
-type NewSessionSections = Map<string, Map<number, Set<KnowledgePageSectionReviewReason>>>;
+interface NewSessionSections {
+  mapped: Map<string, Map<number, Set<KnowledgePageSectionReviewReason>>>;
+  /** The Sessions, new or cited, whose changed files nobody can read: what they touch is not known. */
+  unread: Set<string>;
+}
 
 interface SectionSessions {
   newIds: string[];
@@ -3530,7 +3534,7 @@ export class KnowledgePageService {
     const consideredIds = new Set(considered.map((session) => session.id));
     const lateIds = new Set(consideredLate.map((session) => session.id));
     const changedIds = new Set(changedRows.map((session) => session.id));
-    const mapped = this.newSessionSections(row.project_id, page.sections, considered);
+    const { mapped, unread } = this.newSessionSections(row.project_id, page.sections, considered);
 
     const changedOnly = changedRows.filter((session) => !consideredIds.has(session.id));
     let budget = CONTEXT_CHAR_BUDGET;
@@ -3565,6 +3569,7 @@ export class KnowledgePageService {
             title: session.title,
             completedAt: session.completed_at,
             checkout: storedSource(session.checkout),
+            ...(unread.has(session.id) ? { unreadable: ["changedFiles" as const] } : {}),
           };
           const size = budgetedLength(listed);
           if (size > unmappedBudget) break;
@@ -3624,6 +3629,7 @@ export class KnowledgePageService {
     );
     const result: KnowledgePageReviewContext = {
       ...base,
+      ...(unread.size > 0 ? { unreadable: ["changedFiles"] } : {}),
       ...(notListed ? { notListed } : {}),
       reviewToken,
       review: sections.length > 0 ? "sections" : unmappedSessions.length > 0 ? "new_sessions" : "none",
@@ -3811,7 +3817,7 @@ export class KnowledgePageService {
     sections: readonly KnowledgePageSection[],
     newRows: readonly ContextSessionRow[],
   ): NewSessionSections {
-    const result: NewSessionSections = new Map();
+    const result: NewSessionSections = { mapped: new Map(), unread: new Set() };
     const sectionsByCited = new Map<string, number[]>();
     sections.forEach((section, index) => {
       for (const id of new Set(section.sourceSessionIds)) {
@@ -3840,9 +3846,12 @@ export class KnowledgePageService {
       id: string;
       changed_files_json: string;
     }>;
-    const filesById = new Map(
-      files.map((session) => [session.id, new Set(readChangedFiles(session.changed_files_json).files)]),
-    );
+    const filesById = new Map<string, ReadonlySet<string>>();
+    for (const { id, changed_files_json: json } of files) {
+      const listed = readChangedFiles(json);
+      filesById.set(id, new Set(listed.files));
+      if (listed.unreadable) result.unread.add(id);
+    }
     const sectionsByFile = new Map<string, Map<number, string[]>>();
     for (const [citedId, indexes] of sectionsByCited) {
       for (const file of filesById.get(citedId) ?? []) {
@@ -3881,7 +3890,7 @@ export class KnowledgePageService {
         .filter(([index, entry]) => entry.score >= MIN_SECTION_SCORE && !own.has(index))
         .sort(([leftIndex, left], [rightIndex, right]) => right.score - left.score || leftIndex - rightIndex)
         .slice(0, MAX_SECTIONS_PER_NEW_SESSION);
-      if (best.length > 0) result.set(session.id, new Map(best.map(([index, entry]) => [index, entry.reasons])));
+      if (best.length > 0) result.mapped.set(session.id, new Map(best.map(([index, entry]) => [index, entry.reasons])));
     }
     return result;
   }

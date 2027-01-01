@@ -175,7 +175,8 @@ function isMovedUnread({ before, left, row }: Outcome, column: Column): boolean 
   const [was, is] = [before, left].map((rows) =>
     [...rows.get("knowledge_pages")!.values()].find(({ id }) => id === row),
   );
-  return was !== undefined && is?.sections_json === was.sections_json && PLACE.some((name) => is[name] !== was[name]);
+  if (!was || !is) return false;
+  return is.sections_json === was.sections_json && PLACE.some((name) => is[name] !== was[name]);
 }
 
 /** What a call left otherwise than it does beside a good text, and whether the bad one is still to be found. */

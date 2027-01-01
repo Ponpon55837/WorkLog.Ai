@@ -4642,7 +4642,8 @@ export interface KnowledgePageFocusedContext {
   warnings?: string[];
 }
 
-export interface KnowledgePageReviewContext {
+/** `unreadable`: a list of changed files is, of a new Session or of a cited one, so a section it touches may not be named. */
+export interface KnowledgePageReviewContext extends Unreadable<"changedFiles"> {
   outcome: "knowledge_page_context";
   reviewOnly: true;
   review: "sections" | "new_sessions" | "none";
@@ -4659,7 +4660,9 @@ export interface KnowledgePageReviewContext {
   size: KnowledgePageSize;
   splitSuggestion?: KnowledgePageSplitSuggestion;
   sessions: Array<KnowledgePageContextSession | KnowledgePageContextSessionStub>;
-  unmappedSessions: Array<Pick<KnowledgePageContextSession, "id" | "title" | "completedAt" | "checkout">>;
+  unmappedSessions: Array<
+    Pick<KnowledgePageContextSession, "id" | "title" | "completedAt" | "checkout"> & Unreadable<"changedFiles">
+  >;
   checkedThroughCandidate?: string;
   omittedSessionFields: KnowledgePageContext["omittedSessionFields"];
   sessionReadWith: "work_get_session";
