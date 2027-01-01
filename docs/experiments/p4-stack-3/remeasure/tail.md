@@ -192,7 +192,7 @@ forbidden 都是 0；不合的案例 W 級 35 個、S 級 32 個、M 級 33 個�
 | tests/storage/fixtures/response-lists-without-total.json（**還沒寫，response-list-totals 目前紅 1 項**） | 新增 OutstandingItemStatusConflict.items | stale-write（併入 88a9f5686，分支上就漏列）：列出這次請求裡被改過的未結項，全部都給，最多就是請求帶的 100 筆，沒有省略 — 必要 |
 | 同上（**還沒寫，同一個測試**） | 移除 FinalizedSessionResult.knowledgeToReview、WorkIntelligenceStore.matchingProjects 兩筆 | receipt-merge（併入 0e56837d8）：兩個清單現在都有總數，登記過時 — 變好 |
 | tests/storage/session-revision-kept.test.ts | 兩個版本摘要換新（核准前已提交：63e744cac） | `links` 第一頁附 `total`（true-totals 490ffafb8，併入 aa7c18687，分支上就漏改）；逐欄比過，只多這一欄。Agent 手上的舊版本值會失效一次，下次讀取拿到全文 — 必要 |
-| 同上（**還沒寫，測試目前是紅的**） | 同樣兩個摘要再換一次 | 未結事項多了 `step`（第幾個下一步，b7430d031），進了版本摘要，是預期的。Agent 手上的舊版本值再失效一次 — 必要 |
+| tests/storage/session-revision-kept.test.ts | 有後續事項的那筆 `4y4Fy6g3MAixDsWy` → `NJywkJ2u354ho1_G`；沒有後續事項的那筆不變（未寫入，測試仍紅） | 完整詳情多 `nextStepStatuses`（d19b55c38 加上，e5ecfc821 再加 `step`；併入 90ef2bfc4）。拿掉這一欄重算，得回 `4y4Fy6g3MAixDsWy`，所以只差這一欄。這是要的：後續事項結案後，Agent 手上的舊版本值要失效，`next-step-statuses.test.ts:132` 與 docs/mcp-tools.md 都寫明。有後續事項的 Session，舊版本值會失效一次 — 必要 |
 | tests/mcp 的收據上限與 tests/storage/fixtures/response-lists-without-total.json | outstanding_items_resolved 2,577→2,665、backfill_applied 4,089→5,417、finalized 1,711→1,713、idempotency_conflict 464→449；名單新增 SessionSideEffects.replaced（都在 closing-path f675c4cff 的提交裡） | 收據說明換掉了誰寫的文字、撤下了哪些慣例、項目現在的狀態；1,900 那條沒動，仍是綠的 — 必要 |
 | report-agent-bytes 的 13 個雜湊 | 換新（核准前已提交：9c75992ea） | `notes` 改成「總數＋項目」，省略的筆數改以總數計（併入 aa7c18687，分支上就漏改）。逐欄比對：列出的項目相同，只有 200 個 Session 的第一頁少放 1 筆待確認決定，因為總數多占了幾個字元 — 必要 |
 | report-agent-bytes 的 context，0 個 Session | e890363609cc13b5169babb628a62cac8beb66392aa32fe818415a5a587817aa → 113a9ec1d05729fd734b28b2d46fbd17448f18c80aeddddb7c91c931822a0e11（核准前已提交） | 綜述原本在期間開始前就要求，Session 全部算不可用，記下的是空內容。改成期間中（1 月 17 日）要求，一部分可用、一部分不可用，並讀完每一頁；paged、full 不變 — 必要；0 個的內容仍是空的，只因改記成每頁一項、日期改變而換新 |
@@ -268,6 +268,7 @@ forbidden 都是 0；不合的案例 W 級 35 個、S 級 32 個、M 級 33 個�
 | test-guards-2 8dbd700ad（只有測試與檢查工具） | 0 | 4,326,070 | 123,930 |
 | test-guards-2 5883a751b（含 click-fixes 63e2ac2e9） | 0 | 4,326,070 | 123,930 |
 | click-fixes cda0249ca（四個小收尾，合併提交 689d0935a） | 0 | 4,326,070 | 123,930 |
+| early-checks e725557d9（獨立檢查各自跑完、所有階段的重現、別的磁碟不在專案裡，合併提交 b917eb78d，含後面改的兩個變數名） | −58 | 4,326,012 | 123,988 |
 
 ## 10. listThreads 第一頁的毫秒（不是登記值，供第 1 節參考）
 同一份合成資料各跑 20 次，資料每次都先變動一次，所以總數不能沿用；格內是中位數／p90。基準不給總數，標「空」的格子回的是空的第一頁：讀取額度用完就停。「同資料再讀」是總數可沿用時。
