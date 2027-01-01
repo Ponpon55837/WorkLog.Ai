@@ -2,6 +2,7 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
@@ -60,7 +61,7 @@ async function world({ follow }: { follow: boolean }) {
       .sort(),
   });
   const expected = () => ({
-    scope: { projectId: id, projectRoot: root },
+    scope: { projectId: id, projectRoot: canonicalizeProjectRoot(root) },
     projects: [id],
     owners: sessions.map(() => id),
     listed: [...sessions].sort(),

@@ -408,6 +408,8 @@ describe("pruning bound to the files it ranked out, held open (I)", () => {
     const path = join(target.directory, taken.fileName);
     const other = join(target.root, "other.sqlite");
     fs.writeFileSync(other, "keep this file");
+    // The pending backup is held open, and Windows renames an open file but replaces none.
+    fs.renameSync(path, join(target.root, "moved.sqlite"));
     fs.renameSync(other, path);
     taken.discard();
     expect(fs.readFileSync(path, "utf8")).toBe("keep this file");
