@@ -1,0 +1,287 @@
+/*
+ * Attacks on a stored JSON text that nobody can read. The rule, for the record that holds it and every public call
+ * that reads, writes or carries it, then and later:
+ *
+ *   it takes away only itself; it is never said to be absent or 0; what depends on it does not move on and says so;
+ *   its text is not overwritten unseen, and is gone with its record; a side that can be read is the one that is used
+ *
+ * `it.fails` holds a finding by its number; the other tests are attacks that found nothing.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  carry,
+  entryComputer,
+  tick,
+  workSummary,
+  type Answered,
+  type EntryComputer,
+} from "../helpers/entry-computer.js";
+import { buildProjections } from "../helpers/build-projections.js";
+
+const BAD = '{"broken": zebracorn';
+const MONTH = "period=month&date=2030-01-01&timeZone=UTC";
+const FILE = "src/gate.ts";
+
+const write = (c: EntryComputer, column: string, text: string, where = "1") => {
+  const [table, name] = column.split(".");
+  return Number(c.store.databaseHandle.prepare(`UPDATE ${table} SET ${name} = ? WHERE ${where}`).run(text).changes);
+};
+const damage = (c: EntryComputer, column: string, where?: string) => {
+  expect(write(c, column, BAD, where), column).toBeGreaterThan(0);
+};
+
+/** Every column that holds the bad text. */
+function holders({ store: { databaseHandle: db } }: EntryComputer): string[] {
+  const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT GLOB '*_fts*'").all();
+  return tables.flatMap(({ name }) => {
+    const rows = db.prepare(`SELECT * FROM "${String(name)}"`).all();
+    const held = rows.flatMap((row) =>
+      Object.keys(row).filter((column) => typeof row[column] === "string" && row[column].includes("zebracorn")),
+    );
+    return [...new Set(held)].map((column) => `${String(name)}.${column}`);
+  });
+}
+
+/** A second computer that took everything `from` holds. */
+async function second(from: EntryComputer): Promise<EntryComputer> {
+  const to = await entryComputer({ tracked: false });
+  await carry(from, to);
+  return to;
+}
+
+async function deleteSession(c: EntryComputer, id: string): Promise<void> {
+  await c.agent("work_void_session", { sessionId: id, reason: "Made by mistake." });
+  await c.person("DELETE", `/sessions/${id}`, { confirm: true });
+  expect(c.store.databaseHandle.prepare("SELECT 1 FROM sessions WHERE id = ?").get(id)).toBeUndefined();
+}
+
+describe("a bad text that an import replaced goes with its record", () => {
+  async function replaced(column: string) {
+    const a = await entryComputer();
+    const id = await a.finalize("work", workSummary({ outcomes: ["Painted"] }));
+    tick();
+    await a.agent("work_update_session_title", { sessionId: id, title: "Work again" });
+    await a.agent("work_update_session_metadata", { sessionId: id, verification: { status: "failed" } });
+    await a.agent("work_update_session_work_summary", {
+      sessionId: id,
+      idempotencyKey: "more",
+      mode: "patch",
+      workSummary: { outcomes: ["Painted twice"] },
+    });
+    const b = await second(a);
+    const { vv } = b.store.databaseHandle.prepare("SELECT vv FROM sessions").get()!;
+    damage(b, column, `${column.split(".")[1]} > ''`);
+    // The version stays the one of the file: what went bad is the text, not an edit.
+    write(b, "sessions.vv", String(vv));
+    await carry(a, b);
+    const kept = holders(b);
+    expect(kept).not.toEqual([]);
+    expect(kept).not.toContain(column);
+    return { b, id };
+  }
+  const OF_SESSION = [
+    "work_events.details_json",
+    "session_verification_updates.previous_json",
+    "session_verification_updates.resulting_json",
+    "session_work_summary_updates.work_summary_json",
+  ];
+
+  it.fails.each(OF_SESSION)("H1: %s, once the Session is deleted for good", async (column) => {
+    const { b, id } = await replaced(column);
+    await deleteSession(b, id);
+    expect(holders(b)).toEqual([]);
+  });
+
+  it.fails.each(OF_SESSION)("H1: %s, once the project is deleted", async (column) => {
+    const { b } = await replaced(column);
+    await b.person("DELETE", `/projects/${await b.projectId()}`, { confirmationName: "Orchard" });
+    expect(b.store.databaseHandle.prepare("SELECT 1 FROM projects").get()).toBeUndefined();
+    expect(holders(b)).toEqual([]);
+  });
+
+  it("sessions.work_summary_json, once the project is deleted", async () => {
+    const { b } = await replaced("sessions.work_summary_json");
+    await b.person("DELETE", `/projects/${await b.projectId()}`, { confirmationName: "Orchard" });
+    expect(holders(b)).toEqual([]);
+  });
+});
+
+describe("a Knowledge page whose sections nobody can read", () => {
+  const PAGE = { slug: "gates" };
+  async function page(c: EntryComputer) {
+    const at = { projectRoot: c.root, ...PAGE };
+    const first = await c.finalize("first", { changedFiles: [FILE] });
+    await c.agent("work_request_knowledge_page_update", { ...at, title: "Gates", question: "Which are shut?" });
+    tick();
+    const { reviewToken } = await c.agent("work_get_knowledge_page_context", at);
+    const sections = [{ heading: "North", content: "Shut at dusk.", sourceSessionIds: [first] }];
+    await c.agent("work_save_knowledge_page", { ...at, idempotencyKey: "page", reviewToken, sections });
+    tick();
+  }
+  const shown = async (c: EntryComputer) => ((await c.person("GET", "/knowledge-pages")).items as Answered[])[0]!;
+
+  it.fails("H2: is named so by the context of an Agent and of a person", async () => {
+    const c = await entryComputer();
+    await page(c);
+    damage(c, "knowledge_pages.sections_json");
+    const answers = {
+      agent: await c.agent("work_get_context", { projectRoot: c.root }),
+      person: await c.person("GET", `/context?${c.project}`),
+    };
+    const pages = Object.entries(answers).map(([by, { knowledgePages }]) => [by, knowledgePages[0].unreadable]);
+    expect(Object.fromEntries(pages)).toEqual({ agent: ["sections"], person: ["sections"] });
+  });
+
+  async function checked(isDamaged: boolean) {
+    const a = await entryComputer();
+    await page(a);
+    const b = await second(a);
+    const at = { projectRoot: b.root, ...PAGE };
+    const newer = await b.finalize("newer", { changedFiles: [FILE] });
+    await b.agent("work_request_knowledge_page_update", { ...at, title: "Gates", question: "Is it still shut?" });
+    tick();
+    if (isDamaged) damage(b, "knowledge_pages.sections_json");
+    const { reviewToken } = await b.agent("work_get_knowledge_page_context", at);
+    const answer = await b.agent("work_mark_knowledge_page_checked", { ...at, throughSessionId: newer, reviewToken });
+    return { a, b, at, newer, answer };
+  }
+
+  it.fails("H3: is not marked as checked, and its request stays open", async () => {
+    const { b } = await checked(true);
+    expect(await shown(b)).toMatchObject({ status: "has_new_data", updateRequestsWaiting: 1 });
+  });
+
+  it.fails("H3: lists what nobody compared with it, once a file brought its sections back", async () => {
+    const { a, b, at, newer } = await checked(true);
+    await carry(a, b);
+    expect(await shown(b)).not.toHaveProperty("unreadable");
+    const { sessions } = await b.agent("work_get_knowledge_page_context", at);
+    expect(sessions.map(({ id }: Answered) => id)).toContain(newer);
+  });
+
+  it.fails("H3: is not passed by a finalize that says the page was kept up", async () => {
+    const c = await entryComputer();
+    await page(c);
+    damage(c, "knowledge_pages.sections_json");
+    await c.finalize("newer", { changedFiles: [FILE], maintainedKnowledgePages: ["gates"] });
+    expect(await shown(c)).toMatchObject({ status: "has_new_data", unreadable: ["sections"] });
+  });
+});
+
+it.fails("H4: a backfill whose list nobody can read does not say that nothing is left", async () => {
+  const c = await entryComputer();
+  const ids = [await c.finalize("one"), await c.finalize("two")];
+  write(c, "sessions.verification_json", "null");
+  const { request } = await c.agent("work_request_metadata_backfill", { projectRoot: c.root });
+  damage(c, "metadata_backfill_requests.source_session_ids_json");
+  const answer = await c.agent("work_apply_metadata_backfill", {
+    requestId: request.id,
+    updates: [{ sessionId: ids[0], changedFiles: [FILE], verification: { status: "passed" } }],
+  });
+  expect(answer.outcome).toBe("backfill_applied");
+  expect(JSON.stringify(answer)).toMatch(/unreadable/u);
+});
+
+describe("a verification that only one of TypeScript and SQL can read", () => {
+  const INNER = [
+    ["a part of another type", '{"status":"passed","gaps":"none"}'],
+    ["an entry of another type", '{"status":"passed","gaps":[7]}'],
+  ] as const;
+  async function one(text: string) {
+    const c = await entryComputer();
+    const id = await c.finalize("work", { changedFiles: [FILE] });
+    expect(write(c, "sessions.verification_json", text)).toBe(1);
+    const report = await c.person("GET", `/reports?${MONTH}`);
+    return { c, report, session: (await c.person("GET", `/sessions/${id}`)).session as Answered };
+  }
+
+  it.fails.each(INNER)("M1: is not counted as passed in a report: %s", async (_name, text) => {
+    const { report, session } = await one(text);
+    expect(session.unreadable).toEqual(["verification"]);
+    expect(report.totals.verification.passed).toBe(0);
+  });
+
+  it.fails("M1: says one status where a key stands twice", async () => {
+    const { report, session } = await one('{"status":"failed","status":"passed"}');
+    expect(report.totals.verification[session.verification.status]).toBe(1);
+  });
+
+  it.fails("M1: counts no changed files of a list whose record says it cannot be read", async () => {
+    const c = await entryComputer();
+    const id = await c.finalize("work", { changedFiles: [FILE] });
+    expect(write(c, "sessions.changed_files_json", `["${FILE}",7,null]`)).toBe(1);
+    const { session } = await c.person("GET", `/sessions/${id}`);
+    expect(session.unreadable).toEqual(["changedFiles"]);
+    expect((await c.person("GET", `/reports?${MONTH}`)).totals.changedFiles).not.toBe(3);
+  });
+
+  it.fails("L4: reads a text nested past the depth SQLite takes as both do", async () => {
+    const { report, session } = await one(`{"status":"passed","more":${"[".repeat(1100)}${"]".repeat(1100)}}`);
+    expect(report.totals.verification.passed).toBe(session.unreadable ? 0 : 1);
+  });
+});
+
+describe("a row of a list names what nobody can read", () => {
+  async function damaged(column: string) {
+    const c = await entryComputer();
+    await c.finalize("good", { changedFiles: [FILE] });
+    tick();
+    const id = await c.finalize("bad", { changedFiles: [FILE], ...workSummary({ outcomes: ["Painted"] }) });
+    damage(c, column, `id = '${id}'`);
+    buildProjections(c.store);
+    return { c, id };
+  }
+
+  it.fails("M2: the history of a file, which counts it as not reported", async () => {
+    const { c, id } = await damaged("sessions.verification_json");
+    const { files } = await c.agent("work_get_file_history", { projectRoot: c.root, paths: [FILE] });
+    const row = (files[0].recent.items as Answered[]).find((item) => item.id === id)!;
+    expect(row.verificationStatus).toBe("not_supplied");
+    expect(row.unreadable).toEqual(["verification"]);
+  });
+
+  it.fails("M3: a Session of the report an Agent reads", async () => {
+    const { c, id } = await damaged("sessions.verification_json");
+    const report = await c.agent("work_get_report", { period: "month", date: "2030-01-01" });
+    const row = (report.sessions as Answered[]).find((item) => item.id === id)!;
+    expect(row.verificationStatus).toBe("not_supplied");
+    expect(row.unreadable).toEqual(["verification"]);
+  });
+
+  it.fails("L1: a day of the report, whose passed Sessions are fewer", async () => {
+    const { c } = await damaged("sessions.verification_json");
+    const { days } = await c.person("GET", `/reports?${MONTH}`);
+    const day = (days as Answered[]).find((item) => item.sessions === 2)!;
+    expect(day.passed).toBe(1);
+    expect(JSON.stringify(day)).toMatch(/unreadable/iu);
+  });
+
+  it.fails("L3: the comparison with the period before", async () => {
+    const { c } = await damaged("sessions.changed_files_json");
+    const report = await c.person("GET", "/reports?period=month&date=2030-02-01&timeZone=UTC");
+    expect(report.comparison.changedFiles.previous).toBe(1);
+    expect(JSON.stringify(report)).toMatch(/unreadable/iu);
+  });
+
+  it("the totals of that report", async () => {
+    const { c } = await damaged("sessions.verification_json");
+    const { totals } = await c.person("GET", `/reports?${MONTH}`);
+    expect(totals.verification).toMatchObject({ passed: 1, not_supplied: 0 });
+    expect(JSON.stringify(totals)).toMatch(/unreadable/iu);
+  });
+});
+
+it.fails("M4: what a decision left is taken from the file that holds it whole", async () => {
+  const a = await entryComputer();
+  const decision = { text: "Paint it", origin: "user_requested", places: [{ place: "the gate", nextStep: 0 }] };
+  await a.finalize("work", workSummary({ decisions: [decision], nextSteps: ["Paint the gate"] }));
+  const b = await second(a);
+  const db = b.store.databaseHandle;
+  const row = () => db.prepare("SELECT left_json, vv FROM session_decisions").get()!;
+  const whole = row();
+  // The table takes JSON only, so the text is of another shape.
+  expect(write(b, "session_decisions.left_json", '["zebracorn"]')).toBe(1);
+  write(b, "session_decisions.vv", String(whole.vv));
+  await carry(a, b);
+  expect(row()).toEqual(whole);
+});
