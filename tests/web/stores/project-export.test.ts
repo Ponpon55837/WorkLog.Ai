@@ -22,7 +22,6 @@ function previewOf(projectIds: string[]) {
     counts: { sessions, knowledge: 0, knowledgePages: 0 },
     linksLeftOut: [],
     editedReports: 0,
-    unreadableCells: 0,
   };
 }
 
@@ -169,6 +168,23 @@ describe("the numbers of the choice", () => {
     store.chooseProject("project-2", true);
     await nextTick();
     expect(harness.calls).toHaveLength(before);
+  });
+});
+
+describe("values nobody can read", () => {
+  it("says how many the exported file carries, until the choice changes", async () => {
+    const store = await openPage();
+    const transfer = useProjectDataTransferStore();
+    harness.setResponder((request) =>
+      request.url.pathname === "/api/export"
+        ? new Response("{}", { headers: { "x-work-intelligence-unreadable-cells": "3" } })
+        : answer(request),
+    );
+    store.chooseProject("project-1", true);
+    await store.exportChosen();
+    expect(transfer.exportedUnreadable).toBe(3);
+    store.chooseProject("project-2", true);
+    expect(transfer.exportedUnreadable).toBe(0);
   });
 });
 

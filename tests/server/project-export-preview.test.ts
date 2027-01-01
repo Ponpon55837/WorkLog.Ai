@@ -71,7 +71,6 @@ describe("the numbers before an export", () => {
         counts: { sessions: 1, knowledge: 0, knowledgePages: 0 },
         linksLeftOut: [{ projectId: projectIds[1], links: 1 }],
         editedReports: 0,
-        unreadableCells: 0,
       },
     });
   });
@@ -80,6 +79,47 @@ describe("the numbers before an export", () => {
     const { status, body } = await api("/api/export/preview", { projectIds: ["gone-one", projectIds[0], "gone-two"] });
     expect(status).toBe(404);
     expect(body).toMatchObject({ code: "project_not_found", error: expect.stringMatching(/gone-one.*gone-two/) });
+  });
+});
+
+describe("values nobody can read", () => {
+  const exported = async (): Promise<[header: string | null, file: string]> => {
+    const { port } = server.address() as { port: number };
+    const response = await fetch(`http://127.0.0.1:${port}/api/export`, {
+      method: "POST",
+      body: JSON.stringify({ projectIds: [projectIds[0]] }),
+      headers: { "content-type": "application/json" },
+    });
+    return [response.headers.get("x-work-intelligence-unreadable-cells"), await response.text()];
+  };
+  const printed = async (language: "zh-TW" | "en-US"): Promise<string[]> => {
+    const lines: string[] = [];
+    const code = await runDatabaseCli(["export", "--project", "alpha"], {
+      invocationDirectory: mkdtempSync(join(root, "cli-")),
+      withStore: (task) => task(store),
+      log: (line) => lines.push(line),
+      error: (line) => lines.push(line),
+      language,
+    });
+    expect(code).toBe(0);
+    return lines;
+  };
+
+  it("are counted by the export that writes them, over REST and on the command line", async () => {
+    expect((await exported())[0]).toBe("0");
+    expect(await printed("en-US")).toHaveLength(1);
+
+    const { work_summary_json: intact } = store.databaseHandle
+      .prepare("SELECT work_summary_json FROM sessions WHERE project_id = ?")
+      .get(projectIds[0]) as { work_summary_json: string };
+    const damage = store.databaseHandle.prepare("UPDATE sessions SET work_summary_json = ? WHERE project_id = ?");
+    damage.run('{"torn', projectIds[0]);
+    const [count, file] = await exported();
+    expect(count).toBe("1");
+    expect(JSON.parse(file).tables.sessions[0].work_summary_json).toBe('{"torn');
+    expect((await printed("zh-TW"))[1]).toContain("有 1 處讀不出來");
+    expect((await printed("en-US"))[1]).toContain("1 in the exported data cannot be read");
+    damage.run(intact, projectIds[0]);
   });
 });
 

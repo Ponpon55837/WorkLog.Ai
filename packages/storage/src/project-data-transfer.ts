@@ -40,6 +40,7 @@ import {
   type ProjectDataTable,
   type ProjectDataValue,
   type ProjectPathRemap,
+  type ProjectDataExportResult,
   type ProjectDataExportScope,
   type RedactionSummary,
 } from "@work-intelligence/core";
@@ -3709,7 +3710,7 @@ export class ProjectDataTransferService {
     return buildProjectDataExport(readProjectDataRows(this.db, scope), redactArchitectureDiagramSource);
   }
 
-  public writeExport(scope: ProjectDataExportScope, target: string, maxBytes?: number): { bytes: number } {
+  public writeExport(scope: ProjectDataExportScope, target: string, maxBytes?: number): ProjectDataExportResult {
     return writeProjectDataExport(this.db, scope, redactArchitectureDiagramSource, target, maxBytes);
   }
 

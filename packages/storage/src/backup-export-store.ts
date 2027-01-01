@@ -1,5 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { DatabaseBackupCreated, ProjectDataExport, ProjectDataExportScope } from "@work-intelligence/core";
+import type {
+  DatabaseBackupCreated,
+  ProjectDataExport,
+  ProjectDataExportResult,
+  ProjectDataExportScope,
+} from "@work-intelligence/core";
 import {
   backupDatabase,
   exportDatabase,
@@ -89,7 +94,7 @@ export class BackupExportStore {
     scope: ProjectDataExportScope,
     target: string,
     maxBytes?: number,
-  ): Promise<{ bytes: number }> {
+  ): Promise<ProjectDataExportResult> {
     const hasArchitectureDiagram =
       this.db.prepare("SELECT 1 FROM session_diagrams WHERE kind = 'architecture' LIMIT 1").get() !== undefined;
     const redactArchitectureDiagram = hasArchitectureDiagram

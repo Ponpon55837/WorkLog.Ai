@@ -6643,9 +6643,17 @@ export interface ProjectDataExportPreview {
   linksLeftOut: ProjectDataLeftOutLinks[];
   /** Reports whose words were changed by hand; only a full backup keeps those. */
   editedReports: number;
+}
+
+/** What an export wrote. */
+export interface ProjectDataExportResult {
+  bytes: number;
   /** Stored values nobody can read; the file carries their text, masked. */
   unreadableCells: number;
 }
+
+/** The answer that carries the file says `ProjectDataExportResult.unreadableCells` here. */
+export const EXPORT_UNREADABLE_CELLS_HEADER = "x-work-intelligence-unreadable-cells";
 
 /** What a file's header says it holds; 1.7.x wrote the last two forms. */
 export type ProjectDataFileScope = ProjectDataExportScope | { type: "all" } | { type: "project"; projectId: string };

@@ -277,6 +277,7 @@ import type {
   DatabaseBackupUnavailable,
   ProjectDataExport,
   ProjectDataExportPreview,
+  ProjectDataExportResult,
   ProjectDataExportScope,
   ProjectDataImportHistory,
   ProjectDataImportInput,
@@ -3564,8 +3565,8 @@ export class AgentStore {
         record.id,
         [...knowledge, ...conventions].map(({ id }) => id),
       ),
-    };
       unreadablePages: this.knowledgePages.unreadablePages(record.projectId, pages),
+    };
   }
 
   private linksLeftOutNow(sessionId: string, links: ReadonlyArray<Pick<RequestedLink, "id" | "relation">>) {
@@ -4255,7 +4256,11 @@ export class WorkIntelligenceStore extends AgentStore {
     return this.projectDataTransfer.export(scope);
   }
 
-  public writeProjectDataExport(scope: ProjectDataExportScope, target: string, maxBytes?: number): { bytes: number } {
+  public writeProjectDataExport(
+    scope: ProjectDataExportScope,
+    target: string,
+    maxBytes?: number,
+  ): ProjectDataExportResult {
     return this.projectDataTransfer.writeExport(scope, target, maxBytes);
   }
 

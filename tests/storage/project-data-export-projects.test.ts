@@ -273,7 +273,7 @@ describe("the counts of every project", () => {
       ...before.reads,
       ...observeReads(target.databaseHandle, () => target.listProjectDataCounts()).reads,
     ])
-      expect(plan, sql).not.toMatch(/SCAN (?!projects|json_each|cited|value|layout|\()/);
+      expect(plan, sql).not.toMatch(/SCAN (?!projects|json_each|cited|entry|value|layout|\()/);
     grow(4, 44);
     const after = read();
     expect(after.result).toEqual(before.result);
