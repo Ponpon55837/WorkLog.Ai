@@ -936,7 +936,11 @@ function sameColumnValue(
   if (leftValue === rightValue) return true;
   if (
     CLEARABLE_REPLAY_FIELDS[table]?.includes(column) &&
-    (leftValue === PRUNED_REPLAY_VALUE || rightValue === PRUNED_REPLAY_VALUE)
+    (leftValue === PRUNED_REPLAY_VALUE || rightValue === PRUNED_REPLAY_VALUE) &&
+    // A text nobody can read is not the same as a cleared one, which takes its place.
+    ![{ [column]: leftValue }, { [column]: rightValue }].some(
+      (row) => unreadableColumns(table, row as ProjectDataRow).length > 0,
+    )
   ) {
     return true;
   }

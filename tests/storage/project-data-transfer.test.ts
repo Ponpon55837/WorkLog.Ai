@@ -2615,6 +2615,23 @@ describe("deeply nested JSON columns in an import", () => {
       });
     }
 
+    it.each(["previous", "resulting"])("takes what can be read of the %s text, a cleared one too", (part) => {
+      const { bundle, local } = importedCopy("newer-wins");
+      const [whole] = replayOf(local) as [Record<string, string>];
+      const column = `${part}_work_summary_json`;
+      for (const sent of [whole[column]!, "{}"]) {
+        const file = structuredClone(bundle);
+        updateOf(file)![column] = sent;
+        runSql(local, `UPDATE session_work_summary_updates SET ${column} = ?`, '{"broken": ');
+        local.importProjectData({ bundle: file, remap: [], strategy: "newer-wins" });
+        expect(replayOf(local)).toEqual([{ ...whole, [column]: sent }]);
+        // The other way round nothing readable here is lost.
+        updateOf(file)![column] = '{"broken": ';
+        local.importProjectData({ bundle: file, remap: [], strategy: "newer-wins" });
+        expect(replayOf(local)).toEqual([{ ...whole, [column]: sent }]);
+      }
+    });
+
     it("still reports a conflict when both copies are full and different", () => {
       const { bundle, local } = importedCopy("merge");
       const changed = JSON.stringify({ decisions: ["另一個決策"] });
