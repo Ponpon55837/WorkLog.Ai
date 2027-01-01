@@ -5,6 +5,8 @@
 // words put back, every answer has the bytes recorded before. The report of no Session counts none, so it is unchanged.
 // All were recorded again when the notes came with their total and an omission came to count against it: the items are
 // the same, but the first page of 200 Sessions has room for one pending decision less.
+// The synthesis alone was recorded again on every page, asked for in the middle of the month: before, it was asked for
+// ahead of the month, and no Session was in it.
 import { createHash } from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReportSpanningSessions, WorkReport } from "../../packages/core/src/index.js";
@@ -14,14 +16,15 @@ import {
   agentSourceWeight,
   toAgentReport,
   toAgentReportContext,
+  type AgentReportContext,
 } from "../../packages/storage/src/report-agent-view.js";
 import { JANUARY, seedPeriod, type PeriodSeed } from "../helpers/report-period.js";
 import { fixture, type Fixture } from "../helpers/repro-fixture.js";
 
 const CAPACITY = 24_000;
 
-// Recorded before the month of the report: a synthesis asked for then has none of its Sessions.
-beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2028, 0, 1) }));
+// In the month of the report: a synthesis has the Sessions written before it was asked for, and not the later ones.
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2030, 0, 17) }));
 afterEach(() => void vi.useRealTimers());
 
 const isUuid = (value: unknown) => typeof value === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-/.test(value);
@@ -69,7 +72,8 @@ function agentPages(f: Fixture): unknown[] {
   return pages;
 }
 
-function synthesisContext(f: Fixture): unknown {
+/** Every page of a synthesis asked for now. */
+function synthesisPages(f: Fixture) {
   const requested = f.store.requestReportSynthesis({
     period: "month",
     date: JANUARY.date,
@@ -77,16 +81,25 @@ function synthesisContext(f: Fixture): unknown {
     idempotencyKey: "bytes",
   });
   if (requested.outcome !== "report_synthesis_request") throw new Error(requested.outcome);
+  const pages: AgentReportContext[] = [];
   const sources = f.store.sessionSources();
-  const context = f.store.getReportSynthesisContext({
-    requestId: requested.request.id,
-    budget: {
-      capacity: CAPACITY,
-      frame: (frame) => agentContextFrameLength(frame, CAPACITY, sources),
-      weigh: agentSourceWeight,
-    },
-  });
-  return toAgentReportContext(context, CAPACITY, sources);
+  let cursor: string | undefined;
+  do {
+    const context = f.store.getReportSynthesisContext({
+      requestId: requested.request.id,
+      cursor,
+      budget: {
+        capacity: CAPACITY,
+        frame: (frame) => agentContextFrameLength(frame, CAPACITY, sources),
+        weigh: agentSourceWeight,
+      },
+    });
+    const page = toAgentReportContext(context, CAPACITY, sources);
+    if (page.outcome !== "report_context") throw new Error(page.outcome);
+    pages.push(page);
+    cursor = page.completeness.nextCursor;
+  } while (cursor);
+  return pages;
 }
 
 describe("an Agent's report answers", () => {
@@ -95,33 +108,37 @@ describe("an Agent's report answers", () => {
       0,
       "8d87b1d7c7e5212e309822376960ab58e99f212f69008571d8e5877e6e7f6f57",
       "491dee276d145136b6417fc736e6931e0641c0373815159246f4c3351a1708ea",
-      "e890363609cc13b5169babb628a62cac8beb66392aa32fe818415a5a587817aa",
+      "113a9ec1d05729fd734b28b2d46fbd17448f18c80aeddddb7c91c931822a0e11",
     ],
     [
       200,
       "2514719c647501d49455b24176546eb45e470f222e4476224a6360926e7e555b",
       "2e59d171c159cd48cd67c961f7998319e6db247566c4b24c31881295d130f7dc",
-      "7ccec5c6896b411e1feafaedcb2dc2e197c1480317183302ee987c1b2d2d95da",
+      "b1c9aa0bf8c86b8e677839d2a4de5a9e859ef655d16082aa062b57657822df34",
     ],
     [
       201,
       "feba3a5eea485095fb5d703b2a4fb5f543aa498f5d9e28fce60ad24fd7f992cd",
       "dfe9bf128d20b0603b4440938059a9010e7bf564142ecc46dfe4517f6f60ac3e",
-      "99f4fa63ad8e9478768187a7f1176c879499b09dd9406b62d6b88029b73e70ac",
+      "e5cc6b8b4c988b5cc2b54c9e300694a594ca9b5623f72ca719e2d41d121dc565",
     ],
     [
       450,
       "8cfa2e9d22982e1d39397aaaa293212bc5d000b09bb59c5afd6a931f0a126cca",
       "f1bf98ac6178f858819ed82b5abc58f42da0ba16ff02a65a7f9f65e5e49331a6",
-      "f7d5b3ddec0ccb9c3af0c71d326c0e2f302e9074b9db2fe5aba4906f7ea614cd",
+      "e65c5bf6e1462806bc621f2294ae9664beb0c131999392e8dd7c221fbc9ccd7f",
     ],
   ])("are the bytes recorded for %i Sessions", (total, paged, full, context) => {
     const f = fixture();
     const seed = seedPeriod(f, total, { beside: 20 });
+    const pages = synthesisPages(f);
+    const { eligibleSessions, unavailableSessions } = pages[0]!.coverage!;
+    expect(pages.flatMap(({ sessions }) => sessions)).toHaveLength(eligibleSessions);
+    expect([eligibleSessions > 0, unavailableSessions > 0]).toEqual([total > 0, total > 0]);
     expect({
       paged: digest(agentPages(f), seed),
       full: digest(f.store.getReport(JANUARY), seed),
-      context: digest(synthesisContext(f), seed),
+      context: digest(pages, seed),
     }).toEqual({ paged, full, context });
   });
 
@@ -129,8 +146,8 @@ describe("an Agent's report answers", () => {
     const f = fixture();
     const seed = seedPeriod(f, 200);
     noteOnTheOldest(f);
-    expect(digest([agentPages(f), synthesisContext(f)], seed)).toBe(
-      "68e095679852935ff247edfccb940e6ec8caf7012d2c5bf1198750bcf7f754a9",
+    expect(digest([agentPages(f), synthesisPages(f)], seed)).toBe(
+      "f1ec4ef2211c7f66b21a04afad5af5ce138fdd3d57727add617856a199f7bb1d",
     );
   });
 
@@ -147,7 +164,7 @@ describe("an Agent's report answers", () => {
     const [report] = agentPages(f);
     const { notes } = page;
     expect(report).toMatchObject({ notes });
-    expect(synthesisContext(f)).toMatchObject({ report: { notes } });
+    expect(synthesisPages(f)[0]).toMatchObject({ report: { notes } });
     expect(exported.notes.total).toBe(notes.total);
     expect(exported.notes.items.slice(0, notes.items.length)).toEqual(notes.items);
   });
@@ -157,10 +174,10 @@ describe("an Agent's report answers", () => {
     seedPeriod(f, 60, { beside });
     const cut = { startedEarlier: beside, continuedLater: beside, updatedInPeriod: beside };
     const [paged] = agentPages(f) as Array<{ spanning: ReportSpanningSessions }>;
-    const context = synthesisContext(f) as { report: { spanning: ReportSpanningSessions } };
+    const [context] = synthesisPages(f) as unknown as Array<{ report: { spanning: ReportSpanningSessions } }>;
     const full = f.store.getReport(JANUARY);
     if (full.outcome !== "report") throw new Error(full.outcome);
-    for (const { total, ...lists } of [paged!.spanning, context.report.spanning, full.spanning]) {
+    for (const { total, ...lists } of [paged!.spanning, context!.report.spanning, full.spanning]) {
       expect(Object.values(lists).map((list) => list.length)).toEqual([20, 20, 20]);
       expect(total).toEqual(beside > 20 ? cut : undefined);
     }
