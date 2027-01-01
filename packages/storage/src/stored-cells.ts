@@ -36,6 +36,7 @@ const TIME: StoredNameRule = { format: "datetime" };
 /** The names of `sessionReferenceSchema` and `storedRecordIdSchema`. */
 const REFERENCE: StoredNameRule = { maxLength: 200 };
 const RECORD_ID: StoredNameRule = { maxLength: 300 };
+const isInstant = (value: number) => !Number.isNaN(new Date(value).valueOf());
 const oneOf = (values: readonly string[]): StoredNameRule => ({ oneOf: values });
 
 const texts = listCell(textCell());
@@ -67,6 +68,13 @@ const pageSections = listCell(
   ),
 );
 const reportBlocks = listCell(objectCell({ title: textCell(), detail: textCell(), sourceSessionIds: sessionIds }));
+/** Instants in order, at least a start of the period before, one of the period and its end; `reportCalendarIssue` checks more. */
+const calendar = whereCell(
+  listCell(integerCell),
+  (instants) =>
+    instants.length >= 3 &&
+    instants.every((instant, index) => isInstant(instant) && (index === 0 || instant >= instants[index - 1]!)),
+);
 const review = objectCell(
   {},
   { at: textCell(TIME), sessionId: textCell(REFERENCE), reason: anyCell(oneOf(["contradicted"])) },
@@ -185,7 +193,7 @@ export const CELLS = {
   },
   knowledge_page_versions: { sections_json: pageSections },
   metadata_backfill_requests: { source_session_ids_json: texts },
-  report_synthesis_requests: { source_session_ids_json: texts, calendar_json: listCell(integerCell) },
+  report_synthesis_requests: { source_session_ids_json: texts, calendar_json: calendar },
   report_summaries: {
     themes_json: reportBlocks,
     highlights_json: reportBlocks,

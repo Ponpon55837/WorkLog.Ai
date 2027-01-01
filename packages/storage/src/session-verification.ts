@@ -2,6 +2,7 @@ import type {
   RecordedVerification,
   ReportVerificationStatus,
   SessionVerificationFilter,
+  Unreadable,
   VerificationSummary,
 } from "@work-intelligence/core";
 
@@ -17,6 +18,27 @@ export function markedVerification(status: ReportVerificationStatus, withGaps: b
 
 export function recordedVerification(verification: VerificationSummary | undefined): RecordedVerification {
   return markedVerification(verification?.status ?? "not_supplied", listsGaps(verification));
+}
+
+/** What a row of `STORED_VERIFICATION_SQL` answers. */
+export type StoredVerificationState = SessionVerificationFilter | "unreadable";
+
+/** The state a screen shows, and the mark where nobody can read one. */
+export function shownState(state: StoredVerificationState): {
+  verification: SessionVerificationFilter;
+  marks: Unreadable<"verification">;
+} {
+  return state === "unreadable"
+    ? { verification: "not_supplied", marks: { unreadable: ["verification"] } }
+    : { verification: state, marks: {} };
+}
+
+/** The same as the fields of a record. */
+export function shownVerification(
+  state: StoredVerificationState,
+): { verification: SessionVerificationFilter } & Unreadable<"verification"> {
+  const { verification, marks } = shownState(state);
+  return { verification, ...marks };
 }
 
 /** The recorded status behind the state a screen shows, where a pass with gaps is `partial`. */

@@ -78,7 +78,8 @@ import {
 import type { SessionListOptions } from "./session-repository.js";
 import type { RankedMatches, RecallComputation, SearchRepository } from "./search-repository.js";
 import { windowExcerpt } from "./excerpt-window.js";
-import { readSections } from "./stored-json.js";
+import { prepared } from "./prepared-statements.js";
+import { columnsOf, marksOf, readFields } from "./stored-fields.js";
 import {
   LINK_READ_RANGES,
   linkCandidates,
@@ -87,7 +88,7 @@ import {
   type ReadMeter,
 } from "./query/link-candidates.js";
 import { windowHit } from "./query/scan-window.js";
-import { GIVEN_PROJECT_TRACKED_SQL } from "./query/single-candidate.js";
+import { byIdList, GIVEN_PROJECT_TRACKED_SQL, idListJson } from "./query/single-candidate.js";
 import { newestTested } from "./query/session-order.js";
 import { agentContext } from "./context-agent-form.js";
 import { listedItemIds, openItemsShownUnder, PENDING_COLUMN_SIZE, PendingColumn } from "./context-pending-column.js";
@@ -290,6 +291,26 @@ function rehead(
     seen.add(sessionId);
     return { sessionId, ...header, ...rest };
   });
+}
+
+/** The decisions of a stored summary, or that nobody can read them. */
+function decisionDigests(
+  { sessionId, ...header }: Required<Pick<RelevantDecisionDigest, "sessionId" | "sessionTitle" | "completedAt">>,
+  summary: { decisions?: readonly string[]; unreadable: boolean },
+): RelevantDecisionDigest[] {
+  if (summary.unreadable) return [{ sessionId, ...header, text: "", unreadable: true }];
+  return (summary.decisions ?? [])
+    .filter((text) => text.trim().length > 0)
+    .map((text, index) => {
+      const bounded = truncateAtSentenceBoundary(text, DIGEST_ITEM_LENGTH);
+      return {
+        sessionId,
+        // Trimming drops from the end, so the first decision of a Session, which carries its title, stays.
+        ...(index === 0 ? header : {}),
+        text: bounded.text,
+        ...(bounded.truncated ? { truncated: true } : {}),
+      };
+    });
 }
 
 function withoutProjectFields<T extends { projectId: string; projectName?: string }>(item: T): ProjectScopedItem<T> {
@@ -679,6 +700,17 @@ interface FocusedContext {
   completeness: Completeness;
 }
 
+/** What a search reads of a record and JSON holds. */
+const SEARCHED_SESSION_FIELDS = ["workSummary", "changedFiles", "verification"] as const;
+const SEARCHED_KNOWLEDGE_FIELDS = ["tags", "references", "appliesTo"] as const;
+
+interface SearchedSessionRow {
+  id: string;
+  work_summary_json: string | null;
+  changed_files_json: string | null;
+  verification_json: string | null;
+}
+
 export class ContextRecallService {
   /** Always true in the product; docs/experiments/task-path-replay.mjs and tests turn it off. */
   private inferTaskPaths = true;
@@ -784,7 +816,7 @@ export class ContextRecallService {
       ...(range ? { timeZone: range.timeZone } : {}),
       ...result,
       completeness: combineCompleteness(result.completeness, scans),
-      hits: this.withTrust(result.hits, trusted).map((hit) => {
+      hits: this.withMarks(this.withTrust(result.hits, trusted), trusted).map((hit) => {
         const compact = this.compactRecallHit(hit);
         return project ? compact : withShownProjectName(compact);
       }),
@@ -833,6 +865,22 @@ export class ContextRecallService {
   private compactRecallHit(hit: RecallHit): RecallHit {
     const bounded = truncateAtSentenceBoundary(hit.excerpt, RECALL_EXCERPT_CHARS);
     return bounded.truncated ? { ...hit, excerpt: bounded.text, truncated: true } : hit;
+  }
+
+  /** Each hit with the searched parts of its record that nobody can read: they matched nothing, whatever they say. */
+  private withMarks(hits: readonly RecallHit[], trusted: ReadonlyMap<string, KnowledgeRecord>): RecallHit[] {
+    const sessions = prepared(
+      this.db,
+      `SELECT s.id, ${columnsOf("sessions", SEARCHED_SESSION_FIELDS)}
+         FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
+    ).all(idListJson(hits.flatMap((hit) => (hit.type === "session" ? hit.id : [])))) as unknown as SearchedSessionRow[];
+    const marks = new Map(
+      sessions.map((row) => [row.id, readFields("sessions", row, SEARCHED_SESSION_FIELDS).marks] as const),
+    );
+    return hits.map((hit) => ({
+      ...hit,
+      ...(hit.type === "session" ? marks.get(hit.id) : marksOf(trusted.get(hit.id) ?? {}, SEARCHED_KNOWLEDGE_FIELDS)),
+    }));
   }
 
   private withTrust(hits: readonly RecallHit[], trusted: ReadonlyMap<string, KnowledgeRecord>): RecallHit[] {
@@ -1543,18 +1591,13 @@ export class ContextRecallService {
     const hotspots = recalled.beside?.items ?? [];
     const decisions = sessions
       .flatMap(({ record }) =>
-        (record.workSummary?.decisions ?? [])
-          .filter((text) => text.trim().length > 0)
-          .map((text, index): RelevantDecisionDigest => {
-            const bounded = truncateAtSentenceBoundary(text, DIGEST_ITEM_LENGTH);
-            return {
-              sessionId: record.id,
-              // Trimming drops from the end, so the first decision of a Session, which carries its title, stays.
-              ...(index === 0 ? { sessionTitle: record.title, completedAt: record.completedAt } : {}),
-              text: bounded.text,
-              ...(bounded.truncated ? { truncated: true } : {}),
-            };
-          }),
+        decisionDigests(
+          { sessionId: record.id, sessionTitle: record.title, completedAt: record.completedAt },
+          {
+            decisions: record.workSummary?.decisions,
+            unreadable: record.unreadable?.includes("workSummary") ?? false,
+          },
+        ),
       )
       .slice(0, RECENT_DECISION_LIMIT);
     const scoped = <T extends { projectId: string; projectName?: string }>(item: T): ProjectScopedItem<T> =>
@@ -2327,26 +2370,21 @@ export class ContextRecallService {
         columns: `s.id, s.title, s.completed_at, s.walk_seq, s.work_summary_json`,
         tests: {
           sql: `${projectId ? `${GIVEN_PROJECT_TRACKED_SQL} AND` : ""}
-            CASE WHEN ${WORK_SUMMARY_CELL.certain} THEN json_array_length(s.work_summary_json, '$.decisions') > 0 ELSE 0 END`,
+            CASE WHEN ${WORK_SUMMARY_CELL.certain} THEN json_array_length(s.work_summary_json, '$.decisions') > 0
+              ELSE ${WORK_SUMMARY_CELL.unreadable} END`,
           parameters: projectId ? [projectId] : [],
         },
         limit: RECENT_DECISION_LIMIT,
       },
     );
     return rows
-      .flatMap((row) =>
-        (readSections(row.work_summary_json)?.decisions ?? [])
-          .filter((item) => item.trim().length > 0)
-          .map((text, index) => {
-            const bounded = truncateAtSentenceBoundary(text, DIGEST_ITEM_LENGTH);
-            return {
-              sessionId: row.id,
-              ...(index === 0 ? { sessionTitle: row.title, completedAt: row.completed_at } : {}),
-              text: bounded.text,
-              ...(bounded.truncated ? { truncated: true } : {}),
-            };
-          }),
-      )
+      .flatMap((row) => {
+        const { values, marks } = readFields("sessions", row, ["workSummary"]);
+        return decisionDigests(
+          { sessionId: row.id, sessionTitle: row.title, completedAt: row.completed_at },
+          { decisions: values.workSummary?.decisions ?? [], unreadable: marks.unreadable !== undefined },
+        );
+      })
       .slice(0, RECENT_DECISION_LIMIT);
   }
 }

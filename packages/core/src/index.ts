@@ -477,7 +477,7 @@ export type OutstandingItemClosedBy = (typeof OUTSTANDING_ITEM_CLOSED_BY)[number
 export type ClosingDoubt = "no_event" | "several" | "closer_not_here" | "voided";
 
 /** The Session that closed an item, as it is now. */
-export interface ClosingSession {
+export interface ClosingSession extends Unreadable<"verification"> {
   id: string;
   title: string;
   completedAt: string;
@@ -1027,7 +1027,7 @@ export interface SessionDetail {
 export const SESSION_DIAGRAM_KINDS = ["mermaid", "architecture"] as const;
 export type SessionDiagramKind = (typeof SESSION_DIAGRAM_KINDS)[number];
 
-export interface SessionDiagramRecord {
+export interface SessionDiagramRecord extends Unreadable<"source"> {
   id: string;
   sessionId: string;
   projectId: string;
@@ -1102,7 +1102,7 @@ export interface ThreadSessionRef {
   title: string;
 }
 
-export interface ThreadMember extends ThreadSessionRef {
+export interface ThreadMember extends ThreadSessionRef, Unreadable<"verification"> {
   completedAt: string;
   projectId: string;
   projectName: string;
@@ -1142,8 +1142,8 @@ export interface ThreadOwedThing extends ThreadSessionRef {
   text: string;
 }
 
-/** A thread with its counts, over all its members. */
-export interface ThreadSummary {
+/** A thread with its counts, over all its members; `unreadable` is of the latest Session. */
+export interface ThreadSummary extends Unreadable<"verification"> {
   startSessionId: string;
   startTitle: string;
   latestSessionId: string;
@@ -1935,6 +1935,8 @@ export interface SessionCursorListResult {
   timeZone?: string;
   warnings?: string[];
   searchSkippedRecords?: number;
+  /** As `SessionListResult.unreadableSessions`, on the first page. */
+  unreadableSessions?: SessionListResult["unreadableSessions"];
 }
 
 export interface SessionListResult {
@@ -1946,6 +1948,8 @@ export interface SessionListResult {
   /** The zone of the calendar-date filters, when the list had one. */
   timeZone?: string;
   warnings?: string[];
+  /** Sessions the filter by verification leaves out because nobody can read theirs; absent for none. */
+  unreadableSessions?: { verification: number };
 }
 
 /**
@@ -2172,7 +2176,7 @@ export const GRAPH_EDGE_KINDS = [
 ] as const;
 export type GraphEdgeKind = (typeof GRAPH_EDGE_KINDS)[number];
 
-export interface GraphNode {
+export interface GraphNode extends Unreadable<"verification" | "changedFiles"> {
   id: string;
   kind: GraphNodeKind;
   label: string;
@@ -3446,7 +3450,7 @@ export interface UpdateSessionMetadataInput {
 
 export type MetadataBackfillGap = "changed_files" | "verification";
 
-export interface MetadataBackfillItem {
+export interface MetadataBackfillItem extends Unreadable<Exclude<SessionCellField, "workSummary">> {
   sessionId: string;
   projectId: string;
   projectName: string;
@@ -3496,6 +3500,8 @@ export interface MetadataBackfillPreview {
     changedFilesMissing: number;
     verificationMissing: number;
     verificationNotRun: number;
+    /** Sessions with a verification nobody can read, where there are any: in `needsBackfill`, not in `verificationMissing`. */
+    verificationUnreadable?: number;
   };
 }
 
@@ -4060,7 +4066,8 @@ export type UpdateSessionWorkSummaryResult =
   | SessionVerificationNotFoundResult
   | SessionVerificationSkippedResult;
 
-export interface SessionDigest extends RecordedVerification {
+export interface SessionDigest
+  extends RecordedVerification, Unreadable<"workSummary" | "changedFiles" | "verification"> {
   id: string;
   projectId: string;
   projectName?: string;
@@ -4076,7 +4083,7 @@ export interface SessionDigest extends RecordedVerification {
   openItems: string[];
 }
 
-export interface KnowledgeDigest {
+export interface KnowledgeDigest extends Unreadable<"tags"> {
   id: string;
   projectId: string;
   projectName?: string;
@@ -4102,9 +4109,12 @@ export interface DecisionDigest {
   truncated?: boolean;
 }
 
-/** In a list, a Session's decisions are consecutive and only the first one carries its title and completion time. */
+/**
+ * In a list, a Session's decisions are consecutive and only the first one carries its title and completion time. Where
+ * nobody can read what a Session decided, it has one entry, `unreadable` and without a text.
+ */
 export type RelevantDecisionDigest = Omit<DecisionDigest, "sessionTitle" | "completedAt"> &
-  Partial<Pick<DecisionDigest, "sessionTitle" | "completedAt">>;
+  Partial<Pick<DecisionDigest, "sessionTitle" | "completedAt">> & { unreadable?: true };
 
 export const KNOWLEDGE_CANDIDATE_REQUEST_STATUSES = requestStatuses("knowledge_candidate_requests");
 export type KnowledgeCandidateRequestStatus = (typeof KNOWLEDGE_CANDIDATE_REQUEST_STATUSES)[number];
@@ -4558,7 +4568,7 @@ export type AnswerKnowledgePageRequestsResult =
   | { outcome: "not_found"; pageId: string; reason: string }
   | KnowledgePageSkippedResult;
 
-export interface KnowledgePageContextSession {
+export interface KnowledgePageContextSession extends Unreadable<"workSummary"> {
   id: string;
   title: string;
   completedAt: string;
@@ -4701,7 +4711,7 @@ export interface KnowledgePageSearchSection {
   excerpt: string;
 }
 
-export interface KnowledgePageSearchItem {
+export interface KnowledgePageSearchItem extends Unreadable<"sections"> {
   pageId: string;
   projectId: string;
   projectName: string;
@@ -4722,6 +4732,8 @@ export interface KnowledgePageSearchResult {
   items: KnowledgePageSearchItem[];
   /** How many more pages match; absent for none, and when the search was cut (`completeness`), which cannot say. */
   morePages?: number;
+  /** Pages not listed whose sections nobody can read, so they were not searched; absent for none. */
+  unreadablePages?: number;
   completeness: ScanCompleteness;
 }
 
@@ -5105,7 +5117,8 @@ export type RecallField =
   | "references"
   | "path";
 
-export interface RecallHit {
+/** `unreadable` names searched parts of the record: one that nobody can read matched nothing. */
+export interface RecallHit extends Unreadable<SessionCellField | KnowledgeCellField> {
   type: "session" | "knowledge";
   id: string;
   projectId: string;
@@ -5456,7 +5469,7 @@ export type AgentReviewItemOutcome = (typeof AGENT_REVIEW_ITEM_OUTCOMES)[number]
 export const AGENT_REVIEW_ITEM_STATES = ["open", "applied", "skipped", "stale", "reviewed"] as const;
 export type AgentReviewItemState = (typeof AGENT_REVIEW_ITEM_STATES)[number];
 
-export interface AgentReviewRequest {
+export interface AgentReviewRequest extends Unreadable<"knowledgePages"> {
   id: string;
   projectId: string;
   projectName?: string;
@@ -5930,7 +5943,7 @@ export interface TimelineQuery extends DateRange {
   cursor?: string;
 }
 
-export interface TimelineSession extends RecordedVerification {
+export interface TimelineSession extends RecordedVerification, Unreadable<"verification"> {
   id: string;
   projectId: string;
   title: string;
@@ -5966,6 +5979,8 @@ export interface TimelineSessionCounts {
   partial: number;
   /** Start records still in progress (also counted in `sessions`); left out when there are none. */
   inProgress?: number;
+  /** Counted in `sessions` alone, as nobody can read what was verified; left out when there are none. */
+  unreadable?: number;
 }
 
 /** One calendar day of the range: live Sessions completed that day. */
@@ -6046,7 +6061,7 @@ export interface HotspotQuery extends DateRange {
   q?: string;
 }
 
-export interface HotspotSession {
+export interface HotspotSession extends Unreadable<"verification" | "changedFileChanges"> {
   id: string;
   title: string;
   completedAt: string;

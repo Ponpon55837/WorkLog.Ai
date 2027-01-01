@@ -8,7 +8,6 @@ import type {
   SessionListResult,
   SessionVoidedFilter,
   WorkSessionRecord,
-  SessionVerificationFilter,
 } from "@work-intelligence/core";
 import { REPORT_SOURCES_PAGE_LIMIT } from "@work-intelligence/schema";
 import {
@@ -67,10 +66,11 @@ import {
   type SessionOrderRequest,
 } from "./query/session-order.js";
 import type { SpanningRead } from "./query/spanning-sessions.js";
-import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { SESSION_VERIFICATION_SQL, STORED_VERIFICATION_SQL } from "./query/validity.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { storedCallerNames } from "./secret-redaction.js";
 import { readVerification } from "./stored-json.js";
+import type { StoredVerificationState } from "./session-verification.js";
 
 type RequestSourceRow = SessionRow & { position: number };
 
@@ -174,7 +174,7 @@ export type SessionListOptions = {
   voided?: SessionVoidedFilter;
   commitSha?: string;
   inProgress?: "exclude" | "only";
-  verification?: SessionVerificationFilter;
+  verification?: StoredVerificationState;
   /** Only the Sessions with a next step still open. */
   openItems?: "only";
 };
@@ -356,7 +356,8 @@ function rowTestConditions(options: SessionListOptions) {
   if (options.inProgress === "exclude") clauses.push(SESSION_NOT_IN_PROGRESS_SQL);
   else if (options.inProgress === "only") clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
   if (options.verification) {
-    clauses.push(`${SESSION_VERIFICATION_SQL("s")} = ?`);
+    const state = options.verification === "unreadable" ? STORED_VERIFICATION_SQL("s") : SESSION_VERIFICATION_SQL("s");
+    clauses.push(`${state} = ?`);
     parameters.push(options.verification);
   }
   // The order of the open next steps does not hold the Agent, so there it is a test.
@@ -627,6 +628,7 @@ export class SessionRepository {
       items: toRecords(page.items),
       ...said,
       ...zoneEcho(options),
+      ...(request.cursor === undefined ? this.unreadableLeftOut(options) : {}),
     };
   }
 
@@ -730,7 +732,17 @@ export class SessionRepository {
   }
 
   public listPage(options: SessionListOptions = {}): SessionListResult {
-    return { ...this.listPageRows(options), ...zoneEcho(options) };
+    return { ...this.listPageRows(options), ...zoneEcho(options), ...this.unreadableLeftOut(options) };
+  }
+
+  /** The Sessions a filter by verification cannot place. One that asks for those without any lists them, marked. */
+  private unreadableLeftOut(options: SessionListOptions): Pick<SessionListResult, "unreadableSessions"> {
+    if (!options.verification || options.verification === "not_supplied") return {};
+    const unreadable: SessionListOptions = { ...options, verification: "unreadable" };
+    // Nearly always none: the words are looked for only where there is one.
+    const any = this.count({ ...unreadable, query: undefined }).count;
+    const count = any > 0 && options.query ? this.count(unreadable).count : any;
+    return count > 0 ? { unreadableSessions: { verification: count } } : {};
   }
 
   private listPageRows(options: SessionListOptions): SessionListResult {

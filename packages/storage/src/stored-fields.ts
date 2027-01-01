@@ -86,6 +86,15 @@ export function unreadableTexts<T extends Table, F extends FieldOf<T>>(
 export const columnsOf = <T extends Table>(table: T, fields: readonly FieldOf<T>[]): string =>
   fields.map((field) => FIELDS[table][field] as string).join(", ");
 
+/** The marks of a record that a smaller one built from it keeps: those of the parts it is built from. */
+export function marksOf<F extends string>(
+  record: { unreadable?: readonly string[] },
+  parts: readonly F[],
+): Unreadable<F> {
+  const unreadable = parts.filter((part) => record.unreadable?.includes(part));
+  return unreadable.length > 0 ? { unreadable } : {};
+}
+
 /** The marks of a record whose fields were read in several goes. */
 export function joinMarks<F extends string>(...marks: ReadonlyArray<Unreadable<F>>): Unreadable<F> {
   const unreadable = marks.flatMap((mark) => mark.unreadable ?? []);

@@ -1,8 +1,10 @@
 import {
   counted,
   type ReportInsightKind,
+  type ReportPresentation,
   type ReportRiskCode,
   type ReportSourceNotice,
+  type ReportSummary,
   type SessionDecisionOrigin,
   type SessionDecisionReviewStatus,
   type VerificationSummary,
@@ -552,6 +554,8 @@ export const REPORT_PRESENTATION_TEXT = {
     hidden: "已隱藏群組（內容未包含）",
     edited: "使用者改稿",
     sourceNotice: "有來源在報告開始後有過變動、已作廢或無法確認：",
+    unreadable: (names: string) => `存著的資料有一部分已經損壞，讀不出來：${names}。這不代表原本沒有內容。`,
+    unreadableParts: { sourceSessionIds: "來源清單", state: "你對這份報告的調整", works: "依工作整理的內容" },
     separator: "、",
     reasons: {
       changed: "在報告開始後有過變動",
@@ -578,6 +582,13 @@ export const REPORT_PRESENTATION_TEXT = {
     hidden: "Hidden sections (content omitted)",
     edited: "User edited",
     sourceNotice: "Some sources changed after the report was started, are voided or cannot be checked: ",
+    unreadable: (names: string) =>
+      `Part of what is stored is damaged and cannot be read: ${names}. That does not mean there was nothing.`,
+    unreadableParts: {
+      sourceSessionIds: "list of sources",
+      state: "your changes to this report",
+      works: "text arranged by work",
+    },
     separator: ", ",
     reasons: {
       changed: "changed after the report was started",
@@ -606,4 +617,16 @@ export function reportSourceReasonCounts(
   const counts = new Map<string, number>();
   for (const { reason } of notices) counts.set(words[reason], (counts.get(words[reason]) ?? 0) + 1);
   return [...counts].map(([reason, count]) => `${reason} ${count}`);
+}
+
+/** The lines that name the parts of a stored report nobody can read; none when all can be read. */
+export function unreadableReportLines(
+  summary: Pick<ReportSummary, "unreadable">,
+  presentation: Pick<ReportPresentation, "unreadable">,
+  l: (typeof REPORT_PRESENTATION_TEXT)[DisplayLanguage],
+): string[] {
+  const parts = [...(summary.unreadable ?? []), ...(presentation.unreadable ?? [])];
+  if (parts.length === 0) return [];
+  const names = { ...l.sections, ...l.unreadableParts };
+  return ["", l.unreadable(parts.map((part) => names[part]).join(l.separator))];
 }

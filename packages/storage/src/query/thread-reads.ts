@@ -1,7 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { SessionVerificationFilter } from "@work-intelligence/core";
-import { gapTexts, LIVE_DECISION_SQL, SESSION_GAPS_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
+import { gapTexts, LIVE_DECISION_SQL, SESSION_GAPS_SQL, STORED_VERIFICATION_SQL } from "./validity.js";
 import { byIdList, PROJECT_COLUMN_SQL, idListJson } from "./single-candidate.js";
+import type { StoredVerificationState } from "../session-verification.js";
 
 /** A Session as a thread's walk holds it, with its project as it is now. */
 export interface ThreadSessionRow {
@@ -18,7 +18,7 @@ export interface ThreadSessionRow {
 /** What a thread shows of its members and the list does not need for the walk itself. */
 export interface ThreadMemberFacts {
   /** The verification a screen shows: `partial` is `passed` with gaps. */
-  verification: Map<string, SessionVerificationFilter>;
+  verification: Map<string, StoredVerificationState>;
   /** What the latest member left unverified; empty where it was not asked for. */
   latestGaps: string[];
   checkout: Map<string, string>;
@@ -63,12 +63,12 @@ export function readThreadMemberFacts(
   const gaps = latestId === undefined ? "" : `, CASE WHEN s.id = ? THEN ${SESSION_GAPS_SQL("s")} END AS gaps`;
   const sessions = db
     .prepare(
-      `SELECT s.id, ${SESSION_VERIFICATION_SQL("s")} AS status, s.checkout${gaps}
+      `SELECT s.id, ${STORED_VERIFICATION_SQL("s")} AS status, s.checkout${gaps}
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
     )
     .all(...(latestId === undefined ? [] : [latestId]), list) as Array<{
     id: string;
-    status: SessionVerificationFilter;
+    status: StoredVerificationState;
     checkout: string | null;
     gaps?: string | null;
   }>;

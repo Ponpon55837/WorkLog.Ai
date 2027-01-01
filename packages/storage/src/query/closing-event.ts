@@ -1,12 +1,8 @@
-import type {
-  ClosingDoubt,
-  ItemClosing,
-  OutstandingItemClosedBy,
-  SessionVerificationFilter,
-} from "@work-intelligence/core";
+import type { ClosingDoubt, ItemClosing, OutstandingItemClosedBy } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
+import { shownVerification, type StoredVerificationState } from "../session-verification.js";
 import { CLEANUP_HANGS_ON_SQL, CLEANUP_STANDS_SQL } from "./cleanup-evidence.js";
-import { SESSION_STANDS_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
+import { SESSION_STANDS_SQL, STORED_VERIFICATION_SQL } from "./validity.js";
 
 /*
  * Who gave an outstanding item `i` the status it has on this computer (#747). An import keeps one side's row and both
@@ -62,7 +58,7 @@ export const CLOSER_GONE_SQL = ofCloser(`NOT ${SESSION_STANDS_SQL("a")}`, `NOT $
 export const CLOSING_SQL = `CASE WHEN i.status = 'pending' THEN NULL ELSE (
   SELECT json_array(${AGREED_KIND_SQL}, MIN(${KIND_SQL}) <> MAX(${KIND_SQL}), MAX(${CLOSER_GONE_SQL}),
     iif(MIN(e.actor_session_id) = MAX(e.actor_session_id), MIN(e.actor_session_id), NULL),
-    MIN(a.title), MIN(a.completed_at), MIN(iif(a.id IS NULL, NULL, ${SESSION_VERIFICATION_SQL("a")})),
+    MIN(a.title), MIN(a.completed_at), MIN(iif(a.id IS NULL, NULL, ${STORED_VERIFICATION_SQL("a")})),
     iif(MIN(v.id) = MAX(v.id), MIN(v.kind), NULL), MIN(v.evidence_count))
   FROM ${throughIndex("idx_outstanding_item_events_item", "e")} ${CLOSERS_JOIN_SQL} WHERE ${currentEventSql("e")}) END`;
 
@@ -73,7 +69,7 @@ type StoredClosing = [
   closerId: string | null,
   title: string | null,
   completedAt: string | null,
-  verification: SessionVerificationFilter | null,
+  state: StoredVerificationState | null,
   verdict: "resolution" | "acknowledged" | null,
   evidenceCount: number | null,
 ];
@@ -92,12 +88,12 @@ function doubtOf([closedBy, kindsDisagree, gone, closerId, title]: StoredClosing
 export function readClosing(text: string | null | undefined): ItemClosing {
   if (text === null || text === undefined) return {};
   const stored = JSON.parse(text) as StoredClosing;
-  const [closedBy, , , id, title, completedAt, verification, verdict, evidenceCount] = stored;
+  const [closedBy, , , id, title, completedAt, state, verdict, evidenceCount] = stored;
   const closingDoubt = doubtOf(stored);
   return {
     closedBy,
-    ...(namesCloser(closedBy) && id !== null && title !== null && completedAt !== null && verification !== null
-      ? { closedBySession: { id, title, completedAt, verification } }
+    ...(namesCloser(closedBy) && id !== null && title !== null && completedAt !== null && state !== null
+      ? { closedBySession: { id, title, completedAt, ...shownVerification(state) } }
       : {}),
     ...(closedBy === "cleanup_review" && verdict !== null
       ? { closedByReview: { acknowledged: verdict === "acknowledged", evidenceCount: evidenceCount ?? 0 } }

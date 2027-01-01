@@ -102,6 +102,7 @@ import { countPageVersions, readPreviousVersionId, readVersionSummaries } from "
 import { prepared } from "./prepared-statements.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
+import { readFields } from "./stored-fields.js";
 import { readChangedFiles, readSections } from "./stored-json.js";
 import { hasTerm, parseQueryWords, tokenize } from "./search-text.js";
 import {
@@ -488,6 +489,7 @@ function previewText(row: ContextSessionRow): Omit<KnowledgePageContextSession, 
     title: row.title,
     completedAt: row.completed_at,
     workSummary: preview.workSummary,
+    ...readFields("sessions", row, ["workSummary"]).marks,
     ...(preview.truncated ? { truncated: true } : {}),
   };
 }

@@ -66,7 +66,7 @@ import {
   type ReportTimelineRow,
 } from "./report-utils.js";
 import { OPEN_DECISION_SQL } from "./query/attention-index-sql.js";
-import { LIVE_DECISION_SQL, LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { LIVE_DECISION_SQL, LIVE_FEEDBACK_SQL, STORED_VERIFICATION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL, GIVEN_PROJECT_TRACKED_SQL } from "./query/single-candidate.js";
 import {
@@ -250,12 +250,6 @@ const NO_FILES_SQL = `CASE WHEN ${CHANGED_FILES.unreadable} THEN 0 WHEN NOT ${CH
 export const HAS_FILES_SQL = `CASE WHEN NOT ${CHANGED_FILES.certain} THEN 0
                   WHEN json_type(s.changed_files_json, '$[0]') = 'text' THEN 1
                   ELSE EXISTS (SELECT 1 FROM json_each(s.changed_files_json) WHERE type = 'text') END`;
-const VERIFICATION = storedCellSql("s.verification_json", CELLS.sessions.verification_json);
-/** The state a period counts a Session `s` under: a verification nobody can read, or of no known status, is none. */
-const PERIOD_STATUS_SQL = `CASE WHEN ${VERIFICATION.unreadable} THEN 'unreadable'
-                    ELSE CASE ${SESSION_VERIFICATION_SQL("s")} WHEN 'not_supplied' THEN
-                      CASE WHEN ${VERIFICATION.certain} THEN 'unreadable' ELSE 'not_supplied' END
-                    ELSE ${SESSION_VERIFICATION_SQL("s")} END END`;
 /** What a period's read adds to its totals: nothing, the data risks and each Session, or each Session by its id. */
 const PERIOD_DETAIL_SQL = `SUM(no_files) AS no_files, SUM(no_handoff) AS no_handoff,
                 json_group_array(json_array(completed_at, events)) AS timeline`;
@@ -643,7 +637,7 @@ export class ReportReadService {
                   (SELECT COUNT(*) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = s.id)
                     AS events,
                   ${storedCountSql("s.changed_files_json", CELLS.sessions.changed_files_json)} AS files,
-                  ${read === "sessions" ? "s.id, " : ""}${read !== "totals" ? `${NO_FILES_SQL} AS no_files, ${NO_HANDOFF_SQL} AS no_handoff,` : ""} ${PERIOD_STATUS_SQL} AS status
+                  ${read === "sessions" ? "s.id, " : ""}${read !== "totals" ? `${NO_FILES_SQL} AS no_files, ${NO_HANDOFF_SQL} AS no_handoff,` : ""} ${STORED_VERIFICATION_SQL("s")} AS status
            FROM ${sessions}
            WHERE ${sessionFilter} LIMIT -1
          ) period

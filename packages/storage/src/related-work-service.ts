@@ -33,6 +33,8 @@ interface Focus {
   readonly projectId: string;
   readonly files: ReadonlySet<string>;
   readonly context: PathContext;
+  /** What the list leaves out is not known, so neither is every shared file. */
+  readonly listUnreadable: boolean;
 }
 
 interface CandidateRow {
@@ -121,6 +123,7 @@ export class RelatedWorkService {
     return {
       ...answer,
       state: "ready",
+      ...(focus.listUnreadable ? { unreadable: ["changedFiles"] } : {}),
       coverage: { partial: completeness.state !== "complete", examined: bounds.size },
       items: this.nearest(focus, bounds).map(({ row, shared }) => ({
         id: row.id,
@@ -150,11 +153,12 @@ export class RelatedWorkService {
         .get(session.project_id) as { name: string; root_path: string } | undefined);
     if (!project) return "source_unavailable";
     if (!session.changed_files_confirmed) return "files_unconfirmed";
-    const listed = readChangedFiles(session.changed_files_json).files;
+    const { files: listed, unreadable } = readChangedFiles(session.changed_files_json);
     if (listed.length > FILE_LIMIT) return "too_many_files";
     const context = { name: project.name, rootPath: project.root_path };
     const files = fileReader(context)(listed);
-    return files.size === 0 ? "no_files" : { projectId: session.project_id, files, context };
+    if (files.size === 0) return unreadable ? "files_unreadable" : "no_files";
+    return { projectId: session.project_id, files, context, listUnreadable: unreadable };
   }
 
   /** The `walk_seq` of each Session that may share a file, and the most it can share, highest first. O(files + rows). */

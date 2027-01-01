@@ -24,7 +24,7 @@ import {
   type ReportWorksReading,
 } from "@work-intelligence/core";
 
-import { REPORT_PRESENTATION_TEXT, reportSourceReasonCounts } from "./report-summary-text.js";
+import { REPORT_PRESENTATION_TEXT, reportSourceReasonCounts, unreadableReportLines } from "./report-summary-text.js";
 
 /** The paragraphs a report gives its works; the rest are a line each among the other work. */
 const WORK_PARAGRAPHS = 12;
@@ -61,6 +61,7 @@ function headLines({ summary, presentation, l }: WorksReport): string[] {
     }`,
     "",
     text(summary.executiveSummary),
+    ...unreadableReportLines(summary, presentation, l),
     ...(hidden.length ? ["", `${l.hidden}: ${hidden.map((key) => l.sections[key]).join(", ")}`] : []),
   ];
 }
@@ -117,7 +118,11 @@ function laterLines(report: WorksReport): string[] {
 
 /** The branch and files an unfinished work stopped at. */
 function lastTouchedLines({ t }: WorksReport, work: ReportWork): string[] {
-  const stopped = [...(work.branch ? [code(work.branch)] : []), ...work.files.map(code)];
+  const stopped = [
+    ...(work.branch ? [code(work.branch)] : []),
+    ...work.files.map(code),
+    ...(work.unreadable ? [t.filesUnreadable] : []),
+  ];
   if (!stopped.length) return [];
   const files = work.fileCount > work.files.length ? ` ${t.files(work.fileCount)}` : "";
   return ["", `${t.lastTouched}${t.colon}${stopped.join(t.list)}${files}`];

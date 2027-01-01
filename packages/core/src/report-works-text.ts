@@ -19,6 +19,8 @@ export interface ReportWorksWording {
   earlierGaps: string;
   openItems: (count: number) => string;
   status: Record<SessionVerificationFilter, string>;
+  statusUnreadable: string;
+  filesUnreadable: string;
   done: Record<SessionVerificationFilter, string>;
   unfinished: Record<SessionVerificationFilter, string>;
   state: Record<Extract<ReportWorkState, "in_progress" | "failed" | "unknown">, string>;
@@ -102,6 +104,8 @@ export const REPORT_WORKS_TEXT: Record<ReportLocale, ReportWorksWording> = {
       not_run: "沒有驗證",
       not_supplied: "沒有驗證",
     },
+    statusUnreadable: "驗證紀錄已經損壞，讀不出來",
+    filesUnreadable: "檔案清單已經損壞，讀不出來",
     done: {
       passed: "完成",
       partial: "完成，有沒驗到的",
@@ -170,6 +174,8 @@ export const REPORT_WORKS_TEXT: Record<ReportLocale, ReportWorksWording> = {
       not_run: "not verified",
       not_supplied: "not verified",
     },
+    statusUnreadable: "its verification is damaged and cannot be read",
+    filesUnreadable: "the list of files is damaged and cannot be read",
     done: {
       passed: "Done",
       partial: "Done, with gaps",

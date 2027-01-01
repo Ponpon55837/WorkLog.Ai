@@ -1,6 +1,7 @@
 import type { AnswerId, AnswerLabel } from "./agent-answer.js";
 import type { RecordedVerification, ReportVerificationStatus, SessionSource } from "./index.js";
 import type { Completeness, Page } from "./query-contract.js";
+import type { Unreadable } from "./stored-cell.js";
 
 export interface FileHistoryQuery {
   projectRoot: string;
@@ -28,7 +29,7 @@ export type FileRenameHint = { previousPaths: string[]; uncertain: boolean; curs
 /** The path asked for and, when the answer is about another one, that path; one cut to its width is marked. */
 type AnsweredPath = { path: string } & AnswerLabel<"path" | "resolved">;
 
-export interface FileHistorySessionDigest extends AnswerId<"id">, RecordedVerification {
+export interface FileHistorySessionDigest extends AnswerId<"id">, RecordedVerification, Unreadable<"workSummary"> {
   completedAt: string;
   title: string;
   checkout: SessionSource;
@@ -46,6 +47,8 @@ export interface FileHistoryTotals {
   lastAt?: string;
   verification: Partial<Record<ReportVerificationStatus, number>>;
   withDecisions: number;
+  /** Sessions whose work summary nobody can read, where there are any: in `sessions`, never in `withDecisions`. */
+  unreadableSessions?: { workSummary: number };
   pendingItems: number;
   /** Sessions that recorded more than 20 changed files (broad changes such as renames or formatting). */
   broadChanges: number;

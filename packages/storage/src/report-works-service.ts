@@ -6,7 +6,6 @@ import type {
   ReportWork,
   ReportWorks,
   ReportWorkState,
-  SessionVerificationFilter,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { readChangedFiles, readVerification } from "./stored-json.js";
@@ -21,6 +20,7 @@ import {
 } from "./report-works-repository.js";
 import { readReportWorkEdges } from "./query/link-candidates.js";
 import { reportSessionFilter } from "./report-service.js";
+import { shownVerification, type StoredVerificationState } from "./session-verification.js";
 
 /**
  * The links one report follows past its own sources before it stops and says so. Each source may carry one link to
@@ -34,7 +34,7 @@ const WORK_ITEM_LINES = 50;
 const WORK_CLUE_LINES = 3;
 const RUNNING_TITLES = 10;
 
-const UNFINISHED: ReadonlySet<SessionVerificationFilter> = new Set(["failed", "in_progress"]);
+const UNFINISHED: ReadonlySet<StoredVerificationState> = new Set(["failed", "in_progress"]);
 
 const isUnfinished = (state: ReportWorkState) => state !== "done" && state !== "unknown";
 
@@ -75,7 +75,8 @@ function workState(
   openCount: number,
   complete: boolean,
 ): ReportWorkState {
-  if (!last) return "unknown";
+  // What nobody can read may say that it failed.
+  if (!last || last.verification === "unreadable") return "unknown";
   if (last.verification === "in_progress") return "in_progress";
   if (last.verification === "failed") return "failed";
   if (leftCount > 0) return "failure_left";
@@ -162,8 +163,12 @@ export function readReportWorks(
     const last = all[0];
     const open = itemsOf(all);
     const leftCount = all.filter((row) => row !== last && UNFINISHED.has(row.verification) && !nextOf(row.id)).length;
-    // A record of the block this computer cannot show, or a continuation this report may not, may be the one that failed.
-    const seen = [...own].every((id) => rows.has(id)) && ![...walked].some((id) => blocked.has(id));
+    // A record of the block this computer cannot show, a continuation this report may not, or one whose verification nobody
+    // can read may be the one that failed.
+    const seen =
+      [...own].every((id) => rows.has(id)) &&
+      ![...walked].some((id) => blocked.has(id)) &&
+      !all.some((row) => row.verification === "unreadable");
     const state = workState(last, leftCount, open.length, complete && seen);
     // Where it carries on: the earliest of the other blocks' records the walk stopped at.
     const following = live.filter((row) => stopped.has(row.id)).at(-1);
@@ -224,7 +229,7 @@ export function readReportWorks(
       if (row.gaps) for (const gap of gapsOf(row)) if (!unchecked.has(gap)) unchecked.set(gap, row !== records[0]);
     return unchecked;
   };
-  const verificationOf = (last: ReportWorkRow, records: readonly ReportWorkRow[]): SessionVerificationFilter =>
+  const verificationOf = (last: ReportWorkRow, records: readonly ReportWorkRow[]): StoredVerificationState =>
     last.verification === "passed" && records.some((row) => row.gaps) ? "partial" : last.verification;
 
   const titles = readReportWorkTitles(db, [
@@ -256,11 +261,13 @@ export function readReportWorks(
       const earlierGaps = unchecked.flatMap(([gap, earlier]) => (earlier ? [gap] : []));
       const open = stated[ordinal]!;
       const stopped = detail && state !== "done" && state !== "unknown" ? detail : undefined;
-      const files = readChangedFiles(stopped?.changed_files_json).files;
+      const { files, unreadable } = readChangedFiles(stopped?.changed_files_json);
+      const verification = last && verificationOf(last, all);
       return {
         ordinal,
         state,
-        ...(last ? { verification: verificationOf(last, all), completedAt: last.completed_at } : {}),
+        ...(verification && verification !== "unreadable" ? { verification } : {}),
+        ...(last ? { completedAt: last.completed_at } : {}),
         leftCount: draft.leftCount,
         laterUnread: !complete,
         ...(reported
@@ -268,7 +275,9 @@ export function readReportWorks(
               since: {
                 title: titles.get(last!.id)!,
                 when: whenOf(last!),
-                ...(whenOf(reported) === "before" ? { then: reported.verification } : {}),
+                ...(whenOf(reported) === "before" && reported.verification !== "unreadable"
+                  ? { then: reported.verification }
+                  : {}),
               },
             }
           : {}),
@@ -276,7 +285,7 @@ export function readReportWorks(
         later: outside.slice(0, LATER_RECORD_LINES).map((row) => ({
           sessionId: row.id,
           title: titles.get(row.id)!,
-          verification: row.verification,
+          ...shownVerification(row.verification),
           when: whenOf(row),
         })),
         openItems: open.slice(0, WORK_ITEM_LINES),
@@ -288,6 +297,7 @@ export function readReportWorks(
         ...(stopped?.git_branch ? { branch: stopped.git_branch } : {}),
         files: files.slice(0, WORK_CLUE_LINES),
         fileCount: files.length,
+        ...(unreadable ? { unreadable: ["changedFiles"] } : {}),
         ...(first ? { projectName: projects.get(first.project_id) } : {}),
       };
     }),
@@ -298,8 +308,8 @@ export function readReportWorks(
         sessionId: row.id,
         title: titles.get(row.id)!,
         projectName: projects.get(row.project_id)!,
-        verification: next ? row.verification : current,
-        ...(next ? { next: { title: titles.get(next.id)!, verification: current } } : {}),
+        ...shownVerification(next ? row.verification : current),
+        ...(next ? { next: { title: titles.get(next.id)!, ...shownVerification(current) } } : {}),
         state,
         leftCount,
         ...(continuedIn === undefined ? {} : { continuedIn }),

@@ -8,6 +8,7 @@ import type {
 import { truncateText } from "@work-intelligence/shared";
 import { recordedVerification } from "./session-verification.js";
 import { staleFlags } from "./stale-flags.js";
+import { marksOf } from "./stored-fields.js";
 
 export const DIGEST_SUMMARY_LENGTH = 400;
 export const DIGEST_KNOWLEDGE_LENGTH = 400;
@@ -29,6 +30,7 @@ export function toSessionDigest(session: WorkSessionRecord, openItems: readonly 
     ...recordedVerification(session.verification),
     changedFilesCount: session.changedFiles.length,
     openItems: openItems.slice(0, DIGEST_OPEN_ITEMS).map((item) => truncateText(item, DIGEST_ITEM_LENGTH)),
+    ...marksOf(session, ["workSummary", "changedFiles", "verification"]),
   };
 }
 
@@ -67,5 +69,6 @@ export function toKnowledgeDigest(knowledge: KnowledgeRecord): KnowledgeDigest {
     tags: knowledge.tags,
     updatedAt: knowledge.updatedAt,
     ...staleFlags(knowledge),
+    ...marksOf(knowledge, ["tags"]),
   };
 }

@@ -67,7 +67,7 @@ import {
 import { projectAsAsked, refusal, type Refusal } from "./policy-helper.js";
 import { EVERY_PROJECT, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
 import type { MetadataObservation } from "./session-record-service.js";
-import { readFields } from "./stored-fields.js";
+import { marksOf, readFields } from "./stored-fields.js";
 import { CELLS } from "./stored-cells.js";
 import { storedCellSql } from "./stored-cell-sql.js";
 
@@ -119,6 +119,7 @@ type MetadataBackfillCountRow = {
   changed_files_missing: number;
   verification_missing: number;
   verification_not_run: number;
+  verification_unreadable: number;
   scanned_sessions: number;
 };
 
@@ -167,10 +168,11 @@ function verificationAbsentSql(alias: string): string {
   return `NOT ${storedCellSql(`${alias}.verification_json`, VERIFICATION).certain}`;
 }
 
-/** Nobody can read a status: none is stored, or the cell it is stored in cannot be read. */
+/** No verification is stored. One that nobody can read is none of these: it is counted on its own. */
 function verificationMissingSql(alias: string): string {
   const json = `${alias}.verification_json`;
-  return `CASE WHEN ${storedCellSql(json, VERIFICATION).certain} THEN json_type(${json}, '$.status') IS NOT 'text' ELSE 1 END`;
+  const { certain, unreadable } = storedCellSql(json, VERIFICATION);
+  return `CASE WHEN ${certain} THEN json_type(${json}, '$.status') IS NOT 'text' ELSE NOT (${unreadable}) END`;
 }
 
 function verificationStatusNotRunSql(alias: string): string {
@@ -297,6 +299,7 @@ function toMetadataBackfillItem(
     ...(session.verification ? { verification: session.verification } : {}),
     rawSnapshotCount: row.raw_snapshot_count,
     gaps,
+    ...marksOf(session, ["changedFiles", "changedFilesProvenance", "changedFileChanges", "verification"]),
   };
 }
 
@@ -474,13 +477,8 @@ export class MetadataBackfillService {
       projectId = decision.project.id;
     }
     // Policy is checked above on every call; only the count is reused.
-    const scan = this.followUpScan(projectId);
-    return {
-      needsBackfill: scan.needsBackfill,
-      changedFilesMissing: scan.changedFilesMissing,
-      verificationMissing: scan.verificationMissing,
-      verificationNotRun: scan.verificationNotRun,
-    };
+    const { scannedSessions: _scanned, ...totals } = this.followUpScan(projectId);
+    return totals;
   }
 
   /** The request this key opened before, or a conflict when it is another scope's; undefined for a new key. */
@@ -1013,6 +1011,7 @@ export class MetadataBackfillService {
     const verificationAbsent = verificationAbsentSql("s");
     const verificationMissing = verificationMissingSql("s");
     const verificationNotRun = verificationStatusNotRunSql("s");
+    const verificationUnreadable = storedCellSql("s.verification_json", VERIFICATION).unreadable;
     const needsBackfill = `(${changedFilesMissing} = 1 OR ${verificationAbsent} OR ${verificationNotRun} = 1)`;
     const row = this.db
       .prepare(
@@ -1021,6 +1020,7 @@ export class MetadataBackfillService {
           `COALESCE(SUM(CASE WHEN ${changedFilesMissing} = 1 THEN 1 ELSE 0 END), 0) AS changed_files_missing, ` +
           `COALESCE(SUM(CASE WHEN ${needsBackfill} AND ${verificationMissing} = 1 THEN 1 ELSE 0 END), 0) AS verification_missing, ` +
           `COALESCE(SUM(CASE WHEN ${needsBackfill} AND ${verificationNotRun} = 1 THEN 1 ELSE 0 END), 0) AS verification_not_run, ` +
+          `COALESCE(SUM(${verificationUnreadable}), 0) AS verification_unreadable, ` +
           "COUNT(*) AS scanned_sessions " +
           liveTrackedSessionsSql(projectId !== undefined),
       )
@@ -1030,6 +1030,7 @@ export class MetadataBackfillService {
       changedFilesMissing: row.changed_files_missing,
       verificationMissing: row.verification_missing,
       verificationNotRun: row.verification_not_run,
+      ...(row.verification_unreadable > 0 ? { verificationUnreadable: row.verification_unreadable } : {}),
       scannedSessions: row.scanned_sessions,
     };
   }

@@ -41,7 +41,7 @@ import { skippedByRoot } from "./policy-helper.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import { PROJECT_NUMBER_SQL, byIdList, idListJson } from "./query/single-candidate.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
-import { readSections } from "./stored-json.js";
+import { readFields } from "./stored-fields.js";
 import { pathCandidates, pathMatch, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { forkMarks } from "./knowledge-forks.js";
@@ -87,6 +87,7 @@ interface TotalsRow {
   first: number;
   last: number;
   decisions: number | null;
+  unreadable: number | null;
   pending: number | null;
 }
 
@@ -551,14 +552,15 @@ export class FileHistoryService {
    * Session, its own row and its pending items.
    */
   private totalsOf(projectId: string, path: PathScope | undefined): FileHistoryTotals {
+    const { certain, unreadable } = storedCellSql("s.work_summary_json", CELLS.sessions.work_summary_json);
     const groups = path
       ? (this.db
           .prepare(
             `SELECT sp.status, COUNT(*) AS sessions,
                SUM(sp.broad) AS broad,
                MIN(sp.completed_at) AS first, MAX(sp.completed_at) AS last,
-               SUM(CASE WHEN ${storedCellSql("s.work_summary_json", CELLS.sessions.work_summary_json).certain}
-                   THEN json_array_length(s.work_summary_json, '$.decisions') > 0 ELSE 0 END) AS decisions,
+               SUM(CASE WHEN ${certain} THEN json_array_length(s.work_summary_json, '$.decisions') > 0 ELSE 0 END) AS decisions,
+               SUM(${unreadable}) AS unreadable,
                SUM((SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_project_status", "i")}
                  WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id = s.id)) AS pending
              FROM ${throughIndex("idx_session_paths_key", "sp")}
@@ -569,6 +571,7 @@ export class FileHistoryService {
       : [];
     const sum = (value: (row: TotalsRow) => number | null): number =>
       groups.reduce((total, row) => total + (value(row) ?? 0), 0);
+    const summariesUnreadable = sum((row) => row.unreadable);
     const instant = (milliseconds: number): string => new Date(milliseconds).toISOString();
     return {
       sessions: sum((row) => row.sessions),
@@ -580,6 +583,7 @@ export class FileHistoryService {
         : {}),
       verification: Object.fromEntries(groups.map((row) => [STATUS_NAMES[row.status]!, row.sessions])),
       withDecisions: sum((row) => row.decisions),
+      ...(summariesUnreadable > 0 ? { unreadableSessions: { workSummary: summariesUnreadable } } : {}),
       pendingItems: sum((row) => row.pending),
       broadChanges: sum((row) => row.broad),
     };
@@ -660,9 +664,8 @@ export class FileHistoryService {
     scope: KeysetScope,
   ): FileHistorySessionDigest {
     const title = text.title;
-    const decisions = (readSections(text.work_summary_json)?.decisions ?? [])
-      .map((value) => value.trim())
-      .filter(Boolean);
+    const { values, marks } = readFields("sessions", text, ["workSummary"]);
+    const decisions = (values.workSummary?.decisions ?? []).map((value) => value.trim()).filter(Boolean);
     const { items, count } = pending.get(text.id) ?? { items: [], count: 0 };
     const shownDecisions = decisions.slice(0, level.decisions);
     const shownItems = items.slice(0, level.items);
@@ -677,6 +680,7 @@ export class FileHistoryService {
       title: truncateText(title, level.title),
       ...markedVerification(STATUS_NAMES[row.status]!, text.gaps > 0),
       checkout: storedSource(text.checkout),
+      ...marks,
       ...(shownDecisions.length > 0
         ? { decisions: shownDecisions.map((value) => truncateText(value, level.decision)) }
         : {}),

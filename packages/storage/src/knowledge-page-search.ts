@@ -10,7 +10,7 @@ import { perTrackedProjectRow } from "./query/single-candidate.js";
 import { windowHit } from "./query/scan-window.js";
 import { pagesToReview, readPagesById } from "./knowledge-context-pages.js";
 import { excerptAround, hasTerm, parseQueryWords, tokenize, type QueryWord } from "./search-text.js";
-import { parseStoredSections } from "./knowledge-page-row.js";
+import { hasUnreadableSections, parseStoredSections } from "./knowledge-page-row.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 interface PageRow {
@@ -32,6 +32,7 @@ interface Word {
 interface Match {
   row: PageRow;
   sections: KnowledgePageSection[];
+  isUnreadable: boolean;
   titleMatched: boolean;
   best: number;
   ranked: { index: number; words: Set<Word> }[];
@@ -85,7 +86,10 @@ function compareMatches(a: Match, b: Match): number {
   );
 }
 
-function toItem({ row, sections, titleMatched, ranked }: Match, needsReview: boolean): KnowledgePageSearchItem {
+function toItem(
+  { row, sections, isUnreadable, titleMatched, ranked }: Match,
+  needsReview: boolean,
+): KnowledgePageSearchItem {
   const counts = new Map<string, number>();
   for (const { heading } of sections) {
     const key = knowledgePageHeadingKey(heading);
@@ -101,6 +105,7 @@ function toItem({ row, sections, titleMatched, ranked }: Match, needsReview: boo
     title: row.title,
     version: row.version,
     titleMatched,
+    ...(isUnreadable ? { unreadable: ["sections" as const] } : {}),
     sections: listed.map(({ index, words }) => {
       const { heading, content } = sections[index]!;
       return {
@@ -142,6 +147,8 @@ interface Scan {
   used: number;
   /** The budget ran out before the last page. */
   cut: boolean;
+  /** Pages that did not match, and whose sections nobody can read. */
+  unreadable: number;
 }
 
 /** The pages of `rows` with all of `words`, as far as `budget` goes. */
@@ -155,9 +162,13 @@ function scanPages(rows: Iterable<PageRow>, words: readonly Word[], budget: numb
     return new Set(candidates.filter((word) => word.terms.every((term) => hasTerm(tokens, term))));
   };
   const matches: Match[] = [];
+  let unreadable = 0;
   for (const row of rows) {
-    if (used >= budget) return { matches, used, cut: true };
+    if (used >= budget) return { matches, used, cut: true, unreadable };
     used += ROW_COST + row.title.length + row.sections_json.length;
+    // Sections nobody can read may hold the words, so each such page is counted until its title answers.
+    const isUnreadable = hasUnreadableSections(row.sections_json);
+    unreadable += Number(isUnreadable);
     // Stored JSON writes letters and digits as themselves unless it was written with \u escapes, so the page can be
     // refused before it is parsed.
     const escaped = row.sections_json.includes("\\u");
@@ -169,15 +180,17 @@ function scanPages(rows: Iterable<PageRow>, words: readonly Word[], budget: numb
     const ranked = own
       .filter((section) => section.words.size > 0)
       .sort((a, b) => b.words.size - a.words.size || a.index - b.index);
+    unreadable -= Number(isUnreadable);
     matches.push({
       row,
       sections,
+      isUnreadable,
       titleMatched: inTitle.size === words.length,
       best: ranked[0]?.words.size ?? 0,
       ranked,
     });
   }
-  return { matches, used, cut: false };
+  return { matches, used, cut: false, unreadable };
 }
 
 /**
@@ -194,13 +207,14 @@ export function searchKnowledgePages(
   if (words.length === 0) return { outcome: "knowledge_page_search", items: [], completeness: COMPLETE };
   return runReadTransaction(db, () => {
     const rows = db.prepare(PAGES_SQL).iterate() as Iterable<unknown> as Iterable<PageRow>;
-    const { matches, used, cut } = scanPages(rows, words, budget);
+    const { matches, used, cut, unreadable } = scanPages(rows, words, budget);
     const items = toItems(db, matches);
     const morePages = matches.length - items.length;
     return {
       outcome: "knowledge_page_search",
       items,
       ...(morePages > 0 && !cut ? { morePages } : {}),
+      ...(unreadable > 0 ? { unreadablePages: unreadable } : {}),
       completeness: cut ? windowHit("knowledgePages.search", used, budget, "work_budget") : COMPLETE,
     };
   });

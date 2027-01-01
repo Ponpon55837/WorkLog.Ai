@@ -158,6 +158,16 @@ export function SESSION_VERIFICATION_SQL(alias: string): string {
   return verificationStateSql(`${alias}.verification_json`);
 }
 
+const VERIFICATION = CELLS.sessions.verification_json;
+
+/** `SESSION_VERIFICATION_SQL`, or `unreadable` for a stored verification that nobody can read or of no known status. */
+export function STORED_VERIFICATION_SQL(alias: string): string {
+  const state = SESSION_VERIFICATION_SQL(alias);
+  const { certain, unreadable } = storedCellSql(`${alias}.verification_json`, VERIFICATION);
+  return `CASE ${state} WHEN 'not_supplied' THEN CASE WHEN ${certain} OR ${unreadable} THEN 'unreadable' ELSE 'not_supplied' END
+  ELSE ${state} END`;
+}
+
 /**
  * The gaps of a Session's verification, as the JSON text of their array: with any recorded status (a run not started or
  * still going can name what it leaves out) and stored as an array, else NULL. A reader keeps the non-blank strings

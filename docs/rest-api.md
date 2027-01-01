@@ -549,12 +549,16 @@ Knowledge 的提醒 `reason` 是 `review`、原因是來源 Session 已作廢（
 - 匯入時，工作摘要讀不懂的那一邊，以它目前在清單上的未結項與決策為清單，不會因此移走任何一筆。這台讀不懂某個決策還剩哪些工作時，只有那個決策不匯入，列在 `conflictDetails`（`category: "blocked"`）。
 - 沒有送的欄位一個字元都不動。
 - 報告的 `totals.unreadableSessions` 是 `{ changedFiles?, verification? }`：變更檔案清單或驗證讀不懂的 Session 各有幾筆。它們算在 Session 數裡，但沒有算進變更檔案數與 `verification` 的任何一桶，所以那兩個數字是少算的；沒有這種 Session 時不帶。
+- 其他讀取也照同一個規則：那一筆照列，`unreadable` 列出讀不懂的欄位，其他欄位照給。例如時間軸、工作串、常改檔案、圖的節點與結案的工作帶 `["verification"]`（這時 `verificationStatus` 或 `verification` 是 `not_supplied`，不代表沒有回報），檔案清單是 `["changedFiles"]`，圖表是 `["source"]`，搜尋與回想找到的 Session 是 `["workSummary"]`。
+- 數量說出少算了多少，沒有少算時不帶：Session 清單用 `verification` 篩選時的 `unreadableSessions.verification`、檔案歷史 `totals.unreadableSessions.workSummary`、時間軸每日的 `unreadable`、metadata 缺口的 `totals.verificationUnreadable`（不在 `verificationMissing` 裡）、知識頁搜尋的 `unreadablePages`（段落讀不懂、標題也沒符合的頁數）。
+- 報告裡最後一次驗證讀不懂的工作，`state` 是 `unknown`，不帶 `verification`；任何一筆驗證讀不懂的工作都不會是 `done`。
+- 相關工作的檔案清單讀不懂時，`reason` 是 `files_unreadable`。
 - 候選請求與報告彙整請求的來源清單讀不懂時，請求帶 `unreadable: ["sourceSessionIds"]`，`sourceSessionIds` 是空陣列，不代表沒有來源。
 - 知識的 `tags`、`references`、`appliesTo` 讀不懂時，修改歷史的 `before`、`after` 裡那個欄位是 `{ unreadable: "原文" }`，不是空清單。
 
 ### 相關工作提示
 
-`GET /api/sessions/:sessionId/related` 為唯讀端點；未知 query 被拒絕。限記錄中專案、未作廢來源、已確認且 1–20 個檔案。缺失／停用／作廢來源回傳 `state: unavailable` 與 `reason: source_unavailable`，不洩漏標題。其他 reason 為 `files_unconfirmed`／`no_files`／`too_many_files`。
+`GET /api/sessions/:sessionId/related` 為唯讀端點；未知 query 被拒絕。限記錄中專案、未作廢來源、已確認且 1–20 個檔案。缺失／停用／作廢來源回傳 `state: unavailable` 與 `reason: source_unavailable`，不洩漏標題。其他 reason 為 `files_unconfirmed`／`no_files`／`files_unreadable`（檔案清單讀不懂）／`too_many_files`；清單只有一部分讀得懂時照讀得懂的找，另帶 `unreadable: ["changedFiles"]`。
 
 最多五筆，排序為共同檔數、Jaccard、完成時間、ID；每筆最多三個共同路徑。既有雙向 Session 關聯排除，絕不新增關聯。候選由檔案路徑索引（`session_paths`）取得，沒有筆數上限；`coverage.partial` 表示索引還沒收完這個專案的變更，答案可能不完整，`examined` 是索引指出可能共用檔案的 Session 數，全部列入比較。沒有新增 MCP 操作。
 

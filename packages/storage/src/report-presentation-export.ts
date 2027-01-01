@@ -6,7 +6,7 @@ import {
   type ReportSummary,
 } from "@work-intelligence/core";
 
-import { REPORT_PRESENTATION_TEXT, reportSourceReasonCounts } from "./report-summary-text.js";
+import { REPORT_PRESENTATION_TEXT, reportSourceReasonCounts, unreadableReportLines } from "./report-summary-text.js";
 import { reportWorksMarkdown } from "./report-works-export.js";
 
 export function reportPresentationMarkdown(
@@ -30,6 +30,7 @@ export function reportPresentationMarkdown(
     ].workRecords(summary.sourceSessionIds.length)}`,
     "",
     text(summary.executiveSummary),
+    ...unreadableReportLines(summary, presentation, l),
   ];
   const changed = reportSourceReasonCounts(presentation.sources, l.reasons);
   if (changed.length) lines.push("", l.sourceNotice + changed.join(l.separator));

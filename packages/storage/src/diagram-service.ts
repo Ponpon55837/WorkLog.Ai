@@ -10,7 +10,7 @@ import type {
   SetDiagramVoidInput,
   SetDiagramVoidResult,
 } from "@work-intelligence/core";
-import { diagramContentInputSchema } from "@work-intelligence/schema";
+import { diagramContentInputSchema, parseArchitectureDiagram } from "@work-intelligence/schema";
 import { nowIso } from "@work-intelligence/shared";
 import { prepared } from "./prepared-statements.js";
 import { REASON_ZH } from "./result-reason-text.js";
@@ -30,6 +30,8 @@ export interface DiagramDependencies {
 }
 
 function toDiagram(row: DiagramRow): SessionDiagramRecord {
+  // Only an architecture is stored as JSON.
+  const isUnreadable = row.kind === "architecture" && !parseArchitectureDiagram(row.source);
   return {
     id: row.id,
     sessionId: row.session_id,
@@ -38,6 +40,7 @@ function toDiagram(row: DiagramRow): SessionDiagramRecord {
     kind: row.kind,
     formatVersion: row.format_version,
     source: row.source,
+    ...(isUnreadable ? { unreadable: ["source"] } : {}),
     createdAt: row.created_at,
     ...(row.voided_at ? { voided: { at: row.voided_at, reason: row.void_reason ?? "" } } : {}),
   };

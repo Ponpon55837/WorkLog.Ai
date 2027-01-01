@@ -12,17 +12,13 @@ import {
 import { preparedOnce, type PrepareOnce } from "../prepared-statements.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../projector/session-paths.js";
+import { shownState, type StoredVerificationState } from "../session-verification.js";
 import { NEWEST_FIRST_SQL, pathsOfSession, rowsOfSpelling, spellingTag } from "../session-path-rows.js";
 import { storedCellSql } from "../stored-cell-sql.js";
 import { CELLS } from "../stored-cells.js";
-import { readFields } from "../stored-fields.js";
+import { joinMarks, readFields } from "../stored-fields.js";
 import { readable, readChangedFiles } from "../stored-json.js";
 import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./single-candidate.js";
-
-/** The files of a Session row the graph read, in recorded order. */
-export function sessionFiles(row: { changed_files_json: string }): string[] {
-  return readChangedFiles(row.changed_files_json).files;
-}
 
 export function fileNodeId(projectId: string, path: string): string {
   return `file:${projectId}:${path}`;
@@ -30,6 +26,33 @@ export function fileNodeId(projectId: string, path: string): string {
 
 export function fileNode(projectId: string, path: string): GraphNode {
   return { id: fileNodeId(projectId, path), kind: "file", label: path, projectId, metadata: { path } };
+}
+
+/** A Session as the graph read its row. */
+export interface SessionNodeFacts {
+  readonly id: string;
+  readonly projectId: string;
+  readonly title: string;
+  readonly completedAt: string;
+  readonly changed: ReturnType<typeof readChangedFiles>;
+  readonly verification: StoredVerificationState;
+}
+
+export function sessionNode({ id, projectId, title, completedAt, changed, verification }: SessionNodeFacts): GraphNode {
+  const shown = shownState(verification);
+  const marks = joinMarks<"verification" | "changedFiles">(
+    shown.marks,
+    changed.unreadable ? { unreadable: ["changedFiles"] } : {},
+  );
+  return {
+    id: `session:${id}`,
+    kind: "session",
+    label: title,
+    projectId,
+    sessionId: id,
+    metadata: { completedAt, changedFilesCount: changed.files.length, verification: shown.verification },
+    ...marks,
+  };
 }
 
 /** How many tags a Knowledge node stands for; named where nobody can read them. */
@@ -325,7 +348,7 @@ export function sessionsOfBoth(db: DatabaseSync, projectId: string, paths: reado
     }) as unknown as Iterable<{ changed_files_json: string }>;
   let count = 0;
   for (const row of rows) {
-    const files = sessionFiles(row);
+    const { files } = readChangedFiles(row.changed_files_json);
     if (paths.every((path) => files.includes(path))) count += 1;
   }
   return count;

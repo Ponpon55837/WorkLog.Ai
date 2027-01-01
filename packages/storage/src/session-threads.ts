@@ -37,6 +37,7 @@ import {
 } from "./query/thread-reads.js";
 import { hasFewLinks, linkedSessionsByCompleted, linkedSessions, readThreadStarts } from "./query/thread-starts.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
+import { shownState } from "./session-verification.js";
 
 /** A thread of at most 2k-1 members is shown whole; a longer one shows k-2 besides its first and latest. */
 const THREAD_SHOWN_K = 12;
@@ -243,25 +244,26 @@ function memberOf(
   isEnd: boolean,
   gapCount: number,
 ): ThreadMember {
-  const status = facts.verification.get(node.id);
+  const { verification: status, marks } = shownState(facts.verification.get(node.id) ?? "not_supplied");
   const openItemCount = facts.openItems.get(node.id)?.length ?? 0;
   const pendingDecisionCount = facts.pendingDecisions.get(node.id)?.length ?? 0;
   const rejectedDecisionCount = facts.rejectedDecisions.get(node.id) ?? 0;
   const continuedByCount = explored.continuedBy.get(node.id) ?? 0;
   const knowledgeCount = facts.knowledge.get(node.id) ?? 0;
   // Gaps are the latest member's alone, and in the owed list they follow its verification.
-  const gapsAreCut = gapCount + (OWED_VERIFICATION.has(status ?? "") ? 1 : 0) > THREAD_OWED_BY_MEMBER.defaultLimit;
+  const gapsAreCut = gapCount + (OWED_VERIFICATION.has(status) ? 1 : 0) > THREAD_OWED_BY_MEMBER.defaultLimit;
   return {
     sessionId: node.id,
     title: node.title,
     completedAt: node.completedAt,
     projectId: node.projectId,
     projectName: node.projectName,
-    verificationStatus: status ?? "not_supplied",
+    verificationStatus: status,
+    ...marks,
     layer: isEnd
       ? 0
       : layerOf({
-          owes: OWED_VERIFICATION.has(status ?? "") || pendingDecisionCount > 0 || openItemCount > 0,
+          owes: OWED_VERIFICATION.has(status) || pendingDecisionCount > 0 || openItemCount > 0,
           rejectedDecisionCount,
           continuedByCount,
           knowledgeCount,
@@ -336,13 +338,15 @@ function summaryOf(
 ): ThreadSummary {
   const first = visible[0]!;
   const latest = visible[visible.length - 1]!;
+  const { verification, marks } = shownState(facts.verification.get(latest.id) ?? "not_supplied");
   return {
     startSessionId: first.id,
     startTitle: first.title,
     latestSessionId: latest.id,
     latestTitle: latest.title,
     latestAt: latest.completedAt,
-    latestVerificationStatus: facts.verification.get(latest.id) ?? "not_supplied",
+    latestVerificationStatus: verification,
+    ...marks,
     projectId: latest.projectId,
     projectName: latest.projectName,
     sessionCount: visible.length,

@@ -2,7 +2,6 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type {
   ClosedCalendarRange,
   Completeness,
-  SessionVerificationFilter,
   TimelineKnowledgeEvent,
   TimelineKnowledgeEventKind,
   TimelineLink,
@@ -38,8 +37,8 @@ import {
   type ReadMeter,
 } from "./query/link-candidates.js";
 import { LIVE_BY_COMPLETION, overlapWalks } from "./query/overlap-walks.js";
-import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
-import { recordedState } from "./session-verification.js";
+import { LIVE_FEEDBACK_SQL, STORED_VERIFICATION_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
+import { recordedState, shownState, type StoredVerificationState } from "./session-verification.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface TimelineOptions {
@@ -89,7 +88,7 @@ type StreamRow = {
   title: string;
   // Sessions.
   started_at?: string | null;
-  verification?: SessionVerificationFilter;
+  verification?: StoredVerificationState;
   // Knowledge events.
   knowledge_id?: string;
   kind?: TimelineKnowledgeEventKind;
@@ -150,7 +149,7 @@ function sourceKey(source: Source): [KeyColumnSql, ...KeyColumnSql[]] {
 }
 
 const SESSION_ROW_SQL = `SELECT 's' AS source, ${SOURCE_RANK.s} AS source_rank, s.completed_at AS at, s.id AS key, s.walk_seq, s.project_id, s.title, s.started_at,
-                ${SESSION_VERIFICATION_SQL("s")} AS verification`;
+                ${STORED_VERIFICATION_SQL("s")} AS verification`;
 
 /**
  * One project's Sessions of the range, in key order: each walk is in key order through its index, so SQLite merges them
@@ -219,13 +218,15 @@ function compareStream(a: StreamRow, b: StreamRow): number {
 }
 
 function toSession(row: StreamRow): TimelineSession {
+  const { verification, marks } = shownState(row.verification!);
   return {
     id: row.key,
     projectId: row.project_id,
     title: row.title,
     ...(row.started_at && row.started_at < row.at ? { startedAt: row.started_at } : {}),
     completedAt: row.at,
-    ...recordedState(row.verification!),
+    ...recordedState(verification),
+    ...marks,
   };
 }
 
@@ -255,12 +256,13 @@ const COMPLETED_AT: KeyColumnSql = { sql: "s.completed_at", direction: "asc", ki
  */
 const COUNTS_SQL = `COUNT(*) AS sessions, COUNT(*) FILTER (WHERE verification IN ('passed', 'partial')) AS passed,
   COUNT(*) FILTER (WHERE verification = 'failed') AS failed, COUNT(*) FILTER (WHERE verification = 'partial') AS partial,
-  COUNT(*) FILTER (WHERE verification = 'in_progress') AS inProgress`;
+  COUNT(*) FILTER (WHERE verification = 'in_progress') AS inProgress,
+  COUNT(*) FILTER (WHERE verification = 'unreadable') AS unreadable`;
 
-/** The counts as answered: `inProgress` only where there is something in progress. */
+/** The counts as answered: `inProgress` and `unreadable` only where there is one. */
 function toCounts<T extends TimelineSessionCounts>(row: T): T {
-  const { inProgress, ...counts } = row;
-  return (inProgress ? { ...counts, inProgress } : counts) as T;
+  const { inProgress, unreadable, ...counts } = row;
+  return { ...counts, ...(inProgress ? { inProgress } : {}), ...(unreadable ? { unreadable } : {}) } as T;
 }
 
 export class TimelineRepository {
@@ -482,7 +484,7 @@ export class TimelineRepository {
     const days = this.db
       .prepare(
         `SELECT date, ${COUNTS_SQL}
-           FROM (SELECT day.key AS place, day.value ->> 0 AS date, ${SESSION_VERIFICATION_SQL("s")} AS verification
+           FROM (SELECT day.key AS place, day.value ->> 0 AS date, ${STORED_VERIFICATION_SQL("s")} AS verification
              FROM json_each(?) day CROSS JOIN json_each(?) scope_project ${sessionsOfScope} AND ${dayBucketSql("s.completed_at", "day")}
              LIMIT -1)
            GROUP BY place ORDER BY place`,
@@ -497,7 +499,7 @@ export class TimelineRepository {
         `SELECT ${COUNTS_SQL}
            FROM (${walks
              .map(
-               (walk) => `SELECT ${SESSION_VERIFICATION_SQL("s")} AS verification
+               (walk) => `SELECT ${STORED_VERIFICATION_SQL("s")} AS verification
              FROM json_each(?) scope_project CROSS JOIN ${throughIndex(walk.index, "s")} ON s.project_id = scope_project.value
              WHERE ${walk.where} AND ${STARTED_BEFORE_SQL("s")} ${walk.bounds.sql}`,
              )

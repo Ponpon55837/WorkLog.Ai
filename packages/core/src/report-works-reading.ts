@@ -147,9 +147,17 @@ export function reportLaterRecords({ facts, works }: ReportWorksReading): {
   return { first, more: facts.laterCount - first.length };
 }
 
+/** What one record's verification says, or that nobody can read it. */
+function statusText(
+  t: ReportWorksWording,
+  { verification, unreadable }: Pick<ReportLaterRecord, "verification" | "unreadable">,
+): string {
+  return unreadable ? t.statusUnreadable : t.status[verification];
+}
+
 /** What a line says of a record that came or changed after the report. */
 export function reportLaterAbout({ t }: ReportWorksReading, record: ReportLaterRecord): string {
-  return [t.status[record.verification], ...(record.when === "changed" ? [t.changedSince] : [])].join(t.list);
+  return [statusText(t, record), ...(record.when === "changed" ? [t.changedSince] : [])].join(t.list);
 }
 
 /** The works under their projects in a long period, or all of them as one group without a name. */
@@ -217,8 +225,8 @@ export function reportDecisionsAcross(
 function otherSourceState({ t, line }: ReportWorksReading, source: ReportOtherSource): string {
   if (source.state === "failure_left")
     return t.failureLeft(source.next?.verification ?? source.verification, source.leftCount);
-  const then = t.status[source.verification];
-  return source.next ? `${then} → ${t.after(line(source.next.title), t.status[source.next.verification])}` : then;
+  const then = statusText(t, source);
+  return source.next ? `${then} → ${t.after(line(source.next.title), statusText(t, source.next))}` : then;
 }
 
 /** What a line says of a source no work cites. */

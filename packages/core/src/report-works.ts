@@ -1,5 +1,6 @@
 import type { ReportSummary, ReportSummaryBlock, SessionVerificationFilter } from "./index.js";
 import type { ReportSourceNotice } from "./report-presentation.js";
+import type { Unreadable } from "./stored-cell.js";
 
 /** A summary saved under this prompt version, in the shape below, is read and written as one paragraph per work. */
 export const WORK_REPORT_PROMPT_VERSION = "report-synthesis-v5";
@@ -25,20 +26,20 @@ export type ReportWorkState = "in_progress" | "failed" | "failure_left" | "open"
  */
 export type ReportRecordWhen = "new" | "changed" | "before" | "unknown";
 
-export interface ReportLaterRecord {
+export interface ReportLaterRecord extends Unreadable<"verification"> {
   sessionId: string;
   title: string;
   verification: SessionVerificationFilter;
   when: ReportRecordWhen;
 }
 
-export interface ReportWork {
+export interface ReportWork extends Unreadable<"changedFiles"> {
   /** The index of this work's block in `highlights`. */
   ordinal: number;
   state: ReportWorkState;
   /**
    * The state of the newest record, `partial` where it passed but the work still has something nothing checked; absent
-   * where no record of the work can be read.
+   * where no record of the work can be read, or not what the newest says of it.
    */
   verification?: SessionVerificationFilter;
   /** Earlier failed or unfinished records nothing later picks up. */
@@ -47,7 +48,7 @@ export interface ReportWork {
   laterUnread: boolean;
   /**
    * When the newest record is not one the block cites: its title and when it came, and the state of the block's newest
-   * record as the report read it, left out where that record may have changed since.
+   * record as the report read it, left out where that record may have changed since or nobody can read it.
    */
   since?: { title: string; when: ReportRecordWhen; then?: SessionVerificationFilter };
   /** The index of the work whose block cites the record that follows this work's newest one. */
@@ -74,14 +75,14 @@ export interface ReportWork {
   completedAt?: string;
 }
 
-export interface ReportOtherSource {
+export interface ReportOtherSource extends Unreadable<"verification"> {
   sessionId: string;
   title: string;
   projectName: string;
   /** Its own state where a later record continues it (`next`); else the state of the work read as a block's is. */
   verification: SessionVerificationFilter;
   /** The newest record that continues this one and no block cites, with the state of the work. */
-  next?: { title: string; verification: SessionVerificationFilter };
+  next?: { title: string; verification: SessionVerificationFilter } & Unreadable<"verification">;
   /** As a work's state, over this record and what continues it that no block cites. */
   state: ReportWorkState;
   leftCount: number;

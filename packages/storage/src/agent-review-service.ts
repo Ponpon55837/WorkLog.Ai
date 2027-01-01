@@ -145,7 +145,7 @@ import { writeWhenCurrent } from "./projector/read-gate.js";
 import { settledStatus } from "./request-settlement.js";
 import { CELLS } from "./stored-cells.js";
 import { copiedLists } from "./unreadable-cells.js";
-import { readFields } from "./stored-fields.js";
+import { joinMarks, readFields } from "./stored-fields.js";
 
 /** A tracked project with its counts, or, without a name, a part of the count of its Knowledge in doubt. */
 interface PendingCountRow {
@@ -2260,6 +2260,7 @@ export class AgentReviewService {
       const completeness = completenessOf({ ...pages, state });
       return {
         ...request,
+        ...joinMarks(request, pages),
         knowledgePages,
         knowledgePagesTotal: pages.total,
         ...(completeness.state === "complete" ? {} : { knowledgePagesCompleteness: completeness }),

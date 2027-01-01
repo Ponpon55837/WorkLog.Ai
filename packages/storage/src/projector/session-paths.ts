@@ -23,7 +23,6 @@ import {
   parseInstant,
   pathExact,
   pathKey,
-  type SessionVerificationFilter,
   type VerificationStatus,
   decode,
   type Cell,
@@ -32,7 +31,7 @@ import { byRowid, throughIndex } from "../database-schema.js";
 import { knowledgeOfSession } from "../knowledge-feedback.js";
 import { prepared, rebound, type PrepareOnce } from "../prepared-statements.js";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
-import { SESSION_VERIFICATION_SQL } from "../query/validity.js";
+import { STORED_VERIFICATION_SQL } from "../query/validity.js";
 import { FAILED, NOT_RUN, pathRowId, STATUS_NAMES, pathsOfSession, spellingTag } from "../session-path-rows.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { maintainGraphFiles, storedAs } from "./graph-file-counts.js";
@@ -53,6 +52,7 @@ import {
 } from "./projector.js";
 import { KeptCountError, signedRows } from "./row-difference.js";
 import { CELLS } from "../stored-cells.js";
+import type { StoredVerificationState } from "../session-verification.js";
 
 export { pathHash, type PathHash };
 
@@ -110,7 +110,7 @@ interface SessionRow {
   readonly oversized: number;
   readonly files: unknown;
   readonly changes: unknown;
-  readonly verification: SessionVerificationFilter | null;
+  readonly verification: StoredVerificationState | null;
 }
 
 function readList<T>(cell: Cell<T[]>, text: unknown, skips: Set<SkipReason>): T[] {
@@ -121,18 +121,16 @@ function readList<T>(cell: Cell<T[]>, text: unknown, skips: Set<SkipReason>): T[
   return [];
 }
 
-/**
- * The status the index holds, from the state `SESSION_VERIFICATION_SQL` gives: a pass with gaps is held as passed. A
- * stored verification that gives none of the known ones is a skip; an absent one (`state` null) is not.
- */
+/** The status the index holds: a pass with gaps is held as passed, and one nobody can read is a skip. */
 function indexedStatus(
-  state: SessionVerificationFilter | null,
+  state: StoredVerificationState | null,
   skips: Set<SkipReason>,
 ): VerificationStatus | "not_supplied" {
   if (state === null) return "not_supplied";
   if (state === "partial") return "passed";
-  if (state === "not_supplied") skips.add("invalid_json");
-  return state;
+  if (state !== "unreadable") return state;
+  skips.add("invalid_json");
+  return "not_supplied";
 }
 
 /** A rename list element's two ends, or undefined when either is no path: then neither is taken. */
@@ -196,8 +194,7 @@ function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
            OR COALESCE(octet_length(verification_json), 0) > $verification AS oversized,
          CASE WHEN octet_length(changed_files_json) <= $files THEN changed_files_json END AS files,
          CASE WHEN octet_length(changed_file_changes_json) <= $changes THEN changed_file_changes_json END AS changes,
-         CASE WHEN octet_length(verification_json) <= $verification
-           THEN ${SESSION_VERIFICATION_SQL("s")} END AS verification
+         CASE WHEN octet_length(verification_json) <= $verification THEN ${STORED_VERIFICATION_SQL("s")} END AS verification
        FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = $id`,
   ).get({ $id: id, $files: FILES_BYTES, $changes: CHANGES_BYTES, $verification: VERIFICATION_BYTES }) as
     SessionRow | undefined;

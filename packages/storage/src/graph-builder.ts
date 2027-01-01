@@ -15,7 +15,6 @@ import type {
   PartialReason,
   PolicyDecision,
   ProjectRecord,
-  SessionVerificationFilter,
 } from "@work-intelligence/core";
 import { COMPLETE, KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
@@ -27,7 +26,7 @@ import { catchUpForRead } from "./projector/read-gate.js";
 import { CHANGED_PATHS } from "./projector/session-paths.js";
 import { forkMarks } from "./knowledge-forks.js";
 import type { CursorValue } from "./query/cursor-codec.js";
-import { changedFileEdge, fileNode, graphFileTotals, sessionFiles } from "./query/graph-files.js";
+import { changedFileEdge, fileNode, graphFileTotals, sessionNode } from "./query/graph-files.js";
 import {
   clampLimit,
   mergedInKeyOrder,
@@ -47,9 +46,11 @@ import {
 } from "./query/link-candidates.js";
 import { PAGE_ANCHORS, withPageAnchors, type PageAnchors } from "./query/page-anchors.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
-import { SESSION_VERIFICATION_SQL, SOURCE_STATE_SQL } from "./query/validity.js";
+import { STORED_VERIFICATION_SQL, SOURCE_STATE_SQL } from "./query/validity.js";
 import { tagsCountOf } from "./query/graph-files.js";
+import type { StoredVerificationState } from "./session-verification.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
+import { readChangedFiles } from "./stored-json.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 
 interface GraphBuilderDependencies {
@@ -100,7 +101,7 @@ type SessionBody = {
   anchor: number;
   title: string;
   changed_files_json: string;
-  verification: SessionVerificationFilter;
+  verification: StoredVerificationState;
 };
 type KnowledgeRow = {
   anchor: number;
@@ -203,7 +204,7 @@ const SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
  * resume point; the Knowledge and Evidence after-keys are pairs, bound as parameters for every anchor, so a non-sentinel
  * key goes with one anchor only.
  */
-const SESSION_BODIES_SQL = `SELECT a.pos AS anchor, s.title, s.changed_files_json, ${SESSION_VERIFICATION_SQL("s")} AS verification
+const SESSION_BODIES_SQL = `SELECT a.pos AS anchor, s.title, s.changed_files_json, ${STORED_VERIFICATION_SQL("s")} AS verification
   FROM ${PAGE_ANCHORS} a CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = a.id ORDER BY a.pos`;
 const SESSION_KNOWLEDGE_SQL = `SELECT a.pos AS anchor, k.id, k.project_id, k.session_id, k.kind, k.title, k.status,
     k.tags_json, k.updated_at, k.walk_seq
@@ -599,7 +600,8 @@ export class GraphBuilder {
       const fresh = start.stage === DONE;
       const body = batch.bodies.peek(ordinal)!;
       batch.bodies.take();
-      const files = sessionFiles(body);
+      const changed = readChangedFiles(body.changed_files_json);
+      const { files } = changed;
       const sessionNodeId = `session:${key.id}`;
       addProjectContext(key.project_id);
       if (fresh && !edgeRoom()) return ((cut = "page_limit"), false);
@@ -614,18 +616,16 @@ export class GraphBuilder {
         return false;
       };
       if (
-        !addNode({
-          id: sessionNodeId,
-          kind: "session",
-          label: body.title,
-          projectId: key.project_id,
-          sessionId: key.id,
-          metadata: {
+        !addNode(
+          sessionNode({
+            id: key.id,
+            projectId: key.project_id,
+            title: body.title,
             completedAt: key.completed_at,
-            changedFilesCount: files.length,
+            changed,
             verification: body.verification,
-          },
-        })
+          }),
+        )
       )
         return ((cut = "page_limit"), false);
       if (fresh)

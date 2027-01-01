@@ -1434,6 +1434,7 @@ export function createWorkIntelligenceMcpServer(
           ...(compactExcerpt.truncated ? { truncated: true } : {}),
           verificationStatus: session.verificationStatus,
           ...(session.partiallyVerified ? { partiallyVerified: true } : {}),
+          ...(session.unreadable ? { unreadable: session.unreadable } : {}),
           checkout: sessionSource(session.checkout),
         };
       });

@@ -9,7 +9,6 @@ import type {
   GraphSkippedResult,
   PolicyDecision,
   ProjectRecord,
-  SessionVerificationFilter,
 } from "@work-intelligence/core";
 import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
@@ -18,22 +17,25 @@ import { coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepReason } from "./graph-d
 import { projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { preparedOnce, type PrepareOnce } from "./prepared-statements.js";
 import { CHANGED_PATHS } from "./projector/session-paths.js";
-import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { STORED_VERIFICATION_SQL } from "./query/validity.js";
 import { tagsCountOf } from "./query/graph-files.js";
 import {
   changedFileEdge,
   FileEntries,
   fileNode,
-  sessionFiles,
+  sessionNode,
   sessionsOfBoth,
   sessionsOfFile,
   type RowsOfFile,
+  type SessionNodeFacts,
 } from "./query/graph-files.js";
 import { EndWeight, weighsLess } from "./query/end-weight.js";
 import { linkCandidates, readBounded, METER_ONLY, type ReadMeter } from "./query/link-candidates.js";
 import { throughIndex } from "./database-schema.js";
 import { PROJECT_COLUMN_SQL } from "./query/single-candidate.js";
 import { refusal } from "./policy-helper.js";
+import type { StoredVerificationState } from "./session-verification.js";
+import { readChangedFiles } from "./stored-json.js";
 
 /**
  * Work a path search may do: candidate relations it reads (valid or not, from every node it expands; every node after
@@ -91,15 +93,6 @@ interface Neighbour {
 
 /** One candidate relation of a node as read: a neighbour, or null for a row read and found not to be one. */
 type Candidate = Neighbour | null;
-
-interface SessionNode {
-  id: string;
-  projectId: string;
-  title: string;
-  completedAt: string;
-  changedFiles: string[];
-  verification: SessionVerificationFilter;
-}
 
 type TrackedProjectRow = { id: string; name: string; root_path: string; status: string };
 
@@ -171,7 +164,7 @@ function parseNodeId(id: string): { kind: string; parts: string[] } | undefined 
  */
 export class GraphPathSearch {
   private readonly nodes = new Map<string, GraphNode | null>();
-  private readonly sessions = new Map<string, SessionNode | null>();
+  private readonly sessions = new Map<string, SessionNodeFacts | null>();
   /** What the path index can say of each project whose files were asked for. */
   private readonly fileIndexes = new Map<string, ProjectionReadState>();
   /** The rows of the files the path is asked between, by node, from the check that they exist to their first weighing. */
@@ -451,19 +444,7 @@ export class GraphPathSearch {
       }
       case "session": {
         const session = this.session(parsed.parts[0]!);
-        if (!session) return undefined;
-        return {
-          id,
-          kind: "session",
-          label: session.title,
-          projectId: session.projectId,
-          sessionId: session.id,
-          metadata: {
-            completedAt: session.completedAt,
-            changedFilesCount: session.changedFiles.length,
-            verification: session.verification,
-          },
-        };
+        return session && sessionNode(session);
       }
       case "file": {
         const [projectId, path] = parsed.parts as [string, string];
@@ -523,7 +504,7 @@ export class GraphPathSearch {
     };
   }
 
-  private session(id: string): SessionNode | undefined {
+  private session(id: string): SessionNodeFacts | undefined {
     let session = this.sessions.get(id);
     if (session === undefined) {
       session = this.readSession(id) ?? null;
@@ -532,11 +513,11 @@ export class GraphPathSearch {
     return session ?? undefined;
   }
 
-  private readSession(id: string): SessionNode | undefined {
+  private readSession(id: string): SessionNodeFacts | undefined {
     const row = this.db
       .prepare(
         `SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json,
-           ${SESSION_VERIFICATION_SQL("s")} AS verification
+           ${STORED_VERIFICATION_SQL("s")} AS verification
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ? AND s.voided_at IS NULL`,
       )
       .get(id) as SessionNodeRow | undefined;
@@ -546,7 +527,7 @@ export class GraphPathSearch {
           projectId: row.project_id,
           title: row.title,
           completedAt: row.completed_at,
-          changedFiles: sessionFiles(row),
+          changed: readChangedFiles(row.changed_files_json),
           verification: row.verification,
         }
       : undefined;
@@ -634,7 +615,7 @@ export class GraphPathSearch {
   private *sessionCandidates(id: string, sessionId: string): Generator<Candidate> {
     const session = this.session(sessionId);
     if (!session) return;
-    for (const file of session.changedFiles) {
+    for (const file of session.changed.files) {
       yield {
         next: this.knownFile(session.projectId, file),
         edge: recorded(changedFileEdge(session.id, session.projectId, file)),
@@ -812,5 +793,5 @@ interface SessionNodeRow {
   title: string;
   completed_at: string;
   changed_files_json: string;
-  verification: SessionVerificationFilter;
+  verification: StoredVerificationState;
 }

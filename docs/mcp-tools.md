@@ -249,7 +249,7 @@ MCP client 的 stdio 設定可使用：
 | `pendingOutstandingItems` | 最多 5 筆 pending 未結項，依工作由新到舊排序，不重複列出同一回應 `recentSessions`／`relevant.sessions` 的 `openItems` 已列過的項目；每筆含穩定 id、source Session id／標題／完成時間、狀態與最多 500 字文字；`pendingOutstandingItemsTotal`（全部 pending，含上述已列過的）、`pendingOutstandingItemsOmitted`（總數減本欄筆數）、`pendingOutstandingItemsTruncated` 分別提供總數、省略數與文字截短數，單筆截短另標示 `textTruncated` | `work_list_outstanding_items` |
 | `recentDecisions` | 最近 Session 的 `workSummary.decisions`（最多 12 條），每條附來源 `sessionId`；同一 Session 的決策連續排列，只有第一條帶 `sessionTitle` 與 `completedAt`（與 `relevant.decisions` 相同）。有焦點時，已列在 `relevant.decisions` 的決策不重複；剩下的第一條會重新帶上標題與完成時間 | `work_get_session` |
 | `recentKnowledge` | 最近 12 筆 active Knowledge 的 id、kind、標題、tags 與 `excerpt`（最多 400 字，截斷時標示 `excerptTruncated`；附 `possiblyStale`／`needsReview`／`sourceState` 時要先核對；`possiblyStale` 另可帶 `staleReason`，見「可信度」） | `work_search_knowledge` |
-| `metadataFollowUps` | 只有筆數：`needsBackfill`、`changedFilesMissing`、`verificationMissing`、`verificationNotRun` | `work_preview_metadata_backfill` |
+| `metadataFollowUps` | 只有筆數：`needsBackfill`、`changedFilesMissing`、`verificationMissing`、`verificationNotRun`，驗證讀不懂的另計在 `verificationUnreadable`（沒有時不帶） | `work_preview_metadata_backfill` |
 
 `recentDecisions` 不取 note／closing 事件，因為那些多半是 commit、工作區狀態等流程記錄。metadata 缺口指 verification 尚未回報／明確 `not_run`，或 changed-files metadata 缺漏的已完成 Session；Agent 應以 preview 取得明細、檢查對應 worktree、diff 或 handoff，再用 metadata tool 回填已確認的內容，系統不會自行猜測檔案變更。
 
@@ -559,6 +559,8 @@ Server instructions 只放路由規則；56 項 operation 的長說明與 schema
 - 重送帶 key 的同一個請求得到相同的回條，只有 `duplicate` 不同；`work_update_session_metadata` 沒有 key 也沒有 `duplicate`，重送會再寫一次，`redactions` 只在第一次出現。工作摘要的 `outstandingItems` 與 `nextStepsWarnings` 只在第一次寫入時出現。標題沒有 key，重送時 `previousTitle` 就是目前的標題。
 
 `work_get_session` 的每一種 view 與 `select` 在工作摘要讀不懂時都帶 `session.unreadable: ["workSummary"]`，知識頁的 `page` 在段落讀不懂時帶 `unreadable: ["sections"]`：缺少的內容是讀不懂，不是沒有。
+
+`work_list_sessions`、`work_search`、`work_recall`、`work_get_file_history`、`work_get_graph` 與未結項的 `closedBySession` 也一樣：那一筆照列，`unreadable` 列出讀不懂的欄位（例如 `verification` 旁的 `verificationStatus` 是 `not_supplied`，不代表沒有回報），其他欄位照給。數量另外說出少算了多少，例如檔案歷史的 `totals.unreadableSessions: { workSummary }` 與 `work_list_sessions` 用 `verification` 篩選時的 `unreadableSessions: { verification }`。
 
 存著的內容讀不懂時，只送其中一部分的更新不寫入，回傳 `outcome: "stored_value_unreadable"`、`field`（`workSummary`、`changedFiles`、`changedFilesProvenance`、`changedFileChanges`）與 `say`（要送哪些完整內容）。適用 `work_update_session_work_summary` 的 `mode: "patch"` 與 `changedFilesMode: "merge"`。送完整內容時照常寫入，讀不懂的原文留在這筆 Session 的歷史事件；沒有送的欄位不動。
 

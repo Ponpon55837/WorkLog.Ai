@@ -1,4 +1,4 @@
-// The timeline reads a Session's verification by the one definition: an unreadable one is `not_supplied` there too.
+// The timeline reads a Session's verification by the one definition: an unreadable one is named, and counted apart.
 import { expect, it } from "vitest";
 import { fixture } from "../helpers/repro-fixture.js";
 
@@ -15,7 +15,15 @@ it("answers a period that holds a Session whose stored verification cannot be re
   const page = f.store.getTimeline({ from: "2026-01-02", to: "2026-01-02", timeZone: "UTC" });
 
   if (page.outcome !== "timeline") throw new Error(page.outcome);
-  expect(page.totals!.days).toEqual([{ date: "2026-01-02", sessions: 4, passed: 2, failed: 1, partial: 1 }]);
+  expect(page.totals!.days).toEqual([
+    { date: "2026-01-02", sessions: 4, passed: 2, failed: 1, partial: 1, unreadable: 1 },
+  ]);
+  expect(page.sessions.map(({ unreadable }) => unreadable)).toEqual([
+    undefined,
+    undefined,
+    undefined,
+    ["verification"],
+  ]);
   expect(
     page.sessions.map(({ id, verificationStatus, partiallyVerified }) => [id, verificationStatus, partiallyVerified]),
   ).toEqual([

@@ -16,6 +16,7 @@ import {
   HotspotSession,
   type CalendarRange,
   type SessionVerificationFilter,
+  type Unreadable,
 } from "@work-intelligence/core";
 import { prepared, rebound } from "./prepared-statements.js";
 import { rangeClauses } from "./query/calendar-range.js";
@@ -36,7 +37,7 @@ import {
   PROJECT_NUMBER_SQL,
   TRACKED_PROJECT_IDS_SQL,
 } from "./query/single-candidate.js";
-import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { SESSION_VERIFICATION_SQL, STORED_VERIFICATION_SQL } from "./query/validity.js";
 import { windowScan } from "./query/scan-window.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import type { ProjectionDefinition, ProjectionRead } from "./projector/projector.js";
@@ -54,9 +55,8 @@ import {
 } from "./session-path-rows.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { normalizePath } from "./search-text.js";
-import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
-import { storedCellSql } from "./stored-cell-sql.js";
+import { shownState, type StoredVerificationState } from "./session-verification.js";
+import { joinMarks, readFields } from "./stored-fields.js";
 
 export interface HotspotOptions {
   projectId?: string;
@@ -155,9 +155,10 @@ interface Fact {
   title: string;
   completed_at: string;
   /** Read with `outcomes` only, as the changes are. */
-  verification?: SessionVerificationFilter;
+  verification?: StoredVerificationState;
   /** What the Session recorded of its files; only read for a file's rows. */
   changes: unknown[];
+  marks: Unreadable<"changedFileChanges">;
 }
 
 /** The most paths one answer lists; a caller may ask for fewer. */
@@ -267,12 +268,14 @@ function changeOf(changes: readonly unknown[], path: string): ChangedFileChangeS
 function sessionOf(row: PreviewRow, facts: ReadonlyMap<number, Fact>): HotspotSession {
   const fact = facts.get(row.session_walk_seq)!;
   const change = row.path_exact === undefined ? undefined : changeOf(fact.changes, row.path_exact);
+  const { verification, marks } = shownState(fact.verification ?? STATUS_NAMES[row.status!]!);
   return {
     id: fact.id,
     title: fact.title,
     completedAt: fact.completed_at,
-    verificationStatus: fact.verification ?? STATUS_NAMES[row.status!]!,
+    verificationStatus: verification,
     ...(change === undefined ? {} : { change }),
+    ...joinMarks<"verification" | "changedFileChanges">(marks, fact.marks),
   };
 }
 
@@ -535,20 +538,21 @@ export class HotspotRepository {
   private facts(walkSeqs: readonly number[], groupBy: HotspotGroup, outcomes: boolean): Map<number, Fact> {
     const json = "s.changed_file_changes_json";
     const changes =
-      groupBy === "file"
-        ? `CASE WHEN octet_length(${json}) <= ${CHANGES_BYTES} AND ${storedCellSql(json, CELLS.sessions.changed_file_changes_json).certain} THEN ${json} END`
-        : "NULL";
-    const read = outcomes ? `, ${SESSION_VERIFICATION_SQL("s")} AS verification, ${changes} AS changes_json` : "";
+      groupBy === "file" ? `CASE WHEN octet_length(${json}) <= ${CHANGES_BYTES} THEN ${json} END` : "NULL";
+    const read = outcomes ? `, ${STORED_VERIFICATION_SQL("s")} AS verification, ${changes} AS changes_json` : "";
     const rows = this.db
       .prepare(
         `SELECT s.id, s.walk_seq, s.project_id, s.title, s.completed_at${read}
          FROM ${byIdList("ux_sessions_walk_seq", "s")} ON s.walk_seq = ids.value WHERE s.voided_at IS NULL`,
       )
-      .all(idListJson(walkSeqs)) as unknown as Array<Omit<Fact, "changes"> & { changes_json: unknown }>;
+      .all(idListJson(walkSeqs)) as unknown as Array<
+      Omit<Fact, "changes" | "marks"> & { changes_json?: string | null }
+    >;
     return new Map(
       rows.map(({ changes_json, ...fact }) => {
-        const text = typeof changes_json === "string" ? changes_json : null;
-        return [fact.walk_seq, { ...fact, changes: readable(CELLS.sessions.changed_file_changes_json, text) ?? [] }];
+        const row = { changed_file_changes_json: changes_json };
+        const { values, marks } = readFields("sessions", row, ["changedFileChanges"]);
+        return [fact.walk_seq, { ...fact, changes: values.changedFileChanges ?? [], marks }];
       }),
     );
   }
