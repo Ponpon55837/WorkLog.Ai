@@ -163,8 +163,11 @@ export function searchTruth(db: DatabaseSync): SearchTruth {
     }
     let gaps: unknown[] = [];
     try {
-      const stored = (JSON.parse(row.verification_json ?? "null") as { gaps?: unknown } | null)?.gaps;
-      gaps = Array.isArray(stored) ? stored : [];
+      // A verification nobody can read as a whole gives no text to find.
+      const stored = JSON.parse(row.verification_json ?? "null") as { status?: unknown; gaps?: unknown } | null;
+      const known = ["passed", "failed", "in_progress", "not_run"].includes(String(stored?.status));
+      if (known && Array.isArray(stored?.gaps) && stored.gaps.every((gap) => typeof gap === "string"))
+        gaps = stored.gaps;
     } catch {
       // Read as nothing.
     }

@@ -71,6 +71,7 @@ describe("the numbers before an export", () => {
         counts: { sessions: 1, knowledge: 0, knowledgePages: 0 },
         linksLeftOut: [{ projectId: projectIds[1], links: 1 }],
         editedReports: 0,
+        unreadableCells: 0,
       },
     });
   });

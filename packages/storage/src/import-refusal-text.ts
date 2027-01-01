@@ -49,6 +49,10 @@ export const TRANSFER_REFUSAL = {
 
 /** The same with what it met, from the facts each sentence names. */
 export const TRANSFER_REFUSAL_OF = {
+  maskedTooLong: {
+    "zh-TW": (value: string) => `${value} 遮蔽憑證之後超過這一欄的長度上限。`,
+    "en-US": (value: string) => `${value} is over the length limit of its field once credentials in it are masked.`,
+  },
   tooManyProjects: {
     "zh-TW": (max: string) => `一次最多匯出 ${max} 個專案。`,
     "en-US": (max: string) => `At most ${max} projects can be exported at once.`,

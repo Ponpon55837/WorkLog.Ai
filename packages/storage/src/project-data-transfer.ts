@@ -119,7 +119,7 @@ import {
   joinedAlike,
   type RowVerdict,
 } from "./project-data-row-verdict.js";
-import { SameWords } from "./project-data-same-words.js";
+import { SameWords, type CopiesTaken } from "./project-data-same-words.js";
 import {
   applyItemSets,
   emptyItemSets,
@@ -127,12 +127,21 @@ import {
   planItemSets,
   type ItemSetPlan,
 } from "./project-data-item-sets.js";
+import { jsonColumnNames, unreadableColumns } from "./project-data-json-shapes.js";
 import { countFileRows, filePartsOf, maskedRowsOf, rowsBy } from "./project-data-file-versions.js";
 import { finalizeDiagramKeys } from "./finalize-drawings.js";
 import { hashProjectDataImportInput, hydrateRow, type ProjectDataSpill } from "./project-data-spill.js";
 import { readDataRevision } from "./change-revisions.js";
 import { importedForm, importedRow, type SessionLists } from "./project-data-stored-lists.js";
 import { hideInTextHistory, noteReplacedValues, sessionsBeforeImport } from "./project-data-overwritten.js";
+import {
+  keepReplacedCells,
+  replacedCells,
+  settleCopies,
+  tornReason,
+  type ReplacedCell,
+  type SettledCopies,
+} from "./project-data-unreadable-cells.js";
 import { moveImportedMarks } from "./replaced-text.js";
 import { missingProjectName } from "./missing-parents.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
@@ -443,6 +452,8 @@ export interface RewrittenRows {
   lists: SessionLists;
   /** The rows with text the rules here masked (`rowKey`): what is stored of them is no version the file has. */
   masked: ReadonlySet<string>;
+  /** Of each row that has some (`rowKey`), the columns nobody can read. */
+  unread: ReadonlyMap<string, readonly string[]>;
 }
 
 export const rowKey = (table: ProjectDataTable, { id }: ProjectDataRow): string => `${table} ${String(id)}`;
@@ -492,6 +503,7 @@ export class ValidatedProjectDataImport {
     let instantsRewritten = 0;
     const lists: SessionLists = new Map();
     const masked = new Set<string>();
+    const unread = new Map<string, readonly string[]>();
     const tables = Object.fromEntries(
       PROJECT_DATA_TABLES.map((table) => [
         table,
@@ -502,6 +514,7 @@ export class ValidatedProjectDataImport {
           instantsRewritten += imported.instantsRewritten;
           if (imported.lists) lists.set(String(imported.row.id), imported.lists);
           if (imported.redactions.total > 0) masked.add(rowKey(table, imported.row));
+          if (imported.unread) unread.set(rowKey(table, imported.row), imported.unread);
           return imported.row;
         }),
       ]),
@@ -511,7 +524,7 @@ export class ValidatedProjectDataImport {
       { ...parsed.data, bundle: { ...parsed.data.bundle, tables } },
       tally.total,
       instantsRewritten,
-      { lists, masked },
+      { lists, masked, unread },
     );
   }
 
@@ -579,6 +592,8 @@ interface PlannedRow {
   asked?: boolean;
   /** The copy a person took. */
   taken?: ImportSide;
+  /** Where a cell nobody can read in one copy is read in the other. */
+  copies?: CopiesTaken;
 }
 
 type InsertStatement = ReturnType<DatabaseSync["prepare"]>;
@@ -624,6 +639,9 @@ interface TransferPlan {
   conventionsKeptLocal: number;
   instantsRewritten: number;
   knowledgeSessionCleared: number;
+  unreadableCells: number;
+  /** The texts here nobody can read that the import replaces. */
+  replacedCells: readonly ReplacedCell[];
   notCarried: ProjectDataCounts;
   pages: PagePlan;
   /** By ID, the joined vectors of rows both sides have alike, where the file's counts say more. */
@@ -993,7 +1011,7 @@ function equalRows(
     return true;
   }
   return (
-    redactableFields(table).length > 0 &&
+    redactableFields(table).length + jsonColumnNames(table).length > 0 &&
     sameComparableColumns(table, importedForm(table, local).row, imported, ignored)
   );
 }
@@ -1207,8 +1225,15 @@ const latestFirst = (versions: readonly PageVersionEntry[]): PageVersionEntry[] 
  * text it kept, so the number does not tell; nor do the title and the question, which a request changes on its own.
  */
 function shownVersion(page: ProjectDataRow, versions: readonly PageVersionEntry[]): PageVersionEntry | undefined {
-  const text = pageText(String(page.sections_json));
-  return latestFirst(versions).find((version) => pageText(version.sections()) === text);
+  const sections = String(page.sections_json);
+  const text = pageText(sections);
+  const shown = latestFirst(versions).find((version) => pageText(version.sections()) === text);
+  if (shown) return shown;
+  // A text nobody can read tells no version, so the number does.
+  const numbered = versions.find((version) => version.version === page.version);
+  return numbered && (hasUnreadableSections(sections) || hasUnreadableSections(numbered.sections()))
+    ? numbered
+    : undefined;
 }
 
 /** Whether a page shows the latest of its own history; one never written has nothing out of order. */
@@ -1264,16 +1289,24 @@ interface PageBody extends PageOrder {
   adopted: boolean;
   /** The file's text is the one to take. */
   imported: boolean;
+  /** The file has the text of the version here that nobody can read here. */
+  filled: boolean;
 }
 
 function pageBodyOf(order: PageOrder, current: ProjectDataRow, imported: ProjectDataRow): PageBody {
   const oneVersion = order.here?.id === order.theirs?.id;
   // A file carries an earlier check time for a source its computer still names (`exportedPageRow`). Under the same
   // version that is the same content, and the times held here stay.
+  const filled =
+    oneVersion &&
+    order.here !== undefined &&
+    hasUnreadableSections(String(current.sections_json)) &&
+    !hasUnreadableSections(String(imported.sections_json));
   const same =
-    (oneVersion && order.here !== undefined) || equalRows("knowledge_pages", current, imported, PAGE_NON_BODY_COLUMNS);
+    (oneVersion && order.here !== undefined && !filled) ||
+    equalRows("knowledge_pages", current, imported, PAGE_NON_BODY_COLUMNS);
   const adopted = order.current?.id !== order.here?.id;
-  return { ...order, same, oneVersion, adopted, imported: adopted && !same };
+  return { ...order, same, oneVersion, adopted, filled, imported: (adopted || filled) && !same };
 }
 
 interface PageCopies {
@@ -1360,7 +1393,10 @@ function pageBodyTaken(
   const order = orderOfPage(pageHistoryOf(db, String(current.id), versions), current, imported);
   if (order.unknown !== undefined) return { refused: [order.unknown, "content"] };
   const body = pageBodyOf(order, current, imported);
-  if (body.imported && strategy !== "newer-wins") return { refused: [IMPORT_REASON_ZH.newerContent, "newer_content"] };
+  if (body.imported && hasUnreadableSections(String(imported.sections_json)))
+    return { refused: [tornReason(["sections_json"]), "blocked"] };
+  if (body.imported && strategy !== "newer-wins")
+    return { refused: [IMPORT_REASON_ZH[body.filled ? "fillable" : "newerContent"], "newer_content"] };
   return body;
 }
 
@@ -1634,15 +1670,21 @@ interface RowRules {
   drawings: DiagramSets;
   /** Whether the Session is a question for the words both sides list (`SameWords`). */
   asks: boolean;
+  /** Whether the file's copy of the Session says of a decision what nobody can read. */
+  hasTornLeft: boolean;
   /** The side whose copy comes with its Session, whatever its own counts say. */
   taken: ImportSide | undefined;
   mergeRequest: RequestMerge;
+  /** Says that a row both sides hold is settled from cells of both copies. */
+  joins: (copies: Pick<CopiesTaken, "base" | "list">) => void;
   /** Lists the row as a difference and says what a person chose for it. */
   ask: (origin: ImportDifferenceOrigin) => RowSide;
 }
 
 /** A verdict with its question answered. */
 type Settled = Exclude<RowVerdict, { ask: unknown }> | "undecided";
+
+const otherSide = (side: ImportSide): ImportSide => (side === "file" ? "local" : "file");
 
 const sideTaken = (side: ImportSide): Exclude<RowVerdict, { ask: unknown }> => ({ take: side === "file" });
 
@@ -1734,16 +1776,20 @@ function takeStatus(from: ProjectDataRow, to: ProjectDataRow): void {
   for (const column of ["status", "updated_at", "retired_at"]) to[column] = from[column] ?? null;
 }
 
-/** Two copies that say the same are no question, whatever was counted: the row here takes the later times. */
+/**
+ * Two copies that say the same are no question, whatever was counted: the row here takes the later times. `read` is the
+ * row here with the cells of it nobody can read as the file has them.
+ */
 function planSameContent(
   table: VersionedTable,
   current: ProjectDataRow,
   row: ProjectDataRow,
   { strategy, followsSession, citations, addPlan }: RowRules,
+  read: ProjectDataRow = current,
 ): void {
   // A copy the row here was made knowing adds nothing, its times included.
   const known = standingOf(String(row.vv), String(current.vv)) === "older";
-  const next = known ? { ...current, vv: row.vv! } : joinedAlike(table, current, row);
+  const next = known ? { ...read, vv: row.vv! } : joinedAlike(table, read, row);
   // An item closed by leaving its list says so by both of its times, which therefore come from one copy: the one that
   // somebody gave its status, before one that only left.
   if (table === "outstanding_items" && !known) {
@@ -1757,6 +1803,38 @@ function planSameContent(
     (column) => column !== VERSION_COLUMN && !citations.includes(column) && next[column] !== current[column],
   );
   addPlan(table, next, differs && strategy === "newer-wins" ? "update" : "skip");
+}
+
+/** Which copy each part of a Session is from, where `settled` is its row with cells of the other copy. */
+const sessionCopies = (base: ImportSide, settled: ProjectDataRow, own: ProjectDataRow) => ({
+  base,
+  list: settled.work_summary_json === own.work_summary_json ? base : otherSide(base),
+});
+
+/** The parts of a newer copy nobody can read, a Session's drawings and what is left of its decisions included. */
+function tornParts(table: VersionedTable, id: string, { torn }: SettledCopies, rules: RowRules): readonly string[] {
+  if (table !== "sessions") return torn;
+  return [...torn, ...(rules.drawings.isTorn(id) ? ["source"] : []), ...(rules.hasTornLeft ? ["left_json"] : [])];
+}
+
+/** One version of a row on both sides, alike once each cell nobody can read in one copy is read in the other. */
+function planSameVersion(
+  table: VersionedTable,
+  current: ProjectDataRow,
+  full: ProjectDataRow,
+  { mine, theirs }: SettledCopies,
+  rules: RowRules,
+): boolean {
+  if (rules.asks || rules.taken || standingOf(String(full.vv), String(current.vv)) !== "same") return false;
+  if (!sameContent(table, mine, theirs, rules.citations)) return false;
+  if (table === "sessions" && !rules.drawings.alikeWhereRead(String(full.id))) return false;
+  if (mine !== current && rules.strategy !== "newer-wins") {
+    rules.addPlan(table, full, "conflict", IMPORT_REASON_ZH.fillable, "newer_content");
+    return true;
+  }
+  rules.joins(sessionCopies("local", mine, current));
+  planSameContent(table, current, theirs, rules, mine);
+  return true;
 }
 
 /** A row that several computers change stands by its counts alone (`verdictOf`), whatever its times say. */
@@ -1777,6 +1855,13 @@ function planVersionedRow(
     planSameContent(table, current, full, rules);
     return;
   }
+  const copies = settleCopies(table, current, full);
+  if (planSameVersion(table, current, full, copies, rules)) return;
+  const torn = tornParts(table, String(row.id), copies, rules);
+  if (torn.length > 0 && !rules.taken && standingOf(String(row.vv), String(current.vv)) === "newer") {
+    rules.addPlan(table, row, "conflict", tornReason(torn), "blocked");
+    return;
+  }
   const verdict = rules.taken ? sideTaken(rules.taken) : askedVerdict(verdictOf(row, current, rules), rules.asks);
   // Nobody can choose a copy that cannot be written, so it is no question.
   const refused = "ask" in verdict ? irreplaceable(db, table, { current, row }, rules.releasedIds) : undefined;
@@ -1786,9 +1871,15 @@ function planVersionedRow(
   }
   const answer = settled(verdict, rules);
   if (answer === "undecided") rules.addPlan(table, row, answer);
-  else if (answer.take) planNewerRow(db, table, { current, row, full }, rules);
-  else if (answer.category) rules.addPlan(table, row, "conflict", answer.reason, answer.category);
-  else rules.addPlan(table, row, "keep");
+  else if (answer.take) {
+    const { theirs } = copies;
+    if (theirs !== full) rules.joins(sessionCopies("file", theirs, full));
+    planNewerRow(db, table, { current, row: theirs === full ? row : theirs, full: theirs }, rules);
+  } else if (answer.category) rules.addPlan(table, row, "conflict", answer.reason, answer.category);
+  else if (copies.mine !== current && ("ask" in verdict || rules.taken)) {
+    rules.joins(sessionCopies("local", copies.mine, current));
+    rules.addPlan(table, { ...copies.mine, vv: row.vv! }, "update");
+  } else rules.addPlan(table, row, "keep");
 }
 
 function planExistingRow(
@@ -1809,6 +1900,14 @@ function planExistingRow(
     return;
   }
   const full = hydrateRow(row);
+  const { mine, theirs } = settleCopies(table, current, full);
+  // A row of these tables never changes once it is written, so two copies of one ID are one version.
+  if ((mine !== current || theirs !== full) && equalRows(table, mine, theirs)) {
+    if (mine === current) addPlan(table, row, "skip");
+    else if (rules.strategy === "newer-wins") addPlan(table, mine, "update");
+    else addPlan(table, row, "conflict", IMPORT_REASON_ZH.fillable, "newer_content");
+    return;
+  }
   if (onlyPathsDiffer(table, current, full)) {
     addPlan(table, row, "conflict", IMPORT_REASON_ZH.onlyPathsDiffer, "path");
     return;
@@ -1816,7 +1915,7 @@ function planExistingRow(
   // The larger copy of a request or of its row is the answer under either strategy, so it is never a conflict.
   const merged = given.mergeRequest(table, current, full);
   if (merged === "keep") addPlan(table, row, "keep");
-  else if (merged) planNewerRow(db, table, { current, row, full }, rules);
+  else if (merged) planNewerRow(db, table, { current, row: theirs === full ? row : theirs, full: theirs }, rules);
   else addPlan(table, row, "conflict", IMPORT_REASON_ZH.contentDiffers, "content");
 }
 
@@ -2187,6 +2286,8 @@ class ImportPlanner {
   private readonly joinedVersions = perTable(() => new Map<string, string>());
   /** By the row here, which a link's file row has under another id. */
   private readonly differences = new Map<string, ImportDifference>();
+  /** The rows settled from cells of both copies, by `differenceKey`. */
+  private readonly copies = new Map<string, CopiesTaken>();
 
   private decisionSets = emptyDecisionSets();
   private readonly sameWords: SameWords;
@@ -2304,9 +2405,11 @@ class ImportPlanner {
   private plannedRow(table: ProjectDataTable, row: ProjectDataRow, disposition: PlannedRow["disposition"]): PlannedRow {
     const difference = this.differences.get(differenceKey(table, String((this.stored(table, row) ?? row).id)));
     const chosen = this.sameWords.chosenOf(table, String(row.id));
-    if (!difference) return { row, disposition, ...(chosen && { taken: chosen }) };
+    const copies = this.copies.get(differenceKey(table, String(row.id)));
+    const planned = { row, disposition, ...(copies && { copies }) };
+    if (!difference) return { ...planned, ...(chosen && { taken: chosen }) };
     const { side } = difference;
-    return { row, disposition, asked: true, ...(side === "undecided" ? {} : { taken: side }) };
+    return { ...planned, asked: true, ...(side === "undecided" ? {} : { taken: side }) };
   }
 
   /**
@@ -2316,12 +2419,12 @@ class ImportPlanner {
    * it adds nothing to the one here, unless a person chose between the two.
    */
   private settleVersion(table: ProjectDataTable, planned: PlannedRow): void {
-    const { row, disposition, taken } = planned;
+    const { row, disposition, taken, copies } = planned;
     const here = this.stored(table, row);
     if (disposition === "add" && taken && hasVersion(row)) row.vv = this.countedHere(row.vv);
     if (!this.isSettled(table, planned) || !here || !isVersionedTable(table) || !hasVersion(row)) return;
     if (taken && table === "outstanding_items") this.settleChosenItem(here, row, disposition);
-    const version = this.mergedVersion(table, { here: this.countable(here), row, taken, disposition });
+    const version = this.mergedVersion(table, { here: this.countable(here), row, taken, disposition, copies });
     if (disposition === "update") row.vv = version;
     else if (version !== here.vv) this.joinedVersions[table].set(String(here.id), version);
   }
@@ -2351,14 +2454,16 @@ class ImportPlanner {
       row,
       taken,
       disposition,
-    }: Record<"here" | "row", ProjectDataRow & { vv: string }> & Pick<PlannedRow, "taken" | "disposition">,
+      copies,
+    }: Record<"here" | "row", ProjectDataRow & { vv: string }> & Pick<PlannedRow, "taken" | "disposition" | "copies">,
   ): string {
     const answered = taken ?? this.sameWords.answerOf(table, String(row.id));
     const leftOut = disposition === "skip" && !answered && !holdsAll(table, here, row);
     if (leftOut || this.sameWords.isOpen(table, String(row.id))) return here.vv;
     const joined = this.file.isMasked(table, row) && !answered ? here.vv : joinVersions(here.vv, row.vv);
     const read = { ...this.asMade(table, here), vv: here.vv };
-    return taken || countsChoice(table, read, row) ? this.countedHere(joined) : joined;
+    // A cell read in the other copy of one version is no choice between the two.
+    return taken || (!copies && countsChoice(table, read, row)) ? this.countedHere(joined) : joined;
   }
 
   /**
@@ -2759,6 +2864,8 @@ class ImportPlanner {
       masked: this.file.isMasked(table, row),
       drawings: this.drawings,
       asks: table === "sessions" && this.sameWords.asks(id),
+      hasTornLeft: table === "sessions" && this.sameWords.hasTornLeft(id),
+      joins: (copies) => this.copies.set(key, { ...copies, sent: row }),
       taken: this.diagramSets.taken.has(id) ? "file" : this.sameWords.chosenOf(table, id),
       mergeRequest: this.mergeRequest,
       ask: (origin) => {
@@ -2986,11 +3093,31 @@ class ImportPlanner {
           this.existingRowsById.knowledge.get(String(row.id)),
         ),
       ).length,
+      unreadableCells: this.writtenUnread(),
+      replacedCells: PROJECT_DATA_CARRIED_TABLES.flatMap((table) =>
+        rows[table].flatMap(({ row, disposition }) => {
+          const here = disposition === "update" && this.stored(table, row);
+          return here ? replacedCells(table, here, hydrateRow(row)) : [];
+        }),
+      ),
       notCarried: countNotCarried(this.validated.input.bundle.tables),
       pages: this.pages,
       joinedVersions: this.joinedVersions,
       newAuthor: this.newAuthor,
     };
+  }
+
+  /** How many cells nobody can read the import writes. */
+  private writtenUnread(): number {
+    const { unread } = this.validated.rewritten;
+    if (unread.size === 0) return 0;
+    return PROJECT_DATA_CARRIED_TABLES.flatMap((table) =>
+      this.rows[table].flatMap(({ row, disposition }) =>
+        (disposition === "add" || disposition === "update") && unread.has(rowKey(table, row))
+          ? unreadableColumns(table, hydrateRow(row)).filter(({ derived }) => !derived)
+          : [],
+      ),
+    ).length;
   }
 
   /** By project, table and place in the file, which is the order they are paged in. */
@@ -3359,6 +3486,8 @@ function previewFromPlan(plan: TransferPlan): ProjectDataImportPreview {
     ...(plan.knowledgeForks > 0 ? { knowledgeForks: plan.knowledgeForks } : {}),
     ...(plan.instantsRewritten > 0 ? { instantsRewritten: plan.instantsRewritten } : {}),
     ...(plan.knowledgeSessionCleared > 0 ? { knowledgeSessionCleared: plan.knowledgeSessionCleared } : {}),
+    ...(plan.unreadableCells > 0 ? { unreadableCells: plan.unreadableCells } : {}),
+    ...(plan.replacedCells.length > 0 ? { unreadableReplaced: plan.replacedCells.length } : {}),
     ...(Object.keys(plan.notCarried).length > 0 ? { notCarried: plan.notCarried } : {}),
   };
 }
@@ -3627,6 +3756,7 @@ export class ProjectDataTransferService {
         this.db,
         plan.rows.sessions.filter((entry) => entry.disposition === "update").map(({ row }) => String(row.id)),
       );
+      const replacedUnreadable = keepReplacedCells(this.db, plan.replacedCells, nowIso());
       if (plan.newAuthor) writeVersionAuthor(this.db, plan.newAuthor);
       takeBackProjects(this.db, plan.takenBack);
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
@@ -3663,7 +3793,7 @@ export class ProjectDataTransferService {
       const preview = previewFromPlan(plan);
       const importedAt = nowIso();
       const taken = plan.differences.length > 0 ? countTaken(plan.differences) : undefined;
-      // Counts only: the audit never stores paths or row contents.
+      // Counts only, and no path: of row contents, just the texts nobody could read that have no other history.
       const remapCounts = JSON.stringify({
         explicit: plan.remappedPaths,
         automatic: plan.autoRemaps.map((entry) => ({ projects: 1, snapshots: entry.snapshots })),
@@ -3676,6 +3806,7 @@ export class ProjectDataTransferService {
         taken,
         deletedHere: deletedWithProjects(preview.selectedProjects),
         deletedAlone: preview.deletedAlone,
+        ...(replacedUnreadable.length > 0 ? { replacedUnreadable } : {}),
       });
       this.db
         .prepare(

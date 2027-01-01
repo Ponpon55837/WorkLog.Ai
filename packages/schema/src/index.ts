@@ -113,7 +113,6 @@ import { knowledgePageHeadingSchema, sessionReferenceSchema, storedRecordIdSchem
 export { storedShapeOf } from "./stored-names.js";
 export { attentionQuerySchema, updateAttentionPreferenceSchema } from "./attention.js";
 export { usageScanRequestSchema } from "./usage.js";
-export * from "./imported-json.js";
 import { cursorSchema } from "./cursor.js";
 import { COMMIT_PREFIX_MESSAGE, COMMIT_PREFIX_PATTERN, isValidBranchName, MAX_BRANCH_LENGTH } from "./git-facts.js";
 export { COMMIT_PREFIX_SOURCE, isCommitPrefix, isFullOid, isValidBranchName, MAX_BRANCH_LENGTH } from "./git-facts.js";
@@ -2892,42 +2891,8 @@ export function projectDataColumnValue(
   return Object.hasOwn(row, column) ? row[column] : projectDataColumnDefaults[table]?.[column];
 }
 
-function validStoredSeen(value: string | number | null | undefined): boolean {
-  if (value === undefined || value === null) return true;
-  if (typeof value !== "string") return false;
-  try {
-    const seen: unknown = JSON.parse(value);
-    return Array.isArray(seen) && seen.every((id) => typeof id === "string");
-  } catch {
-    return false;
-  }
-}
-
-function validStoredOverlaps(value: string | number | null | undefined): boolean {
-  if (value === undefined || value === null) return true;
-  if (typeof value !== "string") return false;
-  try {
-    return storedKnowledgeCandidateOverlapsSchema.safeParse(JSON.parse(value)).success;
-  } catch {
-    return false;
-  }
-}
-
 const validVersionVector = (value: string | number | null | undefined): boolean =>
   value === undefined || parseVersionVector(value) !== undefined;
-
-/** Columns whose text must hold more than JSON. */
-const STORED_VALUE_CHECKS: Partial<
-  Record<
-    ProjectDataTable,
-    ReadonlyArray<{ column: string; valid: typeof validStoredSeen; says: typeof PROJECT_DATA_ISSUE_TEXT.json }>
-  >
-> = {
-  knowledge_feedback: [{ column: "seen_json", valid: validStoredSeen, says: PROJECT_DATA_ISSUE_TEXT.sessionIdList }],
-  knowledge_candidates: [
-    { column: "overlaps_json", valid: validStoredOverlaps, says: PROJECT_DATA_ISSUE_TEXT.overlaps },
-  ],
-};
 
 /** `english` is given where `message` is in zh-TW. */
 export interface ProjectDataBundleIssue extends Omit<ProjectDataIssueWords, "english"> {
@@ -3061,12 +3026,7 @@ export function createProjectDataRowChecker(
     retired.length === 0
       ? projectDataExportTableColumns[table]
       : [...projectDataExportTableColumns[table], ...retired.filter((column) => Object.hasOwn(row, column))];
-  const valueChecks = [
-    ...(STORED_VALUE_CHECKS[table] ?? []),
-    ...(isVersionedTable(table)
-      ? [{ column: VERSION_COLUMN, valid: validVersionVector, says: PROJECT_DATA_ISSUE_TEXT.version }]
-      : []),
-  ];
+  const versioned = isVersionedTable(table);
   const ids = new Set<string>();
   return (row, index, addIssue) => {
     // Before any JSON.parse below: a hostile deeply nested value must be rejected by a linear scan, not parsed.
@@ -3080,21 +3040,13 @@ export function createProjectDataRowChecker(
       });
       return;
     }
-    if (
-      table === "session_diagrams" &&
-      (projectDataColumnValue(table, row, "format_version") !== 1 ||
-        (row.kind === "architecture" && (typeof row.source !== "string" || !parseArchitectureDiagram(row.source))))
-    ) {
-      addIssue({
-        path: ["tables", table, index],
-        message: "Invalid diagram version or architecture source.",
-      });
+    if (table === "session_diagrams" && projectDataColumnValue(table, row, "format_version") !== 1) {
+      addIssue({ path: ["tables", table, index], message: "Invalid diagram version." });
     }
-    for (const { column, valid, says } of valueChecks) {
-      if (valid(row[column])) continue;
+    if (versioned && !validVersionVector(row[VERSION_COLUMN])) {
       addIssue({
-        path: ["tables", table, index, column],
-        ...projectDataIssueWords(says, `tables.${table}[${index}].${column}`),
+        path: ["tables", table, index, VERSION_COLUMN],
+        ...projectDataIssueWords(PROJECT_DATA_ISSUE_TEXT.version, `tables.${table}[${index}].${VERSION_COLUMN}`),
       });
     }
     const keys = Object.keys(row);
@@ -3141,16 +3093,6 @@ export function createProjectDataRowChecker(
       if (timeJsonField) {
         const entry = timeJsonFieldColumn(timeJsonField);
         for (const refused of readStoredJsonTimes(timeJsonField, value as string).refused) times.add(entry, refused);
-      }
-      if (typeof value === "string" && column.endsWith("_json")) {
-        try {
-          JSON.parse(value);
-        } catch {
-          addIssue({
-            path: ["tables", table, index, column],
-            ...projectDataIssueWords(PROJECT_DATA_ISSUE_TEXT.json, `tables.${table}[${index}].${column}`),
-          });
-        }
       }
     }
     if (

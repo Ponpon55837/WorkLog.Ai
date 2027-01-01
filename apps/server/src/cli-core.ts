@@ -437,13 +437,15 @@ function printImportResult(
   }
 }
 
-/** What an import does to Knowledge beyond its rows: a sentence each, under the preview's own name for the count. */
-const KNOWLEDGE_NOTES = [
+/** What an import does beyond its rows: a sentence each, under the preview's own name for the count. */
+const IMPORT_NOTES = [
   "conventionsWithdrawn",
   "conventionsBrought",
   "conventionsKeptLocal",
   "knowledgeForks",
   "knowledgeSessionCleared",
+  "unreadableCells",
+  "unreadableReplaced",
 ] as const;
 
 function printImportPreview(
@@ -472,7 +474,7 @@ function printImportPreview(
   if (preview.notCarried) {
     log(CLI_TEXT.notCarried[language](totalCounts(preview.notCarried), tableCounts(preview.notCarried)));
   }
-  for (const note of KNOWLEDGE_NOTES) {
+  for (const note of IMPORT_NOTES) {
     const count = preview[note];
     if (count) log(CLI_TEXT[note][language](count));
   }

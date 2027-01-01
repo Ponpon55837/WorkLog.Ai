@@ -1,14 +1,17 @@
 import type { DatabaseSync } from "node:sqlite";
-import type {
-  ProjectDataContentCounts,
-  ProjectDataExportPreview,
-  ProjectDataExportScope,
-  ProjectDataLeftOutLinks,
-  ProjectDataProjectCounts,
+import {
+  PROJECT_DATA_CARRIED_TABLES,
+  type ProjectDataContentCounts,
+  type ProjectDataExportPreview,
+  type ProjectDataExportScope,
+  type ProjectDataLeftOutLinks,
+  type ProjectDataProjectCounts,
+  type ProjectDataRow,
 } from "@work-intelligence/core";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { exportedProjects } from "./project-data-export.js";
-import { countRows, JSON_IDS, rowsOfProjects } from "./project-data-export-rows.js";
+import { countRows, JSON_IDS, rowsOfProjects, withExportSessions } from "./project-data-export-rows.js";
+import { jsonColumnNames, unreadableColumns } from "./project-data-json-shapes.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { CELLS } from "./stored-cells.js";
 import { holdsOverridesSql } from "./report-manual-text.js";
@@ -66,6 +69,20 @@ function editedReports(db: DatabaseSync, projectIds: readonly string[]): number 
   return count;
 }
 
+/** The cells of the projects nobody can read, which a file carries as they are; a computed one it leaves out. It runs inside `withExportSessions`. */
+function unreadableCells(db: DatabaseSync, projectIds: readonly string[]): number {
+  let count = 0;
+  for (const table of PROJECT_DATA_CARRIED_TABLES) {
+    const columns = jsonColumnNames(table);
+    if (columns.length === 0) continue;
+    const { where, values } = rowsOfProjects(table, projectIds);
+    const rows = db.prepare(`SELECT ${columns.join(", ")} FROM ${table} WHERE ${where}`).iterate(...values);
+    for (const row of rows as IterableIterator<ProjectDataRow>)
+      count += unreadableColumns(table, row).filter(({ derived }) => !derived).length;
+  }
+  return count;
+}
+
 /** How much each project has to export, in one statement. */
 export function projectDataProjectCounts(db: DatabaseSync): ProjectDataProjectCounts[] {
   return db
@@ -91,6 +108,7 @@ export function previewProjectDataExport(db: DatabaseSync, asked: ProjectDataExp
       counts: contentCounts(db, projectIds),
       linksLeftOut: linksLeftOut(db, projectIds),
       editedReports: editedReports(db, projectIds),
+      unreadableCells: withExportSessions(db, projectIds, () => unreadableCells(db, projectIds)),
     };
   });
 }

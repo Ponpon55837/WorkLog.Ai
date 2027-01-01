@@ -173,6 +173,8 @@ class TableState {
   public readonly redactions = combineRedactionSummaries();
   public instantsRewritten = 0;
   public readonly lists: SessionLists = new Map();
+  /** Of each row that has some, the columns nobody can read. */
+  public readonly unread = new Map<string, readonly string[]>();
 
   public constructor(table: ProjectDataTable, times: ProjectDataTimeFindings) {
     this.checkRow = createProjectDataRowChecker(table, times);
@@ -618,6 +620,7 @@ class ProjectDataImportStreamReader {
     }
     state.instantsRewritten += imported.instantsRewritten;
     if (imported.lists) state.lists.set(String(imported.row.id), imported.lists);
+    if (imported.unread) state.unread.set(rowKey(frame.table, imported.row), imported.unread);
     const rowCount = imported.redactions.total;
     if (rowCount > 0) {
       const totals = state.redactions;
@@ -708,7 +711,14 @@ class ProjectDataImportStreamReader {
     const masked = new Set(
       [...this.tableStates].flatMap(([table, state]) => state.redactedRows.map(([row]) => rowKey(table, row))),
     );
-    return ValidatedProjectDataImport.fromStream(input, redactions, instantsRewritten, { lists, masked }, this.spill);
+    const unread = new Map(states.flatMap((state) => [...state.unread]));
+    return ValidatedProjectDataImport.fromStream(
+      input,
+      redactions,
+      instantsRewritten,
+      { lists, masked, unread },
+      this.spill,
+    );
   }
 
   /** A Session's rows can come later in the file than the Session, so counts are added once every row is in. */

@@ -66,11 +66,13 @@ describe("a diagram written and a diagram re-read (#675)", () => {
 });
 
 describe("redactArchitectureDiagramSource", () => {
-  it("rejects invalid architecture sources", () => {
-    expect(() => redactArchitectureDiagramSource("not json")).toThrow("Invalid architecture diagram.");
-    expect(() => redactArchitectureDiagramSource(JSON.stringify({ version: 2, nodes: [] }))).toThrow(
-      "Invalid architecture diagram.",
-    );
+  it("masks a stored source nobody can read as the text it is, and refuses a new one", () => {
+    const deep = "[".repeat(50_000);
+    for (const source of ["not json", JSON.stringify({ version: 2, nodes: [] }), deep]) {
+      expect(redactArchitectureDiagramSource(source)).toMatchObject({ value: source, redactions: { total: 0 } });
+      expect(redactArchitectureDiagramSource(`${source} ${fakeToken}`).value).not.toContain(fakeToken);
+      expect(() => redactNewDiagramSource(source, "architecture")).toThrow("Invalid architecture diagram.");
+    }
   });
 
   it("keeps clean descriptions, labels and source paths, and handles their absence", () => {

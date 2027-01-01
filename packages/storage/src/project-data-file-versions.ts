@@ -31,12 +31,12 @@ export function rowsBy(rows: readonly ProjectDataRow[], column: string): Map<str
 export function filePartsOf(
   tables: FileTables,
   read = (decisions: readonly ProjectDataRow[]) => decisions,
-): (session: ProjectDataRow) => string {
+): (session: ProjectDataRow, drawn?: readonly ProjectDataRow[]) => string {
   const drawings = rowsBy(tables.session_diagrams, "session_id");
   const decisions = rowsBy(tables.session_decisions, "session_id");
-  return (session) =>
+  return (session, drawn = (drawings.get(String(session.id)) ?? []).map(hydrateRow)) =>
     sessionParts(
-      drawnByPlace(String(session.idempotency_key), (drawings.get(String(session.id)) ?? []).map(hydrateRow)),
+      drawnByPlace(String(session.idempotency_key), drawn),
       listedOrigins(session, read(decisions.get(String(session.id)) ?? [])),
     );
 }

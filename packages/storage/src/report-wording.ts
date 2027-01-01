@@ -53,7 +53,7 @@ export function reportRiskFacts(
 ): ReportRiskFact[] {
   const status = (session: WorkSessionRecord) =>
     VERIFICATION_STATUSES.find((known) => known === session.verification?.status) ??
-    (session.unreadable?.includes("verification") ? undefined : "not_supplied");
+    (session.verification || session.unreadable?.includes("verification") ? undefined : "not_supplied");
   const of = (code: ReportRiskCode, holds: (session: WorkSessionRecord) => boolean): ReportRiskFact => ({
     code,
     count: counts[code],

@@ -28,6 +28,21 @@ export const IMPORT_REASON_ZH = {
   onlyPathsDiffer: "只有路徑不同；請確認路徑前綴轉換。",
   sessionNotImported: "所屬的工作紀錄沒有匯入。",
   leftUnreadable: "這台讀不懂這個決策還剩哪些工作，這一筆這次不匯入，本機的保持原樣。",
+  tornCopy: "匯入檔的內容較新，但這些地方已經損壞，讀不出來，這一筆這次不匯入，本機的保持原樣：",
+  fillable: "這台有內容已經損壞，匯入檔的同一版讀得出來；選擇「較新者優先」即可用檔案的補上。",
+  cellWorkSummary: "五段摘要。",
+  cellChangedFiles: "改動檔案清單。",
+  cellFileSources: "改動檔案的來源。",
+  cellFileStatuses: "改動檔案的狀態。",
+  cellVerification: "驗證。",
+  cellLeft: "決策剩下的工作。",
+  cellTags: "標籤。",
+  cellReferences: "參考資料。",
+  cellAppliesTo: "適用範圍。",
+  cellOverlaps: "重複比對的結果。",
+  cellDiagram: "圖表的內容。",
+  cellSections: "知識頁的正文。",
+  cellOther: "其他內容。",
   duplicateProject: "匯入檔中有重複的專案 ID。",
   projectUnavailable: "所屬專案發生衝突或不存在。",
   unnamed: "資料衝突。",
@@ -79,7 +94,7 @@ export const IMPORT_REASON_ZH = {
   feedbackUnavailable: "Knowledge 回饋對應的 Knowledge 發生衝突或不存在。",
 };
 
-type ImportReasonName = keyof typeof IMPORT_REASON_ZH;
+export type ImportReasonName = keyof typeof IMPORT_REASON_ZH;
 
 /** @internal test-only outside this file */
 export const IMPORT_REASON_EN: Readonly<Record<ImportReasonName, string>> = {
@@ -101,6 +116,23 @@ export const IMPORT_REASON_EN: Readonly<Record<ImportReasonName, string>> = {
   sessionNotImported: "Its work record was not imported.",
   leftUnreadable:
     "What is left of this decision cannot be read on this computer, so this one was not imported and stays as it is here.",
+  tornCopy:
+    "The copy in the import file is newer, but these parts of it are damaged and cannot be read, so it was not imported and the one here stays as it is:",
+  fillable:
+    'Part of the copy here is damaged and cannot be read, and the same version in the import file can; choose "Newer wins" to fill it in from the file.',
+  cellWorkSummary: "The five-part summary.",
+  cellChangedFiles: "The list of changed files.",
+  cellFileSources: "The sources of the changed files.",
+  cellFileStatuses: "The statuses of the changed files.",
+  cellVerification: "The verification.",
+  cellLeft: "What is left of a decision.",
+  cellTags: "The tags.",
+  cellReferences: "The references.",
+  cellAppliesTo: "What it applies to.",
+  cellOverlaps: "The result of the duplicate check.",
+  cellDiagram: "The content of a diagram.",
+  cellSections: "The text of a page.",
+  cellOther: "Other content.",
   duplicateProject: "The import file contains a duplicate project ID.",
   projectUnavailable: "Its project is in conflict or missing.",
   unnamed: "Data conflict.",

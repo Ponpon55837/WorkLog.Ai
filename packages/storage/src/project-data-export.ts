@@ -21,6 +21,7 @@ import { inEachLanguage, LanguageError, type LanguageText } from "@work-intellig
 import { withClearedReferences } from "./deletion-record.js";
 import { TRANSFER_REFUSAL, TRANSFER_REFUSAL_OF } from "./import-refusal-text.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
+import { unreadableColumns } from "./project-data-json-shapes.js";
 import { incompleteTables, type IncompleteExportTable } from "./project-data-completeness.js";
 import { OversizeFindings, type ProjectDataOversize } from "./project-data-oversize.js";
 import {
@@ -181,7 +182,10 @@ export function redactRow(
 ): { row: ProjectDataRow; redactions: ReturnType<typeof combineRedactionSummaries> } {
   let output: Record<string, ProjectDataValue> | undefined;
   const redactions = combineRedactionSummaries();
-  for (const field of redactableFields(table)) {
+  const fields = redactableFields(table);
+  // A column that holds names and paths only is kept as it is, but a text nobody can read may hold anything.
+  const unread = unreadableColumns(table, row).flatMap(({ column }) => (fields.includes(column) ? [] : [column]));
+  for (const field of [...fields, ...unread]) {
     const value = row[field];
     if (typeof value !== "string") {
       continue;
@@ -430,9 +434,15 @@ export function rowsByIds(
 const withReadableVersion = (table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow =>
   !isVersionedTable(table) || parseVersionVector(row.vv) ? row : { ...row, vv: countedVersion("", newVersionAuthor()) };
 
+/** A computed cell nobody can read goes out as one not computed yet: the rows it is made from go out beside it. */
+function withReadableDerived(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow {
+  const derived = unreadableColumns(table, row).filter((cell) => cell.derived);
+  return derived.length === 0 ? row : { ...row, ...Object.fromEntries(derived.map(({ column }) => [column, null])) };
+}
+
 /**
  * The rows of one table as a file carries them: emptied references with the value they had, a Knowledge page with its
- * position stopped (`exportedPageRow`), a version that can be read, a stalled request as failed, a Session's key as
+ * position stopped (`exportedPageRow`), a version and computed cells that can be read, a stalled request as failed, a Session's key as
  * `FILE_COLUMN_SQL` has it.
  */
 export function* fileRows(db: DatabaseSync, source: ExportRowSource): Generator<ProjectDataRow> {
@@ -442,7 +452,7 @@ export function* fileRows(db: DatabaseSync, source: ExportRowSource): Generator<
     source.table,
     exportRows(db, source, columnsSql(source.table, FILE_COLUMN_SQL)),
   )) {
-    const row = withReadableVersion(source.table, stored);
+    const row = withReadableDerived(source.table, withReadableVersion(source.table, stored));
     if (source.table === "knowledge_pages") yield exportedPageRow(db, row);
     else yield asMarked(row);
   }

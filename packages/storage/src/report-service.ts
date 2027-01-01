@@ -243,19 +243,19 @@ type ReportProjectMetricsRow = {
 const CHANGED_FILES = storedCellSql("s.changed_files_json", CELLS.sessions.changed_files_json);
 /** 1 for a Session `s` without a raw handoff snapshot. */
 export const NO_HANDOFF_SQL = `NOT EXISTS (SELECT 1 FROM ${throughIndex("idx_snapshots_session_captured", "rs")} WHERE rs.session_id = s.id)`;
-/**
- * 1 for a Session `s` whose `changed_files_json` names no file, as `readChangedFiles` reads it: only the text entries of
- * an array are files. A first entry of text, the usual one, answers without the walk of the others. A list nobody can
- * read neither names a file nor names none.
- */
-export const NO_FILES_SQL = `CASE WHEN ${CHANGED_FILES.unreadable} THEN 0 WHEN NOT ${CHANGED_FILES.certain} THEN 1
-                  WHEN json_type(s.changed_files_json, '$[0]') = 'text' THEN 0
-                  ELSE NOT EXISTS (SELECT 1 FROM json_each(s.changed_files_json) WHERE type = 'text') END`;
-/** 1 for a Session `s` that names a changed file. */
-export const HAS_FILES_SQL = `(${CHANGED_FILES.certain} AND NOT (${NO_FILES_SQL}))`;
-/** The state a period counts a Session `s` under: a verification nobody can read is none of the states. */
-const PERIOD_STATUS_SQL = `CASE WHEN ${storedCellSql("s.verification_json", CELLS.sessions.verification_json).unreadable}
-                    THEN 'unreadable' ELSE ${SESSION_VERIFICATION_SQL("s")} END`;
+/** 1 for a Session `s` whose `changed_files_json` is absent or an empty list; a list with an entry nobody can read is not. */
+const NO_FILES_SQL = `CASE WHEN ${CHANGED_FILES.unreadable} THEN 0 WHEN NOT ${CHANGED_FILES.certain} THEN 1
+                  ELSE json_array_length(s.changed_files_json) = 0 END`;
+/** 1 for a Session `s` that names a changed file. A first entry of text, the usual one, answers without the walk. */
+export const HAS_FILES_SQL = `CASE WHEN NOT ${CHANGED_FILES.certain} THEN 0
+                  WHEN json_type(s.changed_files_json, '$[0]') = 'text' THEN 1
+                  ELSE EXISTS (SELECT 1 FROM json_each(s.changed_files_json) WHERE type = 'text') END`;
+const VERIFICATION = storedCellSql("s.verification_json", CELLS.sessions.verification_json);
+/** The state a period counts a Session `s` under: a verification nobody can read, or of no known status, is none. */
+const PERIOD_STATUS_SQL = `CASE WHEN ${VERIFICATION.unreadable} THEN 'unreadable'
+                    ELSE CASE ${SESSION_VERIFICATION_SQL("s")} WHEN 'not_supplied' THEN
+                      CASE WHEN ${VERIFICATION.certain} THEN 'unreadable' ELSE 'not_supplied' END
+                    ELSE ${SESSION_VERIFICATION_SQL("s")} END END`;
 /** What a period's read adds to its totals: nothing, the data risks and each Session, or each Session by its id. */
 const PERIOD_DETAIL_SQL = `SUM(no_files) AS no_files, SUM(no_handoff) AS no_handoff,
                 json_group_array(json_array(completed_at, events)) AS timeline`;

@@ -20,11 +20,17 @@ import { prepared } from "./prepared-statements.js";
 import type { TextSource } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { redactJsonText } from "./secret-redaction.js";
-import { insertEvent, serverFact } from "./server-facts.js";
+import { insertEvent, serverFact, type ServerFact } from "./server-facts.js";
 import { columnsOf, unreadableTexts } from "./stored-fields.js";
 import { keptCopy } from "./stored-value-limits.js";
 
 type SessionField = Exclude<PartlyWrittenField, "sections"> | "verification";
+
+interface KeptText {
+  field: string;
+  previous: UnreadableMark;
+  source: TextSource | "import";
+}
 
 const FIELD_NAMES = {
   workSummary: { "zh-TW": "工作摘要", "en-US": "work summary" },
@@ -33,6 +39,20 @@ const FIELD_NAMES = {
   changedFileChanges: { "zh-TW": "檔案狀態", "en-US": "file statuses" },
   verification: { "zh-TW": "驗證", "en-US": "verification" },
 } as const satisfies Record<SessionField, LanguageText>;
+
+const LEFT_NAME: LanguageText = { "zh-TW": "決策剩下的工作", "en-US": "work left of a decision" };
+
+/** What the history calls the cells of a Session and of its rows that an import can replace. */
+const REPLACED_CELLS: Readonly<Record<string, { field: string; name: LanguageText }>> = {
+  ...Object.fromEntries(
+    (Object.keys(FIELD_NAMES) as SessionField[]).map((field) => [
+      `sessions.${columnsOf("sessions", [field])}`,
+      { field, name: FIELD_NAMES[field] },
+    ]),
+  ),
+  "session_decisions.left_json": { field: "decisionLeft", name: LEFT_NAME },
+  "session_diagrams.source": { field: "diagramSource", name: { "zh-TW": "圖表", "en-US": "diagram" } },
+};
 
 export const SESSION_CELL_FIELDS = Object.keys(FIELD_NAMES) as readonly SessionField[];
 
@@ -72,6 +92,21 @@ export function copiedLists(
 
 export const unreadableMark = (text: string): UnreadableMark => ({ unreadable: redactJsonText(text).value });
 
+const keptText = (name: LanguageText, kept: KeptText): ServerFact =>
+  serverFact({
+    type: "note",
+    summary:
+      `原有的${name["zh-TW"]}讀不懂，已由後來的寫入取代；原文保留在此事件。 ` +
+      `The stored ${name["en-US"]} could not be read, and a later write replaced it; this event keeps its text.`,
+    details: keptCopy({ ...kept }),
+  });
+
+/** The event that keeps the text of a cell of a Session an import replaces; undefined for a cell with no such history. */
+export function importedOver(table: string, column: string, text: string): ServerFact | undefined {
+  const cell = REPLACED_CELLS[`${table}.${column}`];
+  return cell && keptText(cell.name, { field: cell.field, previous: unreadableMark(text), source: "import" });
+}
+
 /** What a write tells of the rows it left off the lists of a summary, where nobody could read it. */
 export const keptUnlisted = (listUnread: boolean, items: number, decisions: number): KeptUnlisted =>
   listUnread && items + decisions > 0 ? { keptUnlisted: { items, decisions } } : {};
@@ -109,19 +144,9 @@ export function keepUnreadableLeft(
   source: TextSource,
   at: string,
 ): void {
-  const name = { "zh-TW": "決策剩下的工作", "en-US": "work left of a decision" };
-  keepText(db, sessionId, name, { field: "decisionLeft", previous: unreadableMark(text), source }, at);
+  keepText(db, sessionId, LEFT_NAME, { field: "decisionLeft", previous: unreadableMark(text), source }, at);
 }
 
-function keepText(
-  db: DatabaseSync,
-  sessionId: string,
-  name: LanguageText,
-  kept: { field: string; previous: UnreadableMark; source: TextSource },
-  at: string,
-): void {
-  const summary =
-    `原有的${name["zh-TW"]}讀不懂，已由後來的寫入取代；原文保留在此事件。 ` +
-    `The stored ${name["en-US"]} could not be read, and a later write replaced it; this event keeps its text.`;
-  insertEvent(db, sessionId, serverFact({ type: "note", summary, details: keptCopy(kept) }), at);
+function keepText(db: DatabaseSync, sessionId: string, name: LanguageText, kept: KeptText, at: string): void {
+  insertEvent(db, sessionId, keptText(name, kept), at);
 }

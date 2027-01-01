@@ -358,6 +358,18 @@ The repair also updates the database, and this is not a place to update one: it 
     "en-US": (count: number) =>
       `Session references of Knowledge: ${count} refer to another project's Session or one that does not exist; only the reference is removed (the last confirmed Session with its confirmation time) and the Knowledge is imported as usual (the same as upgrading to 1.8).`,
   },
+  unreadableCells: {
+    "zh-TW": (count: number) =>
+      `損壞的內容：匯入檔有 ${count} 處讀不出來，照原文匯入並標示；同一筆的其他內容不受影響。`,
+    "en-US": (count: number) =>
+      `Damaged values: ${count} in the import file cannot be read; they are imported as they are and marked. The rest of their records is not affected.`,
+  },
+  unreadableReplaced: {
+    "zh-TW": (count: number) =>
+      `這台電腦有 ${count} 處損壞、讀不出來的內容，會改用匯入檔的內容；原文留在歷程或這次匯入的紀錄裡。`,
+    "en-US": (count: number) =>
+      `Damaged values on this computer: ${count} that cannot be read are replaced with the file's; their text is kept in the history or in the record of this import.`,
+  },
   autoRemap: {
     "zh-TW": (from: string, to: string, snapshots: number) =>
       `自動沿用本機路徑：${from} → ${to}（handoff 路徑 ${snapshots} 筆）`,

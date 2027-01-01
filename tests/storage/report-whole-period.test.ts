@@ -176,7 +176,7 @@ describe("a report of more Sessions than it lists", () => {
           .map((risk) => [risk.label, [risk.sourceSessionCount, risk.sourceSessionIds.length]]),
       );
       const listed = (count: number) => (total > 200 ? 0 : count);
-      const [noFiles, notSupplied, gaps] = [7 * verifications.length, 9 * files.length, files.length];
+      const [noFiles, notSupplied, gaps] = [verifications.length, files.length, files.length];
       expect(counts, `${total} Sessions`).toEqual({
         [RISK_LABELS.no_files!]: [noFiles, listed(noFiles)],
         [RISK_LABELS.not_supplied!]: [notSupplied, listed(notSupplied)],

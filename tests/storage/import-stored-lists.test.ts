@@ -594,7 +594,7 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     },
   );
 
-  it("refuses a Knowledge page whose sections no reader can use, and names the row", () => {
+  it("takes a Knowledge page whose sections nobody can read as the file has it", () => {
     const { store: origin } = open();
     const project = origin.addProject("Synthetic pages", ROOT);
     origin.updateProject(project.id, { status: "tracked" });
@@ -616,7 +616,7 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     if (saved.outcome !== "knowledge_page_saved") throw new Error(saved.outcome);
     const bundle = origin.exportProjectData({ projectIds: [project.id] });
     const section = { heading: "Lamp", content: "It turns.", sourceSessionIds: [cited.session.id] };
-    const refused = [
+    const unreadable = [
       '{"heading":"Lamp"}',
       "null",
       "[null]",
@@ -628,16 +628,10 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     const taken = ["[]", JSON.stringify([{ ...section, content: "x".repeat(5_000) }])];
     for (const table of ["knowledge_pages", "knowledge_page_versions"]) {
       for (const path of IMPORT_PATHS) {
-        for (const text of refused) {
+        for (const text of [...unreadable, ...taken]) {
           const { store, db } = open();
-          expect(() => importThrough(path, store, withValue(bundle, table, "sections_json", text)), text).toThrow(
-            new RegExp(`tables\\.${table}\\[0\\]\\.sections_json 不是有效的知識頁章節`),
-          );
-          expect(db.prepare("SELECT COUNT(*) AS n FROM knowledge_pages").get(), text).toEqual({ n: 0 });
-        }
-        for (const text of taken) {
-          const { store, db } = open();
-          importThrough(path, store, withValue(bundle, table, "sections_json", text));
+          const { unreadableCells } = importThrough(path, store, withValue(bundle, table, "sections_json", text));
+          expect(unreadableCells, text).toBe(unreadable.includes(text) ? 1 : undefined);
           expect(storedText(db, table, "sections_json"), text).toBe(text);
         }
       }

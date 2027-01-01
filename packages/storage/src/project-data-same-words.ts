@@ -38,7 +38,22 @@ export interface PlannedSession {
   taken?: ImportSide;
   category?: ProjectDataImportConflictCategory;
   reason?: string;
+  copies?: CopiesTaken;
 }
+
+/** What a row the import writes is made of, where cells of one copy are read on the other (`settleCopies`). */
+export interface CopiesTaken {
+  /** The copy it is, but for those cells. */
+  base: ImportSide;
+  /** The copy the work summary of a Session is from, whose lists therefore stay. */
+  list: ImportSide;
+  /** The file's row as it was sent. */
+  sent: ProjectDataRow;
+}
+
+/** The side whose lists a planned Session leaves. */
+export const listSideOf = ({ copies, disposition }: PlannedSession): ImportSide =>
+  copies?.list ?? (disposition === "update" ? "file" : "local");
 
 /** Why an import leaves a newer copy out. */
 type Refusal = Required<Pick<PlannedSession, "category" | "reason">>;
@@ -149,6 +164,8 @@ export class SameWords {
   private readonly refusals = new Map<string, Refusal>();
   /** The decisions whose copy here says something of what is left that nobody can read, and the copies of the file. */
   private readonly unreadableLeft = new Set<string>();
+  /** The Sessions of the file where that is so of its copy of a decision, and this computer has another one. */
+  private readonly tornLeft = new Set<string>();
 
   /** The row that gives its place up, and the one of the same words that takes it. */
   public readonly swaps = new Map<string, string>();
@@ -170,10 +187,13 @@ export class SameWords {
   ) {
     this.fileSessions = new Map(file.sessions.map((row) => [idOf(row), row]));
     const there = (table: ListedTable) => rowsBy(file[table], KINDS[table].owner);
-    this.file = { session_decisions: there("session_decisions"), outstanding_items: there("outstanding_items") };
     const here = (table: ListedTable, ids: Iterable<string>) =>
       rowsBy(db.prepare(KINDS[table].read).all(JSON.stringify([...ids])) as ProjectDataRow[], KINDS[table].owner);
     const stored = here("session_decisions", this.fileSessions.keys());
+    const sent = [...there("session_decisions")].map(
+      ([id, rows]) => [id, this.saidInFile(rows, stored.get(id))] as const,
+    );
+    this.file = { session_decisions: new Map(sent), outstanding_items: there("outstanding_items") };
     const decisions = new Map([...stored].map(([id, rows]) => [id, this.readableLeft(rows, id)]));
     // What is left of a decision can be an item here that the file does not hold, though its Session lists the step.
     const saying = [...decisions.values(), ...this.file.session_decisions.values()]
@@ -208,6 +228,22 @@ export class SameWords {
         taken.add(idOf(each));
       }
       return { ...row, origin: copy?.origin ?? row.origin!, left_json: copy?.left_json ?? null };
+    });
+  }
+
+  /** Whether the file's copy of a decision of the Session says something nobody can read of what is left. */
+  public hasTornLeft(sessionId: string): boolean {
+    return this.tornLeft.has(sessionId);
+  }
+
+  /** A copy of a decision here that nobody can read says nothing of what is left, as one from before it could. */
+  private saidInFile(rows: readonly ProjectDataRow[], here: readonly ProjectDataRow[] = []): ProjectDataRow[] {
+    return rows.map((row) => {
+      const mine = isUnreadableLeft(row.left_json) && here.find(({ id }) => id === row.id);
+      if (!mine) return row;
+      if (mine.left_json !== row.left_json) this.tornLeft.add(String(row.session_id));
+      const { left_json: _unreadable, ...said } = row;
+      return said;
     });
   }
 
@@ -254,7 +290,7 @@ export class SameWords {
     for (const session of sessions) {
       const id = idOf(session.row);
       if (!this.rules.stored.has(id)) continue;
-      const winner: ImportSide = session.disposition === "update" ? "file" : "local";
+      const winner = listSideOf(session);
       for (const pair of this.pairsOf(id)) this.settlePair(pair, session, winner);
       this.settleMakers(session, winner);
     }

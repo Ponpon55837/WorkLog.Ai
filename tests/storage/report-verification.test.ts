@@ -1,5 +1,5 @@
-// The report counts each Session under the one definition of its verification state, so its five columns add up to the
-// Sessions of the period whatever is stored.
+// The report counts each Session under the one definition of its verification state, so its five columns and
+// those whose verification cannot be read add up to the Sessions of the period whatever is stored.
 import { expect, it } from "vitest";
 import { at, fixture } from "../helpers/repro-fixture.js";
 
@@ -35,8 +35,9 @@ it("adds its verification columns up to the Sessions of the period, whatever is 
   });
 
   if (report.outcome !== "report") throw new Error(report.outcome);
-  const { sessions, verification, passedWithGaps } = report.totals;
-  expect(verification).toEqual({ passed: 3, failed: 1, in_progress: 0, not_run: 1, not_supplied: 7 });
+  const { sessions, verification, passedWithGaps, unreadableSessions } = report.totals;
+  expect(verification).toEqual({ passed: 3, failed: 1, in_progress: 0, not_run: 1, not_supplied: 3 });
+  expect(unreadableSessions).toEqual({ verification: 4 });
   expect(passedWithGaps).toBe(1);
-  expect(Object.values(verification).reduce((sum, count) => sum + count, 0)).toBe(sessions);
+  expect(Object.values(verification).reduce((sum, count) => sum + count, 4)).toBe(sessions);
 });

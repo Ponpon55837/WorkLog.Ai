@@ -25,14 +25,6 @@ export const PROJECT_DATA_ISSUE_TEXT = {
     "zh-TW": (value: string, max: number) => `${value} 的巢狀層數不可超過 ${max} 層。`,
     "en-US": (value: string, max: number) => `${value} cannot be nested more than ${max} levels deep.`,
   },
-  sessionIdList: {
-    "zh-TW": (value: string) => `${value} 必須是 Session ID 的 JSON 陣列。`,
-    "en-US": (value: string) => `${value} must be a JSON array of Session IDs.`,
-  },
-  overlaps: {
-    "zh-TW": (value: string) => `${value} 不是有效的重複提示。`,
-    "en-US": (value: string) => `${value} is not a valid list of possible duplicates.`,
-  },
   version: {
     "zh-TW": (value: string) => `${value} 不是有效的版本。`,
     "en-US": (value: string) => `${value} is not a valid version.`,
@@ -44,10 +36,6 @@ export const PROJECT_DATA_ISSUE_TEXT = {
   textOrNull: {
     "zh-TW": (value: string) => `${value} 必須是文字或允許的空值。`,
     "en-US": (value: string) => `${value} must be text, or empty where that is allowed.`,
-  },
-  json: {
-    "zh-TW": (value: string) => `${value} 必須包含有效的 JSON。`,
-    "en-US": (value: string) => `${value} must contain valid JSON.`,
   },
   absoluteRoot: {
     "zh-TW": () => "專案根路徑必須是絕對路徑。",

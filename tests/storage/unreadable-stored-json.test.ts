@@ -71,7 +71,7 @@ describe.each(BROKEN)("a stored text that is not JSON: %j", (text) => {
     });
   });
 
-  it("counts no source of the report and backfill requests whose source list it is", () => {
+  it("tells no count of sources of the report and backfill requests whose source list it is", () => {
     const { store, project, finalize, db } = setup();
     finalize("one");
     db.prepare("UPDATE sessions SET work_summary_json = '{}', verification_json = NULL").run();
@@ -84,8 +84,16 @@ describe.each(BROKEN)("a stored text that is not JSON: %j", (text) => {
     for (const table of ["report_synthesis_requests", "metadata_backfill_requests"])
       expect(db.prepare(`UPDATE ${table} SET source_session_ids_json = ?`).run(text).changes).toBe(1);
 
-    expect(store.listReportSynthesisRequestsByCursor()).toMatchObject({ items: [{ sourceSessionCount: 0 }] });
-    expect(store.listMetadataBackfillRequestsByCursor()).toMatchObject({ items: [{ sourceSessionCount: 0 }] });
+    const readingOf = (page: object) =>
+      "items" in page && Array.isArray(page.items)
+        ? page.items.map((item) => [item.sourceSessionCount, item.unreadable])
+        : page;
+    expect(readingOf(store.listReportSynthesisRequestsByCursor())).toEqual(
+      text === "" ? [[0, undefined]] : [[undefined, ["sourceSessionIds"]]],
+    );
+    expect(readingOf(store.listMetadataBackfillRequestsByCursor())).toEqual(
+      text === "" ? [[0, undefined]] : [[undefined, ["sourceSessionIds"]]],
+    );
     expect(() => store.getAttention()).not.toThrow();
   });
 });

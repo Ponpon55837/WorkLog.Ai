@@ -43,7 +43,6 @@ describe("a row of the history of a Knowledge item that cannot be read", () => {
     );
   const DAMAGED = [
     ["before_json", NOT_JSON],
-    ["before_json", "null"],
     ["before_json", "7"],
     ["after_json", NOT_JSON],
     ["after_json", "null"],

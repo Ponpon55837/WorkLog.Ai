@@ -13,6 +13,7 @@ import { PROJECTIONS } from "./projector/projections.js";
 import { applyDeletions, type ProjectionDefinition } from "./projector/projector.js";
 import { forFolder, UNDER_LOCK, writeFor } from "./observation-stamp.js";
 import { refusal } from "./policy-helper.js";
+import { forgetReplacedCells } from "./project-data-unreadable-cells.js";
 
 export type KnowledgePageDeletionErrorCode =
   | "knowledge_page_not_found"
@@ -72,6 +73,7 @@ export class KnowledgePageDeletionService {
       this.db.prepare("DELETE FROM knowledge_page_update_requests WHERE page_id = ?").run(page.id);
       this.db.prepare("DELETE FROM knowledge_page_versions WHERE page_id = ?").run(page.id);
       this.db.prepare("DELETE FROM knowledge_pages WHERE id = ?").run(page.id);
+      forgetReplacedCells(this.db, "owner", page.id);
       const deletedAt = nowIso();
       this.db
         .prepare(

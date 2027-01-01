@@ -223,6 +223,8 @@ export async function cliTranscript(language: DisplayLanguage): Promise<string> 
     conventionsKeptLocal: 1,
     knowledgeForks: 1,
     knowledgeSessionCleared: 1,
+    unreadableCells: 1,
+    unreadableReplaced: 1,
     autoRemaps: [{ from: "/a", to: "/b", snapshots: 1 }],
     conflictGroups: (["path", "newer_content", "content", "unique", "dependency", "missing_parent"] as const).map(
       (category) => ({ category, table: "sessions", count: 1, reason: "reason", sampleIds: ["x", "y"] }),

@@ -13,7 +13,6 @@ import {
   ValidatedProjectDataImport,
   WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
-import { IMPORTED_JSON_SHAPES } from "../../packages/storage/src/project-data-json-shapes.js";
 import { everyProject } from "../helpers/every-project.js";
 import { IMPORT_PATHS, importInputThrough } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
@@ -89,12 +88,6 @@ const FILES: { name: string; change: Change; zh: string; en: string }[] = [
     en: "The import file is not valid: tables.work_events[0].details_json cannot be nested more than 100 levels deep.",
   },
   {
-    name: "text that is not JSON",
-    change: (bundle) => (rowsOf(bundle, "work_events")[0]!.details_json = "{"),
-    zh: "匯入檔格式錯誤：tables.work_events[0].details_json 必須包含有效的 JSON。",
-    en: "The import file is not valid: tables.work_events[0].details_json must contain valid JSON.",
-  },
-  {
     name: "a number for a text",
     change: (bundle) => (rowsOf(bundle, "sessions")[0]!.title = 7),
     zh: "匯入檔格式錯誤：tables.sessions[0].title 必須是文字或允許的空值。",
@@ -147,27 +140,6 @@ describe.each(IMPORT_PATHS)("what an import refuses of a file, in each language 
     expect(said.zh.slice(0, zh.length)).toBe(zh);
     expect(said.en.slice(0, en.length)).toBe(en);
     expect(said.en).not.toMatch(CHINESE);
-  });
-
-  it("names the shape of every JSON column in both", () => {
-    const whole = exported();
-    let columns = 0;
-    for (const [table, shapes] of Object.entries(IMPORTED_JSON_SHAPES)) {
-      for (const [column, shape] of Object.entries(shapes as Record<string, unknown>)) {
-        if (shape === "any JSON") continue;
-        const bundle = structuredClone(whole);
-        rowsOf(bundle, table)[0]![column] = "7";
-        const said = refusal(() => ValidatedProjectDataImport.from(importInputThrough(path, bundle) as never));
-        const start = `The import file is not valid: tables.${table}[0].${column} `;
-        expect(said.zh).toMatch(
-          new RegExp(`^匯入檔格式錯誤：tables\\.${table}\\[0\\]\\.${column} .*\\p{Script=Han}`, "u"),
-        );
-        expect(said.en.startsWith(start), said.en).toBe(true);
-        expect(said.en).not.toMatch(CHINESE);
-        columns += 1;
-      }
-    }
-    expect(columns).toBeGreaterThan(20);
   });
 });
 

@@ -1,5 +1,5 @@
 // Every reader that asks a stored verification for its state uses one expression (`verificationStateSql`): a text that
-// is not JSON reads as not supplied and no read fails on it.
+// is not JSON reads as not supplied there, a report counts it apart, and no read fails on it.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -55,7 +55,7 @@ function setup() {
 }
 
 describe.each(BROKEN)("a stored verification that is not JSON: %j", (text) => {
-  it("is read as not supplied, and no read fails on it", () => {
+  it("is no known state, and no read fails on it", () => {
     const { root, store, project, finalize } = setup();
     const first = finalize("first", "2026-03-02T00:00:00.000Z");
     const second = finalize("second", "2026-03-03T00:00:00.000Z");
@@ -75,7 +75,8 @@ describe.each(BROKEN)("a stored verification that is not JSON: %j", (text) => {
     expect(store.listSessions({ projectId: project.id }).map(({ id }) => id)).toEqual([second, first]);
     const report = store.getReport({ language: "zh-TW", period: "month", date: "2026-03-15" });
     if (report.outcome !== "report") throw new Error("Expected a report");
-    expect(report.totals.verification.not_supplied).toBe(2);
+    expect(report.totals.verification.not_supplied).toBe(text === "" ? 2 : 0);
+    expect(report.totals.unreadableSessions).toEqual(text === "" ? undefined : { verification: 2 });
     expect(store.getThread(second).outcome).toBe("thread");
     expect(store.listThreads()).toMatchObject({ items: [expect.anything()] });
     expect(() => loadUncoveredBacklogSessions(store.databaseHandle)).not.toThrow();

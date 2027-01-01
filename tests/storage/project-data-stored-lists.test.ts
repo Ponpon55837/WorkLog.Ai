@@ -87,7 +87,7 @@ describe("the row an import stores (#659 mcp-a rounds 5 and 6)", () => {
     }
   });
 
-  it("M-1: checks appliesTo's structure on the stored value and names the row; changed files are never refused", () => {
+  it("M-1: takes an appliesTo of another structure as it is and says so; only a limit refuses a row", () => {
     const escapes = (entries: number, length = MAX_STORED_APPLIES_TO_ENTRY_LENGTH) =>
       JSON.stringify(Array.from({ length: entries }, () => "\u0001".repeat(length)));
     // The largest list within the structural bound is below the byte bound (2,457,901 bytes; the formula counts a
@@ -101,17 +101,15 @@ describe("the row an import stores (#659 mcp-a rounds 5 and 6)", () => {
     });
     const plain = JSON.stringify(Array.from({ length: 100 }, () => "a".repeat(MAX_STORED_APPLIES_TO_ENTRY_LENGTH)));
     expect(storedRowIssue("knowledge_candidates", { applies_to_json: plain }, 3)).toBeUndefined();
-    for (const refused of [
+    for (const unread of [
       escapes(101, 1),
       escapes(1, MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 1),
       '["a", 1]',
       '{"a": "b"}',
       "not json",
     ]) {
-      expect(storedRowIssue("knowledge_candidates", { applies_to_json: refused }, 3)).toMatchObject({
-        path: ["tables", "knowledge_candidates", 3, "applies_to_json"],
-        message: expect.stringContaining("tables.knowledge_candidates[3].applies_to_json"),
-      });
+      const taken = importedRow("knowledge_candidates", { applies_to_json: unread }, 3);
+      expect(taken).toMatchObject({ row: { applies_to_json: unread }, unread: ["applies_to_json"] });
     }
     // Above the changed-files read bound and within the 2,000,000-character value bound.
     const huge = JSON.stringify(Array.from({ length: 1_900 }, (_, index) => `src/m${index}/${"y".repeat(990)}.ts`));

@@ -3,6 +3,7 @@ import type { ImportSide, ProjectDataRow } from "@work-intelligence/core";
 import { DRAWN_COLUMNS, drawnByPlace, finalizeDiagramKeys } from "./finalize-drawings.js";
 import type { PlannedSession } from "./project-data-decision-sets.js";
 import { hydrateRow } from "./project-data-spill.js";
+import { settleCopies, type SettledCopies } from "./project-data-unreadable-cells.js";
 import { sessionParts } from "./session-content.js";
 
 /**
@@ -53,8 +54,8 @@ export class DiagramSets {
     sessions: readonly ProjectDataRow[],
     fileRows: readonly ProjectDataRow[],
     private readonly rules: {
-      /** What a Session of the file says beside its columns (`sessionParts`). */
-      partsOf: (session: ProjectDataRow) => string;
+      /** What a Session of the file says beside its columns (`sessionParts`), or would with other drawings. */
+      partsOf: (session: ProjectDataRow, drawn?: readonly ProjectDataRow[]) => string;
       /** Who made each decision a Session here lists once those of the file are merged with them. */
       originsOf: (sessionId: string) => readonly unknown[];
       /** A local drawing as an import would store it. */
@@ -97,6 +98,31 @@ export class DiagramSets {
       this.answers.set(sessionId, answer);
     }
     return answer;
+  }
+
+  /**
+   * Whether two copies of one version are alike once each drawing nobody can read on one side is read on the other. Each
+   * of those drawings is then merged by itself, as one of an alike set is.
+   */
+  public alikeWhereRead(sessionId: string): boolean {
+    if (this.alike(sessionId)) return true;
+    const copies = this.settledDrawings(sessionId);
+    if (!copies.some(({ here, file, mine, theirs }) => mine !== here || theirs !== file)) return false;
+    const session = this.sessions.get(sessionId)!;
+    const ours = copies.flatMap(({ mine }) => (mine ? [mine] : []));
+    const theirs = copies.flatMap((copy) => (copy.theirs ? [copy.theirs] : []));
+    const says = this.rules.partsOf(session, theirs);
+    const answer = [ours, ours.map(this.rules.asImported)].some(
+      (rows) =>
+        says === sessionParts(drawnByPlace(String(session.idempotency_key), rows), this.rules.originsOf(sessionId)),
+    );
+    this.answers.set(sessionId, answer);
+    return answer;
+  }
+
+  /** Whether the file has a drawing of the Session nobody can read where this computer has another one. */
+  public isTorn(sessionId: string): boolean {
+    return this.settledDrawings(sessionId).some(({ torn }) => torn.length > 0);
   }
 
   /** The drawings at the places where the two sides differ, as a person is shown them; undefined where none does. */
@@ -142,20 +168,36 @@ export class DiagramSets {
     issueOf: (row: ProjectDataRow) => string | undefined,
   ): DiagramSetPlan {
     const plan = noDiagramSets();
-    for (const { row: session, disposition, taken } of sessions) {
+    for (const { row: session, disposition, taken, copies } of sessions) {
       const sessionId = String(session.id);
       const [file, here] = [this.file.get(sessionId) ?? NONE, this.here.get(sessionId) ?? NONE];
       const [theirs, ours] = [idsOf(file), idsOf(here)];
       if (theirs.length + ours.length === 0) continue;
       if ([...file.values()].some((row) => issueOf({ ...row }) !== undefined)) continue;
       const alike = this.alike(sessionId);
-      const comes = !alike && (disposition === "add" || disposition === "update");
+      const comes =
+        !alike && (disposition === "add" || (disposition === "update" && (copies?.base ?? "file") === "file"));
       const apart = alike ? without(theirs, ours) : theirs;
       for (const id of apart) (comes ? plan.taken : plan.keepIds).add(id);
       if (comes) for (const id of without(ours, theirs)) plan.removed.add(id);
       if (taken === "local") for (const id of theirs) plan.answered.add(id);
     }
     return plan;
+  }
+
+  /** Both copies of each drawing of a Session, here and in the file, and how an import would settle them. */
+  private settledDrawings(
+    sessionId: string,
+  ): Array<Partial<SettledCopies> & Record<"here" | "file", ProjectDataRow | undefined> & Pick<SettledCopies, "torn">> {
+    const inFile = this.file.get(sessionId) ?? NONE;
+    const stored = this.here.has(sessionId) ? this.storedDrawings(sessionId) : [];
+    const ours = new Map(stored.map((row) => [String(row.idempotency_key), row]));
+    return [...new Set([...inFile.keys(), ...ours.keys()])].map((key) => {
+      const [here, sent] = [ours.get(key), inFile.get(key)];
+      const file = sent && hydrateRow(sent);
+      const alone = { ...(here && { mine: here }), ...(file && { theirs: file }), torn: [] };
+      return { here, file, ...(here && file ? settleCopies("session_diagrams", here, file) : alone) };
+    });
   }
 
   private storedDrawings(sessionId: string): ProjectDataRow[] {

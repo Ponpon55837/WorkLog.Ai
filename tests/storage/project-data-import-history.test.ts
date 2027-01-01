@@ -177,9 +177,12 @@ describe("import history", () => {
     audit(path, "2026-09-03T00:00:00.000Z", { details: "not json" });
     audit(path, "2026-09-04T00:00:00.000Z", { additions: "7" });
     audit(path, "2026-09-05T00:00:00.000Z", {
-      additions: '{"sessions":1,"knowledge":-1,"evidence":1.5,"projects":"2","C:\\\\synthetic":3}',
+      additions: '{"sessions":1,"C:\\\\synthetic":3}',
       details: '{"strategy":"other","changed":"yes","updates":[1],"explicit":[{"projects":1}]}',
     });
+
+    // One count nobody can read leaves the others too small a total.
+    audit(path, "2026-09-06T00:00:00.000Z", { additions: '{"sessions":1,"evidence":1.5}' });
 
     const unrecorded = {
       updates: null,
@@ -193,6 +196,7 @@ describe("import history", () => {
     };
     const plain = { additions: { sessions: 1 }, skipped: {}, conflicts: {}, sameSourceAsPrevious: false };
     expect(store.listImportHistory().items).toStrictEqual([
+      { importedAt: "2026-09-06T00:00:00.000Z", sameSourceAsPrevious: false, unreadable: true },
       { importedAt: "2026-09-05T00:00:00.000Z", ...plain, ...unrecorded, strategy: null },
       { importedAt: "2026-09-04T00:00:00.000Z", sameSourceAsPrevious: false, unreadable: true },
       { importedAt: "2026-09-03T00:00:00.000Z", sameSourceAsPrevious: false, unreadable: true },

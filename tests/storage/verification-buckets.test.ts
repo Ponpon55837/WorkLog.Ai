@@ -15,6 +15,8 @@ interface Written {
   json: string | null;
   state: State;
   gaps: string[];
+  /** Stored, and of no status anyone can read: the report counts it apart. */
+  unreadable: boolean;
 }
 
 const open: Opened[] = [];
@@ -58,7 +60,12 @@ const GAPS = [
 
 /** One stored value and what it means: of a repeated key the database reads the first. */
 function written(): Written {
-  const unreadable = (json: string | null): Written => ({ json, state: "not_supplied", gaps: [] });
+  const unreadable = (json: string | null): Written => ({
+    json,
+    state: "not_supplied",
+    gaps: [],
+    unreadable: json !== null && json !== "" && json !== "null",
+  });
   const shape = next(12);
   if (shape === 0) return unreadable(null);
   if (shape === 1) return unreadable(pick(BROKEN));
@@ -85,6 +92,7 @@ function written(): Written {
     json: `{${pairs.map(([key, value]) => `"${key}":${JSON.stringify(value)}`).join(",")}}`,
     state,
     gaps: carries && Array.isArray(list) ? list.filter((gap) => typeof gap === "string" && gap.trim() !== "") : [],
+    unreadable: !carries,
   };
 }
 
@@ -190,15 +198,28 @@ describe("the verification buckets of every surface", () => {
         projectId,
       });
       if (report.outcome !== "report") throw new Error(report.outcome);
-      const { verification, passedWithGaps, sessions: finished } = report.totals;
-      expect({ finished, passedWithGaps, ...verification, open: report.inProgress.total }, where).toEqual({
+      const { verification, passedWithGaps, sessions: finished, unreadableSessions } = report.totals;
+      const readable = (state: State) =>
+        sessions.filter((session) => session.state === state && !session.unreadable).length;
+      const unread = sessions.filter((session) => session.unreadable).length;
+      expect(
+        {
+          finished,
+          passedWithGaps,
+          ...verification,
+          open: report.inProgress.total,
+          unread: unreadableSessions?.verification ?? 0,
+        },
+        where,
+      ).toEqual({
         finished: total - inProgress!,
-        passedWithGaps: partial,
-        passed: passed! + partial!,
-        failed,
+        passedWithGaps: readable("partial"),
+        passed: readable("passed") + readable("partial"),
+        failed: readable("failed"),
         in_progress: 0,
-        not_run: notRun,
-        not_supplied: notSupplied,
+        not_run: readable("not_run"),
+        not_supplied: readable("not_supplied"),
+        unread,
         open: inProgress,
       });
 

@@ -6606,6 +6606,8 @@ export interface ProjectDataExportPreview {
   linksLeftOut: ProjectDataLeftOutLinks[];
   /** Reports whose words were changed by hand; only a full backup keeps those. */
   editedReports: number;
+  /** Stored values nobody can read; the file carries their text, masked. */
+  unreadableCells: number;
 }
 
 /** What a file's header says it holds; 1.7.x wrote the last two forms. */
@@ -6881,6 +6883,10 @@ export interface ProjectDataImportPreview {
    * a Session in a column the rule emptied.
    */
   knowledgeSessionCleared?: number;
+  /** Values nobody can read that the import takes as the file has them. Absent when none. */
+  unreadableCells?: number;
+  /** Values here nobody can read that the import replaces; their texts are kept in the history. Absent when none. */
+  unreadableReplaced?: number;
   /** Rows of the file, per table, of the kinds no import takes (`PROJECT_DATA_TABLES_NOT_CARRIED`). */
   notCarried?: ProjectDataCounts;
 }

@@ -1,4 +1,4 @@
-// Every stored cell takes what a request or a writer may put in it, and takes and refuses what an import does.
+// Every stored cell takes what a request or a writer may put in it, and reads what its readers can, and nothing else.
 import { describe, expect, it } from "vitest";
 import type { z } from "zod";
 import { decode } from "../../packages/core/src/index.js";
@@ -14,9 +14,9 @@ import {
   verificationSchema,
   workSummarySectionsSchema,
 } from "../../packages/schema/src/index.js";
-import { IMPORTED_JSON_SHAPES } from "../../packages/storage/src/project-data-json-shapes.js";
 import { cellOf } from "../../packages/storage/src/stored-cells.js";
 import { DAMAGED_TEXTS } from "../helpers/damaged-texts.js";
+import { IMPORTED_SHAPES } from "../helpers/imported-shapes.js";
 import { boundaryValues } from "../helpers/json-shape-values.js";
 
 const REPORT_COLUMNS = ["themes", "highlights", "verification", "comparison", "risks", "decisions", "next_steps"];
@@ -36,20 +36,6 @@ const WRITTEN: Readonly<Record<string, z.ZodType>> = {
   ...Object.fromEntries(REPORT_COLUMNS.map((name) => [`report_summaries.${name}_json`, storedReportBlocksSchema])),
 };
 
-/**
- * An import still takes a JSON null in these, though it says nothing readers can read. They go once an import takes a cell
- * nobody can read, and the `.nullable()` of their shapes with them.
- */
-const NULL_STILL_TAKEN = [
-  "session_work_summary_updates.previous_work_summary_json",
-  "session_work_summary_updates.resulting_work_summary_json",
-  "session_work_summary_updates.work_summary_json",
-  "sessions.changed_file_changes_json",
-  "sessions.changed_files_json",
-  "sessions.changed_files_provenance_json",
-  "sessions.work_summary_json",
-];
-
 describe("a stored cell and the zod shapes", () => {
   it.each(Object.keys(WRITTEN))("takes everything the request or the writer of %s may hold", (field) => {
     const [table, column] = field.split(".") as [string, string];
@@ -60,13 +46,10 @@ describe("a stored cell and the zod shapes", () => {
     }
   });
 
-  it("takes what an import takes of every column, and nothing it refuses", () => {
+  it("reads what the readers of every column need, and nothing else", () => {
     let compared = 0;
-    const nullTaken = new Set<string>();
-    for (const [table, columns] of Object.entries(IMPORTED_JSON_SHAPES))
-      for (const [column, shape] of Object.entries(columns as Record<string, unknown>)) {
-        if (typeof shape === "string") continue;
-        const { schema } = shape as { schema: z.ZodType };
+    for (const [table, columns] of Object.entries(IMPORTED_SHAPES))
+      for (const [column, schema] of Object.entries(columns as Record<string, z.ZodType>)) {
         const cell = cellOf(table, column)!;
         const texts = [...boundaryValues(schema), ...DAMAGED_TEXTS.filter((text): text is string => !!text)];
         for (const text of texts) {
@@ -77,16 +60,12 @@ describe("a stored cell and the zod shapes", () => {
             expect(decode(cell, text).kind, `${table}.${column} ${text}`).toBe("unreadable");
             continue;
           }
-          if (value === null) {
-            // One the cell takes is stored as SQL NULL before the import asks (`withoutJsonNulls`).
-            if (!cell.accepts(null) && schema.safeParse(null).success) nullTaken.add(`${table}.${column}`);
-            continue;
-          }
+          // A null the cell takes says nothing is stored; the readers' shape is asked of a value.
+          if (value === null && cell.accepts(null)) continue;
           expect(cell.accepts(value), `${table}.${column} ${text}`).toBe(schema.safeParse(value).success);
           compared += 1;
         }
       }
     expect(compared).toBeGreaterThan(500);
-    expect([...nullTaken].sort()).toEqual(NULL_STILL_TAKEN);
   });
 });

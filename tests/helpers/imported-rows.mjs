@@ -4,19 +4,16 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { IMPORTED_JSON_SHAPES } from "../../packages/storage/src/project-data-json-shapes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedProjectDataWorld } from "../storage/project-data-world.js";
 import { importThrough } from "./import-paths.js";
+import { IMPORTED_SHAPES } from "./imported-shapes.js";
 import { boundaryValues } from "./json-shape-values.js";
 import { everyProject } from "./every-project.js";
 
 export function edgeEdits() {
   return ["sessions", "knowledge"].flatMap((table) => {
-    const columns = Object.entries(IMPORTED_JSON_SHAPES[table]).map(([column, shape]) => [
-      column,
-      boundaryValues(shape.schema),
-    ]);
+    const columns = Object.entries(IMPORTED_SHAPES[table]).map(([column, shape]) => [column, boundaryValues(shape)]);
     const turns = Math.max(...columns.map(([, values]) => values.length));
     return Array.from({ length: turns }, (_value, turn) => ({
       table,

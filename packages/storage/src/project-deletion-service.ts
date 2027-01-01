@@ -14,6 +14,7 @@ import { SearchRepository } from "./search-repository.js";
 import { CELLS } from "./stored-cells.js";
 import { citesSessionsSql } from "./stored-cell-sql.js";
 import { readable } from "./stored-json.js";
+import { forgetReplacedCells } from "./project-data-unreadable-cells.js";
 
 export type ProjectDeletionErrorCode =
   "project_not_found" | "project_name_mismatch" | "project_backup_failed" | "project_delete_failed";
@@ -567,6 +568,7 @@ export class ProjectDeletionService {
         counts.searchFts = searchCounts.fts;
         counts.searchPaths = searchCounts.paths;
         this.db.prepare("DELETE FROM projects WHERE id = ?").run(projectId);
+        forgetReplacedCells(this.db, "projectId", projectId);
         recordDeletionsWith(this.db, null);
 
         const deletedAt = nowIso();

@@ -19,6 +19,7 @@ import {
   type Placement,
 } from "./outstanding-item-membership.js";
 import type { PlannedSession } from "./project-data-decision-sets.js";
+import { listSideOf } from "./project-data-same-words.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { staysReadable } from "./project-data-row-verdict.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
@@ -223,11 +224,12 @@ function placedSessions(
   for (const session of sessions) {
     const { row, disposition } = session;
     const id = String(row.id);
-    fileSessions.set(id, row);
+    fileSessions.set(id, session.copies?.sent ?? row);
     const written = disposition === "add" || disposition === "update";
     if (written || disposition === "keep") decided.add(id);
-    if (written) sources.set(id, row);
-    else if (disposition === "skip" || disposition === "keep" || staysReadable(session)) sources.set(id, null);
+    if (written && (disposition === "add" || listSideOf(session) === "file")) sources.set(id, row);
+    else if (written || disposition === "skip" || disposition === "keep" || staysReadable(session))
+      sources.set(id, null);
     else plan.unplanned.add(id);
   }
   const localSessions = new Map(

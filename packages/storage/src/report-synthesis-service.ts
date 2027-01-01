@@ -121,6 +121,7 @@ import {
   type WriteScope,
 } from "./observation-stamp.js";
 import { readFields } from "./stored-fields.js";
+import { forgetReplacedCells } from "./project-data-unreadable-cells.js";
 
 type ReportReaderOptions = {
   period: ReportPeriod;
@@ -1401,6 +1402,7 @@ export class ReportSynthesisService {
     // replaces what it replaced.
     return writeFor(this.db, scope, UNDER_LOCK, (): DeleteReportSummaryResult => {
       const deleted = this.db.prepare("DELETE FROM report_summaries WHERE id = ? RETURNING id").get(summaryId);
+      forgetReplacedCells(this.db, "owner", summaryId);
       return deleted
         ? { outcome: "report_summary_deleted", summaryId, deleted: true }
         : { outcome: "not_found", summaryId };

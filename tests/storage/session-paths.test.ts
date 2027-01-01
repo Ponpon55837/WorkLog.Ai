@@ -396,9 +396,15 @@ describe("what cannot be read", () => {
     { column: "changed_files_json", value: '["a\\ud800"]', reasons: [], paths: ["a\ufffd"] },
     {
       column: "changed_file_changes_json",
-      value: '[null,{"path":"b.ts","previousPath":null},{"path":"c.ts","previousPath":""}]',
+      value: '[{"path":"b.ts","previousPath":null},{"path":"c.ts","previousPath":""}]',
       reasons: ["invalid_path"],
       paths: ["b.ts", "kept.ts"],
+    },
+    {
+      column: "changed_file_changes_json",
+      value: '[null,{"path":"b.ts"}]',
+      reasons: ["invalid_json"],
+      paths: ["kept.ts"],
     },
     { column: "verification_json", value: "[", reasons: ["invalid_json"], paths: ["kept.ts"] },
     { column: "verification_json", value: "null", reasons: ["invalid_json"], paths: ["kept.ts"] },

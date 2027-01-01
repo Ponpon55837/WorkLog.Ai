@@ -7,7 +7,8 @@ import { storedCellSql } from "./stored-cell-sql.js";
 /** A state that cannot be read may hold some. */
 export const holdsOverridesSql = (json: string): string =>
   `CASE WHEN ${storedCellSql(json, CELLS.report_presentations.state_json).certain}
-    THEN IFNULL(json_array_length(${json}, '$.overrides'), 0) > 0 ELSE 1 END`;
+    THEN CASE json_type(${json}, '$.overrides') WHEN 'array' THEN json_array_length(${json}, '$.overrides') > 0 ELSE 1 END
+    ELSE 1 END`;
 
 /**
  * Whether a version of the report that `summaryId` took the place of holds words the user wrote over the Agent's

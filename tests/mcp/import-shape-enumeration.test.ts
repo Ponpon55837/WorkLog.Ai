@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { z } from "zod";
+import type { z } from "zod";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { apiRoutes } from "../../apps/server/src/routes/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
@@ -16,11 +16,10 @@ import {
   type ProjectDataCarriedTable,
   type ProjectDataExport,
 } from "../../packages/core/src/index.js";
-import { importedTextListSchema, storedKnowledgeCandidateOverlapsSchema } from "../../packages/schema/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { IMPORTED_JSON_SHAPES } from "../../packages/storage/src/project-data-json-shapes.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
+import { IMPORTED_SHAPES } from "../helpers/imported-shapes.js";
 import { boundaryValues } from "../helpers/json-shape-values.js";
 import { seedProjectDataWorld } from "../storage/project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
@@ -34,12 +33,6 @@ type Answers = Map<string, string>;
 
 const WEEK = { from: "2026-09-14", to: "2026-09-27" };
 
-/** The columns `createProjectDataRowChecker` checks: their shapes are there, and none has a value outside its schema. */
-const ROW_CHECKED: Record<string, () => string[]> = {
-  "knowledge_feedback.seen_json": () => boundaryValues(importedTextListSchema),
-  "knowledge_candidates.overlaps_json": () => boundaryValues(storedKnowledgeCandidateOverlapsSchema),
-};
-
 /** An import makes this value from the usage reports of the file, so the export is not compared with the file's. */
 const COMPUTED = "knowledge.review_json";
 
@@ -51,16 +44,13 @@ interface Column {
 }
 
 function columnsWithValues(): Column[] {
-  return Object.entries(IMPORTED_JSON_SHAPES).flatMap(([table, shapes]) =>
-    Object.entries(shapes).map(([column, shape]: [string, string | { schema: unknown }]) => {
-      const place = `${table}.${column}`;
-      const make = ROW_CHECKED[place];
-      if (shape === "row checker" && !make) throw new Error(`${place} is checked with its row: say its values here.`);
-      const values = make
-        ? make()
-        : boundaryValues(typeof shape === "string" ? z.unknown() : (shape.schema as z.ZodType));
-      return { table: table as ProjectDataCarriedTable, column, place, values };
-    }),
+  return Object.entries(IMPORTED_SHAPES).flatMap(([table, shapes]) =>
+    Object.entries(shapes).map(([column, shape]: [string, z.ZodType]) => ({
+      table: table as ProjectDataCarriedTable,
+      column,
+      place: `${table}.${column}`,
+      values: boundaryValues(shape),
+    })),
   );
 }
 

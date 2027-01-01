@@ -28,8 +28,6 @@ const UNSUPPORTED = [
 ];
 /** Each makes a file of a supported version `invalid_input` on both paths. */
 const FAULTS: Record<string, (file: File) => void> = {
-  "a JSON column of another shape": (file) => (file.tables.knowledge![0]!.tags_json = "{}"),
-  "a JSON column that is no JSON": (file) => (file.tables.knowledge![0]!.tags_json = "{"),
   "a cell that is a list": (file) => (file.tables.knowledge![0]!.title = []),
   "a row without its ID": (file) => delete file.tables.sessions![0]!.id,
   "a time that is none": (file) => (file.tables.knowledge![0]!.created_at = "yesterday"),
@@ -85,7 +83,7 @@ describe.each(IMPORT_PATHS)("the version of an import file (%s)", (path) => {
 
     it("is no version when it is absent or no number, whatever else the file has", () => {
       const damaged = structuredClone(world) as unknown as File;
-      FAULTS["a JSON column of another shape"]!(damaged);
+      FAULTS["a cell that is a list"]!(damaged);
       for (const file of [world as unknown as File, damaged])
         for (const version of [undefined, null, String(LATEST_SCHEMA_VERSION + 1), [99], {}, true])
           expect(refusal(path, placed(file, version, place)), JSON.stringify(version)).toBe("invalid_input");
@@ -107,9 +105,9 @@ it("outranks a row over the stream's size limit once the version was read", () =
 it("reports the first of two bad rows of a table on both paths", () => {
   const bundle = structuredClone(world);
   expect(bundle.tables.sessions.length).toBeGreaterThan(1);
-  for (const row of bundle.tables.sessions) row.work_summary_json = "5";
+  for (const row of bundle.tables.sessions) row.vv = "no counts";
   for (const path of IMPORT_PATHS)
     expect(() => store.previewProjectDataImport(importInputThrough(path, bundle)), path).toThrow(
-      "tables.sessions[0].work_summary_json",
+      "tables.sessions[0].vv",
     );
 });

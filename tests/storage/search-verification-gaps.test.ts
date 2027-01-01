@@ -131,10 +131,10 @@ describe("verification gaps in the search index", () => {
     ["absent", { status: "passed", summary: "oriole", commands: ["oriole"] }, []],
     ["a list in place of the object", ["oriole"], []],
     ["null", null, []],
-    ["mixed items", { gaps: [1, null, { a: "x" }, ["y"], "oriole"] }, ["oriole"]],
+    ["mixed items", { status: "passed", gaps: [1, null, { a: "x" }, ["y"], "oriole"] }, []],
     [
       "a NUL and lone surrogates",
-      { gaps: ["ab\u0000cd \ud800 \udc00", "ef\ud801"] },
+      { status: "passed", gaps: ["ab\u0000cd \ud800 \udc00", "ef\ud801"] },
       ["ab\u0000cd \ufffd \ufffd\nef\ufffd"],
     ],
   ])("derives from gaps that are %s", (_, verification, wanted) => {

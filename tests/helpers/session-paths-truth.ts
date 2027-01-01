@@ -102,18 +102,21 @@ function sessionTruth(session: Session, bits: number): { rows: Row[]; skips: str
   }
   const namesOf = (path: string): string[] => strings.filter((item) => exactOf(item) === path);
   const items: Array<{ to: string; from: string | null; renamed: boolean }> = [];
-  for (const item of listOf(session.changed_file_changes_json, note)) {
-    const entry = item as { path?: unknown; previousPath?: unknown; status?: unknown } | null;
-    const shaped =
-      entry !== null &&
-      typeof entry === "object" &&
-      typeof entry.path === "string" &&
-      ((entry.previousPath ?? null) === null || typeof entry.previousPath === "string");
-    const to = shaped ? exactOf(entry.path as string) : undefined;
-    const from = shaped && typeof entry.previousPath === "string" ? exactOf(entry.previousPath) : null;
-    if (to === undefined || from === undefined) note("invalid_path");
-    else items.push({ to, from, renamed: entry!.status === "renamed" && from !== null && from !== to });
-  }
+  const entries = listOf(session.changed_file_changes_json, note) as Array<Record<string, unknown> | null>;
+  // One entry of another shape makes the whole list unreadable: what the rest of it says is not taken for the change.
+  const shaped = (entry: Record<string, unknown> | null): boolean =>
+    entry !== null &&
+    typeof entry === "object" &&
+    typeof entry.path === "string" &&
+    ((entry.previousPath ?? null) === null || typeof entry.previousPath === "string");
+  if (!entries.every(shaped)) note("invalid_json");
+  else
+    for (const entry of entries) {
+      const to = exactOf(entry!.path as string);
+      const from = typeof entry!.previousPath === "string" ? exactOf(entry!.previousPath) : null;
+      if (to === undefined || from === undefined) note("invalid_path");
+      else items.push({ to, from, renamed: entry!.status === "renamed" && from !== null && from !== to });
+    }
   const paths = [...changed];
   for (const { to, from } of items) {
     for (const end of [to, from]) if (end !== null && !paths.includes(end)) paths.push(end);

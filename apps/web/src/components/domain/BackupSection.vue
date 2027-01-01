@@ -605,6 +605,12 @@ onBeforeUnmount(() => {
         <p v-if="importPreview.knowledgeSessionCleared" class="backup-section__hint">
           {{ t("projects.knowledgeSessionClearedOnImport", { count: importPreview.knowledgeSessionCleared }) }}
         </p>
+        <p v-if="importPreview.unreadableCells" class="backup-section__hint">
+          {{ t("projects.unreadableCellsOnImport", { count: importPreview.unreadableCells }) }}
+        </p>
+        <p v-if="importPreview.unreadableReplaced" class="backup-section__hint">
+          {{ t("projects.unreadableReplacedOnImport", { count: importPreview.unreadableReplaced }) }}
+        </p>
         <p v-if="importPreview.knowledgeForks" class="backup-section__hint">
           {{ t("projects.knowledgeForksOnImport", { count: importPreview.knowledgeForks }) }}
         </p>

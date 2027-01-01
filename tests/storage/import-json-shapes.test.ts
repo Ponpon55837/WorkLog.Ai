@@ -12,13 +12,13 @@ import {
 } from "../../packages/core/src/index.js";
 import { projectDataColumnDefaults } from "../../packages/schema/src/index.js";
 import { ProjectDataTransferError } from "../../packages/storage/src/index.js";
-import { jsonShapeIssue } from "../../packages/storage/src/project-data-json-shapes.js";
+import { unreadableColumns } from "../../packages/storage/src/project-data-json-shapes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
 
-// #659: every JSON column of an import file is in the shape its readers need, or nothing of the file is written.
+// #659: a JSON column of an import file in another shape than its readers need is taken as it is, and only it is unread.
 // Synthetic data only.
 
 const FIXTURES = resolve(import.meta.dirname, "../fixtures");
@@ -30,28 +30,37 @@ const EXPORT_FILES = [
 const SAMPLES = readdirSync(join(FIXTURES, "upgrade")).filter((file) => file.endsWith(".sqlite"));
 
 interface ColumnCase {
-  /** Valid JSON a reader of the column fails on, or silently takes for empty. */
-  refused: string[];
+  /** JSON no reader of the column can read. */
+  unread: string[];
   /** Values of an older version, or that every reader takes: stored as they are. */
   taken: string[];
 }
 
-const TEXT_LIST: ColumnCase = { refused: ["5", "{}", "null", '"a"', '["a",5]'], taken: ["[]", '["a","a"]'] };
+const TEXT_LIST: ColumnCase = { unread: ["5", "{}", "null", '"a"', '["a",5]'], taken: ["[]", '["a","a"]'] };
 const APPLIES_TO: ColumnCase = {
-  refused: [...TEXT_LIST.refused, JSON.stringify(Array(101).fill("a")), JSON.stringify(["a".repeat(4_097)])],
+  unread: [...TEXT_LIST.unread, JSON.stringify(Array(101).fill("a")), JSON.stringify(["a".repeat(4_097)])],
   taken: [...TEXT_LIST.taken, JSON.stringify(["a".repeat(4_096)])],
 };
 const WORK_SUMMARY: ColumnCase = {
-  refused: ["5", "[]", '"a"', '{"outcomes":"a"}', '{"scope":{}}', '{"decisions":[{"text":"a"}]}', '{"nextSteps":[5]}'],
-  taken: ["{}", "null", '{"outcomes":["a"]}', '{"verification":null,"retired":5}'],
+  unread: [
+    "5",
+    "[]",
+    "null",
+    '"a"',
+    '{"outcomes":"a"}',
+    '{"scope":{}}',
+    '{"decisions":[{"text":"a"}]}',
+    '{"nextSteps":[5]}',
+  ],
+  taken: ["{}", '{"outcomes":["a"]}', '{"verification":null,"retired":5}'],
 };
 /** The request as sent: up to 1.7 a decision there was `{text, origin}`, and no reader looks inside. */
 const UPDATE_LOG_CELL: ColumnCase = {
-  refused: ["5", "[]", '"a"'],
-  taken: ["{}", "null", '{"decisions":[{"text":"a","origin":"user_requested"}]}', '{"outcomes":"a"}'],
+  unread: ["5", "[]", "null", '"a"'],
+  taken: ["{}", '{"decisions":[{"text":"a","origin":"user_requested"}]}', '{"outcomes":"a"}'],
 };
 const VERIFICATION: ColumnCase = {
-  refused: [
+  unread: [
     "5",
     "[]",
     "{}",
@@ -69,11 +78,11 @@ const VERIFICATION: ColumnCase = {
 };
 /** No reader needs a field of it: the history shows each as it is stored. */
 const SNAPSHOTS: ColumnCase = {
-  refused: ["5", "[]", '"a"'],
+  unread: ["5", "[]", '"a"'],
   taken: ["{}", '{"title":"a","tags":[],"kind":"retired_kind","appliesTo":["a"]}', '{"title":5,"references":"a"}'],
 };
 const PAGE_SECTIONS: ColumnCase = {
-  refused: ["5", "{}", "null", '[{"heading":"a"}]', '[{"heading":"a","content":"a","sourceSessionIds":"a"}]'],
+  unread: ["5", "{}", "null", '[{"heading":"a"}]', '[{"heading":"a","content":"a","sourceSessionIds":"a"}]'],
   taken: ["[]", JSON.stringify([{ heading: "a".repeat(500), content: "a", sourceSessionIds: ["a"], retired: 5 }])],
 };
 const nullable = (values: ColumnCase): ColumnCase => ({ ...values, taken: [...values.taken, "null"] });
@@ -81,21 +90,29 @@ const nullable = (values: ColumnCase): ColumnCase => ({ ...values, taken: [...va
 const CASES: Partial<Record<ProjectDataCarriedTable, Record<string, ColumnCase>>> = {
   sessions: {
     work_summary_json: WORK_SUMMARY,
-    changed_files_json: { refused: ["5", "{}", '"a"'], taken: ["[]", "null", '["a",5,{"a":1}]'] },
+    changed_files_json: { unread: ["5", "{}", "null", '"a"'], taken: ["[]", '["a",5,{"a":1}]'] },
     changed_files_provenance_json: {
-      refused: ["5", "{}", '["a"]', '[{"path":"a"}]', '[{"sources":[]}]', '[{"path":"a","sources":[],"references":5}]'],
-      taken: ["[]", "null", '[{"path":"a","sources":["retired_source"],"references":[5],"retired":5}]'],
+      unread: [
+        "5",
+        "{}",
+        "null",
+        '["a"]',
+        '[{"path":"a"}]',
+        '[{"sources":[]}]',
+        '[{"path":"a","sources":[],"references":5}]',
+      ],
+      taken: ["[]", '[{"path":"a","sources":["retired_source"],"references":[5],"retired":5}]'],
     },
     changed_file_changes_json: {
-      refused: ["5", "{}", '["a"]', '[{"status":"a"}]', '[{"path":"a","status":"renamed","previousPath":5}]'],
-      taken: ["[]", "null", '[{"path":"a","status":"retired_status"}]', '[{"path":"a","previousPath":null}]'],
+      unread: ["5", "{}", "null", '["a"]', '[{"status":"a"}]', '[{"path":"a","status":"renamed","previousPath":5}]'],
+      taken: ["[]", '[{"path":"a","status":"retired_status"}]', '[{"path":"a","previousPath":null}]'],
     },
     verification_json: nullable(VERIFICATION),
   },
-  work_events: { details_json: { refused: [], taken: ["{}", "null", '[["a"]]', '{"a":[1]}', "5", '"a"'] } },
+  work_events: { details_json: { unread: [], taken: ["{}", "null", '[["a"]]', '{"a":[1]}', "5", '"a"'] } },
   session_verification_updates: {
     previous_json: nullable(VERIFICATION),
-    resulting_json: { ...VERIFICATION, refused: [...VERIFICATION.refused, "null"] },
+    resulting_json: { ...VERIFICATION, unread: [...VERIFICATION.unread, "null"] },
   },
   session_work_summary_updates: {
     work_summary_json: UPDATE_LOG_CELL,
@@ -107,11 +124,11 @@ const CASES: Partial<Record<ProjectDataCarriedTable, Record<string, ColumnCase>>
     references_json: TEXT_LIST,
     applies_to_json: APPLIES_TO,
     review_json: {
-      refused: ["5", "[]", '{"at":5}', '{"at":"","sessionId":5}'],
+      unread: ["5", "[]", '{"at":5}', '{"at":"","sessionId":5}'],
       taken: ["null", "{}", '{"reason":"retired_reason","at":"2026-01-01T00:00:00.000Z"}'],
     },
     convention_withdrawal_json: {
-      refused: [
+      unread: [
         "5",
         "[]",
         "{}",
@@ -125,7 +142,7 @@ const CASES: Partial<Record<ProjectDataCarriedTable, Record<string, ColumnCase>>
   },
   session_decisions: {
     left_json: {
-      refused: ["5", "[]", "{}", '{"items":null}', '{"items":["a",5]}', '{"items":[],"rule":false}'],
+      unread: ["5", "[]", "{}", '{"items":null}', '{"items":["a",5]}', '{"items":[],"rule":false}'],
       taken: ["null", '{"items":[]}', '{"items":["a",null],"rule":true,"retired":5}'],
     },
   },
@@ -133,7 +150,7 @@ const CASES: Partial<Record<ProjectDataCarriedTable, Record<string, ColumnCase>>
   knowledge_page_versions: { sections_json: PAGE_SECTIONS },
   knowledge_audit: {
     before_json: nullable(SNAPSHOTS),
-    after_json: { ...SNAPSHOTS, refused: [...SNAPSHOTS.refused, "null"] },
+    after_json: { ...SNAPSHOTS, unread: [...SNAPSHOTS.unread, "null"] },
     changed_fields_json: { ...TEXT_LIST, taken: ["[]", '["retired_field"]'] },
   },
   knowledge_feedback: { seen_json: { ...TEXT_LIST, taken: ["[]"] } },
@@ -142,11 +159,11 @@ const CASES: Partial<Record<ProjectDataCarriedTable, Record<string, ColumnCase>>
     tags_json: TEXT_LIST,
     references_json: TEXT_LIST,
     applies_to_json: APPLIES_TO,
-    overlaps_json: { refused: ["5", "{}", "null", '["a"]'], taken: ["[]"] },
+    overlaps_json: { unread: ["5", "{}", "null", '["a"]'], taken: ["[]"] },
   },
   agent_review_requests: {
     completion_pages_json: {
-      refused: [
+      unread: [
         "5",
         "{}",
         '["a"]',
@@ -166,7 +183,7 @@ const CASES: Partial<Record<ProjectDataCarriedTable, Record<string, ColumnCase>>
   },
   agent_review_submissions: {
     results_json: {
-      refused: ["5", "{}", "null", '["a"]', '[{"itemKind":"a"}]', '[{"itemKind":"a","itemId":5}]'],
+      unread: ["5", "{}", "null", '["a"]', '[{"itemKind":"a"}]', '[{"itemKind":"a","itemId":5}]'],
       taken: ["[]", '[{"itemKind":"retired_kind","itemId":"a","outcome":"retired_outcome","retired":5}]'],
     },
   },
@@ -218,13 +235,6 @@ function withLast(
   return { bundle, index };
 }
 
-/** Every row of every table of the database, project data or not. */
-function databaseRows(store: WorkIntelligenceStore): Record<string, unknown[]> {
-  const db = (store as unknown as { db: DatabaseSync }).db;
-  const tables = db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all();
-  return Object.fromEntries(tables.map(({ name }) => [name, db.prepare(`SELECT * FROM "${name}"`).all()]));
-}
-
 function refusal(run: () => unknown): { code: string; message: string } | undefined {
   try {
     run();
@@ -261,28 +271,27 @@ describe("the shape of every JSON column of an import (#659)", () => {
   });
 
   it.each(COLUMNS.map((entry) => [entry.place, entry] as const))(
-    "refuses %s in another shape: names the row, writes nothing",
-    (_place, { table, column, refused }) => {
-      const store = open();
-      const project = store.addProject("Synthetic local project", resolve("/wi-fixture/json-shapes"));
-      store.updateProject(project.id, { status: "tracked" });
-      const before = databaseRows(store);
-      for (const value of refused) {
-        const { bundle, index } = withLast(table, column, value);
-        const says = new RegExp(`tables\\.${table}\\[${index}\\]\\.${column} .*(必須是|不是有效的|has no )`);
+    "takes %s in another shape as it is, and says how many it took",
+    (place, { table, column, unread }) => {
+      for (const value of unread)
         for (const path of IMPORT_PATHS) {
-          const runs = {
-            preview: () => store.previewProjectDataImport(importInputThrough(path, bundle)),
-            import: () => importThrough(path, store, bundle),
-          };
-          for (const [name, run] of Object.entries(runs))
-            expect(refusal(run), `${path} ${name} of ${value.slice(0, 80)}`).toEqual({
-              code: "invalid_input",
-              message: expect.stringMatching(says) as string,
-            });
+          const { bundle, index } = withLast(table, column, value);
+          const store = open();
+          const name = `${path} of ${value.slice(0, 80)}`;
+          // What this computer works out again by itself is not one the file brings.
+          const told = place === COMPUTED ? undefined : 1;
+          expect(store.previewProjectDataImport(importInputThrough(path, bundle)).unreadableCells, name).toBe(told);
+          expect(importThrough(path, store, bundle).unreadableCells, name).toBe(told);
+          if (place === COMPUTED) continue;
+          const { id } = rowsOf(bundle, table)[index]!;
+          const db = (store as unknown as { db: DatabaseSync }).db;
+          expect(db.prepare(`SELECT ${column} AS value FROM ${table} WHERE id = ?`).get(id!), name).toEqual({ value });
+          const exported = store.exportProjectData(everyProject(store));
+          expect(
+            refusal(() => importThrough(path, open(), exported)),
+            `${name} exported`,
+          ).toBeUndefined();
         }
-      }
-      expect(databaseRows(store)).toEqual(before);
     },
   );
 
@@ -323,12 +332,12 @@ describe("the shape of every JSON column of an import (#659)", () => {
   });
 });
 
-describe("no file of an earlier version is refused for a shape (#659)", () => {
+describe("every cell of an earlier version reads (#659)", () => {
   it.each(EXPORT_FILES)("takes every row of %s", (file) => {
     const bundle = JSON.parse(readFileSync(join(FIXTURES, file), "utf8")) as ProjectDataExport;
     const issues = PROJECT_DATA_CARRIED_TABLES.flatMap((table) =>
-      (bundle.tables[table] ?? []).map((row) => jsonShapeIssue(table, row)?.column),
-    ).filter(Boolean);
+      (bundle.tables[table] ?? []).flatMap((row) => unreadableColumns(table, row).map(({ column }) => column)),
+    );
     expect(issues).toEqual([]);
   });
 
@@ -348,8 +357,7 @@ describe("no file of an earlier version is refused for a shape (#659)", () => {
     for (const table of PROJECT_DATA_CARRIED_TABLES.filter((name) => present.has(name)))
       for (const row of db.prepare(`SELECT * FROM ${table}`).all() as ProjectDataRow[]) {
         checked += 1;
-        const issue = jsonShapeIssue(table, row);
-        if (issue) issues.push({ table, column: issue.column, value: row[issue.column] });
+        for (const { column } of unreadableColumns(table, row)) issues.push({ table, column, value: row[column] });
       }
     db.close();
     expect(checked).toBeGreaterThan(0);

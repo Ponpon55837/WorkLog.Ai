@@ -17,7 +17,13 @@ const idsOf = (request: StoreRequest) => (request.body as { projectIds: string[]
 /** A preview whose numbers name the set it was asked for: project-3 counts 8 (2^3), so no two sets share an answer. */
 function previewOf(projectIds: string[]) {
   const sessions = projectIds.reduce((total, id) => total + 2 ** Number(id.split("-")[1]), 0);
-  return { projectIds, counts: { sessions, knowledge: 0, knowledgePages: 0 }, linksLeftOut: [], editedReports: 0 };
+  return {
+    projectIds,
+    counts: { sessions, knowledge: 0, knowledgePages: 0 },
+    linksLeftOut: [],
+    editedReports: 0,
+    unreadableCells: 0,
+  };
 }
 
 function answer(request: StoreRequest): unknown {

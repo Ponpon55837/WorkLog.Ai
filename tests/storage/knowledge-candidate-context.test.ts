@@ -158,14 +158,10 @@ describe("the candidate context in one answer", () => {
     expect(sessions[0]).not.toHaveProperty("truncated");
     expect(sessions[1]).toMatchObject({ sections: empty, summary: `${"s".repeat(239)}…`, truncated: true });
     expect(sessions[2]).toMatchObject({ sections: empty, summary: "Summary of no sections." });
-    // What cannot be read is missing, not empty.
-    expect(sessions[3]).toMatchObject({ sections: empty, summary: "Summary of unreadable.", truncated: true });
-    // One section that is no list costs that section alone.
-    expect(sessions[4]).toMatchObject({
-      sections: { decisions: 1, outcomes: 0, nextSteps: 0 },
-      workSummary: { decisions: ["Kept."], outcomes: [], nextSteps: [] },
-    });
-    expect(sessions[4]).not.toHaveProperty("truncated");
+    // What cannot be read is named, not empty.
+    expect(sessions[3]).toMatchObject({ summary: "Summary of unreadable.", unreadable: ["workSummary"] });
+    // One section that is no list costs the whole summary.
+    expect(sessions[4]).toMatchObject({ summary: "Summary of partly.", unreadable: ["workSummary"] });
   });
 
   it("marks a Session whose only cut is its title, and never splits a surrogate pair", () => {

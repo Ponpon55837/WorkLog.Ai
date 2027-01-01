@@ -20,11 +20,12 @@ import {
 } from "@work-intelligence/schema";
 import { inEachLanguage } from "@work-intelligence/shared/language-error";
 import { redactArchitectureDiagramSource } from "./diagram-source-redaction.js";
+import { TRANSFER_REFUSAL_OF } from "./import-refusal-text.js";
 import { importedGitFacts } from "./imported-git-facts.js";
 import { rewrittenItems } from "./outstanding-item-membership.js";
 import { redactRow } from "./project-data-export.js";
 import { issueWords, projectDataRowTooLarge } from "./project-data-file-issue.js";
-import { canonicalJsonColumns, jsonShapeIssue, withoutJsonNulls } from "./project-data-json-shapes.js";
+import { canonicalJsonColumns, unreadableColumns, withoutJsonNulls } from "./project-data-json-shapes.js";
 
 interface StoredListIssue extends ProjectDataIssueWords {
   path: (string | number)[];
@@ -72,6 +73,8 @@ export type ImportedRow =
       instantsRewritten: number;
       /** A Session row's lists where masking changed them (`rewrittenList`). */
       lists?: RewrittenLists;
+      /** The columns nobody can read, where there are any. */
+      unread?: readonly string[];
       issue?: undefined;
     }
   | { issue: StoredListIssue };
@@ -170,9 +173,19 @@ export function importedRow(table: ProjectDataTable, input: ProjectDataRow, inde
       if (list) lists[section] = list;
     }
   }
+  const unread = unreadableColumns(table, stored.row).flatMap(({ column, derived }) => (derived ? [] : [column]));
+  // Masking lengthens a text, and past a limit of its cell a value of the file would become one nobody can read.
+  const inFile = unread.length > 0 ? unreadableColumns(table, input).map(({ column }) => column) : [];
+  const lost = unread.find((column) => !inFile.includes(column));
+  if (lost !== undefined) {
+    const place = `tables.${table}[${index}].${lost}`;
+    const words = inEachLanguage((language) => TRANSFER_REFUSAL_OF.maskedTooLong[language](place));
+    return { issue: { path: ["tables", table, index, lost], ...issueWords(words) } };
+  }
   return {
     ...stored,
     ...(Object.keys(lists).length > 0 ? { lists } : {}),
+    ...(unread.length > 0 ? { unread } : {}),
   };
 }
 
@@ -191,14 +204,10 @@ function excessIssue(
 }
 
 /**
- * Why an import refuses the row it would store (`maskedForm`'s row), or undefined. Two checks, both on the stored
- * value and not on the file's, because redaction lengthens a value: it passes no limit of one value or one row
- * (`projectDataRowExcess`, the measure writes and exports use too), and each JSON column has the shape its readers need
- * (`jsonShapeIssue`; appliesTo is at most 100 strings of at most 4,096 characters). A row that fails would fail the
- * same check when its export is imported, so this
- * refuses nothing that could be exported and imported again. Within the appliesTo bound a compact list is below
- * MAX_STORED_APPLIES_TO_JSON_BYTES (every character at most a six-byte escape), so the reads load every list an import
- * stores. Together: every row an import stores exports and imports again as the same row.
+ * Why an import refuses the row it would store (`maskedForm`'s row), or undefined: a value or the row passes a limit
+ * (`projectDataRowExcess`, the measure writes and exports use too). The stored value is checked and not the file's,
+ * because redaction lengthens a value. A cell nobody can read is taken as it is and every reader says so, so whatever an
+ * export writes imports again.
  *
  * @internal test-only (the import paths call it through `importedRow`)
  */
@@ -208,13 +217,5 @@ export function storedRowIssue(
   index: number,
 ): StoredListIssue | undefined {
   const [excess] = projectDataRowExcess(table, row);
-  if (excess) return excessIssue(table, index, excess);
-  const shape = jsonShapeIssue(table, row);
-  if (shape === undefined) return undefined;
-  return {
-    path: ["tables", table, index, shape.column],
-    ...issueWords(
-      inEachLanguage((language) => `tables.${table}[${index}].${shape.column} ${shape.expected[language]}`),
-    ),
-  };
+  return excess && excessIssue(table, index, excess);
 }

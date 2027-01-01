@@ -13,7 +13,7 @@ import {
   type Placement,
   type SideRow,
 } from "./outstanding-item-membership.js";
-import type { PlannedSession as SettledSession, SameWords } from "./project-data-same-words.js";
+import { listSideOf, type PlannedSession as SettledSession, type SameWords } from "./project-data-same-words.js";
 import { staysReadable } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
@@ -215,11 +215,12 @@ function placedSessions(
   for (const session of sessions) {
     const { row, disposition } = session;
     const id = String(row.id);
-    const fileWins = disposition === "update";
+    const written = disposition === "update";
+    const fileWins = listSideOf(session) === "file";
     // A conflicting or undecided Session stays local but no version of it lost: the file's rows off its list are not taken in.
-    const decided = fileWins || disposition === "skip" || disposition === "keep";
+    const decided = written || disposition === "skip" || disposition === "keep";
     if ((decided || staysReadable(session)) && (fileWins || fileRows.has(id))) {
-      placed.set(id, { row, fileWins, decided });
+      placed.set(id, { row: session.copies?.sent ?? row, fileWins, decided });
     }
   }
   return placed;
