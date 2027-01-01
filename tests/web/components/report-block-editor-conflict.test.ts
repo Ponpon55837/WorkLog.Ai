@@ -1,3 +1,4 @@
+import { createPinia, setActivePinia } from "pinia";
 import { createRenderer, h, nextTick, ref, type RendererOptions } from "vue";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ReportPresentation, ReportSectionKey, ReportSummary } from "@work-intelligence/core";
@@ -167,6 +168,11 @@ describe("report block editor after a version conflict", () => {
   const saveChanges = (): string => t("common.saveChanges");
   const failed = (): string => t("presentation.failed");
   const latestMark = (revision: number): string => t("presentation.revision", { revision });
+
+  beforeEach(() => {
+    setActivePinia(createPinia());
+    vi.stubGlobal("window", { addEventListener: () => undefined, removeEventListener: () => undefined });
+  });
 
   beforeAll(async () => {
     await loadCatalog("zh-TW");

@@ -98,6 +98,7 @@ beforeAll(async () => {
 beforeEach(() => {
   refusal = undefined;
   answered = undefined;
+  vi.stubGlobal("window", { addEventListener: () => undefined, removeEventListener: () => undefined });
   harness = createStoreHarness(async ({ url, method, body }) => {
     if (url.pathname === "/api/projects") return [{ ...project, gitSource }];
     if (url.pathname === "/api/projects/project-1/git-source" && method === "PATCH") {

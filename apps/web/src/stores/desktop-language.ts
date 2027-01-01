@@ -1,6 +1,8 @@
 import { defineStore } from "pinia";
-import { computed, watch } from "vue";
+import { computed, ref, watch } from "vue";
+import { mayDiscard } from "../composables/useDraftGuard";
 import { useWrite } from "./api-write";
+import { useDraftsStore } from "./drafts";
 import { usePreferencesStore } from "./preferences";
 import { useSystemStatusStore } from "./system-status";
 import type { Locale } from "../i18n";
@@ -13,6 +15,9 @@ function toLocale(shellLocale: "zh-TW" | "en"): Locale {
 export const useDesktopLanguageStore = defineStore("desktop-language", () => {
   const preferencesStore = usePreferencesStore();
   const systemStatusStore = useSystemStatusStore();
+  const draftsStore = useDraftsStore();
+  /** What the App reported while a draft was open: the page remounts in another language, and takes the draft with it. */
+  const waiting = ref<Locale>();
   const setLanguageMutation = useWrite("setDesktopLanguage", {
     send: (write, shellLocale: "zh-TW" | "en") => write(shellLocale),
   });
@@ -24,12 +29,28 @@ export const useDesktopLanguageStore = defineStore("desktop-language", () => {
   watch(
     appLocale,
     (reported) => {
-      if (reported) preferencesStore.locale = toLocale(reported);
+      if (reported) waiting.value = toLocale(reported);
+    },
+    { immediate: true },
+  );
+
+  watch(
+    () => (draftsStore.unsaved ? undefined : waiting.value),
+    (next) => {
+      if (!next) return;
+      waiting.value = undefined;
+      preferencesStore.locale = next;
     },
     { immediate: true },
   );
 
   async function changeLocale(next: Locale): Promise<void> {
+    // The language already shown remounts nothing; picking it still answers what the App is waiting to change to.
+    if (next !== preferencesStore.locale) {
+      if (!(await mayDiscard(draftsStore.unsaved))) return;
+      draftsStore.discardAll();
+    }
+    waiting.value = undefined;
     preferencesStore.locale = next;
     if (!desktop.value?.managed) return;
     try {

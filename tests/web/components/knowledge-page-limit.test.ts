@@ -1,6 +1,7 @@
+import { createPinia, setActivePinia } from "pinia";
 import { createSSRApp, h } from "vue";
 import { renderToString } from "vue/server-renderer";
-import { beforeAll, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageRecord } from "@work-intelligence/core";
 import KnowledgePageEditorDialog from "../../../apps/web/src/components/domain/KnowledgePageEditorDialog.vue";
 import KnowledgePageLimitNotice from "../../../apps/web/src/components/domain/KnowledgePageLimitNotice.vue";
@@ -44,6 +45,8 @@ async function renderEditor(sections: Section[]): Promise<string> {
   } as unknown as KnowledgePageRecord;
   return renderToString(createSSRApp({ render: () => h(KnowledgePageEditorDialog, { open: true, page }) }));
 }
+
+beforeEach(() => setActivePinia(createPinia()));
 
 beforeAll(async () => {
   await loadCatalog("zh-TW");

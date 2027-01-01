@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { mayDiscard, useDraftBaseline } from "../../composables/useDraftGuard";
+import { useDraftBaseline, useDraftGuard } from "../../composables/useDraftGuard";
 import { useKnowledgeActions } from "../../composables/useKnowledge";
 import { useKnowledgeEditorConflict } from "../../composables/useKnowledgeEditorConflict";
 import { knowledgeFieldText, type KnowledgeFormField } from "../../utils/knowledge-form";
@@ -46,6 +46,11 @@ const changed = useDraftBaseline(
   () => knowledgeEditorOpen.value,
   () => knowledgeEditorForm.value,
 );
+const { requestClose } = useDraftGuard({
+  dirty: changed,
+  discard: closeKnowledgeEditor,
+  busy: () => knowledgeEditorSaving.value,
+});
 
 const kindOptions = Object.entries(knowledgeKindLabels).map(([value, label]) => ({
   value: value as keyof typeof knowledgeKindLabels,
@@ -70,10 +75,6 @@ const description = computed(() => {
 /** What the latest version says in a field, while the choice is open. */
 function latestOf(field: KnowledgeFormField): string | undefined {
   return latestForm.value && undecided.value.includes(field) ? knowledgeFieldText(latestForm.value, field) : undefined;
-}
-
-async function requestClose(): Promise<void> {
-  if (!knowledgeEditorSaving.value && (await mayDiscard(changed()))) closeKnowledgeEditor();
 }
 </script>
 

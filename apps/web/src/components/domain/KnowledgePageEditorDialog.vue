@@ -67,7 +67,6 @@ const latestFieldKeys = {
 const pagesStore = useKnowledgePagesStore();
 const { showToast } = useToast();
 const { copyFallback, copyDraft, selectAll } = useDraftCopy(() => draftText());
-useDraftGuard({ dirty: () => isDirty(), discard: () => emit("close") });
 
 const title = ref("");
 const titleLatest = ref<string | null>(null);
@@ -92,6 +91,15 @@ const unmatchedVersion = ref<number | null>(null);
 let editSession = 0;
 /** Identifies the newest "view latest" request; only that request may write its result back. */
 let latestRequest = 0;
+
+const { requestClose } = useDraftGuard({
+  dirty: isDirty,
+  discard: () => {
+    if (!saving.value) emit("close");
+  },
+  busy: () => saving.value,
+  subject: ["knowledgePage", "project"],
+});
 
 /** Measured as `save` sends them, trimmed, so the notice and the refusal agree on the size. */
 const trimmedSections = computed(() =>
@@ -302,10 +310,6 @@ async function loadLatest(): Promise<void> {
   }
 }
 
-async function close(): Promise<void> {
-  if (!saving.value && (await mayDiscard(isDirty()))) emit("close");
-}
-
 async function save(): Promise<void> {
   const page = props.page;
   if (!page || openConflicts.value > 0) return;
@@ -394,7 +398,7 @@ watch(
     :description="t('knowledge.savingCreatesANewVersion')"
     size="lg"
     :busy="saving"
-    @close="close"
+    @close="requestClose"
   >
     <form id="knowledge-page-editor-form" class="page-editor" @submit.prevent="save">
       <UiFlash v-if="error" tone="danger">{{ error }}</UiFlash>
@@ -532,7 +536,7 @@ watch(
       }}</UiButton>
     </form>
     <template #footer>
-      <UiButton :disabled="saving" @click="close">{{ t("common.cancel") }}</UiButton>
+      <UiButton :disabled="saving" @click="requestClose">{{ t("common.cancel") }}</UiButton>
       <UiButton
         variant="primary"
         type="submit"

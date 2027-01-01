@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { mayDiscard, useDraftBaseline } from "../../composables/useDraftGuard";
+import { useDraftBaseline, useDraftGuard } from "../../composables/useDraftGuard";
 import { useKnowledgeCandidates } from "../../composables/useKnowledgeCandidates";
 import { knowledgeKindLabels } from "../../utils/labels";
 import UiButton from "../ui/UiButton.vue";
@@ -21,6 +21,12 @@ const changed = useDraftBaseline(
   () => Boolean(candidateEditor.value),
   () => candidateForm.value,
 );
+const { requestClose } = useDraftGuard({
+  dirty: changed,
+  discard: closeCandidateEditor,
+  busy: () => candidateSaving.value,
+  subject: ["project"],
+});
 
 const kindOptions = Object.entries(knowledgeKindLabels).map(([value, label]) => ({
   value: value as keyof typeof knowledgeKindLabels,
@@ -31,9 +37,6 @@ const description = computed(() =>
     ? t("knowledge.sourceSessionTitle", { sessionTitle: candidateEditor.value.sessionTitle })
     : t("knowledge.candidatesProposedByTheAgent"),
 );
-async function requestClose(): Promise<void> {
-  if (!candidateSaving.value && (await mayDiscard(changed()))) closeCandidateEditor();
-}
 </script>
 
 <template>

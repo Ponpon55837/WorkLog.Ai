@@ -40,7 +40,6 @@ test("H2: the heatmap of a report counts the works the report counts", async ({ 
 });
 
 test("M1: a reload warns before it drops what was typed in the Session editor", async ({ page, request }) => {
-  test.fail();
   const id = await addWork(request, shop, "Paint the door");
   await page.goto(`${shop.server.url}/sessions?session=${id}`);
   await page.getByRole("button", { name: tt("session.editSession") }).click();

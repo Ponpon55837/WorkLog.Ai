@@ -10,7 +10,7 @@ import UiFlash from "../ui/UiFlash.vue";
 import UiSelect from "../ui/UiSelect.vue";
 import UiTextarea from "../ui/UiTextarea.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
-import { mayDiscard, useDraftBaseline } from "../../composables/useDraftGuard";
+import { useDraftBaseline, useDraftGuard } from "../../composables/useDraftGuard";
 import { useSessionEditor } from "../../composables/useSessionEditor";
 import { toForm } from "../../stores/session-editor";
 import { useSessionsStore } from "../../stores/sessions";
@@ -36,6 +36,11 @@ const changed = useDraftBaseline(
   () => Boolean(sessionEditor.value),
   () => [sessionEditorForm.value, sessionEditorPrivateChoices.value],
 );
+const { requestClose } = useDraftGuard({
+  dirty: changed,
+  discard: closeSessionEditor,
+  busy: () => sessionEditorSaving.value,
+});
 
 /** What a save would do to the decisions and the next steps beyond their words, in place of the field's hint. */
 const saveEffects = computed<Record<string, string>>(() => {
@@ -71,10 +76,6 @@ const verificationOptions = computed(() => [
   ...VERIFICATION_STATUSES.map((value) => ({ value, label: verificationStatus[value].label })),
 ]);
 const gapsEditable = computed(() => sessionEditorForm.value.verificationStatus !== "not_supplied");
-
-async function requestClose(): Promise<void> {
-  if (!sessionEditorSaving.value && (await mayDiscard(changed()))) closeSessionEditor();
-}
 
 function choosePrivateBlock(key: string, chosen: boolean): void {
   const rest = sessionEditorPrivateChoices.value.filter((item) => item !== key);

@@ -1,6 +1,9 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+import { nextTick, ref } from "vue";
 import { loadCatalog, locale } from "../../../apps/web/src/i18n/index.js";
+import { useConfirmStore } from "../../../apps/web/src/stores/confirm.js";
+import { useDraftsStore } from "../../../apps/web/src/stores/drafts.js";
 import { useDesktopLanguageStore } from "../../../apps/web/src/stores/desktop-language.js";
 import { usePreferencesStore } from "../../../apps/web/src/stores/preferences.js";
 import { useSystemStatusStore } from "../../../apps/web/src/stores/system-status.js";
@@ -114,6 +117,63 @@ describe("desktop language store", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  describe("with an unsaved draft on the page", () => {
+    const text = ref("");
+
+    beforeEach(() => {
+      text.value = "typed";
+      harness = createStoreHarness(({ url }) =>
+        url.pathname === "/api/system/status"
+          ? { version: "1.0.0", desktop: { managed: true, language: { preference: "en", locale: "en" } } }
+          : { ok: true },
+      );
+      usePreferencesStore().locale = "zh-TW";
+      useDraftsStore().register({ dirty: () => text.value !== "", discard: () => (text.value = "") });
+    });
+
+    it("takes the App's language once the draft is gone", async () => {
+      useDesktopLanguageStore().loadStatus();
+      await vi.waitFor(() => expect(useSystemStatusStore().systemStatus).not.toBeNull());
+      await nextTick();
+      expect(usePreferencesStore().locale).toBe("zh-TW");
+      expect(useConfirmStore().pending).toBeNull();
+      text.value = "";
+      await nextTick();
+      expect(usePreferencesStore().locale).toBe("en-US");
+      expect(languageCalls()).toBe(0);
+    });
+
+    it("asks before a pick drops it, and changes nothing when it is kept", async () => {
+      const store = useDesktopLanguageStore();
+      const kept = store.changeLocale("en-US");
+      useConfirmStore().settle(false);
+      await kept;
+      expect([usePreferencesStore().locale, text.value]).toEqual(["zh-TW", "typed"]);
+      const dropped = store.changeLocale("en-US");
+      useConfirmStore().settle(true);
+      await dropped;
+      expect([usePreferencesStore().locale, text.value]).toEqual(["en-US", ""]);
+    });
+
+    it("lets a pick made meanwhile stand over the App's waiting language", async () => {
+      usePreferencesStore().locale = "en-US";
+      harness.setResponder(({ url }) =>
+        url.pathname === "/api/system/status"
+          ? { version: "1.0.0", desktop: { managed: true, language: { preference: "zh-TW", locale: "zh-TW" } } }
+          : { ok: true },
+      );
+      const store = useDesktopLanguageStore();
+      store.loadStatus();
+      await vi.waitFor(() => expect(useSystemStatusStore().systemStatus).not.toBeNull());
+      await nextTick();
+      await store.changeLocale("en-US");
+      expect(text.value).toBe("typed");
+      text.value = "";
+      await nextTick();
+      expect(usePreferencesStore().locale).toBe("en-US");
+    });
   });
 
   describe.each(["still in flight", "already answered"] as const)("with its first read %s", (timing) => {

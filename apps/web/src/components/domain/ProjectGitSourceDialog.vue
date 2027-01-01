@@ -4,6 +4,7 @@ import { PhFolderOpen } from "@phosphor-icons/vue";
 import type { ProjectListRecord } from "@work-intelligence/core";
 import type { ProjectGitSourceChange } from "../../api/projects";
 import { keepingFocus, useDialogSave } from "../../composables/useDialogSave";
+import { useDraftGuard } from "../../composables/useDraftGuard";
 import { useProjectsStore } from "../../stores/projects";
 import { projectGitFollowText, projectGitSourceText } from "../../utils/session-git";
 import UiButton from "../ui/UiButton.vue";
@@ -26,6 +27,14 @@ const following = ref(false);
 const pickingFolder = ref(false);
 /** Moves on when the dialog closes or turns to another project, so a folder picked before that is dropped. */
 let dialogSession = 0;
+
+const { requestClose } = useDraftGuard({
+  // The field opens empty and is emptied by a save; the checkbox is saved as it is changed.
+  dirty: () => Boolean(props.project) && folder.value !== "",
+  discard: close,
+  busy: () => saving.value,
+  subject: ["project"],
+});
 
 const source = computed(() => props.project?.gitSource);
 /** Only a stored checkout is sure to be refused; what the folder is now, the server answers when asked. */
@@ -88,7 +97,7 @@ watch(
     :open="Boolean(project)"
     :title="t('projects.gitSource')"
     :description="t('projects.gitSourceDescription', { value: project?.name ?? '' })"
-    @close="close"
+    @close="requestClose"
   >
     <div v-if="source" class="git-source">
       <UiFlash v-if="error" tone="danger">{{ error }}</UiFlash>
@@ -146,7 +155,7 @@ watch(
       </div>
     </div>
     <template #footer>
-      <UiButton :loading="closeWanted" @click="close">{{ t("common.close") }}</UiButton>
+      <UiButton :loading="closeWanted" @click="requestClose">{{ t("common.close") }}</UiButton>
     </template>
   </UiDialog>
 </template>

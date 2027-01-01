@@ -276,6 +276,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- Text typed in an editor no longer goes without a question (#659, #747; Web). A reload dropped it in every editor, another language or page in most, and the void reason, a requested knowledge page, the repository URL, the Git folder and a new project closed at once on Esc, the close button and the backdrop. All ten now ask first, and only while something was typed and not saved. A language the App changes to waits until the text is saved or given up.
+  在編輯框裡輸入的文字，不再沒問就消失（#659、#747；Web）。以前重新整理會丟掉任何一個編輯框的內容，多數在切換語言或換頁時也一樣；作廢原因、要求知識頁、儲存庫網址、Git 來源資料夾與加入專案，按 Esc、右上角關閉鈕或點背景就直接關掉。現在這十個都先問，而且只在有輸入、還沒存的時候問。App 那邊換了語言，會等文字存好或放棄後才套用。
 - The search shortcut, and every dialog and side panel, no longer wait for a moment when the browser is idle before they can open (#659; Web). On a busy computer that moment could be many seconds away after a reload, and until then Ctrl+K did nothing. They are now there within a second.
   搜尋快捷鍵與所有視窗、側面板，不再等瀏覽器閒下來才能打開（#659；Web）。電腦忙的時候，重新整理後可能好幾秒都等不到那一刻，這段時間按 Ctrl+K 沒有反應。現在最多一秒就能用。
 - The number on a day or a week is the one opening it shows (#659, #747; Web, REST): the year of activity, the eight weeks and the Today page's week no longer count work still in progress, as the reports they open do not, and "Completed today" no longer lists it. The year in a report and the week in History follow the project chosen there; when History has other filters on, each day says its number leaves them out. `GET /api/insights/activity` also answers `inProgress` for days that have any.

@@ -409,6 +409,7 @@ test("the chosen folder fills the field, and neither it nor an error follows to 
   await useFolder(dialog, plainFolder);
   await expect(dialog).toContainText(tt("format.gitSourceNotCheckout"));
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: tt("presentation.discardButton") }).click();
   await expect(dialog).toBeHidden();
 
   await openGitSource(page, names.subfolder);

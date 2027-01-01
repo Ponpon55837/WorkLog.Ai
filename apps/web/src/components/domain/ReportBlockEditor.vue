@@ -9,7 +9,7 @@ import {
   type ReportSummary,
 } from "@work-intelligence/core";
 import { ApiError } from "../../api/client";
-import { mayDiscard } from "../../composables/useDraftGuard";
+import { useDraftGuard } from "../../composables/useDraftGuard";
 import { useToast } from "../../composables/useToast";
 import { useReportPresentationStore } from "../../stores/report-presentation";
 import { errorMessage } from "../../utils/format";
@@ -42,10 +42,19 @@ const comparing = ref(false);
 let editSession = 0;
 /** Identifies the newest "view latest" request; only that request may write its result back. */
 let latestRequest = 0;
+
+const { requestClose } = useDraftGuard({
+  dirty: () => target.value !== null && (title.value !== initialTitle.value || detail.value !== initialDetail.value),
+  discard: () => {
+    if (!saving.value) closeEdit();
+  },
+  busy: () => saving.value,
+  subject: ["period", "date", "from", "to", "project"],
+});
+
 const original = computed(() =>
   target.value ? target.value.summary[target.value.section][target.value.ordinal] : null,
 );
-const dirty = computed(() => title.value !== initialTitle.value || detail.value !== initialDetail.value);
 const manualLength = computed(
   () =>
     baseState.value.overrides
@@ -83,11 +92,6 @@ function open(summary: ReportSummary, section: ReportSectionKey, ordinal: number
   error.value = "";
   conflict.value = false;
   latest.value = null;
-}
-async function close(): Promise<void> {
-  if (saving.value) return;
-  if (!(await mayDiscard(dirty.value))) return;
-  closeEdit();
 }
 function closeEdit(): void {
   editSession += 1;
@@ -151,7 +155,7 @@ defineExpose({ open });
     :description="t('presentation.hint')"
     size="lg"
     :busy="saving"
-    @close="close"
+    @close="requestClose"
   >
     <div v-if="target" class="report-editor">
       <p>
@@ -188,7 +192,7 @@ defineExpose({ open });
       </section>
     </div>
     <template #footer>
-      <UiButton :disabled="saving" @click="close">{{ t("common.cancel") }}</UiButton>
+      <UiButton :disabled="saving" @click="requestClose">{{ t("common.cancel") }}</UiButton>
       <UiButton :disabled="saving || conflict" @click="save(false, true)">{{
         t("presentation.restoreBlock")
       }}</UiButton>

@@ -5,6 +5,7 @@ import KnowledgePageRequestDialog from "../../../apps/web/src/components/domain/
 import ProjectGitSourceDialog from "../../../apps/web/src/components/domain/ProjectGitSourceDialog.vue";
 import ProjectRepositoryDialog from "../../../apps/web/src/components/domain/ProjectRepositoryDialog.vue";
 import { loadCatalog, locale, t, type MessageKey } from "../../../apps/web/src/i18n/index.js";
+import { useConfirmStore } from "../../../apps/web/src/stores/confirm.js";
 import { useKnowledgePagesStore } from "../../../apps/web/src/stores/knowledge-pages.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { descendants, hostRenderer, textOf, type HostNode } from "../helpers/host-renderer.js";
@@ -144,6 +145,7 @@ beforeEach(() => {
   refused = false;
   written = undefined;
   reread = undefined;
+  vi.stubGlobal("window", { addEventListener: () => undefined, removeEventListener: () => undefined });
   harness = createStoreHarness(async ({ url, method, body }) => {
     if (method === "GET") {
       await reread;
@@ -193,8 +195,11 @@ describe.each(cases)("the $name dialog, asked to close while it saves", (dialogC
 
     expect(dialog.onClose).not.toHaveBeenCalled();
     expect(dialog.error()).toBe(t("format.theInputIsInvalidCheck"));
-    // The wish ended with that save; asked again, it closes at once.
+    // The wish ended with that save; asked again, it asks about what was typed and closes.
     dialog[press]();
+    expect(dialog.onClose).not.toHaveBeenCalled();
+    useConfirmStore().settle(true);
+    await settle();
     expect(dialog.onClose).toHaveBeenCalledTimes(1);
     dialog.unmount();
   });

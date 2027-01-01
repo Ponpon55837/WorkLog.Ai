@@ -2,6 +2,7 @@
 import { computed, ref, watch } from "vue";
 import type { ProjectRecord } from "@work-intelligence/core";
 import { useDialogSave } from "../../composables/useDialogSave";
+import { useDraftBaseline, useDraftGuard } from "../../composables/useDraftGuard";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { errorMessage } from "../../utils/format";
@@ -27,6 +28,16 @@ const { saving, closeWanted, error, close, save } = useDialogSave(() => emit("cl
 
 const form = ref({ slug: "", title: "", question: "" });
 const projectId = ref("");
+
+const { requestClose } = useDraftGuard({
+  dirty: useDraftBaseline(
+    () => props.open,
+    () => [form.value, projectId.value],
+  ),
+  discard: close,
+  busy: () => saving.value,
+  subject: ["project"],
+});
 
 const project = computed(() => props.projects.find((item) => item.id === projectId.value));
 const projectOptions = computed(() => [
@@ -100,7 +111,7 @@ watch(
         value: project?.name ?? t('common.trackedProjects'),
       })
     "
-    @close="close"
+    @close="requestClose"
   >
     <form id="knowledge-page-request-form" class="page-request" @submit.prevent="submit">
       <UiFlash v-if="error" tone="danger">{{ error }}</UiFlash>
@@ -118,7 +129,7 @@ watch(
       </UiField>
     </form>
     <template #footer>
-      <UiButton :loading="closeWanted" @click="close">{{ t("common.cancel") }}</UiButton>
+      <UiButton :loading="closeWanted" @click="requestClose">{{ t("common.cancel") }}</UiButton>
       <UiButton variant="primary" type="submit" form="knowledge-page-request-form" :loading="saving">{{
         t("knowledge.createAndRequestWriting")
       }}</UiButton>
