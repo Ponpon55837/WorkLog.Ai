@@ -1,15 +1,15 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedReportPresentation } from "../helpers/report-presentation-fixture.js";
 import { capture, expectBoundedPlan } from "../helpers/query-plan.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ root: string; store: WorkIntelligenceStore }> = [];
 
 function seeded(revisions: number) {
-  const root = mkdtempSync(join(tmpdir(), "wi-presentation-history-"));
+  const root = makeTemporaryDirectory("wi-presentation-history-");
   const store = new WorkIntelligenceStore(join(root, "fixture.sqlite"));
   resources.push({ root, store });
   const { summary } = seedReportPresentation(store, root);

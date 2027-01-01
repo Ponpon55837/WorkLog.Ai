@@ -1,12 +1,12 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
 import { readFileSync } from "node:fs";
 import fsp from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createLoginItemController } from "../../apps/desktop/src/main/login-item.js";
 import { ShellState } from "../../apps/desktop/src/main/state.js";
 import { readDesktopSettings, type DesktopSettingsV1 } from "../../packages/desktop-core/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("electron", () => ({ app: { setLoginItemSettings: vi.fn(), getLoginItemSettings: vi.fn() } }));
 
@@ -26,7 +26,7 @@ function settings(launchAtLogin: boolean): DesktopSettingsV1 {
 }
 
 beforeEach(async () => {
-  directory = await fsp.mkdtemp(path.join(os.tmpdir(), "login-item-controller-"));
+  directory = makeTemporaryDirectory("login-item-controller-");
 });
 
 afterEach(async () => {

@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "@work-intelligence/core";
@@ -13,6 +12,7 @@ import {
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { RequestBodyError, validateProjectDataImportUpload } from "../../apps/server/src/http.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Expected status, code and message are what the old JSON.parse + ValidatedProjectDataImport path answered (git e9ab744), derived by running it on the same text. Intended differences are noted at their case.
 
@@ -36,7 +36,7 @@ const servers: Server[] = [];
 const stores: WorkIntelligenceStore[] = [];
 
 function createRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "wi-import-parity-"));
+  const root = makeTemporaryDirectory("wi-import-parity-");
   roots.push(root);
   return root;
 }
@@ -95,7 +95,7 @@ function failure(error: unknown): Answer {
 }
 
 function streamedAnswer(body: string): Answer | "accepted" {
-  const directory = mkdtempSync(join(createRoot(), "import-"));
+  const directory = makeTemporaryDirectory("import-", createRoot());
   const path = join(directory, "import.json");
   writeFileSync(path, body);
   try {

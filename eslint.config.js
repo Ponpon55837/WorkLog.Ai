@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 import vue from "eslint-plugin-vue";
 import vueParser from "vue-eslint-parser";
 import scriptPath from "./scripts/eslint-script-path.mjs";
-import { portabilityGuards, projectRowGuards } from "./scripts/eslint-test-guards.mjs";
+import { portabilityGuards, projectRowGuards, temporaryDirectoryGuards } from "./scripts/eslint-test-guards.mjs";
 
 // Declare before use: a const/let referenced above its declaration throws at runtime (temporal dead zone).
 // Function declarations are hoisted, so they may sit below the code that calls them.
@@ -116,12 +116,30 @@ export default [
   },
   {
     files: [`tests/**/*.{${lintedExtensions.join(",")}}`],
-    rules: { "no-restricted-syntax": ["error", rootPathComparison, ...projectRowGuards, ...portabilityGuards] },
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        rootPathComparison,
+        ...projectRowGuards,
+        ...temporaryDirectoryGuards,
+        ...portabilityGuards,
+      ],
+    },
   },
   {
     // The helper that holds the statements, and the test of the rule, which quotes them.
     files: ["tests/helpers/project-rows.ts", "tests/scripts/test-guards-lint.test.ts"],
-    rules: { "no-restricted-syntax": ["error", rootPathComparison, ...portabilityGuards] },
+    rules: {
+      "no-restricted-syntax": ["error", rootPathComparison, ...temporaryDirectoryGuards, ...portabilityGuards],
+    },
+  },
+  {
+    files: ["tests/helpers/temporary-directory.ts"],
+    rules: { "no-restricted-syntax": ["error", rootPathComparison, ...projectRowGuards, ...portabilityGuards] },
+  },
+  {
+    files: [`apps/desktop/tests/**/*.{${lintedExtensions.join(",")}}`],
+    rules: { "no-restricted-syntax": ["error", ...temporaryDirectoryGuards] },
   },
   {
     // The desktop renderer is bundled for the browser: the desktop-core package root pulls in Node modules, so it

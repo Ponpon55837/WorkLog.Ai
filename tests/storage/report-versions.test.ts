@@ -1,7 +1,6 @@
 // Gate B rows of MF4 (report-summary version identity and head): B11, B12, B13, B17, B21, B26, B27.
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +15,7 @@ import {
 } from "../../packages/storage/src/report-versions.js";
 import { useSequentialIds } from "../helpers/sequential-ids.js";
 import { insertShared } from "../helpers/shared-request.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Per-row VM steps at two sizes are exact integers only when both sizes read the newest rows alike (useSequentialIds).
 useSequentialIds();
@@ -39,7 +39,7 @@ interface Machine {
 }
 
 function workspace(): string {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-report-versions-"));
+  const directory = makeTemporaryDirectory("work-intelligence-report-versions-");
   directories.push(directory);
   return directory;
 }

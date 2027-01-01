@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +12,7 @@ import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { everyProject } from "../helpers/every-project.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -43,7 +43,7 @@ function setup() {
   buildProjections(store);
   stores.push(store);
   const db = (store as unknown as { db: DatabaseSync }).db;
-  const parent = mkdtempSync(join(tmpdir(), "wi-version-writes-"));
+  const parent = makeTemporaryDirectory("wi-version-writes-");
   tempDirs.push(parent);
   const root = join(parent, "orchard");
   mkdirSync(root);

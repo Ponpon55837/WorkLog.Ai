@@ -1,13 +1,13 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NoopInsightProvider } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { inRange } from "../helpers/calendar-range.js";
 import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 function createStore(): { store: WorkIntelligenceStore; root: string } {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-test-"));
+  const root = makeTemporaryDirectory("work-intelligence-test-");
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
@@ -300,7 +300,7 @@ describe("WorkIntelligenceStore", () => {
   });
 
   it("keeps finalize idempotent across two SQLite store connections", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-shared-db-"));
+    const root = makeTemporaryDirectory("work-intelligence-shared-db-");
     tempDirs.push(root);
     const databasePath = join(root, "shared.sqlite");
     const firstStore = builtBeforeReads(new WorkIntelligenceStore(databasePath));
@@ -2873,7 +2873,7 @@ Result: PASSED
   });
 
   it("adds new session metadata columns when opening a legacy SQLite database", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-legacy-"));
+    const root = makeTemporaryDirectory("work-intelligence-legacy-");
     tempDirs.push(root);
     const databasePath = join(root, "legacy.sqlite");
     const legacyDatabase = new DatabaseSync(databasePath);

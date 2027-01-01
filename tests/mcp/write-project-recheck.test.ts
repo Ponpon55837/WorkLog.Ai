@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -11,6 +10,7 @@ import { stampOf } from "../../packages/storage/src/observation-stamp.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { gitSpawn } from "../helpers/git-spawn.js";
 import { git } from "../helpers/monorepo.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -37,7 +37,7 @@ type Answer = Record<string, unknown> & {
 };
 
 async function world() {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-recheck-")));
+  const base = makeTemporaryDirectory("work-intelligence-recheck-");
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const top = join(base, "orchard");
   const member = join(base, "picker");

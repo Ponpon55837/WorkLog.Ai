@@ -1,9 +1,8 @@
 import { Buffer } from "node:buffer";
 import { indexSearch } from "../helpers/build-projections.js";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -31,6 +30,7 @@ import { everyProject } from "../helpers/every-project.js";
 import { countedUp } from "../helpers/row-versions.js";
 import { importChoosing } from "../helpers/import-choices.js";
 import { setProjectRoot } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -45,7 +45,7 @@ afterEach(() => {
 });
 
 function createRoot(prefix: string): string {
-  const root = mkdtempSync(join(tmpdir(), prefix));
+  const root = makeTemporaryDirectory(prefix);
   tempDirs.push(root);
   return root;
 }

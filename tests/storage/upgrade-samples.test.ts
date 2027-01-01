@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { buildProjections } from "../helpers/build-projections.js";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -14,6 +13,7 @@ import { listViolations } from "../helpers/list-invariant.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
 import { expectStampInvariant, stampedTables } from "../helpers/stamp-invariant.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type TableFingerprint = { columns: string[]; rows: number; hash: string };
 type Fingerprint = Record<string, TableFingerprint>;
@@ -92,7 +92,7 @@ function sha256File(path: string): string {
 }
 
 function tempDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-upgrade-sample-"));
+  const directory = makeTemporaryDirectory("work-intelligence-upgrade-sample-");
   tempDirs.push(directory);
   return directory;
 }

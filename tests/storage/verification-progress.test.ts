@@ -1,16 +1,16 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { VerificationStatus } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "wi-progress-fixture-"));
+  const root = makeTemporaryDirectory("wi-progress-fixture-");
   directories.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);

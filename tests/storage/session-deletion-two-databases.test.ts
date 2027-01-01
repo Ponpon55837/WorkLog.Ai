@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataImportStrategy } from "../../packages/core/src/index.js";
 import { readProjectDataImportFile } from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const PAGE = { slug: "hive-inspections", title: "Hive inspections", question: "How are hives inspected?" };
 
@@ -26,7 +26,7 @@ function sql(on: Machine): DatabaseSync {
 }
 
 function machine(name: string): Machine {
-  const directory = mkdtempSync(join(tmpdir(), `work-intelligence-session-two-db-${name}-`));
+  const directory = makeTemporaryDirectory(`work-intelligence-session-two-db-${name}-`);
   tempDirs.push(directory);
   const projectRoot = join(directory, "apiary");
   mkdirSync(projectRoot);

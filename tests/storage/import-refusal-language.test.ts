@@ -1,8 +1,6 @@
 // What an import or an export refuses, in each language and on both import paths. The zh-TW sentences are asserted word
 // for word in project-data-import-error-parity.test.ts; here each has its English, naming the same place of the file.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { MAX_PROJECT_DATA_VALUE_LENGTH } from "../../packages/schema/src/index.js";
@@ -17,6 +15,7 @@ import { IMPORTED_JSON_SHAPES } from "../../packages/storage/src/project-data-js
 import { everyProject } from "../helpers/every-project.js";
 import { IMPORT_PATHS, importInputThrough } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Rows = Record<string, unknown>[];
 type Change = (bundle: ProjectDataExport) => void;
@@ -39,7 +38,7 @@ function memoryStore(): WorkIntelligenceStore {
 let world: ProjectDataExport | undefined;
 function exported(): ProjectDataExport {
   if (!world) {
-    const directory = mkdtempSync(join(tmpdir(), "wi-refusal-language-"));
+    const directory = makeTemporaryDirectory("wi-refusal-language-");
     directories.push(directory);
     const { store } = seedProjectDataWorld(directory);
     stores.push(store);

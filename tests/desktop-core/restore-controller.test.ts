@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
@@ -8,6 +7,7 @@ import { createRestore, type RestoreOptions } from "../../apps/desktop/src/main/
 import { comparisonText, restoreMessages } from "../../packages/desktop-core/src/shell/restore-i18n.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import type { StorageRisk } from "../../packages/shared/src/storage-risk.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const DATABASE = "/synthetic/data/work-intelligence.sqlite";
 const WINDOW = 3;
@@ -515,7 +515,7 @@ describe("running a restore", () => {
   });
 
   it("claims nothing after a silent child that only wrote beside the main file", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "wi-restore-wal-"));
+    const directory = makeTemporaryDirectory("wi-restore-wal-");
     const database = path.join(directory, "work.sqlite");
     const initial = new DatabaseSync(database);
     initial.exec("PRAGMA journal_mode = WAL; CREATE TABLE rows (value TEXT);");

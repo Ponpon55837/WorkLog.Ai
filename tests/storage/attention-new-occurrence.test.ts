@@ -1,7 +1,6 @@
 // A hidden reminder comes back when what it is about happens again (#659). "Again" is told by how many times, never by
 // when: every write below happens with the clock standing still.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +11,7 @@ import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { shownReminders } from "../helpers/attention-pages.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ store: WorkIntelligenceStore; db: DatabaseSync; root: string }> = [];
 
@@ -27,7 +27,7 @@ afterEach(() => {
 function setup() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2030, 0, 1));
-  const root = mkdtempSync(join(tmpdir(), "wi-attention-again-"));
+  const root = makeTemporaryDirectory("wi-attention-again-");
   mkdirSync(join(root, "apiary"));
   const projectRoot = canonicalizeProjectRoot(join(root, "apiary"));
   const databasePath = join(root, "work.db");

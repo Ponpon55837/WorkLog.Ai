@@ -57,3 +57,10 @@ export const portabilityGuards = [
     message: "Use realpathSync.native: only it gives a Windows folder its long name, as the product sees it.",
   },
 ];
+
+/** Off in tests/helpers/temporary-directory.ts alone, which makes the folder. */
+export const temporaryDirectoryGuards = ["callee.name", "callee.property.name"].map((name) => ({
+  selector: `CallExpression[${name}=/^mkdtemp(Sync)?$/]`,
+  message:
+    "Use makeTemporaryDirectory (tests/helpers/temporary-directory.ts): the temporary directory of macOS is behind a link, so a path that a child process, a stack frame or import.meta.url reports never equals the one mkdtempSync returned.",
+}));

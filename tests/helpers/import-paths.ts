@@ -1,7 +1,6 @@
 // Runs one import through the whole-bundle path or the streaming file path, so a merge rule is tested on both.
 import { Buffer } from "node:buffer";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach } from "vitest";
 import type { ProjectDataExport, ProjectDataImportInput } from "../../packages/core/src/index.js";
@@ -11,6 +10,7 @@ import {
   type WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { importChoosing } from "./import-choices.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 export const IMPORT_PATHS = ["bundle", "stream"] as const;
 export type ImportPath = (typeof IMPORT_PATHS)[number];
@@ -30,7 +30,7 @@ export function importInputThrough(
   options: Omit<ProjectDataImportInput, "bundle"> = {},
 ): ProjectDataImportInput | ValidatedProjectDataImport {
   if (path === "bundle") return { bundle, ...options };
-  const directory = mkdtempSync(join(tmpdir(), "wi-import-path-"));
+  const directory = makeTemporaryDirectory("wi-import-path-");
   spillDirectories.push(directory);
   const bytes = Buffer.from(JSON.stringify({ bundle, ...options }));
   const input = readProjectDataImportBytes(bytes, { envelope: "request", spillPath: join(directory, "import.spill") });

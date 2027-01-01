@@ -1,15 +1,5 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +10,7 @@ import { databaseName, holdDatabaseName, openAttached } from "../../packages/sto
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { BarrierSandbox } from "../helpers/old-writer-barrier.js";
 import { initializeStaging, insertProject, projectNames } from "../helpers/restore-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * #659 M-r2, the name lock's own rules (advice-p1x4 X8, X10; advice-p1x5 Y3, Y4, Y8; decisions D1 and D2; the stable
@@ -88,7 +79,7 @@ function kill(child: ChildProcess): Promise<void> {
 /** A database in rollback-journal mode at `path` holding one project, as backups and exports are. */
 let made = 0;
 function rollbackDatabase(path: string, project = "Kept"): string {
-  const workshop = mkdtempSync(join(tmpdir(), "work-intelligence-name-lock-"));
+  const workshop = makeTemporaryDirectory("work-intelligence-name-lock-");
   try {
     const store = new WorkIntelligenceStore(join(workshop, "source.sqlite"));
     try {

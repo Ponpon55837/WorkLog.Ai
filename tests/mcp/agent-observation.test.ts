@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -15,12 +14,13 @@ import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { mcpContractFingerprint, SELFTEST_CLIENT_NAME } from "../../packages/shared/src/mcp-contract-fingerprint.js";
 import { betweenPolls } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const MCP_ENTRY = resolve(__dirname, "../../apps/mcp/dist/index.js");
 const directories: string[] = [];
 
 function temporaryDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-observation-"));
+  const directory = makeTemporaryDirectory("wi-observation-");
   directories.push(directory);
   return directory;
 }

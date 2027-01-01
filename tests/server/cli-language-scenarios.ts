@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { SystemAgentConnections } from "../../packages/core/src/index.js";
@@ -19,6 +19,7 @@ import {
 } from "../../apps/server/src/user-service.js";
 import type { UserServiceStatus } from "../../packages/core/src/index.js";
 import type { DisplayLanguage } from "../../scripts/entry/display-language.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const temporaryRoots: string[] = [];
 
@@ -27,7 +28,7 @@ export function removeCliScenarioRoots(): void {
 }
 
 function temporaryRoot(): string {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-cli-language-")));
+  const root = makeTemporaryDirectory("wi-cli-language-");
   temporaryRoots.push(root);
   return root;
 }

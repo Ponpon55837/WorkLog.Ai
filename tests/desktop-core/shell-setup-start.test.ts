@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -12,6 +11,7 @@ import {
   type SetupStartInput,
 } from "../../packages/desktop-core/src/shell/setup-start.js";
 import type { DatabasePreviewResult } from "../../packages/desktop-core/src/backend/backend-supervisor.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const DB = "/home/tester/data/wi.db";
 const IDENTITY = {
@@ -142,7 +142,7 @@ describe("runSetupStart with a real database file", () => {
   }
 
   it("a failed start leaves the published database and an Agent's writes in it where they are", async () => {
-    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-setup-start-")));
+    const root = makeTemporaryDirectory("wi-setup-start-");
     roots.push(root);
     const path = join(root, "data", "work.sqlite");
     let agent: DatabaseSync | undefined;
@@ -177,7 +177,7 @@ describe("runSetupStart with a real database file", () => {
   });
 
   it("the next start opens the kept database instead of creating another", async () => {
-    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-setup-start-")));
+    const root = makeTemporaryDirectory("wi-setup-start-");
     roots.push(root);
     const path = join(root, "work.sqlite");
     const failed = harness({

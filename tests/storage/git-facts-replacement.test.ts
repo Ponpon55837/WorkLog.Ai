@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,6 +12,7 @@ import {
 } from "../../packages/storage/src/git-facts.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { headOf, held as heldAs, standingOf } from "../helpers/git-scope.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * G = (commit, branch, checkout) is replaced as a whole (#706 A3 round 3, M-4; ruling-a3-rt.md section 2):
@@ -40,7 +40,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function tempDirectory(prefix: string): string {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
+  const directory = makeTemporaryDirectory(prefix);
   directories.push(directory);
   return directory;
 }

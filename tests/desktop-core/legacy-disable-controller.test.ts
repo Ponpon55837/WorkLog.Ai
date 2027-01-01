@@ -1,7 +1,6 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
 import { createServer } from "node:net";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createLegacyDisable, type LegacyDisableOptions } from "../../apps/desktop/src/main/legacy-disable.js";
@@ -10,6 +9,7 @@ import {
   type LegacyServiceDetection,
   type LegacyServiceFound,
 } from "../../packages/desktop-core/src/legacy-service/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const DEFINITION = "<plist>synthetic definition</plist>\n";
 const PORT = 43_210;
@@ -35,7 +35,7 @@ interface Setup {
 }
 
 function setup(options: Setup = {}) {
-  const root = mkdtempSync(join(tmpdir(), "wi-legacy-controller-"));
+  const root = makeTemporaryDirectory("wi-legacy-controller-");
   directories.push(root);
   const appDatabase = join(root, "app.sqlite");
   writeFileSync(appDatabase, "");

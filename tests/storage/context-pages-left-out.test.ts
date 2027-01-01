@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KNOWLEDGE_PAGE_DEFAULTS, type ContextResult } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const PROJECTS = 24;
 const DEFAULTS: readonly string[] = KNOWLEDGE_PAGE_DEFAULTS.map(({ slug }) => slug);
@@ -50,7 +50,7 @@ function project(
   name: string,
   pages: ReadonlyArray<{ slug: string; length: number; written: boolean; stale: boolean }>,
 ) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-left-out-"));
+  const root = makeTemporaryDirectory("work-intelligence-left-out-");
   dirs.push(root);
   store.updateProject(store.addProject(name, root).id, { status: "tracked" });
   const source = (key: string) => {
@@ -221,7 +221,7 @@ describe("Knowledge pages a context has no room for", () => {
   });
 
   it("counts from the snapshot it shows from, when another connection saves a page during the read", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-left-out-file-"));
+    const directory = makeTemporaryDirectory("work-intelligence-left-out-file-");
     dirs.push(directory);
     const file = join(directory, "db.sqlite");
     const reading = setup(true, file);

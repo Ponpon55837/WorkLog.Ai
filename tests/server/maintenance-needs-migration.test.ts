@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { maintainForApp } from "../../apps/server/src/database-maintenance-app.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { appendToRootSql } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Runs after every look maintenance takes before its lock: what another process does in that gap.
 const gap = vi.hoisted(() => ({ run: undefined as (() => void) | undefined }));
@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 function setup(): { file: string; backups: string } {
-  const base = mkdtempSync(join(tmpdir(), "wi-server-needs-migration-"));
+  const base = makeTemporaryDirectory("wi-server-needs-migration-");
   directories.push(base);
   return { file: join(base, "work.sqlite"), backups: join(base, "backups") };
 }

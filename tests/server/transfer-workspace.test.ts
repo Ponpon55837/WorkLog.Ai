@@ -1,7 +1,6 @@
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -37,6 +36,7 @@ import {
 } from "../../apps/server/src/transfer-workspace.js";
 import { everyProject } from "../helpers/every-project.js";
 import { betweenPolls } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const space = vi.hoisted(() => ({ override: undefined as boolean | undefined }));
 vi.mock("../../apps/server/src/transfer-workspace.js", async (importOriginal) => {
@@ -56,7 +56,7 @@ const stores: WorkIntelligenceStore[] = [];
 const apis: StartedApi[] = [];
 
 function createRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "wi-transfer-workspace-"));
+  const root = makeTemporaryDirectory("wi-transfer-workspace-");
   roots.push(root);
   return root;
 }

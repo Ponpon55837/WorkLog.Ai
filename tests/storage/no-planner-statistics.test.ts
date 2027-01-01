@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
@@ -14,6 +13,7 @@ import { takeGuardFindings } from "../helpers/named-index-guard.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The database has no planner statistics (docs/architecture.md, "資料庫沒有規劃器統計"). Rule 1 (no product connection
 // closes with `sqlite_stat1` rows) is checked on every test by tests/helpers/named-index-guard.ts; this file holds rule
@@ -26,7 +26,7 @@ import { databaseName } from "../../packages/shared/src/database-path.js";
 const FIXTURE_46 = resolve(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
 const RESOLUTION = "SELECT i.id FROM outstanding_items i";
 const SESSIONS = 40;
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-no-statistics-"));
+const directory = makeTemporaryDirectory("work-intelligence-no-statistics-");
 const root = join(directory, "orchard");
 mkdirSync(root, { recursive: true });
 afterAll(() => rmSync(directory, { recursive: true, force: true }));

@@ -1,6 +1,5 @@
 // Rows of a project that is gone from a very old database (#736): the upgrade adds a placeholder and keeps them.
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import { addMissingProjects, describeMissingParents } from "../../packages/stora
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
 import { setProjectRoot } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const GONE = "0a1b2c3d-gone-project";
 const AT = "2025-03-04T05:06:07.000Z";
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function temporary(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-missing-projects-"));
+  const directory = makeTemporaryDirectory("wi-missing-projects-");
   directories.push(directory);
   return directory;
 }

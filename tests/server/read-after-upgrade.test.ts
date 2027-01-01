@@ -1,6 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiRoutes } from "../../apps/server/src/routes/index.js";
@@ -10,6 +9,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { holdLongWrite, leaveUpkeep, NO_LOCK_WAITED_MS, watchWriteLocks } from "../helpers/held-by-long-write.js";
 import { upgradeUnderneath } from "../helpers/upgrade-underneath.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** Routes whose answer needs no table, or tells the state of the file itself: they answer as before. */
 const ANSWERS_ITSELF = ["/api/health", "/api/system/status", "/api/backups"];
@@ -42,7 +42,7 @@ afterEach(() => {
 });
 
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-read-after-upgrade-"));
+  const directory = makeTemporaryDirectory("wi-read-after-upgrade-");
   const databasePath = join(directory, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
   const root = join(directory, "root");

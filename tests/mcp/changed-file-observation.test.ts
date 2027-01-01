@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -9,6 +8,7 @@ import { gitSpawn, subcommandOf, type GitSpawnAnswer } from "../helpers/git-spaw
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { clockAdvances } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -41,7 +41,7 @@ function git(cwd: string, ...args: string[]): string {
 
 async function connect(options: { tracked?: boolean; repository?: boolean } = {}) {
   const { tracked = true, repository = true } = options;
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-observe-"));
+  const root = makeTemporaryDirectory("work-intelligence-mcp-observe-");
   if (repository) {
     git(root, "init", "-q");
     git(root, "config", "commit.gpgsign", "false");

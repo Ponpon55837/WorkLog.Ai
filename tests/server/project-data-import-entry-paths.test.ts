@@ -1,7 +1,6 @@
 import * as childProcess from "node:child_process";
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport } from "@work-intelligence/core";
@@ -19,6 +18,7 @@ import { BackupWorkerClient } from "../../apps/server/src/backup-worker-client.j
 import { runDatabaseCli } from "../../apps/server/src/cli-core.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Counts the background processes; each one is real.
 vi.mock("node:child_process", async (original) => {
@@ -36,7 +36,7 @@ const roots: string[] = [];
 const cleanups: Array<() => Promise<void> | void> = [];
 
 function createRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "wi-import-entry-"));
+  const root = makeTemporaryDirectory("wi-import-entry-");
   roots.push(root);
   return root;
 }

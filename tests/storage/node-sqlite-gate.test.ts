@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import { DatabaseInitializationError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const RUNNING_NODE_VERSION = process.versions.node;
 const directories: string[] = [];
@@ -15,7 +15,7 @@ function runAs(version: string): void {
 }
 
 function databasePath(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-node-gate-"));
+  const directory = makeTemporaryDirectory("wi-node-gate-");
   directories.push(directory);
   return join(directory, "synthetic.sqlite");
 }

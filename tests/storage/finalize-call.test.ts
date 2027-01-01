@@ -1,7 +1,6 @@
 // The scale bench's write case (packages/storage/bench/lib/finalize-call.mjs, docs/testing.md "寫入成本"): its input
 // fills every optional field of finalize's schema, and its whole call is split into cases by the call site of each statement.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -24,6 +23,7 @@ import {
 import { finalizeSessionInputSchema } from "../../packages/schema/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** A zod schema as this check reads it: its definition (zod 4's `_zod.def`) and `safeParse`. */
 type Schema = { _zod: { def: Def }; safeParse(value: unknown): { success: boolean } };
@@ -91,7 +91,7 @@ const REFERENCES = {
   reviewKnowledgeId: "review",
 };
 
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-finalize-call-"));
+const directory = makeTemporaryDirectory("work-intelligence-finalize-call-");
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 /** A path no case fills: a field the call's schema has is covered when some call of the benchmark gives it a value. */

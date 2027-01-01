@@ -1,6 +1,5 @@
 // A refused export says the same thing through the worker, the CLI and REST, in both languages.
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -14,6 +13,7 @@ import {
 } from "../../packages/storage/src/index.js";
 import { finalizeInput, V } from "../helpers/write-bounds.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
@@ -21,7 +21,7 @@ afterEach(async () => {
 });
 
 function world() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-oversize-"));
+  const directory = makeTemporaryDirectory("work-intelligence-oversize-");
   cleanups.push(() => rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const databasePath = join(directory, "work.sqlite");
   const store = new WorkIntelligenceStore(databasePath);

@@ -1,6 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PAGE_WAITS_HINT } from "../../packages/storage/src/knowledge-page-reminder.js";
 import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/projector/knowledge-page-state.js";
@@ -11,6 +9,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { pageReadToken } from "../helpers/knowledge-page-fixture.js";
 import { observeReads } from "../helpers/observe-reads.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -23,7 +22,7 @@ const SLUG = "pitfalls";
 
 /** A tracked project with one page, saved from one Session and reviewed through it. */
 function world() {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-page-reminder-")));
+  const root = makeTemporaryDirectory("work-intelligence-page-reminder-");
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2030, 0, 10));
@@ -150,7 +149,7 @@ describe("the reminder of a finalize and the startup context's list of pages", (
       waits: false,
       behind: true,
       prepare: ({ store }: World) => {
-        const other = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-other-page-")));
+        const other = makeTemporaryDirectory("work-intelligence-other-page-");
         cleanups.push(() => rmSync(other, { recursive: true, force: true }));
         store.updateProject(store.addProject("Fictional Meadow", other).id, { status: "tracked" });
         store.requestKnowledgePageUpdate({ projectRoot: other, slug: SLUG });
@@ -174,7 +173,7 @@ describe("the reminder of a finalize and the startup context's list of pages", (
   it("takes the write lock once in a project without a page, however far behind the page state is", () => {
     const { store, db, source } = world();
     store.setSessionVoid({ sessionId: source, voided: true, reason: "x" });
-    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-no-page-")));
+    const root = makeTemporaryDirectory("work-intelligence-no-page-");
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const bare = store.addProject("Fictional Meadow", root);
     store.updateProject(bare.id, { status: "tracked" });

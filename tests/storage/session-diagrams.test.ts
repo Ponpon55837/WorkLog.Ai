@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import type { DiagramContentInput, ProjectRecord } from "../../packages/core/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { DiagramService } from "../../packages/storage/src/diagram-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional fixtures only; the fake token is built at runtime so no complete token sits in the source.
 const stores: WorkIntelligenceStore[] = [];
@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 function setup(onDisk = false) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-diagrams-"));
+  const root = makeTemporaryDirectory("work-intelligence-diagrams-");
   tempDirs.push(root);
   // Deleting a project backs up the database first, which needs a file.
   const store = new WorkIntelligenceStore(onDisk ? join(root, "diagrams.sqlite") : ":memory:");

@@ -1,6 +1,5 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import {
@@ -17,6 +16,7 @@ import { OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION } from "../../packages/storage/
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659: written(v, c) ⊆ shape(c), with files a release wrote and exported itself (`release-export/seed.mjs`). A shape
 // that takes one form less than the release wrote fails here. Synthetic data only.
@@ -28,7 +28,7 @@ const COMPUTED = "knowledge.review_json";
 /** The columns 1.7.36 did not have. */
 const LATER_COLUMNS = ["session_decisions.left_json", "knowledge_feedback.seen_json"];
 
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-release-export-"));
+const directory = makeTemporaryDirectory("work-intelligence-release-export-");
 const stores: WorkIntelligenceStore[] = [];
 
 afterAll(() => {

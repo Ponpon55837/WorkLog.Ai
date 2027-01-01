@@ -1,7 +1,6 @@
 // A file's projects imported one after another, in any order and again, leave what one import of the file leaves. The
 // projects' links go both ways, so whichever comes first lacks the other end until its project is here.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -13,8 +12,9 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { importThrough, IMPORT_PATHS } from "../helpers/import-paths.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
-const directory = mkdtempSync(join(tmpdir(), "wi-split-import-"));
+const directory = makeTemporaryDirectory("wi-split-import-");
 const stores: WorkIntelligenceStore[] = [];
 let world: SeededProjectDataWorld;
 let file: ProjectDataExport;
@@ -90,7 +90,7 @@ describe("one file, its projects imported one by one", () => {
 
   it("does not bring a removed link back, unless its project was deleted here and is taken back", () => {
     // Deleting a project makes a backup first, so this one is a file.
-    const folder = mkdtempSync(join(directory, "deletes-"));
+    const folder = makeTemporaryDirectory("deletes-", directory);
     const store = new WorkIntelligenceStore(join(folder, "here.db"), {
       backup: { directory: join(folder, "backups") },
     });

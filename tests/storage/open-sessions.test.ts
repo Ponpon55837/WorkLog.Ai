@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +8,7 @@ import { copySample } from "../helpers/sample-copy.js";
 import { shownReminders } from "../helpers/attention-pages.js";
 import { everyProject } from "../helpers/every-project.js";
 import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SAMPLES = join(import.meta.dirname, "../fixtures/upgrade");
 const TIME = "2026-01-01T00:00:00.000Z";
@@ -105,7 +105,7 @@ describe("the Sessions with an open decision or item (migration 86)", () => {
   });
 
   it("are made again by an import, and go with their Session and with their project", () => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-open-sessions-"));
+    const directory = makeTemporaryDirectory("wi-open-sessions-");
     roots.push(directory);
     const projectRoot = join(directory, "orchard");
     mkdirSync(projectRoot);

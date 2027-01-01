@@ -1,12 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { processLanguage, writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
@@ -19,7 +18,7 @@ describe("text an Agent reads and saves", () => {
   it("stays 繁體中文 when the recorded language is English", async () => {
     writeDisplayLanguage("en-US");
     expect(processLanguage()).toBe("en-US");
-    const root = mkdtempSync(join(tmpdir(), "wi-mcp-language-"));
+    const root = makeTemporaryDirectory("wi-mcp-language-");
     const store = new WorkIntelligenceStore(":memory:");
     const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
     const client = new Client({ name: "test-client", version: "1.0.0" });

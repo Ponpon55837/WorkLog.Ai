@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -7,14 +7,15 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const dashboardScript = join(repositoryRoot, "scripts/dashboard.mjs");
 const cleanups: Array<() => unknown> = [];
 
 function temporaryDirectory(): string {
-  const root = process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir();
-  const directory = mkdtempSync(join(root, "work-intelligence-dashboard-"));
+  const parent = process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir();
+  const directory = makeTemporaryDirectory("work-intelligence-dashboard-", parent);
   // Windows keeps a folder locked briefly after a process that used it exits.
   cleanups.push(() => rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   return directory;

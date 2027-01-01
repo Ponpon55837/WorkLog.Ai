@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeRecord } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -8,6 +6,7 @@ import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { withoutChangeLabels } from "../helpers/staleness-labels.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { holdClock } from "../helpers/held-clock.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The direct and area counts are labels: the flag is the same whatever they say.
 const stores: WorkIntelligenceStore[] = [];
@@ -23,7 +22,7 @@ function setup() {
   const store = new WorkIntelligenceStore(":memory:");
   buildProjections(store);
   stores.push(store);
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-staleness-presentation-"));
+  const root = makeTemporaryDirectory("work-intelligence-staleness-presentation-");
   tempDirs.push(root);
   const project = store.addProject("Meadow", root);
   store.updateProject(project.id, { status: "tracked" });

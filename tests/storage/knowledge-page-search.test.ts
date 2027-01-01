@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { searchKnowledgePages } from "../../packages/storage/src/knowledge-page-search.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Words = string[];
 interface Section {
@@ -54,7 +54,7 @@ const section = (heading: Words, words: Words): Section => ({ heading, words });
 
 /** A store beside the plain list of what was written to it, so the expected answer uses no product code. */
 class World {
-  private readonly directory = mkdtempSync(join(tmpdir(), "wi-page-search-"));
+  private readonly directory = makeTemporaryDirectory("wi-page-search-");
   private readonly projects = new Map<string, { id: string; root: string; session: string; tracked: boolean }>();
   readonly pages = new Map<string, Page>();
   private readonly ids = new Map<string, string>();

@@ -1,10 +1,9 @@
 // The report as chapters on the left and reading on the right.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const RECORDS = 200;
 const DATE = "2026-09-10";
@@ -55,7 +54,7 @@ async function summarize(request: APIRequestContext, title: string, source: stri
 
 test.beforeAll(async ({ request }) => {
   test.setTimeout(120_000);
-  root = mkdtempSync(join(tmpdir(), "wi-e2e-report-layout-"));
+  root = makeTemporaryDirectory("wi-e2e-report-layout-");
   const project = await (
     await request.post("/api/projects", { data: { name: `Fictional layout ${root.slice(-6)}`, rootPath: root } })
   ).json();

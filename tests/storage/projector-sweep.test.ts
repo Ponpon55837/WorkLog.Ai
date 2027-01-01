@@ -1,7 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync, StatementSync } from "node:sqlite";
@@ -34,6 +33,7 @@ import {
   stored,
 } from "../helpers/projector-toy.js";
 import { letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const WORKER = join(ROOT, "tests/helpers/sweep-worker.ts");
@@ -53,7 +53,7 @@ afterEach(() => {
 });
 
 function file(): { path: string; db: DatabaseSync } {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-sweep-"));
+  const directory = makeTemporaryDirectory("work-intelligence-sweep-");
   directories.push(directory);
   const path = join(directory, "toy.sqlite");
   const db = openToy(path);
@@ -584,7 +584,7 @@ describe("sweep over a database", () => {
   });
 
   it("a store runs the sweep until it closes", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-sweep-store-"));
+    const directory = makeTemporaryDirectory("work-intelligence-sweep-store-");
     directories.push(directory);
     const path = join(directory, "store.sqlite");
     clock();

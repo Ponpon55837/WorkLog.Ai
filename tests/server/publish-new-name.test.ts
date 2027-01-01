@@ -2,19 +2,17 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   renameSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { initializeWorkIntelligenceDatabase, restoreDatabase, WorkIntelligenceStore } from "@work-intelligence/storage";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // A new database is published only to a free name, and the identity it is answered with is the one of the file this run
 // published (#666): real files, with what another program does in between stood in for at the two moments that matter.
@@ -41,7 +39,7 @@ afterEach(() => {
 });
 
 function place() {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-publish-new-")));
+  const root = makeTemporaryDirectory("wi-publish-new-");
   directories.push(root);
   mkdirSync(join(root, "data"));
   const backup = join(root, "backup.sqlite");

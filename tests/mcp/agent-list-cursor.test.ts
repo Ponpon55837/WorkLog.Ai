@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -24,6 +22,7 @@ import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/sto
 import { agentSessionDigest, createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { sentFrame } from "../helpers/sent-frame.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => unknown> = [];
 
@@ -43,7 +42,7 @@ type Answer = {
 };
 
 async function connect() {
-  const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-lists-"));
+  const projectRoot = makeTemporaryDirectory("work-intelligence-agent-lists-");
   cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
   const store = new WorkIntelligenceStore(":memory:");
   cleanups.push(() => store.close());

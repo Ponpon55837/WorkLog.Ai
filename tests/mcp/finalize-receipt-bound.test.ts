@@ -1,5 +1,4 @@
-import { appendFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -14,6 +13,7 @@ import {
 import { sessionTextResult } from "../../apps/mcp/src/result.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The finalize receipt's one limit: max(T, S) â‰¤ 2,000 for every receipt the tool can return, T the text block and S
 // the JSON text of structuredContent, both in UTF-16 code units. The proof has two halves, and each is tested here:
@@ -680,7 +680,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
 
 describe("the real MCP exit", () => {
   async function connect() {
-    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-receipt-exit-")));
+    const root = makeTemporaryDirectory("work-intelligence-receipt-exit-");
     const store = new WorkIntelligenceStore(":memory:");
     const project = store.addProject("Synthetic Receipt", root);
     store.updateProject(project.id, { status: "tracked" });

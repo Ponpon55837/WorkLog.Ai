@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -9,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FINALIZE_RECEIPT_GUIDE } from "../../apps/mcp/src/finalize-receipt.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The two entries of a Git fact that a real MCP client reaches (#706 A3 r4, ruling-beads-8881-8833): a folder whose `.git`
 // is empty inside a repository, and an Agent that sends events naming the server's own fields (or an origin).
@@ -28,7 +28,7 @@ function git(cwd: string, ...args: string[]): string {
   ).trim();
 }
 function directory(prefix: string): string {
-  const path = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
+  const path = makeTemporaryDirectory(prefix);
   cleanups.push(() => rmSync(path, { recursive: true, force: true }));
   return path;
 }

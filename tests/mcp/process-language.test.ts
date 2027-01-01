@@ -2,7 +2,7 @@
 // from the source before this change (bd5847fb), never against the product's own tables.
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -23,6 +23,7 @@ import {
   hookResponseForUnsupportedNode,
   unsupportedNodeMessage,
 } from "../../scripts/entry/node-range.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The server process keeps the language it first read, so this file records English before anything asks.
 writeDisplayLanguage("en-US");
@@ -120,7 +121,7 @@ describe("every text of the processes, in both languages", () => {
 });
 
 describe("the gate's language", () => {
-  const config = mkdtempSync(join(tmpdir(), "wi-gate-text-"));
+  const config = makeTemporaryDirectory("wi-gate-text-");
   afterAll(() => rmSync(config, { recursive: true, force: true }));
   afterEach(() => vi.restoreAllMocks());
   const gate = fileURLToPath(new URL("../../scripts/entry/node-range.mjs", import.meta.url));
@@ -141,7 +142,7 @@ describe("the gate's language", () => {
     ["ja-JP", "Work Intelligence needs Node.js"],
     ["zh-TW", "Work Intelligence 需要 Node.js"],
   ])("is the system's when nothing is recorded: %s", (locale, expected) => {
-    const empty = mkdtempSync(join(config, "empty-"));
+    const empty = makeTemporaryDirectory("empty-", config);
     vi.stubEnv("WORK_INTELLIGENCE_CONFIG_DIR", empty);
     vi.spyOn(Intl, "DateTimeFormat").mockReturnValue({
       resolvedOptions: () => ({ locale }),
@@ -223,7 +224,7 @@ describe("what the running processes send", () => {
   });
 
   it("the launcher reads the language at every output, to stderr and to the Agent", async () => {
-    const config = mkdtempSync(join(tmpdir(), "wi-launcher-text-"));
+    const config = makeTemporaryDirectory("wi-launcher-text-");
     const input = new PassThrough();
     const output = new PassThrough();
     const errorOutput = new PassThrough();

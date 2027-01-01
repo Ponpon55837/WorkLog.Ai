@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { discoverHandoffCandidates, handoffCompletedAt } from "../../packages/storage/src/handoff-importer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The handoff importer reads its Session time through `readInstant` (plan K2, r7i H1, r7j I10): a recorded date that
 // is not on the calendar, or a modified time outside UTC years 0000–9999, skips the file with a reason that quotes
@@ -17,7 +17,7 @@ function handoff(date: string): string {
 }
 
 function trackedProject(): { store: WorkIntelligenceStore; root: string; directory: string } {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-handoff-dates-"));
+  const root = makeTemporaryDirectory("work-intelligence-handoff-dates-");
   tempDirs.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);

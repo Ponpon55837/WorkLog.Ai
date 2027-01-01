@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +9,7 @@ import { repositoryOf } from "../../packages/storage/src/checkout-location.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { setProjectRoot } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  *   Member(c, G) ⟺ real(c) ∈ Verified(G)      Verified(G) = the entries of G that are proven checkouts of G
@@ -39,7 +39,7 @@ type Private = {
  * registered by another name of the folder (`alias` is a link to `base`), as a Windows 8.3 name (`RUNNER~1`) is one.
  */
 function world({ renamed = false } = {}) {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-membership-")));
+  const base = makeTemporaryDirectory("work-intelligence-membership-");
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const main = join(base, "main");
   const worktree = join(base, "w");

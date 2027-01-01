@@ -1,5 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -14,6 +13,7 @@ import {
   type UsageSourceDirs,
 } from "../../packages/shared/src/agent-usage/index.js";
 import { ancestorsOf, normalizePath } from "../../packages/shared/src/agent-usage/paths.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const CANARY = "ALLOCATION-CANARY-4242";
 const NOW = Date.parse("2026-03-01T12:00:00Z");
@@ -150,7 +150,7 @@ function allocatedOf(group: UsageAllocationGroup, id: string) {
 }
 
 beforeEach(() => {
-  base = mkdtempSync(join(tmpdir(), "usage-alloc-"));
+  base = makeTemporaryDirectory("usage-alloc-");
   mono = join(base, "work", "mono-repo");
   dirs = { claudeProjectsDir: join(base, "claude"), codexSessionsDir: join(base, "codex") };
   sharedFolder = join(dirs.claudeProjectsDir, encodeClaudeProjectDir(mono));

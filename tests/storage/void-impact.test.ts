@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SessionVoidImpactResult } from "../../packages/core/src/index.js";
@@ -10,6 +9,7 @@ import {
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { observeReads } from "../helpers/observe-reads.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Impact = Extract<SessionVoidImpactResult, { outcome: "session_void_impact" }>;
 
@@ -117,7 +117,7 @@ const reportIds = (result: Impact) => result.reports.items.map((item) => item.id
 const totalChanges = () => store.databaseHandle.prepare("SELECT total_changes() AS n").get()!.n as number;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "void-impact-fictional-"));
+  root = makeTemporaryDirectory("void-impact-fictional-");
   store = new WorkIntelligenceStore(":memory:");
   ({ id: projectId, root: projectRoot } = addProject("orchard"));
   x = finalize("x");

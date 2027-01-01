@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Fate = "deleted" | "unlinked" | "kept";
 type Ids = Record<string, string>;
@@ -166,7 +166,7 @@ const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 function createTrackedDiskStore(): { store: WorkIntelligenceStore; root: string; databasePath: string } {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-session-delete-scope-"));
+  const directory = makeTemporaryDirectory("work-intelligence-session-delete-scope-");
   tempDirs.push(directory);
   const root = join(directory, "workspace");
   mkdirSync(root);

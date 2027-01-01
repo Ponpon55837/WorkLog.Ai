@@ -1,15 +1,14 @@
 /* global structuredClone */
 // The storage side of `tests/web/components/imported-values-render.test.ts`. The web's typecheck has no Node types, so
 // it reads this file's declarations (`imported-rows.d.mts`) instead of following the storage sources.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { IMPORTED_JSON_SHAPES } from "../../packages/storage/src/project-data-json-shapes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedProjectDataWorld } from "../storage/project-data-world.js";
 import { importThrough } from "./import-paths.js";
 import { boundaryValues } from "./json-shape-values.js";
 import { everyProject } from "./every-project.js";
+import { makeTemporaryDirectory } from "./temporary-directory.ts";
 
 export function edgeEdits() {
   return ["sessions", "knowledge"].flatMap((table) => {
@@ -26,7 +25,7 @@ export function edgeEdits() {
 }
 
 export function seededExport() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-imported-render-"));
+  const directory = makeTemporaryDirectory("work-intelligence-imported-render-");
   try {
     const { store } = seedProjectDataWorld(directory);
     const world = store.exportProjectData(everyProject(store));

@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -18,6 +18,7 @@ import {
   supervisedRestartStatus,
 } from "../../apps/mcp/src/supervision.js";
 import { letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Message = Record<string, unknown> & { id?: unknown; method?: unknown; result?: Record<string, unknown> };
 
@@ -27,7 +28,7 @@ const temporaryDirectories: string[] = [];
 const supervisors: McpSupervisor[] = [];
 
 function temporaryDirectory(): string {
-  const directory = mkdtempSync(join(process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir(), "wi-launcher-"));
+  const directory = makeTemporaryDirectory("wi-launcher-", process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir());
   temporaryDirectories.push(directory);
   return directory;
 }

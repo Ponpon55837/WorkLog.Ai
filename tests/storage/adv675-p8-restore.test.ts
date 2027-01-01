@@ -2,8 +2,7 @@
 // hash(database_id).change_seq; a restore gives the database a new id, so a row that comes back with the counter it
 // had when an editor read it is still another version. Without the database identity in the comparison, an editor
 // that read before the restore would save over text it never saw. Synthetic data only.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import { backupDatabase, restoreDatabase } from "../../packages/storage/src/back
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { initializeStaging } from "../helpers/restore-world.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Any = Record<string, any>;
 const roots: string[] = [];
@@ -30,7 +30,7 @@ const close = (store: WorkIntelligenceStore): void => {
 };
 
 it("after backup, write and restore, a save or a selection against the version read before the restore is refused", () => {
-  const root = mkdtempSync(join(tmpdir(), "adv675-p8-restore-"));
+  const root = makeTemporaryDirectory("adv675-p8-restore-");
   roots.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const backupDirectory = join(root, "backups");

@@ -1,13 +1,13 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler, type ApiHandler } from "../../apps/server/src/server.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ handler: ApiHandler; store: WorkIntelligenceStore; root: string }> = [];
 
@@ -61,7 +61,7 @@ async function requestJson<T>(
 }
 
 function createFixture(name: string) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-api-"));
+  const root = makeTemporaryDirectory("work-intelligence-agent-review-api-");
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject(name, root);
   store.updateProject(project.id, { status: "tracked" });
@@ -498,7 +498,7 @@ describe("Agent review REST routes", () => {
     const { root, store } = createFixture("Agent review pending fixture");
     const handler = startApi(store);
     resources.push({ handler, store, root });
-    const quietRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-quiet-"));
+    const quietRoot = makeTemporaryDirectory("work-intelligence-agent-review-quiet-");
     store.updateProject(store.addProject("Agent review quiet fixture", quietRoot).id, { status: "tracked" });
     finalizeDecisions(store, root, "agent-review-pending", ["Keep the retry budget small.", "Name the queue."]);
 
@@ -523,7 +523,7 @@ describe("Agent review REST routes", () => {
 
   it("counts per project exactly what a request snapshot would hold", () => {
     const first = createFixture("Agent review snapshot fixture A");
-    const secondRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-second-"));
+    const secondRoot = makeTemporaryDirectory("work-intelligence-agent-review-second-");
     const second = first.store.addProject("Agent review snapshot fixture B", secondRoot);
     first.store.updateProject(second.id, { status: "tracked" });
     resources.push({ handler: startApi(first.store), store: first.store, root: first.root });

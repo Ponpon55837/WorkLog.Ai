@@ -1,6 +1,5 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -11,6 +10,7 @@ import {
   type AgentsState,
   type RepairApi,
 } from "../../packages/desktop-core/dist/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The App's own reads of Claude Code's folder, with CLAUDE_CONFIG_DIR naming another one, and the card that shows the
 // moved-folder sentence. The DOM helpers are replaced by plain records, so the page can be read without a browser.
@@ -77,7 +77,7 @@ async function draw(state: AgentsState): Promise<(string | undefined)[]> {
 
 /** A registration written by hand in the custom folder, on a database that is not the App's. */
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "wi-claude-folder-"));
+  root = makeTemporaryDirectory("wi-claude-folder-");
   home = join(root, "home");
   custom = join(root, "custom");
   otherDatabase = join(root, "other.sqlite");

@@ -4,8 +4,7 @@
  * whether it is what was seen; both are asked of every write.
  */
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -27,13 +26,14 @@ import {
   type PersonWrite,
 } from "../helpers/stale-write-cases.js";
 import { expectOutcome, rule, session, type World } from "../helpers/write-retry-flows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let world: World;
 let knowledgeId: string;
 let records = 0;
 
 beforeAll(() => {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-stale-write-"));
+  const directory = makeTemporaryDirectory("work-intelligence-stale-write-");
   const root = join(directory, "orchard");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(":memory:");

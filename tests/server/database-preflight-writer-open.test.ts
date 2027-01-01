@@ -1,11 +1,11 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { existsSync, mkdtempSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, renameSync, rmSync, statSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { preflightDatabase } from "../../apps/server/src/database-preflight.js";
 import { letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * #672 fifth red team (S/redesign/redteam-672e.md, M1) and its design (S/redesign/advice-672-preflight.md, F6): the
@@ -54,7 +54,7 @@ process.stdin.once("data", () => { db.exec("COMMIT"); db.close(); process.exit(0
 `;
 
 function databaseIn(mode: "delete" | "wal", name = "work.sqlite"): { directory: string; path: string } {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-preflight-move-")));
+  const directory = makeTemporaryDirectory("wi-preflight-move-");
   directories.push(directory);
   const path = join(directory, name);
   const db = new DatabaseSync(path);

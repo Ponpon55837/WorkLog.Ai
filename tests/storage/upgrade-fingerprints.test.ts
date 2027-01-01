@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +9,7 @@ import { STORED_TIME_HASHES } from "../../packages/storage/src/stored-time-hashe
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { readingStoredAnswers } from "../../packages/storage/src/knowledge-feedback.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * Migration 57 respells stored times without changing the instants (B32). Two stored hashes taken over time text must
@@ -64,7 +64,7 @@ const handle = (store: WorkIntelligenceStore) => (store as unknown as { db: Data
 
 /** A tracked project whose one Session leaves an open item, a pending decision and missing metadata. */
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-upgrade-fingerprints-"));
+  const directory = makeTemporaryDirectory("wi-upgrade-fingerprints-");
   directories.push(directory);
   const root = join(directory, "orchard");
   mkdirSync(root);

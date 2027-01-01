@@ -1,11 +1,10 @@
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The finalize receipt carries codes, counts and ids, never text. Each test starts from a receipt and follows what the
 // work_finalize_session contract tells the Agent to call, to prove the detail the receipt no longer echoes can be
@@ -17,7 +16,7 @@ afterEach(async () => {
 });
 
 async function connect() {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-receipt-flow-")));
+  const root = makeTemporaryDirectory("work-intelligence-receipt-flow-");
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject("Receipt flows", root);
   store.updateProject(project.id, { status: "tracked" });

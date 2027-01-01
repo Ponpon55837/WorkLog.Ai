@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -13,6 +12,7 @@ import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/sto
 import { gitSpawn, isHeadCall, isWitnessCall, subcommandOf, type GitSpawnCall } from "../helpers/git-spawn.js";
 import { createMonorepo, git, PARENT_FOLDER, sameFolder, SUBPROJECTS, type Monorepo } from "../helpers/monorepo.js";
 import { appendToRootSql } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -481,7 +481,7 @@ describe("what a start lends, and to whom (M15, M16)", () => {
 
 describe("what a start lends is bound to its database (M15)", () => {
   it("the same record read under another database identity takes neither", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-identity-"));
+    const directory = makeTemporaryDirectory("work-intelligence-identity-");
     cleanups.push(() => rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
     const databasePath = join(directory, "work.sqlite");
     const lent = async (change: boolean) => {
@@ -628,7 +628,7 @@ describe("a grant and a remembered start belong to one project (M13, M18)", () =
   it("a start remembered for a deleted project is no base for the one registered in its place", async () => {
     const lent = async (replaced: boolean) => {
       // A permanent deletion takes a backup first, which needs a database file.
-      const directory = mkdtempSync(join(tmpdir(), "work-intelligence-deletion-"));
+      const directory = makeTemporaryDirectory("work-intelligence-deletion-");
       cleanups.push(() => rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
       const { mono, store, add, bind, agent, row, at, write } = await world(join(directory, "work.sqlite"));
       const first = add("Assistant");
@@ -920,7 +920,7 @@ describe("what Git said is stored only under the row it was read under (M18, M-1
 
 describe("sameFolder, the comparison of the folders Git is run in", () => {
   it("follows the file system: another case is one folder exactly when it says so, and two folders are never one", () => {
-    const base = mkdtempSync(join(tmpdir(), "work-intelligence-same-folder-"));
+    const base = makeTemporaryDirectory("work-intelligence-same-folder-");
     try {
       const real = join(base, "Real");
       const other = join(base, "real");

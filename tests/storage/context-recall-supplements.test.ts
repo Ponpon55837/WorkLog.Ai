@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ContextResult, FinalizeSessionInput, WorkSessionRecord } from "../../packages/core/src/index.js";
 import type { DatabaseSync } from "node:sqlite";
@@ -10,6 +8,7 @@ import { LINK_READS } from "../../packages/storage/src/query/link-candidates.js"
 import { copyRows } from "../helpers/repro-fixture.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { sizedRoot } from "../helpers/sized-root.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface TestProject {
   root: string;
@@ -661,7 +660,7 @@ describe("task-aware context supplements", () => {
   it("reads parents and related Sessions as their own index ranges, each within its own limit", () => {
     const { root, store } = createTrackedProject();
     const db = (store as unknown as { db: DatabaseSync }).db;
-    const pausedRoot = mkdtempSync(join(tmpdir(), "worklog-d1-paused-"));
+    const pausedRoot = makeTemporaryDirectory("worklog-d1-paused-");
     roots.push(pausedRoot);
     const paused = store.addProject("Synthetic D1 paused", pausedRoot);
     store.updateProject(paused.id, { status: "tracked" });

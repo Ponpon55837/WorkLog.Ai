@@ -1,5 +1,5 @@
 import { openStatusFold } from "./helpers/status-fold.js";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
@@ -15,6 +15,7 @@ import { dayNameIn, dayNamePattern, LANGUAGE_NAMES, textIn, tt, ttPattern } from
 import { scrollVirtualListToRow } from "./helpers/virtual-list.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 import { openOverview } from "./helpers/overview.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const projectRoot = process.cwd();
 // Report calendar dates follow the host time zone, like the server computing them.
@@ -3711,8 +3712,8 @@ test.describe("Work Intelligence browser regression", () => {
   test("previews missing portable project roots, picks locations, and confirms matching siblings", async ({ page }) => {
     const databasePath = process.env.WORK_INTELLIGENCE_E2E_DB;
     if (!databasePath) throw new Error("The E2E database path is not configured.");
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-e2e-portable-locations-"));
-    const targetParent = mkdtempSync(join(tmpdir(), "work-intelligence-e2e-target-projects-"));
+    const root = makeTemporaryDirectory("work-intelligence-e2e-portable-locations-");
+    const targetParent = makeTemporaryDirectory("work-intelligence-e2e-target-projects-");
     const alphaTarget = join(targetParent, "round6-alpha");
     const betaTarget = join(targetParent, "round6-beta");
     const sourceParent = join(root, "old-computer");
@@ -3825,7 +3826,7 @@ test.describe("Work Intelligence browser regression", () => {
   });
 
   test("requires the exact project name and reports the pre-deletion backup", async ({ page, request }) => {
-    const workspace = mkdtempSync(join(tmpdir(), "work-intelligence-delete-workspace-"));
+    const workspace = makeTemporaryDirectory("work-intelligence-delete-workspace-");
     const sentinel = join(workspace, "keep-this-file.txt");
     writeFileSync(sentinel, "Workspace files are outside WorkLog deletion.", "utf8");
     const name = "Permanent Delete E2E Fixture";
@@ -4349,7 +4350,7 @@ test.describe("Work Intelligence browser regression", () => {
     page,
     request,
   }) => {
-    const longReportRoot = mkdtempSync(join(tmpdir(), "work-intelligence-long-report-"));
+    const longReportRoot = makeTemporaryDirectory("work-intelligence-long-report-");
     const from = "2099-01-01";
     const to = "2099-01-01";
 

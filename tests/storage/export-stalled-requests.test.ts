@@ -1,7 +1,6 @@
 // An export says what reading the request lists first would have said:
 // export(DB, now) = export(markStalled(DB, now), now), and the export writes nothing.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +9,7 @@ import { BackupExportStore } from "../../packages/storage/src/backup-export-stor
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
@@ -45,7 +45,7 @@ function insert(db: DatabaseSync, table: string, row: Record<string, string>): v
 
 /** A tracked and a paused project, each with a request of every kind that was last active at `startedAt`. */
 function seed(startedAt: string) {
-  const root = mkdtempSync(join(tmpdir(), "wi-export-stalled-"));
+  const root = makeTemporaryDirectory("wi-export-stalled-");
   roots.push(root);
   const file = join(root, "work.sqlite");
   const store = new WorkIntelligenceStore(file);
@@ -106,7 +106,7 @@ async function exported(file: string, root: string, scope: ProjectDataExportScop
 
 /** What an import of the file into an empty database holds. */
 function imported(text: string) {
-  const root = mkdtempSync(join(tmpdir(), "wi-export-stalled-target-"));
+  const root = makeTemporaryDirectory("wi-export-stalled-target-");
   roots.push(root);
   const store = new WorkIntelligenceStore(join(root, "work.sqlite"));
   stores.push(store);

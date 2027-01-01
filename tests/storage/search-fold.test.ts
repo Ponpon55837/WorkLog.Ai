@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { foldForSearch } from "../../packages/core/src/fold-for-search.js";
 import { openDatabaseConnection } from "../../packages/storage/src/database-connection.js";
 import { foldedSql } from "../../packages/storage/src/search-fold.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => void> = [];
 
@@ -24,7 +24,7 @@ const folded = (db: DatabaseSync, value: string) =>
 
 describe("the fold in SQL", () => {
   it("is on every connection to a file, a read-only one too, and is the fold of the words", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-search-fold-"));
+    const directory = makeTemporaryDirectory("work-intelligence-search-fold-");
     cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
     const path = join(directory, "fold.sqlite");
     const written = "Исправить ΟΔΟΣ İstanbul ẞ";

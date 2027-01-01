@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { copySample } from "../helpers/sample-copy.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** Indexes migration 63 dropped, each a left prefix of another index on `sessions`. */
 const DROPPED = ["idx_sessions_live_project", "idx_sessions_project_completed"];
@@ -27,7 +27,7 @@ interface IndexShape {
 const directories: string[] = [];
 
 function scratch(): string {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-index-prefix-"));
+  const directory = makeTemporaryDirectory("work-intelligence-index-prefix-");
   directories.push(directory);
   return directory;
 }

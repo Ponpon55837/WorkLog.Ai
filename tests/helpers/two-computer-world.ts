@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { vi } from "vitest";
@@ -9,6 +8,7 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importChoosing } from "./import-choices.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 /** T of every story: the minute a report starts to be read. */
 const START = Date.UTC(2026, 8, 16, 12);
@@ -117,7 +117,7 @@ function landReports(db: DatabaseSync, reports: readonly SavedReport[]): void {
 /** Computers A, B and C, a database file each, each with its own clock; only the product's export and import pass between them. */
 export class World {
   readonly history = new History();
-  private readonly directory = mkdtempSync(join(tmpdir(), "wi-two-computers-"));
+  private readonly directory = makeTemporaryDirectory("wi-two-computers-");
   private readonly root = join(this.directory, "project");
   private readonly computers = new Map<string, Computer>();
   private readonly ids = new Map<string, string>();

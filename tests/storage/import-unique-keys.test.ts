@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,6 +6,7 @@ import type { ProjectDataImportInput } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { TABLE_ORDER, UNIQUE_FIELDS } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional data only.
 const stores: WorkIntelligenceStore[] = [];
@@ -26,7 +26,7 @@ interface Machine {
 }
 
 function machines(...names: string[]): Machine[] {
-  const parent = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-unique-keys-")));
+  const parent = makeTemporaryDirectory("wi-unique-keys-");
   tempDirs.push(parent);
   return names.map((name) => {
     const root = join(parent, name);

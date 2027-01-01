@@ -1,7 +1,6 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { registerGracefulShutdown, type ShutdownSignalSource } from "../../apps/server/src/shutdown.js";
 import { letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 
@@ -36,7 +36,7 @@ describe("graceful API shutdown", () => {
     "drains active writes and closes SSE on %s",
     { timeout: 20_000 },
     async (signal) => {
-      const root = mkdtempSync(join(tmpdir(), "work-intelligence-shutdown-test-"));
+      const root = makeTemporaryDirectory("work-intelligence-shutdown-test-");
       roots.push(root);
       const databasePath = join(root, "work-intelligence.sqlite");
       const store = new WorkIntelligenceStore(databasePath);

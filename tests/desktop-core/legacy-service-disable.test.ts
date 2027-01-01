@@ -1,6 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { repairInputSchemas } from "../../packages/desktop-core/src/shell/repair-ipc.js";
@@ -24,6 +23,7 @@ import {
   type LegacyServiceFound,
   type WindowsProcessEntry,
 } from "../../packages/desktop-core/src/legacy-service/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 const DEFINITION = "<plist>synthetic definition</plist>\n";
@@ -38,7 +38,7 @@ afterEach(() => {
 });
 
 function tempDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-legacy-disable-"));
+  const directory = makeTemporaryDirectory("wi-legacy-disable-");
   directories.push(directory);
   return directory;
 }

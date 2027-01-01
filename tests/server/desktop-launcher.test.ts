@@ -2,18 +2,7 @@ import { execFile, spawnSync } from "node:child_process";
 import nodeConsole from "node:console";
 import { EventEmitter } from "node:events";
 import { createServer } from "node:http";
-import {
-  chmodSync,
-  cpSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,6 +14,7 @@ import {
   runDesktopLauncher,
 } from "../../scripts/entry/desktop-integration.mjs";
 import { betweenPolls, letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const scriptsDirectory = join(repositoryRoot, "scripts/entry");
@@ -32,9 +22,8 @@ const dashboardScript = join(repositoryRoot, "scripts/dashboard.mjs");
 const temporaryDirectories: string[] = [];
 
 function temporaryDirectory(): string {
-  const root = process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir();
-  // The launcher answers with real paths; on macOS the temporary folder is reached through a link.
-  const directory = realpathSync.native(mkdtempSync(join(root, "work-intelligence-launcher-")));
+  const parent = process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir();
+  const directory = makeTemporaryDirectory("work-intelligence-launcher-", parent);
   temporaryDirectories.push(directory);
   return directory;
 }

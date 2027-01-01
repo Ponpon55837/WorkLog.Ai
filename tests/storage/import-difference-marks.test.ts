@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +6,7 @@ import type { ProjectDataRow, VersionedTable } from "../../packages/core/src/ind
 import { identifyDifferences, markedTies } from "../../packages/storage/src/project-data-difference-marks.js";
 import type { ImportDifference } from "../../packages/storage/src/project-data-differences.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 
@@ -19,7 +19,7 @@ const MORNING = "2026-03-02T09:00:00.000Z";
 
 /** A database holding one Session for each time, and their IDs. */
 function withSessions(...times: string[]): { db: DatabaseSync; ids: string[] } {
-  const directory = mkdtempSync(join(tmpdir(), "wi-marks-"));
+  const directory = makeTemporaryDirectory("wi-marks-");
   directories.push(directory);
   const root = join(directory, "hive");
   mkdirSync(root);

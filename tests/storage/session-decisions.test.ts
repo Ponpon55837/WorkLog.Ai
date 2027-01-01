@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -16,7 +15,7 @@ afterEach(() => {
 
 describe("Session decision provenance and review", () => {
   it("keeps legacy strings compatible, redacts text, preserves reviewed decisions, and links promotions to Knowledge", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-session-decisions-"));
+    const root = makeTemporaryDirectory("work-intelligence-session-decisions-");
     tempDirs.push(root);
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-09-26T12:00:00.000Z"));
@@ -172,7 +171,7 @@ describe("Session decision provenance and review", () => {
       ],
     });
 
-    const otherProjectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-other-decision-project-"));
+    const otherProjectRoot = makeTemporaryDirectory("work-intelligence-other-decision-project-");
     tempDirs.push(otherProjectRoot);
     const otherProject = store.addProject("Other decision fixture", otherProjectRoot);
     store.updateProject(otherProject.id, { status: "tracked" });
@@ -185,7 +184,7 @@ describe("Session decision provenance and review", () => {
   });
 
   it("hides decisions from paused projects and voided Sessions", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-hidden-decisions-"));
+    const root = makeTemporaryDirectory("work-intelligence-hidden-decisions-");
     tempDirs.push(root);
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     stores.push(store);
@@ -227,7 +226,7 @@ describe("Session decision provenance and review", () => {
     });
   });
   it("keeps recorded origins when a work summary is rewritten with string decisions, and lets an explicit origin overwrite", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-session-decisions-origin-"));
+    const root = makeTemporaryDirectory("work-intelligence-session-decisions-origin-");
     tempDirs.push(root);
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     stores.push(store);

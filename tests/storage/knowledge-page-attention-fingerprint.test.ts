@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { KnowledgePageContext } from "../../packages/core/src/index.js";
@@ -7,6 +6,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { shownReminders } from "../helpers/attention-pages.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SLUG = "architecture";
 const PAST = "2026-01-01T10:00:00.000Z";
@@ -22,7 +22,7 @@ afterEach(() => {
 
 /** A page read and marked through a Session at `TIED`, with later Sessions waiting, then hidden from attention. */
 function hiddenPage() {
-  const root = mkdtempSync(join(tmpdir(), "wi-page-fingerprint-"));
+  const root = makeTemporaryDirectory("wi-page-fingerprint-");
   tempDirs.push(root);
   mkdirSync(join(root, "apiary"));
   const projectRoot = canonicalizeProjectRoot(join(root, "apiary"));

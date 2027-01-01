@@ -3,7 +3,6 @@ import {
   existsSync,
   linkSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -11,7 +10,6 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +25,7 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** A restore's own staging directory (`stagingDirectoryName`) and the copy it builds inside it. */
 const staging = vi.hoisted(() => ({
@@ -211,7 +210,7 @@ function initializeStaging(database: DatabaseSync): void {
 }
 
 function directory(): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-restore-safety-"));
+  const root = makeTemporaryDirectory("work-intelligence-restore-safety-");
   tempDirs.push(root);
   return root;
 }

@@ -1,10 +1,10 @@
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import process from "node:process";
 import { promisify } from "node:util";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getUserServiceStatusAsync } from "../../apps/server/src/user-service.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const execFileCalls = vi.hoisted(() => ({ options: [] as Array<Record<string, unknown>>, timeoutOverrideMs: 0 }));
 
@@ -28,7 +28,7 @@ const temporaryDirectories: string[] = [];
 const originalPath = process.env.PATH;
 
 function temporaryDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-service-timeout-"));
+  const directory = makeTemporaryDirectory("work-intelligence-service-timeout-");
   temporaryDirectories.push(directory);
   return directory;
 }

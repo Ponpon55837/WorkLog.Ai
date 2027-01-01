@@ -1,7 +1,5 @@
 // Imports whose file has records that differ on both sides: every one takes what `take` says, but for the picks.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type {
   ImportChoices,
   ImportDifferenceRow,
@@ -15,6 +13,7 @@ import {
   ValidatedProjectDataImport,
   type WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 type ImportRequest = ProjectDataImportInput | ValidatedProjectDataImport;
 
@@ -42,7 +41,7 @@ export function previewWithDifferences(
   store: WorkIntelligenceStore,
   input: ImportRequest,
 ): { preview: ProjectDataImportPreview; rows: ImportDifferenceRow[] } {
-  const directory = mkdtempSync(join(tmpdir(), "wi-differences-"));
+  const directory = makeTemporaryDirectory("wi-differences-");
   try {
     const preview = store.previewProjectDataImport(input, directory);
     const rows: ImportDifferenceRow[] = [];

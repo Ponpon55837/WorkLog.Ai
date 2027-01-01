@@ -1,6 +1,5 @@
 // Random histories of the three kinds of request on real databases, each beside the model of its rules.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +17,7 @@ import {
   type ModelRequest,
 } from "../helpers/request-model.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const HISTORIES = Number(process.env.REQUEST_HISTORIES ?? 10);
 const FIRST_SEED = Number(process.env.REQUEST_FIRST_SEED ?? 1);
@@ -68,7 +68,7 @@ function closeStores() {
 beforeAll(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(START);
-  folder = mkdtempSync(join(tmpdir(), "wi-request-product-"));
+  folder = makeTemporaryDirectory("wi-request-product-");
   root = join(folder, "p");
   mkdirSync(root);
   const store = openStore(join(folder, "home.sqlite"));
@@ -222,7 +222,7 @@ const REQUEST_TABLES = /^(agent_review|outstanding_cleanup|knowledge_candidate)/
 
 function runHistory(seed: number, strategy: ProjectDataImportStrategy) {
   const random = randomFrom(seed);
-  const place = mkdtempSync(join(folder, "history-"));
+  const place = makeTemporaryDirectory("history-", folder);
   const backup = join(folder, "home.sqlite");
   const homePath = join(place, "0.sqlite");
   const made = (): Models => ({

@@ -1,7 +1,6 @@
 // The hand-written file history cases through the product's writers and `getFileHistory`, each list walked at several
 // page sizes (#659, #572, #592).
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -15,6 +14,7 @@ import { COMPLETE, type SkippedResult } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { FIXTURES, type Expected, type ListQuery, type Write } from "../helpers/file-history-fixtures.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const PAGE_SIZES = [1, 2, 7, 10];
 const cleanups: Array<() => void> = [];
@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 function driver() {
-  const directory = mkdtempSync(join(tmpdir(), "file-history-cases-"));
+  const directory = makeTemporaryDirectory("file-history-cases-");
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   cleanups.push(() => {
     store.close();

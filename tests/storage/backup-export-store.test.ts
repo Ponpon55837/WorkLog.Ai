@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -12,13 +11,14 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject, everyProjectIn } from "../helpers/every-project.js";
 import { notIn, pathsUnder } from "../helpers/listed-files.js";
 import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 const storageSource = resolve(dirname(fileURLToPath(import.meta.url)), "../../packages/storage/src");
 const TOKEN = `ghp_${"B".repeat(36)}`;
 
 function seededDatabase(): { root: string; databasePath: string } {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-backup-export-"));
+  const root = makeTemporaryDirectory("work-intelligence-backup-export-");
   roots.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const projectRoot = join(root, "project");
@@ -190,7 +190,7 @@ function sha256(exported: ProjectDataExport): string {
 }
 
 async function writtenExport(store: BackupExportStore, scope: ProjectDataExportScope): Promise<string> {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-export-stream-"));
+  const root = makeTemporaryDirectory("work-intelligence-export-stream-");
   roots.push(root);
   const target = join(root, "export.json");
   const { bytes } = await store.writeProjectData(scope, target);
@@ -269,7 +269,7 @@ describe("BackupExportStore", () => {
     const all = everyProjectIn(databasePath);
     const lean = new BackupExportStore(databasePath, { expectedSchemaVersion: LATEST_SCHEMA_VERSION });
     try {
-      const root = mkdtempSync(join(tmpdir(), "work-intelligence-export-limit-"));
+      const root = makeTemporaryDirectory("work-intelligence-export-limit-");
       roots.push(root);
       const full = await lean.writeProjectData(all, join(root, "full.json"));
       await expect(lean.writeProjectData(all, join(root, "exact.json"), full.bytes)).resolves.toEqual(full);

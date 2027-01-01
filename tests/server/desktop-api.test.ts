@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { commandForLauncherHook } from "@work-intelligence/agent-setup";
@@ -13,6 +12,7 @@ import {
   OPEN_AGENT_SETUP_MIN_INTERVAL_MS,
   OPEN_PORT_SETTINGS_MIN_INTERVAL_MS,
 } from "../../apps/server/src/desktop-services.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const LEGACY = {
   running: "running",
@@ -76,7 +76,7 @@ describe("system status in desktop mode", () => {
 
 describe("system status database and login item in desktop mode", () => {
   it("reports the database and backup folder the backend really uses, and the App's login item", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "desktop-status-"));
+    const directory = makeTemporaryDirectory("desktop-status-");
     folders.push(directory);
     const databasePath = join(directory, "App 資料", "work-intelligence.sqlite");
     const backupDirectory = join(directory, "App 備份");
@@ -227,7 +227,7 @@ describe("system status port and storage facts", () => {
 
 describe("system status agents in desktop mode", () => {
   it("judges hooks against the launcher shim the App reported, like the Agent page", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-desktop-agents-"));
+    const root = makeTemporaryDirectory("work-intelligence-desktop-agents-");
     try {
       const home = join(root, "home");
       const appShim = join(root, "app", "bin", "work-intelligence-launcher");

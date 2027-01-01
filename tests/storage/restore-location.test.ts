@@ -5,16 +5,13 @@ import {
   linkSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
-  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -25,6 +22,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrati
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { DATABASE_NAME, initializeStaging } from "../helpers/restore-world.js";
 import { appendToRootSql } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * #666: refused <=> U(backup) and T(p) != a, where a is the name the caller found, at that moment, that a database may
@@ -59,7 +57,7 @@ function backupOf(directory: string, project: string): string {
 
 /** A folder with an old database in it, and beside that folder a backup of an old version and one of this version. */
 function place(): Place {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-location-")));
+  const root = makeTemporaryDirectory("wi-location-");
   directories.push(root);
   const here = join(root, "here");
   const backups = join(root, "backups");

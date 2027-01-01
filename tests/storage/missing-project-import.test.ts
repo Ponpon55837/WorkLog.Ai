@@ -1,6 +1,5 @@
 // Importing a project whose row here is only the placeholder an upgrade added for it (#736).
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import type { ProjectDataExport, ProjectDataImportStrategy } from "../../package
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -58,7 +58,7 @@ const placeholderName = (id: string) => `找不到的專案 Missing project (${i
 
 /** A file with a real project and its Session, and a database that holds that project's placeholder only. */
 function world(): World {
-  const directory = mkdtempSync(join(tmpdir(), "wi-missing-import-"));
+  const directory = makeTemporaryDirectory("wi-missing-import-");
   directories.push(directory);
   const root = canonicalizeProjectRoot(join(directory, "alpha"));
   const source = open(join(directory, "source.sqlite"));

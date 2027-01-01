@@ -1,12 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-void-test-"));
+  const root = makeTemporaryDirectory("work-intelligence-void-test-");
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
@@ -579,9 +579,9 @@ describe("Session start and update times", () => {
   });
 
   it("backfills start and update times for Sessions written before the migration", () => {
-    const databasePath = join(mkdtempSync(join(tmpdir(), "work-intelligence-times-")), "times.sqlite");
+    const databasePath = join(makeTemporaryDirectory("work-intelligence-times-"), "times.sqlite");
     tempDirs.push(dirname(databasePath));
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-times-root-"));
+    const root = makeTemporaryDirectory("work-intelligence-times-root-");
     tempDirs.push(root);
     const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
     const project = store.addProject("Times", root);

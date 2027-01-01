@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observedChanges, readFor } from "../helpers/git-scope.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /**
  * A request's paths are read off the disk by the observation, which holds no write lock; the write reuses what was
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function temporaryDirectory(prefix: string): string {
-  const directory = mkdtempSync(join(tmpdir(), prefix));
+  const directory = makeTemporaryDirectory(prefix);
   tempDirs.push(directory);
   return directory;
 }

@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
@@ -10,6 +9,7 @@ import {
 } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { writeSyntheticProjectExport } from "../helpers/synthetic-project-export.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** The work of one import (or preview) of a file whose every row is already stored alike. */
 interface Measured {
@@ -58,7 +58,7 @@ function walksOfAskedTables(totals: ReadProbeTotals): string[] {
 
 beforeAll(async () => {
   for (const [name, { sessions, eventCopies }] of Object.entries(FILES)) {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-import-work-"));
+    const directory = makeTemporaryDirectory("work-intelligence-import-work-");
     directories.push(directory);
     const file = join(directory, "export.json");
     writeSyntheticProjectExport(file, sessions, KNOWLEDGE_ROWS);

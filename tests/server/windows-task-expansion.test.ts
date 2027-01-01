@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { afterAll, describe, expect, it } from "vitest";
@@ -11,12 +10,13 @@ import {
   windowsSystemTool,
 } from "../../packages/shared/src/windows-system-tool.js";
 import { betweenPolls } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Task Scheduler itself reads the Task XML that `pnpm service:install` writes: what it expands is what the refusal
 // rules in renderWindowsTask rest on. Windows CI must run this, as Linux CI must run systemd-analyze verify.
 const MARKER = "WIMARKER693";
 const WAIT_MS = 30_000;
-const root = process.platform === "win32" ? realpathSync.native(mkdtempSync(join(tmpdir(), "wi-task-"))) : "";
+const root = process.platform === "win32" ? makeTemporaryDirectory("wi-task-") : "";
 
 interface RunnerRecord {
   argv: string[];

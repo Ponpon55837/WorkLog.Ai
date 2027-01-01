@@ -1,10 +1,9 @@
 // The overview read as one article: what must be seen without opening anything, and what the redraw must not lose.
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const DATE = "2026-09-10";
 const made: { root: string; projectId: string }[] = [];
@@ -33,7 +32,7 @@ async function finalize(request: APIRequestContext, root: string, title: string,
 
 /** A tracked project of its own, so each state is read by one test alone. */
 async function fixture(request: APIRequestContext, records = 1): Promise<Fixture> {
-  const root = mkdtempSync(join(tmpdir(), "wi-e2e-article-"));
+  const root = makeTemporaryDirectory("wi-e2e-article-");
   const project = (await (
     await request.post("/api/projects", { data: { name: `Fictional article ${root.slice(-6)}`, rootPath: root } })
   ).json()) as { id: string };

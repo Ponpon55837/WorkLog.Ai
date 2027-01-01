@@ -12,6 +12,7 @@ import {
   type WindowsAclReader,
 } from "../../packages/desktop-core/src/runtime/index.js";
 import type { DesktopRuntimeFixtures } from "./runtime-global-setup.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 export const IS_WINDOWS = process.platform === "win32";
 /** The most an extra step of the launcher may take beside its own file operations done alone, as a ratio of medians. */
@@ -59,7 +60,7 @@ function fixtures(): DesktopRuntimeFixtures {
 
 /** Inherits the ACL the global setup locked once, so no test pays `icacls`. */
 export async function makeRoot(label = "desktop-runtime"): Promise<string> {
-  return fs.mkdtemp(path.join(fixtures().parent, `${label} 測試-`));
+  return makeTemporaryDirectory(`${label} 測試-`, fixtures().parent);
 }
 
 const FIXTURE_USER_SID = "S-1-5-21-1111111111-2222222222-3333333333-1001";

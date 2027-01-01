@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -27,6 +26,7 @@ import {
 } from "../helpers/write-bounds.js";
 import { copyRows, type Fixture, fixture } from "../helpers/repro-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -423,7 +423,7 @@ function refused(write: () => unknown): ProjectDataTransferError {
 }
 
 function workspace() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-oversize-"));
+  const directory = makeTemporaryDirectory("work-intelligence-oversize-");
   directories.push(directory);
   return join(directory, "export.json");
 }
@@ -498,7 +498,7 @@ describe("write bounds: an export refuses what no import takes", () => {
 describe("write bounds: an export of no project", () => {
   it("is refused by every storage export, leaving no file, and says why", async () => {
     const f = fixture({ onDisk: true });
-    const directory = mkdtempSync(join(tmpdir(), "rt659-empty-"));
+    const directory = makeTemporaryDirectory("rt659-empty-");
     directories.push(directory);
     const path = join(directory, "none.sqlite");
     const target = join(directory, "export.json");

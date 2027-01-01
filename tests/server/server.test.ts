@@ -1,17 +1,7 @@
 import { createHash } from "node:crypto";
 import { createServer, request as httpRequest, type Server } from "node:http";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -45,6 +35,7 @@ import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/m
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { everyProject } from "../helpers/every-project.js";
 import { betweenPolls } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{
   server: Server;
@@ -156,7 +147,7 @@ async function requestJson<T>(
 
 describe("Work Intelligence REST API", () => {
   it("keeps health responsive while deduplicating service checks, expiring successes and retrying failures", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-status-"));
+    const root = makeTemporaryDirectory("work-intelligence-status-");
     const store = new WorkIntelligenceStore(":memory:");
     const status = isolatedUserServiceStatus(root);
     const agents: SystemAgentConnections = {
@@ -197,7 +188,7 @@ describe("Work Intelligence REST API", () => {
     }
   });
   it("reports a timed-out service check as unavailable without caching it and retries on the next request", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-status-timeout-"));
+    const root = makeTemporaryDirectory("work-intelligence-status-timeout-");
     const store = new WorkIntelligenceStore(":memory:");
     const agents: SystemAgentConnections = {
       codex: { mcpRegistered: "missing", canonicalSkill: "missing", legacySkill: "missing", hook: "missing" },
@@ -251,7 +242,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("rejects untrusted browser origins and does not expose the database path", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-security-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-security-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -281,7 +272,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("returns read-only system status with database, backup, maintenance, and SSE metrics", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-system-status-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-system-status-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
     const automatic = store.backupIfDue(new Date("2026-09-25T12:00:00.000Z"));
@@ -407,7 +398,7 @@ describe("Work Intelligence REST API", () => {
   it("rejects non-loopback Host headers so DNS-rebound pages cannot read the API", async () => {
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
-    resources.push({ server, store, root: mkdtempSync(join(tmpdir(), "work-intelligence-api-host-test-")) });
+    resources.push({ server, store, root: makeTemporaryDirectory("work-intelligence-api-host-test-") });
     const { port } = new URL(baseUrl);
 
     const statusForHost = (host: string, path = "/api/sessions") =>
@@ -428,7 +419,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("sends only agent-reads-changed when another connection records an Agent read", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-events-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-events-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
     const project = store.addProject("Synthetic event project", join(root, "event-project"));
@@ -473,7 +464,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("sends changed after another connection finalizes a Session", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-finalize-events-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-finalize-events-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
     const projectRoot = join(root, "finalize-project");
@@ -509,7 +500,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("announces a write made through the API as it is answered, without waiting for the next poll", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-own-write-events-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-own-write-events-test-");
     const projectRoot = join(root, "announced-project");
     mkdirSync(projectRoot);
     const store = new WorkIntelligenceStore(join(root, "work-intelligence.sqlite"));
@@ -534,7 +525,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("sends changed after another connection imports project data", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-import-events-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-import-events-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
     const { server, baseUrl } = await startApi(store, { eventPollIntervalMs: 10 });
@@ -568,7 +559,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("does not send changed for syncIndex writes and rolls back data revisions with the transaction", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-index-events-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-index-events-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
     const projectRoot = join(root, "index-project");
@@ -612,7 +603,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("sends changed when a replaced database has a new id and lower data revision", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-revision-regression-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-revision-regression-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
     store.addProject("Synthetic revision regression", join(root, "revision-regression"));
@@ -646,7 +637,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("rejects excess simultaneous SSE streams with retry guidance", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-events-limit-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-events-limit-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store, { maxEventClients: 1 });
     resources.push({ server, store, root });
@@ -670,7 +661,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("returns a safe 503 when another SQLite connection holds the write lock", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-busy-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-busy-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
     const { server, baseUrl } = await startApi(store);
@@ -696,7 +687,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("answers with the project a folder already has when it is added again by a link", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-same-folder-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-same-folder-test-");
     const store = new WorkIntelligenceStore(join(root, "work-intelligence.sqlite"));
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -718,7 +709,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("returns database_read_only for a write to a read-only database and keeps reads working", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-read-only-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-read-only-test-");
     const store = new WorkIntelligenceStore(join(root, "work-intelligence.sqlite"));
     store.addProject("Readable project", join(root, "readable-project"));
     const { server, baseUrl } = await startApi(store);
@@ -744,7 +735,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("returns database_disk_full with status 507 when a write runs out of space", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-disk-full-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-disk-full-test-");
     const store = new WorkIntelligenceStore(join(root, "work-intelligence.sqlite"));
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -762,7 +753,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("returns database_busy for consecutive cold-worker requests blocked by an exclusive lock", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-worker-busy-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-worker-busy-test-");
     const workerDatabasePath = join(root, "worker.sqlite");
     const initialized = new WorkIntelligenceStore(workerDatabasePath);
     initialized.close();
@@ -794,7 +785,7 @@ describe("Work Intelligence REST API", () => {
   }, 30_000);
 
   it("returns the shared safe 503 when project deletion hits a SQLite write lock", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-delete-busy-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-delete-busy-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
     const project = store.addProject("Locked project", join(root, "locked-project"));
@@ -821,7 +812,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("returns a safe client error for malformed JSON", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-body-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-body-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -847,7 +838,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("updates a finalized session summary in place and keeps policy gating", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const project = store.addProject("API summary project", root);
     store.updateProject(project.id, { status: "tracked" });
@@ -938,7 +929,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("updates a finalized workSummary in place through the API", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-work-summary-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-work-summary-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const project = store.addProject("API workSummary project", root);
     store.updateProject(project.id, { status: "tracked" });
@@ -1023,7 +1014,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("lists and counts Sessions of tracked projects only", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-tracked-only-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-tracked-only-test-");
     const pausedRoot = join(root, "paused");
     mkdirSync(pausedRoot);
     const store = new WorkIntelligenceStore(":memory:");
@@ -1081,7 +1072,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("lists Agent reads and per-record read history with ids only", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-agent-reads-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-agent-reads-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -1120,7 +1111,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("summarizes Agent read latency and failure codes per tool and masks internal errors", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-agent-read-stats-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-agent-read-stats-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -1175,7 +1166,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("filters Sessions by Agent client and lists the available clients", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-agent-source-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-agent-source-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -1218,7 +1209,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("adds the Knowledge each Session of the page is the source of, in both list modes", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-created-knowledge-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-created-knowledge-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -1249,7 +1240,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("lists, paginates, and updates outstanding items through the Web API", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-outstanding-items-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-outstanding-items-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const project = store.addProject("Outstanding items API fixture", root);
     store.updateProject(project.id, { status: "tracked" });
@@ -1480,7 +1471,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("derives closedBy for outstanding items and validates the closedBy filter", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-outstanding-closed-by-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-outstanding-closed-by-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const project = store.addProject("Outstanding closedBy API fixture", root);
     store.updateProject(project.id, { status: "tracked" });
@@ -1541,7 +1532,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("validates outstanding item filters and masks storage errors", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-outstanding-items-validation-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-outstanding-items-validation-test-");
     const store = new WorkIntelligenceStore(":memory:");
     store.listOutstandingItems = () => {
       throw new Error("private outstanding item storage detail");
@@ -1594,7 +1585,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("lists, confirms, and promotes Agent decisions through the Web review API", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-session-decisions-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-session-decisions-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -1699,7 +1690,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("lists the decisions that wait for a review where a request names no status, and all of a state it asks for", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-decision-default-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-decision-default-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -1731,7 +1722,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("searches the text of tracked projects' Knowledge pages", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-page-search-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-page-search-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -1786,7 +1777,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("lists, requests, edits, and versions standing Knowledge pages through the Web API", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-knowledge-pages-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-knowledge-pages-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -1952,7 +1943,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("does not expose the internal section baseline in Knowledge page responses after a section update", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-knowledge-sections-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-knowledge-sections-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -2020,7 +2011,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("lists the high-value Session backlog with Knowledge candidates and returns what remains after a request", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-candidate-backlog-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-candidate-backlog-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -2094,7 +2085,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("answers skipped_source_voided when a candidate of a voided Session is accepted (#605)", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-candidate-void-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-candidate-void-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -2130,7 +2121,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("cancels an open Knowledge candidate request and rejects what cannot be cancelled", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-candidate-cancel-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-candidate-cancel-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -2166,7 +2157,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("serves hotspots with validated filters", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-hotspots-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-hotspots-test-");
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -2206,7 +2197,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("serves per-day activity counts with validated ranges", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-activity-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-activity-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -2233,7 +2224,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("serves derived graph edges on request and explains graph paths", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-graph-path-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-graph-path-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -2292,7 +2283,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("serves the timeline and rejects ranges over a year", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-timeline-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-timeline-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -2388,7 +2379,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("warns about transient nextSteps at REST finalize without changing them", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-next-steps-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-next-steps-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -2416,7 +2407,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("validates architecture snapshots at REST finalize and keeps project policy", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-architecture-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-architecture-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -2472,7 +2463,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("voids and restores a diagram through the Web API and requires a reason to void", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-diagram-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-diagram-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -2517,7 +2508,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("validates project deletion names, requires a disk backup, and returns a safe backup file name", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-project-delete-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-project-delete-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
     const { server, baseUrl } = await startApi(store);
@@ -2592,7 +2583,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("returns an explicit safe failure when in-memory databases cannot be backed up", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-project-delete-memory-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-project-delete-memory-test-");
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -2611,7 +2602,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("does not expose SQLite details when the project deletion transaction rolls back", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-project-delete-rollback-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-project-delete-rollback-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
     const { server, baseUrl } = await startApi(store);
@@ -2640,7 +2631,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("lists and creates backups and exports the database without exposing paths", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-backup-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-backup-test-");
     const store = new WorkIntelligenceStore(join(root, "work-intelligence.sqlite"));
     const { server, baseUrl } = await startApi(store);
     resources.push({ server, store, root });
@@ -2743,7 +2734,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("returns unchanged project export content from a worker as transferred UTF-8 bytes", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-worker-export-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-worker-export-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const source = new WorkIntelligenceStore(databasePath);
     source.addProject("Worker export fixture", join(root, "project"));
@@ -2782,7 +2773,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("answers 413 backup_worker_out_of_memory when the worker runs out of memory and keeps serving", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-worker-oom-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-worker-oom-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const source = new WorkIntelligenceStore(databasePath);
     const projectRoot = join(root, "project");
@@ -2843,7 +2834,7 @@ describe("Work Intelligence REST API", () => {
   }, 120_000);
 
   it("refuses millions of tiny objects outside the tables in bounded memory, and keeps serving", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-import-structure-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-import-structure-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
     const backgroundStore = new BackupWorkerClient(databasePath);
@@ -2872,7 +2863,7 @@ describe("Work Intelligence REST API", () => {
   }, 60_000);
 
   it("previews and merges portable project data while the server is running", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-project-transfer-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-project-transfer-");
     const projectRoot = join(root, "path-must-not-be-created");
     const remappedProjectRoot = join(root, "remapped-project-path");
     const source = new WorkIntelligenceStore(":memory:");
@@ -2988,7 +2979,7 @@ describe("Work Intelligence REST API", () => {
   }, 30_000);
 
   it("returns a fixed 500 response when project-data storage throws an internal error", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-transfer-error-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-transfer-error-");
     const store = new WorkIntelligenceStore(":memory:");
     store.addProject("Transfer error fixture", join(root, "project"));
     const bundle = store.exportProjectData(everyProject(store));
@@ -3017,7 +3008,7 @@ describe("Work Intelligence REST API", () => {
   it("reports that an in-memory database has no backups", async () => {
     const store = new WorkIntelligenceStore(":memory:");
     const { server, baseUrl } = await startApi(store);
-    resources.push({ server, store, root: mkdtempSync(join(tmpdir(), "work-intelligence-api-backup-memory-")) });
+    resources.push({ server, store, root: makeTemporaryDirectory("work-intelligence-api-backup-memory-") });
     expect(await requestJson(baseUrl, "/api/backups")).toMatchObject({
       status: 409,
       body: {
@@ -3042,7 +3033,7 @@ describe("Work Intelligence REST API", () => {
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     const address = server.address();
     const baseUrl = `http://127.0.0.1:${typeof address === "object" && address ? address.port : 0}`;
-    resources.push({ server, store, root: mkdtempSync(join(tmpdir(), "work-intelligence-api-pick-")) });
+    resources.push({ server, store, root: makeTemporaryDirectory("work-intelligence-api-pick-") });
 
     const formPost = await fetch(`${baseUrl}/api/system/pick-folder`, {
       method: "POST",
@@ -3058,7 +3049,7 @@ describe("Work Intelligence REST API", () => {
   });
 
   it("checks import folders with stat only and safely reassigns a tracked project location", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-project-location-"));
+    const root = makeTemporaryDirectory("work-intelligence-api-project-location-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const oldProjectRoot = canonicalizeProjectRoot(join(root, "old-project-location"));
     const newProjectRoot = canonicalizeProjectRoot(join(root, "new-project-location"));

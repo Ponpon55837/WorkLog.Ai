@@ -1,17 +1,6 @@
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { backupDatabase, backupBeforeWrite, listDatabaseBackups } from "../../packages/storage/src/backup.js";
@@ -28,6 +17,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrati
 import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 import { INTERRUPTED_UPGRADE_FROM, migrationsAfter } from "../helpers/schema-versions.js";
 import { BarrierSandbox, inspectDatabase } from "../helpers/old-writer-barrier.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const tempDirs: string[] = [];
 const sandboxes: BarrierSandbox[] = [];
@@ -47,7 +37,7 @@ afterEach(async () => {
 });
 
 function createDatabasePaths(): { root: string; databasePath: string; backupDirectory: string } {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-migration-test-"));
+  const root = makeTemporaryDirectory("work-intelligence-migration-test-");
   tempDirs.push(root);
   return {
     root,

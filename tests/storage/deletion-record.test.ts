@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { globSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { globSync, mkdirSync, readFileSync, rmSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const AT = "2026-09-26T00:00:00.000Z";
 const PROJECT = { id: "p", name: "p", root_path: "/p", status: "paused", created_at: AT, updated_at: AT };
@@ -25,7 +25,7 @@ interface Machine {
 }
 
 function machine(): Machine {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-deletion-record-"));
+  const directory = makeTemporaryDirectory("work-intelligence-deletion-record-");
   directories.push(directory);
   const path = join(directory, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(path);

@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { OutstandingCleanupRequest, WorkSessionRecord } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -30,7 +30,7 @@ interface FinalizeOptions {
 }
 
 function addTrackedProject(store: WorkIntelligenceStore, name: string): Omit<ProjectFixture, "store"> {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-cleanup-"));
+  const root = makeTemporaryDirectory("work-intelligence-outstanding-cleanup-");
   tempDirs.push(root);
   const project = store.addProject(name, root);
   store.updateProject(project.id, { status: "tracked" });
@@ -311,7 +311,7 @@ describe("outstanding cleanup requests", () => {
 
     const untracked = store.addProject(
       "Cleanup untracked project fixture",
-      mkdtempSync(join(tmpdir(), "cleanup-untracked-")),
+      makeTemporaryDirectory("cleanup-untracked-"),
     );
     tempDirs.push(untracked.rootPath);
     expect(
@@ -548,13 +548,13 @@ describe("outstanding cleanup requests", () => {
   });
 
   it("names the reason of every invalid evidence Session per item and writes nothing for a mixed batch", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-cleanup-issues-"));
+    const root = makeTemporaryDirectory("work-intelligence-outstanding-cleanup-issues-");
     tempDirs.push(root);
     const store = new WorkIntelligenceStore(join(root, "store.sqlite"));
     stores.push(store);
     const project = store.addProject("Cleanup evidence issues fixture", root);
     store.updateProject(project.id, { status: "tracked" });
-    const otherRoot = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-cleanup-issues-other-"));
+    const otherRoot = makeTemporaryDirectory("work-intelligence-outstanding-cleanup-issues-other-");
     tempDirs.push(otherRoot);
     const otherProject = store.addProject("Cleanup evidence issues other project", otherRoot);
     store.updateProject(otherProject.id, { status: "tracked" });
@@ -939,7 +939,7 @@ describe("outstanding cleanup requests", () => {
   });
 
   it("only lets the audit trigger record Agent events for an accepted proposal of the same item and status", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-cleanup-trigger-"));
+    const root = makeTemporaryDirectory("work-intelligence-outstanding-cleanup-trigger-");
     tempDirs.push(root);
     const store = new WorkIntelligenceStore(join(root, "store.sqlite"));
     stores.push(store);
@@ -1340,13 +1340,13 @@ describe("outstanding cleanup requests", () => {
       projectId,
     });
 
-    const untracked = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-cleanup-untracked-"));
+    const untracked = makeTemporaryDirectory("work-intelligence-outstanding-cleanup-untracked-");
     tempDirs.push(untracked);
     expect(store.getOutstandingCleanupContext({ projectRoot: untracked })).toMatchObject({ outcome: "skipped" });
   });
 
   it("rolls back item, proposal, and audit changes when cleanup audit insertion fails", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-cleanup-rollback-"));
+    const root = makeTemporaryDirectory("work-intelligence-outstanding-cleanup-rollback-");
     tempDirs.push(root);
     const store = new WorkIntelligenceStore(join(root, "store.sqlite"));
     stores.push(store);

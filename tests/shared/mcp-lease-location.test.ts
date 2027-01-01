@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import * as fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,7 @@ import {
   registerMcpLease,
 } from "../../packages/shared/src/mcp-runtime.js";
 import { createMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:fs", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:fs")>();
@@ -28,7 +29,7 @@ const savedEnvironment = { ...process.env };
 const now = new Date("2026-11-19T10:00:00.000Z");
 
 function fixture(): string {
-  const root = mkdtempSync(join(tmpdir(), "wi-lease-location-"));
+  const root = makeTemporaryDirectory("wi-lease-location-");
   roots.push(root);
   return createMcpRuntimeFixture(join(root, "install"));
 }

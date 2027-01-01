@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +11,7 @@ import { useSequentialIds } from "../helpers/sequential-ids.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { holdClock } from "../helpers/held-clock.js";
 import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // E1 and E2 hold reads before and after rows are added: the ids follow creation order in every file (useSequentialIds).
 useSequentialIds();
@@ -32,7 +32,7 @@ type Store = WorkIntelligenceStore;
 
 type Project = { id: string; root: string };
 
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-scope-work-"));
+const directory = makeTemporaryDirectory("work-intelligence-scope-work-");
 const databasePath = join(directory, "scope-work.sqlite");
 let alpha: Project;
 let beta: Project;

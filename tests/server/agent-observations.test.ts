@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { SystemAgentConnections } from "../../packages/core/src/index.js";
 import { classifyAgentStatus } from "../../packages/desktop-core/src/agents/status.js";
 import { classifyHostObservation } from "../../packages/shared/src/agent-observations.js";
 import { withHostObservations } from "../../apps/server/src/agent-observations.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const CURRENT = "a".repeat(64);
 const OLD = "b".repeat(64);
@@ -19,7 +19,7 @@ const CONNECTIONS = {
 } as unknown as SystemAgentConnections;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "agent-observations-"));
+  root = makeTemporaryDirectory("agent-observations-");
   configDirectory = join(root, "config");
   runtimeRoot = join(root, "runtime-root");
   mkdirSync(configDirectory, { recursive: true });

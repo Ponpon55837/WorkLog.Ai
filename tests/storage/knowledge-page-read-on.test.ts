@@ -1,11 +1,11 @@
 // A written page's reads page through what waits for it (#659): each Session once, and every read counts what it left.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageContext, KnowledgePageReviewContext } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SLUG = "architecture";
 const START = Date.UTC(2030, 0, 1);
@@ -26,7 +26,7 @@ afterEach(() => {
 
 /** A page written from one Session at minute 5,000, so an earlier one is late and a later one is new. */
 function writtenPage() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-page-read-on-"));
+  const directory = makeTemporaryDirectory("wi-page-read-on-");
   const projectRoot = join(directory, "apiary");
   mkdirSync(projectRoot);
   const store = new WorkIntelligenceStore(join(directory, "w.sqlite"));

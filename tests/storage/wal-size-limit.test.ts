@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { largeTransactionScenario, MIB } from "../../packages/storage/bench/lib/wal-limit.mjs";
 import { WAL_SIZE_LIMIT_BYTES } from "../../packages/storage/src/database-connection.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * #672, the fast variant: a transaction a little over the limit instead of 1 GiB, with the same two processes. The
@@ -13,7 +13,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
  */
 
 const BIG_MIB = WAL_SIZE_LIMIT_BYTES / MIB + 24;
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-wal-limit-"));
+const directory = makeTemporaryDirectory("work-intelligence-wal-limit-");
 
 describe("WAL size limit after a large transaction", () => {
   afterAll(() => rmSync(directory, { recursive: true, force: true }));

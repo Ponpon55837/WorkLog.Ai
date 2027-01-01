@@ -1,12 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler, type ApiHandler } from "../../apps/server/src/server.js";
 import { clockAdvances } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ handler: ApiHandler; store: WorkIntelligenceStore; root: string }> = [];
 
@@ -59,7 +59,7 @@ async function requestJson<T>(
 }
 
 function createFixture(name: string) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-cleanup-api-"));
+  const root = makeTemporaryDirectory("work-intelligence-cleanup-api-");
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject(name, root);
   store.updateProject(project.id, { status: "tracked" });

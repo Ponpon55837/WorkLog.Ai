@@ -1,6 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, delimiter, dirname, join, posix, win32 } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
@@ -22,6 +21,7 @@ import {
   type UserServicePlatform,
 } from "../../apps/server/src/user-service.js";
 import { betweenPolls, letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const RUNNER = fileURLToPath(new URL("../../scripts/service-runner.mjs", import.meta.url));
 
@@ -29,7 +29,7 @@ const temporaryDirectories: string[] = [];
 const supportedPlatforms = ["darwin", "linux", "win32"] as const;
 
 function temporaryDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-service-test-"));
+  const directory = makeTemporaryDirectory("work-intelligence-service-test-");
   temporaryDirectories.push(directory);
   return directory;
 }

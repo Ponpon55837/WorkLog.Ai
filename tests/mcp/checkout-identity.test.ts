@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -10,6 +9,7 @@ import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/sto
 import { gitSpawn } from "../helpers/git-spawn.js";
 import { git, sameFolder } from "../helpers/monorepo.js";
 import { letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -45,7 +45,7 @@ const PASSED = { status: "passed" as const };
 
 /** Orchard at `top`, following its worktrees; `wt` is its linked worktree, inside the folder of `top` when `nested`. */
 async function world({ nested = false }: { nested?: boolean } = {}) {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-lifetime-")));
+  const base = makeTemporaryDirectory("work-intelligence-lifetime-");
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const top = join(base, "orchard");
   const wt = nested ? join(top, ".claude", "worktrees", "picker") : join(base, "picker");

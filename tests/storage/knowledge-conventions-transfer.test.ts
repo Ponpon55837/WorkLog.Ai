@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import { readProjectDataImportBytes } from "../../packages/storage/src/project-d
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { contradictDirectly } from "../helpers/doubt-knowledge.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -20,7 +20,7 @@ function createStore(name: string, directory: string): WorkIntelligenceStore {
 }
 
 function createSource(count: number) {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-conventions-transfer-"));
+  const directory = makeTemporaryDirectory("work-intelligence-conventions-transfer-");
   tempDirs.push(directory);
   const store = createStore("source.sqlite", directory);
   const project = store.addProject("Yard", directory);

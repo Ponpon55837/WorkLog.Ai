@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { withInterleavedCommits } from "../helpers/interleaved-commits.js";
 import { HotspotRepository } from "../../packages/storage/src/hotspot-repository.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -309,7 +309,7 @@ function parts(stored: unknown, path = ""): Array<[string, unknown]> {
 }
 
 function world() {
-  const directory = mkdtempSync(join(tmpdir(), "answer-snapshot-"));
+  const directory = makeTemporaryDirectory("answer-snapshot-");
   const path = join(directory, "w.sqlite");
   const store = new WorkIntelligenceStore(path);
   const projectIds: string[] = [];

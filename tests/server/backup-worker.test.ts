@@ -1,16 +1,6 @@
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport } from "@work-intelligence/core";
@@ -32,6 +22,7 @@ import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synt
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { LAST_RELEASED_SCHEMA_VERSION } from "../helpers/schema-versions.js";
 import { everyProjectIn } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 
@@ -52,14 +43,14 @@ function syntheticProject(store: WorkIntelligenceStore, projectRoot: string): vo
 }
 
 function upload(root: string, content: string): ProjectDataImportUpload {
-  const directory = mkdtempSync(join(root, "import-"));
+  const directory = makeTemporaryDirectory("import-", root);
   const path = join(directory, "import.json");
   writeFileSync(path, content);
   return { path, directory };
 }
 
 async function exportedText(worker: BackupWorkerClient, root: string): Promise<{ text: string; bytes: number }> {
-  const directory = mkdtempSync(join(root, "export-"));
+  const directory = makeTemporaryDirectory("export-", root);
   const target = join(directory, "export.json");
   const { bytes } = await worker.exportProjectData(everyProjectIn(join(root, "work-intelligence.sqlite")), target);
   return { text: readFileSync(target, "utf8"), bytes };
@@ -76,7 +67,7 @@ function assertHealthy(path: string): void {
 
 describe("backup worker", () => {
   it("refuses an older schema without changing the database or backup directory", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-backup-worker-old-schema-"));
+    const root = makeTemporaryDirectory("work-intelligence-backup-worker-old-schema-");
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     const initialStore = new WorkIntelligenceStore(databasePath);
@@ -106,7 +97,7 @@ describe("backup worker", () => {
   });
 
   it("backs up and exports while another connection holds a write reservation", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-backup-worker-write-lock-"));
+    const root = makeTemporaryDirectory("work-intelligence-backup-worker-write-lock-");
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     const projectRoot = join(root, "project");
@@ -131,7 +122,7 @@ describe("backup worker", () => {
       };
       expect(withoutStamp(again.text)).toEqual(withoutStamp(exportedData.text));
       expect((await worker.createBackup()).outcome).toBe("database_backups");
-      const limited = join(mkdtempSync(join(root, "export-")), "limited.json");
+      const limited = join(makeTemporaryDirectory("export-", root), "limited.json");
       await expect(worker.exportProjectData(everyProjectIn(databasePath), limited, 10)).rejects.toMatchObject({
         name: "ProjectDataTransferError",
         code: "export_too_large",
@@ -148,7 +139,7 @@ describe("backup worker", () => {
   });
 
   it("preserves SQLite busy identity when a worker read meets an exclusive lock", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-backup-worker-busy-"));
+    const root = makeTemporaryDirectory("work-intelligence-backup-worker-busy-");
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     const projectRoot = join(root, "project");
@@ -182,7 +173,7 @@ describe("backup worker", () => {
   });
 
   it("runs snapshots and portable project operations on a separate connection", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-backup-worker-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-backup-worker-test-");
     roots.push(root);
     const projectRoot = join(root, "project");
     const databasePath = join(root, "work-intelligence.sqlite");
@@ -237,7 +228,7 @@ describe("backup worker", () => {
   });
 
   it("does not reject a replacement worker's requests when an older lifetime exits", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-backup-worker-lifetime-"));
+    const root = makeTemporaryDirectory("work-intelligence-backup-worker-lifetime-");
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
@@ -276,7 +267,7 @@ describe("backup worker", () => {
   });
 
   it("stops an idle worker and starts a fresh one for the next operation", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-backup-worker-idle-"));
+    const root = makeTemporaryDirectory("work-intelligence-backup-worker-idle-");
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
@@ -300,7 +291,7 @@ describe("backup worker", () => {
   });
 
   it("does not leave a partial snapshot under a recognized backup filename", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-backup-worker-files-"));
+    const root = makeTemporaryDirectory("work-intelligence-backup-worker-files-");
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
@@ -323,7 +314,7 @@ interface IdleWorkerState {
 }
 
 function createIdleFixture(options?: { idleTimeoutMs?: number }) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-backup-worker-idle-policy-"));
+  const root = makeTemporaryDirectory("work-intelligence-backup-worker-idle-policy-");
   roots.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
@@ -480,7 +471,7 @@ describe("backup worker idle policy", () => {
 
 describe("backup worker watchdog", () => {
   it("stops a process that does not answer in time and serves the next request with a new one (L-26)", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-backup-worker-watchdog-"));
+    const root = makeTemporaryDirectory("work-intelligence-backup-worker-watchdog-");
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
@@ -489,7 +480,7 @@ describe("backup worker watchdog", () => {
     const worker = new BackupWorkerClient(databasePath, {}, LATEST_SCHEMA_VERSION, { operationTimeoutMs: 1 });
     const state = worker as unknown as { lifetime?: { child: { pid?: number; exitCode: number | null } } };
     try {
-      const target = join(mkdtempSync(join(root, "export-")), "export.json");
+      const target = join(makeTemporaryDirectory("export-", root), "export.json");
       const failure = await worker
         .exportProjectData(everyProjectIn(databasePath), target)
         .catch((error: unknown) => error);
@@ -525,7 +516,7 @@ describe("backup worker memory limits", () => {
   });
 
   it("survives a real out-of-memory exit, rejects every queued request, and serves the next one on a new process", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-backup-worker-oom-"));
+    const root = makeTemporaryDirectory("work-intelligence-backup-worker-oom-");
     roots.push(root);
     const databasePath = join(root, "work-intelligence.sqlite");
     const projectRoot = join(root, "project");
@@ -534,7 +525,7 @@ describe("backup worker memory limits", () => {
     const bundleFile = join(root, "large-export.json");
     writeSyntheticProjectExport(bundleFile, OUT_OF_MEMORY_SESSIONS);
     const large = (): ProjectDataImportUpload => {
-      const directory = mkdtempSync(join(root, "import-"));
+      const directory = makeTemporaryDirectory("import-", root);
       const path = join(directory, "import.json");
       writeImportRequest(bundleFile, path);
       return { path, directory };

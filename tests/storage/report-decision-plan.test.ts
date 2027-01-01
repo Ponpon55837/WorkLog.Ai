@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
@@ -11,7 +11,7 @@ const stores: WorkIntelligenceStore[] = [];
 function seed() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2026, 2, 11, 12));
-  const root = mkdtempSync(join(tmpdir(), "wi-report-plan-"));
+  const root = makeTemporaryDirectory("wi-report-plan-");
   roots.push(root);
   const projectRoot = join(root, "orchard");
   mkdirSync(projectRoot);

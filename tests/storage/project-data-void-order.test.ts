@@ -1,8 +1,7 @@
 import { Buffer } from "node:buffer";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport, ProjectDataRow } from "../../packages/core/src/index.js";
@@ -12,6 +11,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Strategy = "merge" | "newer-wins";
 type Read = (
@@ -67,7 +67,7 @@ function machine(): WorkIntelligenceStore {
 }
 
 function seed(): Fixture {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-void-order-"));
+  const root = makeTemporaryDirectory("work-intelligence-void-order-");
   tempDirs.push(root);
   const projectRoot = join(root, "project");
   mkdirSync(projectRoot);

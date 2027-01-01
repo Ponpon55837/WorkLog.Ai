@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +8,7 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { projectRootRepairs } from "../../packages/storage/src/project-path-remap.js";
 import { ProjectRepository } from "../../packages/storage/src/project-repository.js";
 import { insertProject as insertRawProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // A root saved before canonicalization: mixed case on Windows, a trailing separator elsewhere.
 const legacyRoot = process.platform === "win32" ? "C:\\Fictional\\Legacy-Project" : "/fictional/legacy-project/";
@@ -23,7 +23,7 @@ const respelledRoots =
 const roots: string[] = [];
 
 function openDatabase(): { databasePath: string; db: DatabaseSync } {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-project-root-"));
+  const root = makeTemporaryDirectory("work-intelligence-project-root-");
   roots.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const db = new DatabaseSync(databasePath);

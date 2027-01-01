@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import type { FinalizeSessionInput, VerificationStatus } from "../../packages/core/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-hotspots-"));
+  const root = makeTemporaryDirectory("work-intelligence-hotspots-");
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
@@ -160,7 +160,7 @@ describe("hotspots", () => {
 
   it("lists a path shared by two projects that tie on every sort key once per project, the same group first (#657)", () => {
     const { store, root, finalize } = setup();
-    const other = mkdtempSync(join(tmpdir(), "work-intelligence-hotspots-"));
+    const other = makeTemporaryDirectory("work-intelligence-hotspots-");
     tempDirs.push(other);
     const bramble = store.addProject("Bramble", other).id;
     store.updateProject(bramble, { status: "tracked" });
@@ -214,7 +214,7 @@ describe("hotspots", () => {
     };
     const alone = read();
     for (let index = 0; index < 30; index += 1) {
-      const root = mkdtempSync(join(tmpdir(), "work-intelligence-hotspots-"));
+      const root = makeTemporaryDirectory("work-intelligence-hotspots-");
       tempDirs.push(root);
       store.updateProject(store.addProject(`Other ${index}`, root).id, { status: "tracked" });
     }

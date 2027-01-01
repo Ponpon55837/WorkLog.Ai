@@ -1,6 +1,5 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -12,6 +11,7 @@ import {
   reclaimableText,
 } from "../../packages/desktop-core/src/shell/maintenance-i18n.js";
 import { nextTask } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const DATABASE = "/synthetic/data/work-intelligence.sqlite";
 
@@ -54,7 +54,7 @@ afterEach(() => {
 });
 
 function walDatabase(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-maintenance-wal-"));
+  const directory = makeTemporaryDirectory("wi-maintenance-wal-");
   directories.push(directory);
   const file = join(directory, "work.sqlite");
   const database = new DatabaseSync(file);

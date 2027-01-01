@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  *   project(folder) = the project registered at the folder, whatever Git says there: no commit yet, no remote,
@@ -25,7 +25,7 @@ const git = (cwd: string, ...args: string[]) =>
   }).trim();
 
 async function world({ follow }: { follow: boolean }) {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-identity-")));
+  const base = makeTemporaryDirectory("work-intelligence-identity-");
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const root = join(base, "orchard");
   mkdirSync(root);

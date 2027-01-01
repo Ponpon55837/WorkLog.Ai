@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,6 +9,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 function directory(): string {
-  const made = mkdtempSync(join(tmpdir(), "wi-server-maintain-"));
+  const made = makeTemporaryDirectory("wi-server-maintain-");
   directories.push(made);
   return made;
 }

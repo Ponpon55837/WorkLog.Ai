@@ -2,14 +2,14 @@
 // that would store a value past 2,000,000 characters or 100 levels of JSON is refused and stores nothing, and an export
 // of more than 200,000 rows in all is refused. Written only against calls that exist on the base ref (3028c80a);
 // synthetic data only.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../../helpers/import-paths.js";
 import { copyRows, fixture } from "../../helpers/repro-fixture.js";
 import { everyProject } from "../../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
 
 const COMPLETED_AT = "2031-03-01T00:00:00.000Z";
 
@@ -112,7 +112,7 @@ describe("#659 V4: 200,000 rows in all import again, and an export of more is re
     expect(total()).toBe(200_000);
     sessionImportedAgain(f);
     add({ id: "synthetic-event-over" });
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-v4-"));
+    const directory = makeTemporaryDirectory("work-intelligence-v4-");
     try {
       expect(() => f.store.writeProjectDataExport(everyProject(f.store), join(directory, "export.json"))).toThrow(
         /records/,

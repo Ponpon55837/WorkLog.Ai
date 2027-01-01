@@ -1,12 +1,12 @@
 import { Buffer } from "node:buffer";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const ACTOR_REASON = "待結項稽核事件的 actor Session 必須位於同一專案。";
 const stores: WorkIntelligenceStore[] = [];
@@ -28,7 +28,7 @@ function total(counts: Record<string, number | undefined>): number {
 }
 
 function createSource() {
-  const root = mkdtempSync(join(tmpdir(), "wi-deleted-actor-"));
+  const root = makeTemporaryDirectory("wi-deleted-actor-");
   tempDirs.push(root);
   const store = createStore();
   const projectIds: string[] = [];

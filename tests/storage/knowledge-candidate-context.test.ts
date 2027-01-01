@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   AGENT_ANSWER_CHARACTERS,
@@ -11,6 +9,7 @@ import {
 } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { setProjectRoot } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** One UTF-16 unit that JSON writes as six characters. */
 const wide = (units: number) => "\u0001".repeat(units);
@@ -22,7 +21,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-candidate-context-"));
+  const root = makeTemporaryDirectory("work-intelligence-candidate-context-");
   const store = new WorkIntelligenceStore(":memory:");
   cleanups.push(() => {
     store.close();

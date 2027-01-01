@@ -1,6 +1,5 @@
 import { Buffer } from "node:buffer";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +20,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { countByTime } from "../helpers/row-versions.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface Decision {
   id: string;
@@ -118,7 +118,7 @@ function expectConverged(machines: Machines, from: "a" | "b", strategy: ProjectD
 }
 
 function createMachines(): Machines {
-  const root = mkdtempSync(join(tmpdir(), "wi-decision-sets-"));
+  const root = makeTemporaryDirectory("wi-decision-sets-");
   tempDirs.push(root);
   const rootA = join(root, "a-project");
   const rootB = join(root, "b-project");
@@ -779,7 +779,7 @@ describe("decision sets on import", () => {
 
   it("behaves the same for a streamed file whose long values are spilled", () => {
     const machines = staleMachines();
-    const directory = mkdtempSync(join(tmpdir(), "wi-decision-sets-spill-"));
+    const directory = makeTemporaryDirectory("wi-decision-sets-spill-");
     tempDirs.push(directory);
     const streamed = readProjectDataImportBytes(Buffer.from(JSON.stringify(fileOf(machines, "b", "merge"))), {
       envelope: "request",
@@ -857,7 +857,7 @@ describe("decision sets on import", () => {
 
     /** Runs the same input as an object and as a file read back through the streaming reader. */
     function inputs(machines: Machines, strategy: ProjectDataImportStrategy) {
-      const directory = mkdtempSync(join(tmpdir(), "wi-decision-origin-"));
+      const directory = makeTemporaryDirectory("wi-decision-origin-");
       tempDirs.push(directory);
       const path = join(directory, "import.json");
       const input = fileOf(machines, "b", strategy);

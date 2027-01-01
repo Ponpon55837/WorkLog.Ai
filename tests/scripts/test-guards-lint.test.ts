@@ -35,8 +35,24 @@ const EXAMPLES: Record<string, { refused: string[]; accepted: string[] }> = {
     ],
   },
   "a folder is resolved by the file system": {
-    refused: [`const root = realpathSync(mkdtempSync(join(tmpdir(), "a-")));`, `const real = realpathSync(root);`],
-    accepted: [`const root = realpathSync.native(mkdtempSync(join(tmpdir(), "a-")));`],
+    refused: [`const real = realpathSync(root);`],
+    accepted: [`const real = realpathSync.native(root);`],
+  },
+  "a temporary folder is made by its real path": {
+    refused: [
+      // tests/storage/call-sites.test.ts compared a stack frame with this one, and eight tests failed on macOS only.
+      `const root = mkdtempSync(join(tmpdir(), "wi-call-sites-"));`,
+      `const root = realpathSync.native(mkdtempSync(join(tmpdir(), "a-")));`,
+      `const root = fs.mkdtempSync(path.join(os.tmpdir(), "a-"));`,
+      `const root = await mkdtemp(join(tmpdir(), "a-"));`,
+      `const parent = tmpdir(); const root = mkdtempSync(join(parent, "a-"));`,
+    ],
+    accepted: [
+      `const root = makeTemporaryDirectory("a-");`,
+      `const inner = makeTemporaryDirectory("a-", root);`,
+      `const missing = join(tmpdir(), "no-such-folder");`,
+      `mkdirSync(join(root, "a"));`,
+    ],
   },
   "a child's temporary directory is moved in all three variables": {
     refused: [
@@ -84,10 +100,12 @@ describe.each(Object.entries(EXAMPLES))("%s", (_rule, { refused, accepted }) => 
   });
 });
 
-describe("the helper that holds the statements", () => {
-  it("is the one file that may write them", async () => {
-    const write = `db.exec("UPDATE projects SET root_path = '/a'");`;
-    expect(await hits(write, "tests/helpers/project-rows.ts")).toBe(0);
+describe("a helper that holds what the others may not write", () => {
+  it.each([
+    ["tests/helpers/project-rows.ts", `db.exec("UPDATE projects SET root_path = '/a'");`],
+    ["tests/helpers/temporary-directory.ts", `const made = mkdtempSync(join(parent, prefix));`],
+  ])("%s is the one file that may", async (helper, write) => {
+    expect(await hits(write, helper)).toBe(0);
     expect(await hits(write, "tests/helpers/other.ts")).toBeGreaterThan(0);
   });
 });

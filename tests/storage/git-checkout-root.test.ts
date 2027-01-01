@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,6 +9,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { requestCellLast, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { counterOf, seedSessionStampWorld } from "../helpers/session-stamp-world.js";
 import { appendToRootSql, setProjectRoot } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Migration 70 adds `projects.git_checkout_root`, the checkout a user lets Git be read in for a project inside it
 // (#706 A4). A grant belongs to a (project, root) pair, and the grant to follow worktrees to a (project, root,
@@ -181,7 +181,7 @@ describe("a grant is this machine's: export and import (M17)", () => {
   const handle = (store: WorkIntelligenceStore) => (store as unknown as { db: DatabaseSync }).db;
 
   function machine(name: string) {
-    const directory = mkdtempSync(join(tmpdir(), `work-intelligence-grant-${name}-`));
+    const directory = makeTemporaryDirectory(`work-intelligence-grant-${name}-`);
     cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
     const root = join(directory, "orchard");
     mkdirSync(root);

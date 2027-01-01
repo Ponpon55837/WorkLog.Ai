@@ -1,7 +1,6 @@
 // How often each computer changed a row (`vv`, #659): the triggers count, a file carries the counts, and nothing else
 // writes them.
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -26,6 +25,7 @@ import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/im
 import { oneRow } from "../helpers/one-row.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const STORAGE = join(import.meta.dirname, "../../packages/storage/src");
 const SAMPLE = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
@@ -154,7 +154,7 @@ describe("a vector's text", () => {
 });
 
 function machine(projectId?: string) {
-  const directory = mkdtempSync(join(tmpdir(), "wi-row-versions-"));
+  const directory = makeTemporaryDirectory("wi-row-versions-");
   undo.push(() => rmSync(directory, { recursive: true, force: true }));
   const root = join(directory, "root");
   mkdirSync(root);

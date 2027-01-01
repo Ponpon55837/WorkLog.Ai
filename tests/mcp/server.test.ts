@@ -1,8 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { builtBeforeReads, buildProjections } from "../helpers/build-projections.js";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -28,6 +27,7 @@ import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 import { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
 import { refusal } from "../../packages/storage/src/policy-helper.js";
 import { clockAdvances } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 const TOOL_CONTRACT_RESOURCE_URI = "work-intelligence://agent/tool-contracts";
@@ -84,7 +84,7 @@ async function connect(
   getRestartStatus?: () => { restartRequired: boolean; monitoringAvailable: boolean; message?: string },
   fileBacked = false,
 ) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-test-"));
+  const root = makeTemporaryDirectory("work-intelligence-mcp-test-");
   const store = builtBeforeReads(
     new WorkIntelligenceStore(fileBacked ? join(root, "work-intelligence.sqlite") : ":memory:"),
   );
@@ -234,7 +234,7 @@ describe("Work Intelligence MCP server", () => {
   });
 
   it("continues finalizing through an old connection after a compatible implementation rebuild", async () => {
-    const runtimeRoot = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-runtime-install-"));
+    const runtimeRoot = makeTemporaryDirectory("work-intelligence-mcp-runtime-install-");
     createMcpRuntimeFixture(runtimeRoot);
     const startupBuild = readMcpBuildIdentity(runtimeRoot);
     if (!startupBuild) throw new Error("The synthetic MCP runtime has no build identity.");
@@ -395,7 +395,7 @@ describe("Work Intelligence MCP server", () => {
     const { client, store, root } = await connect();
     const project = store.addProject("Observed start", root);
     store.updateProject(project.id, { status: "tracked" });
-    const otherRoot = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-observed-other-"));
+    const otherRoot = makeTemporaryDirectory("work-intelligence-mcp-observed-other-");
     cleanups.push(() => rmSync(otherRoot, { recursive: true, force: true }));
     const other = store.addProject("Observed other", otherRoot);
     store.updateProject(other.id, { status: "tracked" });
@@ -703,7 +703,7 @@ describe("Work Intelligence MCP server", () => {
   });
 
   it("records server time with completedAtNow and rejects it together with completedAt", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-completed-now-"));
+    const root = makeTemporaryDirectory("work-intelligence-mcp-completed-now-");
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     cleanups.push(() => store.close());
@@ -740,7 +740,7 @@ describe("Work Intelligence MCP server", () => {
   });
 
   it("records the connecting client name and the optional model on finalize without Agent input", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-agent-source-"));
+    const root = makeTemporaryDirectory("work-intelligence-mcp-agent-source-");
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     cleanups.push(() => store.close());
@@ -827,7 +827,7 @@ describe("Work Intelligence MCP server", () => {
   });
 
   it("returns a safe retryable error when another SQLite connection holds a write lock", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-busy-test-"));
+    const root = makeTemporaryDirectory("work-intelligence-mcp-busy-test-");
     const databasePath = join(root, "work-intelligence.sqlite");
     const store = builtBeforeReads(new WorkIntelligenceStore(databasePath));
     const project = store.addProject("Busy MCP project", root);
@@ -913,7 +913,7 @@ describe("Work Intelligence MCP server", () => {
   });
 
   it("opens the database on the next call after a startup that found it locked", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-startup-busy-"));
+    const root = makeTemporaryDirectory("work-intelligence-mcp-startup-busy-");
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     const databasePath = join(root, "work-intelligence.sqlite");
     const initial = builtBeforeReads(new WorkIntelligenceStore(databasePath));
@@ -1194,7 +1194,7 @@ describe("Work Intelligence MCP server", () => {
     if (!existsSync(fileURLToPath(compiledServer))) {
       throw new Error("Build the MCP server before running the compiled resource path test.");
     }
-    const externalProject = mkdtempSync(join(tmpdir(), "unrelated-workspace-"));
+    const externalProject = makeTemporaryDirectory("unrelated-workspace-");
     const requireFromMcp = createRequire(new URL("../../apps/mcp/package.json", import.meta.url));
     const clientModule = pathToFileURL(requireFromMcp.resolve("@modelcontextprotocol/sdk/client/index.js")).href;
     const transportModule = pathToFileURL(requireFromMcp.resolve("@modelcontextprotocol/sdk/inMemory.js")).href;

@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -11,7 +11,7 @@ const filler = "The fictional heron gate keeps its verified calibration window a
 
 /** A project root of at least `length` characters, so the budget is checked where the path is long (Windows, macOS). */
 function longRoot(length: number): string {
-  const base = mkdtempSync(join(tmpdir(), "work-intelligence-context-budget-"));
+  const base = makeTemporaryDirectory("work-intelligence-context-budget-");
   tempDirs.push(base);
   const root = join(base, "r".repeat(Math.max(1, length - base.length - 1)));
   mkdirSync(root);
@@ -19,7 +19,7 @@ function longRoot(length: number): string {
 }
 
 function setup(rootLength = 0) {
-  const root = rootLength > 0 ? longRoot(rootLength) : mkdtempSync(join(tmpdir(), "work-intelligence-context-budget-"));
+  const root = rootLength > 0 ? longRoot(rootLength) : makeTemporaryDirectory("work-intelligence-context-budget-");
   if (rootLength === 0) tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);

@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import {
@@ -13,6 +11,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659: a file is judged by its version before anything else in it, wherever its keys stand. Synthetic data only.
 
@@ -40,7 +39,7 @@ const FAULTS: Record<string, (file: File) => void> = {
   "no tables": (file) => delete (file as Partial<File>).tables,
 };
 
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-version-first-"));
+const directory = makeTemporaryDirectory("work-intelligence-version-first-");
 let store: WorkIntelligenceStore;
 let world: ProjectDataExport;
 

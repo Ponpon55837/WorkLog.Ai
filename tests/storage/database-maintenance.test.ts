@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
@@ -12,11 +11,12 @@ import { DatabaseMaintenanceError, maintainDatabase } from "../../packages/stora
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const temporaryDirectories: string[] = [];
 
 function setup(): { directory: string; databasePath: string; store: WorkIntelligenceStore } {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-maintenance-"));
+  const directory = makeTemporaryDirectory("work-intelligence-maintenance-");
   temporaryDirectories.push(directory);
   const databasePath = join(directory, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
@@ -171,7 +171,7 @@ describe("database maintenance", () => {
   });
 
   it("answers DATABASE_MISSING for an in-memory or absent database", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-maintenance-missing-"));
+    const directory = makeTemporaryDirectory("work-intelligence-maintenance-missing-");
     temporaryDirectories.push(directory);
     expect(maintenanceFailure({ databasePath: ":memory:" })).toMatchObject({ code: "DATABASE_MISSING" });
     expect(maintenanceFailure({ databasePath: join(directory, "absent.sqlite") })).toMatchObject({
@@ -181,7 +181,7 @@ describe("database maintenance", () => {
   });
 
   it("calls a file that is not a SQLite database invalid, not in use, and leaves it unchanged", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-maintenance-not-sqlite-"));
+    const directory = makeTemporaryDirectory("work-intelligence-maintenance-not-sqlite-");
     temporaryDirectories.push(directory);
     const databasePath = join(directory, "notes.sqlite");
     writeFileSync(databasePath, "Synthetic notes that are not a database. ".repeat(200), "utf8");
@@ -199,7 +199,7 @@ describe("database maintenance", () => {
   });
 
   it("refuses a SQLite file without Work Intelligence tables", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-maintenance-foreign-"));
+    const directory = makeTemporaryDirectory("work-intelligence-maintenance-foreign-");
     temporaryDirectories.push(directory);
     const databasePath = join(directory, "foreign.sqlite");
     const foreign = new DatabaseSync(databasePath);

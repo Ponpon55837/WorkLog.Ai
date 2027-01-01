@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -17,6 +16,7 @@ import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { ftsState, ftsTruth, searchTruth } from "../helpers/search-truth.js";
 import { indexedChunks } from "../helpers/indexed-chunks.js";
 import { COLLIDING_PATHS, searchPathRows } from "../helpers/search-path-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * The search projection (#659): at rest its two tables, its skips and the full-text table equal what a plain reading of
@@ -34,7 +34,7 @@ afterEach(() => {
 });
 
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-search-projection-"));
+  const directory = makeTemporaryDirectory("wi-search-projection-");
   directories.push(directory);
   const path = join(directory, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } });

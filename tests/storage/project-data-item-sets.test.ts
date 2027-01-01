@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -21,6 +20,7 @@ import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { everyProject } from "../helpers/every-project.js";
 import { clockAdvances } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional data only. Key blocks are put together while the tests run.
 const OLD = "2026-10-01T00:00:00.000Z";
@@ -42,7 +42,7 @@ interface Machine {
 }
 
 function directory(): string {
-  const root = mkdtempSync(join(tmpdir(), "wi-item-sets-"));
+  const root = makeTemporaryDirectory("wi-item-sets-");
   tempDirs.push(root);
   return root;
 }

@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,6 +12,7 @@ import {
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { randomFrom } from "../helpers/random-text.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const HOUR = 3_600_000;
 const BASE = Date.UTC(2026, 0, 10);
@@ -35,12 +35,12 @@ afterEach(() => {
 
 /** Two tracked projects and a paused one, in a file that a second connection writes rows to. */
 function world(): World {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-decision-list-"));
+  const directory = makeTemporaryDirectory("work-intelligence-decision-list-");
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
   const path = join(directory, "work.sqlite");
   const store = new WorkIntelligenceStore(path);
   cleanups.push(() => store.close());
-  const roots = ["one", "two", "paused"].map((name) => mkdtempSync(join(directory, `${name}-`)));
+  const roots = ["one", "two", "paused"].map((name) => makeTemporaryDirectory(`${name}-`, directory));
   const projects = roots.map((root, index) => {
     const project = store.addProject(`Fictional ${index}`, root);
     store.updateProject(project.id, { status: index < 2 ? "tracked" : "paused" });

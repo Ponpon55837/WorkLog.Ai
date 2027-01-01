@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageSection } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SEED = 4401;
 const SEQUENCE_STEPS = 400;
@@ -58,7 +58,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-review-token-"));
+  const root = makeTemporaryDirectory("work-intelligence-review-token-");
   tempDirs.push(root);
   const projectRoot = join(root, "apiary");
   mkdirSync(projectRoot);

@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { shareRequests } from "../helpers/shared-request.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -27,7 +27,7 @@ const tick = () => vi.setSystemTime(Date.now() + 60_000);
 let keys = 0;
 
 function machine(projectId?: string) {
-  const parent = mkdtempSync(join(tmpdir(), "wi-request-scope-"));
+  const parent = makeTemporaryDirectory("wi-request-scope-");
   tempDirs.push(parent);
   const root = join(parent, "p");
   mkdirSync(root);

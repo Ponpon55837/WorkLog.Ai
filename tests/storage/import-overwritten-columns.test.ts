@@ -1,8 +1,7 @@
 // Every exported column of every table: what becomes of a local value that an import replaces. The list below is typed
 // and compared with the column list of the product, and each free value is then really replaced by an import and looked
 // for in the whole database, so neither a new column nor a wrong claim passes.
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -15,6 +14,7 @@ import { VERSION_TIME_FIELDS } from "../../packages/storage/src/version-rank.js"
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /**
  * own      the write that made the value left it in a history that stays (verification updates, notes of a correction,
@@ -306,7 +306,7 @@ let source: string;
 let copies = 0;
 
 beforeAll(() => {
-  directory = mkdtempSync(join(tmpdir(), "wi-overwritten-columns-"));
+  directory = makeTemporaryDirectory("wi-overwritten-columns-");
   seedProjectDataWorld(directory).store.close();
   source = join(directory, "source.sqlite");
   const db = new DatabaseSync(source);

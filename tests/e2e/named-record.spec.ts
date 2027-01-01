@@ -1,10 +1,9 @@
 // A record the address names that cannot be opened is never stood in for by another one. Synthetic data only.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
 import { letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 test.afterAll(() => {
@@ -17,7 +16,7 @@ const NO_SUCH_ID = "00000000-0000-4000-8000-000000000000";
 type Project = { id: string; root: string };
 
 async function trackedProject(request: APIRequestContext, name: string): Promise<Project> {
-  const root = mkdtempSync(join(tmpdir(), "named-fictional-"));
+  const root = makeTemporaryDirectory("named-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", { data: { name, rootPath: root } });
   const { id } = (await created.json()) as { id: string };

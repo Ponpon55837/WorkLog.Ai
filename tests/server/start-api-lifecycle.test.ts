@@ -1,12 +1,12 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { preflightDatabase, type DatabaseIdentity } from "../../apps/server/src/database-preflight.js";
 import { readProjectCount, startApi, StartApiError, type StartedApi } from "../../apps/server/src/start-api.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 const servers: Server[] = [];
@@ -23,7 +23,7 @@ async function occupiedPort(): Promise<number> {
 }
 
 async function databaseWith(create: (path: string) => void): Promise<{ path: string; identity: DatabaseIdentity }> {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-start-api-"));
+  const root = makeTemporaryDirectory("work-intelligence-start-api-");
   roots.push(root);
   const path = join(root, "work.sqlite");
   create(path);

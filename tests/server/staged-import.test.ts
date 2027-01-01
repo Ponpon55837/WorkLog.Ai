@@ -1,7 +1,6 @@
 import { createServer, request as httpRequest, type Server } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   ImportDifferencesPage,
@@ -25,6 +24,7 @@ import {
 import { everyProject } from "../helpers/every-project.js";
 import { countedUp } from "../helpers/row-versions.js";
 import { betweenPolls, letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 const servers: Server[] = [];
@@ -39,7 +39,7 @@ afterEach(async () => {
 });
 
 function tempRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-staged-import-"));
+  const root = makeTemporaryDirectory("work-intelligence-staged-import-");
   roots.push(root);
   return root;
 }

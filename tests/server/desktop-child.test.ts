@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseDesktopChildMessage } from "@work-intelligence/schema";
 import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "@work-intelligence/storage";
@@ -17,6 +16,7 @@ import {
 } from "../../apps/server/src/desktop-child-test-hold.js";
 import { StartApiError, type ApiListening, type StartedApi } from "../../apps/server/src/start-api.js";
 import { betweenPolls, letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const RUN_ID = "synthetic-run-id-0123456789abcdef-child";
 const IDENTITY = { realPath: "/synthetic/work.sqlite", fileId: { device: "1", inode: "2" }, lineageId: "b".repeat(64) };
@@ -315,7 +315,7 @@ describe("DesktopChild", () => {
   });
 
   it("gives the store a fence that reads the journal: allowed while the run stands, refused once revoked (M-1)", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-child-fence-"));
+    const directory = makeTemporaryDirectory("wi-child-fence-");
     try {
       const journalPath = join(directory, "operations.json");
       const runId = "synthetic-upgrade-run-0123456789-child";
@@ -345,7 +345,7 @@ describe("DesktopChild", () => {
   // S-c, reproduced: a journal the child cannot read at that moment (here a folder in its place; on Windows a scanner
   // holding the file) used to read as a revocation, "start-up recovery revoked this upgrade".
   it("does not call a journal it cannot read a revocation (S-c)", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-child-fence-"));
+    const directory = makeTemporaryDirectory("wi-child-fence-");
     try {
       const journalPath = join(directory, "operations.json");
       mkdirSync(journalPath);
@@ -824,7 +824,7 @@ describe("the test hold before the store is opened", () => {
   });
 
   function releaseFile(): string {
-    const directory = mkdtempSync(join(tmpdir(), "wi-child-hold-"));
+    const directory = makeTemporaryDirectory("wi-child-hold-");
     directories.push(directory);
     return join(directory, "release");
   }

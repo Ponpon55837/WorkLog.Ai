@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageSection, ProjectDataImportStrategy } from "../../packages/core/src/index.js";
 import { readProjectDataImportBytes } from "../../packages/storage/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * A file carries each section's baseline no later than any source its computer names there (#659), so whoever takes the
@@ -36,7 +36,7 @@ function world() {
   let now = Date.UTC(2030, 0, 1, 8);
   vi.setSystemTime(now);
   const tick = () => vi.setSystemTime((now += 1000));
-  const directory = mkdtempSync(join(tmpdir(), "wi-export-times-"));
+  const directory = makeTemporaryDirectory("wi-export-times-");
   directories.push(directory);
   const projectRoot = join(directory, "apiary");
   mkdirSync(projectRoot);

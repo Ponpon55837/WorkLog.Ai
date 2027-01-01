@@ -1,11 +1,10 @@
 // #632: GET /api/sessions/:sessionId/adjacent takes the Sessions list's filters.
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore; root: string }> = [];
 
@@ -18,7 +17,7 @@ afterEach(async () => {
 });
 
 async function startApi() {
-  const root = mkdtempSync(join(tmpdir(), "adjacent-fictional-"));
+  const root = makeTemporaryDirectory("adjacent-fictional-");
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject("Fictional", root);
   store.updateProject(project.id, { status: "tracked" });

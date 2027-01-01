@@ -1,6 +1,5 @@
 // Red team of #747: what the comparison of a person's write takes, and what it grows with.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { vmStepsAvailable } from "../../../packages/storage/src/query/read-probe.js";
@@ -8,6 +7,7 @@ import { WorkIntelligenceStore } from "../../../packages/storage/src/index.js";
 import { observeReads } from "../../helpers/observe-reads.js";
 import { elsewhere, seen } from "../../helpers/stale-write-cases.js";
 import { expectOutcome, recorded, session, type World } from "../../helpers/write-retry-flows.js";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
 
 const worlds: World[] = [];
 afterEach(() => {
@@ -19,7 +19,7 @@ afterEach(() => {
 
 /** One rule edited `edits` times and one Session, among `others` more of each. */
 function world(others: number, edits = 1) {
-  const directory = mkdtempSync(join(tmpdir(), "rt-stale-write-"));
+  const directory = makeTemporaryDirectory("rt-stale-write-");
   const root = join(directory, "orchard");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(":memory:");

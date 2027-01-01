@@ -1,18 +1,17 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { compileAppliesTo } from "../../packages/storage/src/applies-to-match.js";
 import { normalizePath } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 function trackedProject(store: WorkIntelligenceStore, name: string): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-knowledge-review-"));
+  const root = makeTemporaryDirectory("work-intelligence-knowledge-review-");
   tempDirs.push(root);
   const project = store.addProject(name, root);
   store.updateProject(project.id, { status: "tracked" });

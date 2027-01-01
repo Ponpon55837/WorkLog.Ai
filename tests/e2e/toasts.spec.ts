@@ -1,10 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { withAgentStore } from "./helpers/agent-store.js";
 import { filterSelect } from "./helpers/filter-select.js";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 
@@ -13,7 +12,7 @@ test.afterAll(() => {
 });
 
 async function project(request: APIRequestContext, name: string) {
-  const root = mkdtempSync(join(tmpdir(), "toasts-fictional-"));
+  const root = makeTemporaryDirectory("toasts-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", { data: { name, rootPath: root } });
   const { id } = (await created.json()) as { id: string };

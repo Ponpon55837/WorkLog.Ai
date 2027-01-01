@@ -1,7 +1,6 @@
 // A stop of the database is written in both languages where it happens, and the command says the one it was asked in.
 // The zh-TW sentences here are what the commands printed before they had an English one.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -15,6 +14,7 @@ import {
 } from "../../packages/storage/src/index.js";
 import { runDatabaseCli } from "../../apps/server/src/cli-core.js";
 import type { DisplayLanguage } from "../../scripts/entry/display-language.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const CHINESE = /[\p{Script=Han}，。：；！？（）「」、]/u;
 const temporaryRoots: string[] = [];
@@ -26,7 +26,7 @@ afterEach(() => {
 type Database = "none" | "not one" | "of another program" | "newer" | "current";
 
 function databaseThatIs(database: Database): string {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-stop-language-")));
+  const root = makeTemporaryDirectory("wi-stop-language-");
   temporaryRoots.push(root);
   const path = join(root, "a.sqlite");
   if (database === "not one") writeFileSync(path, "not a database, only text ".repeat(100));

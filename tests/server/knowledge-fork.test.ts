@@ -1,7 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { apiRoutes } from "../../apps/server/src/routes/index.js";
@@ -9,12 +7,13 @@ import { createApiHandler } from "../../apps/server/src/server.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { withoutForkMark } from "../helpers/without-fork-mark.js";
 import { clockAdvances } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore; root: string }> = [];
 
 /** A served project with one rule that two others replaced. */
 async function forked() {
-  const root = mkdtempSync(join(tmpdir(), "wi-api-fork-"));
+  const root = makeTemporaryDirectory("wi-api-fork-");
   const store = new WorkIntelligenceStore(":memory:");
   store.updateProject(store.addProject("Fork API fixture", root).id, { status: "tracked" });
   const record = (title: string, supersedesId?: string) => {

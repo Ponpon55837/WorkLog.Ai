@@ -1,12 +1,12 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observedHead, seenFor } from "../helpers/git-scope.js";
 import { sameFolder } from "../helpers/monorepo.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** How often the product stats or opens a file, the two calls every look at a checkout starts with. */
 const disk = vi.hoisted(() => ({ touched: 0 }));
@@ -48,7 +48,7 @@ const git = (cwd: string, ...args: string[]) =>
   }).trim();
 
 function world({ inFolder = false }: { inFolder?: boolean } = {}) {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-identity-")));
+  const base = makeTemporaryDirectory("work-intelligence-identity-");
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const main = join(base, "main");
   const worktree = join(base, "x");

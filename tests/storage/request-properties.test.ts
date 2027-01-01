@@ -1,7 +1,6 @@
 // Random work on the five kinds of request and on Knowledge on two computers, then two rounds of a file each way:
 // what must hold whatever the order was.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +12,7 @@ import { everyProject } from "../helpers/every-project.js";
 import { asRead } from "../helpers/submit-as-read.js";
 import { importChoosing } from "../helpers/import-choices.js";
 import { setProjectRoot } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SEEDS = [1, 2, 3, 4, 5, 6];
 const STEPS = 70;
@@ -38,7 +38,7 @@ afterEach(() => {
 const tick = () => vi.setSystemTime(Date.now() + 60_000);
 
 function open() {
-  const parent = mkdtempSync(join(tmpdir(), "wi-request-properties-"));
+  const parent = makeTemporaryDirectory("wi-request-properties-");
   undo.push(() => rmSync(parent, { recursive: true, force: true }));
   const root = join(parent, "p");
   mkdirSync(root);

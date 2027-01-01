@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { standIn } from "../../packages/storage/src/checkout-location.js";
@@ -16,6 +15,7 @@ import {
 } from "../../packages/storage/src/git-witness.js";
 import { fingerprintPlan, observed } from "../helpers/git-scope.js";
 import { gitSpawn, isPinnedCall, isWitnessCall, subcommandOf } from "../helpers/git-spawn.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -52,7 +52,7 @@ function git(cwd: string, ...args: string[]): string {
 
 /** A repository with `DevTools`, `Assistant` and `DevToolsX` folders, one committed file each, all three then changed. */
 function monorepo(): { top: string; sub: string } {
-  const top = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-subtree-")));
+  const top = makeTemporaryDirectory("work-intelligence-subtree-");
   directories.push(top);
   git(top, "init", "-q", "-b", "main");
   git(top, "config", "commit.gpgsign", "false");
@@ -210,7 +210,7 @@ describe("ω inside the checkout: the witness says where Git stands, and the pin
 
   it("a folder that is not inside the checkout has no scope", () => {
     const { top } = monorepo();
-    const outside = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-subtree-out-")));
+    const outside = makeTemporaryDirectory("work-intelligence-subtree-out-");
     directories.push(outside);
     expect(gitScope(standIn(outside, top))).toBeUndefined();
   });

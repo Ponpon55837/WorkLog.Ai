@@ -1,6 +1,5 @@
 import { Buffer } from "node:buffer";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -14,6 +13,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
 import { plannerColumns, type ValidatedProjectDataImport } from "../../packages/storage/src/project-data-transfer.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type ImportRequest = ProjectDataImportInput | ValidatedProjectDataImport;
 
@@ -102,7 +102,7 @@ function createMachines(withLaterRequest: boolean): Machines {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2031, 0, 1));
   const tick = (minutes = 1) => vi.setSystemTime(Date.now() + minutes * MINUTE);
-  const root = mkdtempSync(join(tmpdir(), "wi-page-merge-"));
+  const root = makeTemporaryDirectory("wi-page-merge-");
   tempDirs.push(root);
   mkdirSync(join(root, "hive"));
   const projectRoot = canonicalizeProjectRoot(join(root, "hive"));

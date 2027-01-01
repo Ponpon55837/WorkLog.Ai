@@ -1,12 +1,12 @@
 // adv-675 part 6: the same rulings through the REST API and the MCP tools. Synthetic data only.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Any = Record<string, any>;
 const PB = "[REDACTED:private_block]";
@@ -16,7 +16,7 @@ afterEach(async () => {
 });
 
 function seeded(status: "passed" | "in_progress" = "passed") {
-  const directory = mkdtempSync(join(tmpdir(), "adv675-apps-"));
+  const directory = makeTemporaryDirectory("adv675-apps-");
   const root = join(directory, "project");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(":memory:");

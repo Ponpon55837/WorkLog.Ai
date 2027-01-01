@@ -1,5 +1,4 @@
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -8,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 import { openAttached, openWriteLock } from "../../packages/storage/src/database-open.js";
 import { COMPUTED_LOADS, isProductSource, loadPointKey } from "../helpers/load-declarations.js";
 import { moduleFacts, sourceFilesOf } from "../helpers/module-loads.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * The WAL size limit (#672) is a setting of the connection that rewinds the WAL, so a writable connection opened
@@ -240,7 +240,7 @@ describe("SQLite connection boundary", () => {
   // `openWriteLock` to a database, `lockDatabase` to an empty lock file.
   it("has every connection that can write a database zero what it frees", () => {
     expect(connectionMakers()).toEqual(["connect", "lockDatabase", "openWriteLock"]);
-    const directory = mkdtempSync(join(tmpdir(), "wi-connection-"));
+    const directory = makeTemporaryDirectory("wi-connection-");
     const setting = (db: DatabaseSync) => db.prepare("PRAGMA secure_delete").get()?.["secure_delete"];
     const connections: DatabaseSync[] = [];
     try {

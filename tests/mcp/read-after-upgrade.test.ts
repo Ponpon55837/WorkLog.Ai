@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -10,6 +9,7 @@ import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/sto
 import { buildProjections } from "../helpers/build-projections.js";
 import { holdLongWrite, leaveUpkeep, NO_LOCK_WAITED_MS, watchWriteLocks } from "../helpers/held-by-long-write.js";
 import { upgradeUnderneath } from "../helpers/upgrade-underneath.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const CONTRACT_URI = "work-intelligence://agent/tool-contracts";
 
@@ -21,7 +21,7 @@ afterEach(async () => {
 
 /** An old MCP process on a file: every read operation, with arguments that reach the database. */
 async function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-mcp-read-after-upgrade-"));
+  const directory = makeTemporaryDirectory("wi-mcp-read-after-upgrade-");
   const databasePath = join(directory, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
   const root = join(directory, "root");

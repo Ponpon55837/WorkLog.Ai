@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +26,7 @@ import {
   seed,
   stored,
 } from "../helpers/projector-toy.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 const connections: DatabaseSync[] = [];
@@ -36,7 +36,7 @@ afterEach(() => {
 });
 
 function file(): { path: string; db: DatabaseSync } {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-projections-"));
+  const directory = makeTemporaryDirectory("work-intelligence-projections-");
   directories.push(directory);
   const path = join(directory, "toy.sqlite");
   const db = openToy(path);

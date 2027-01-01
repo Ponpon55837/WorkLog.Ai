@@ -1,16 +1,5 @@
 import { spawnSync } from "node:child_process";
-import {
-  closeSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  openSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
@@ -24,6 +13,7 @@ import {
   SENTINEL_PORT,
 } from "../helpers/isolated-environment.js";
 import { isolatedEnvironmentSetup } from "../helpers/isolated-environment-setup.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const repositoryRoot = resolve(import.meta.dirname, "../..");
 
@@ -48,7 +38,7 @@ function isInside(parent: string, child: string): boolean {
 
 describe.runIf(process.platform === "linux")("the files a test leaves open", () => {
   it("names a held file, removed or not, and neither a closed one nor a removed .spill", () => {
-    const folder = realpathSync.native(mkdtempSync(join(os.tmpdir(), "wi-open-files-")));
+    const folder = makeTemporaryDirectory("wi-open-files-");
     const [kept, removed, spill] = ["kept.db", "removed.db", "removed.spill"].map((name) => join(folder, name));
     const held = [kept!, removed!, spill!].map((path) => openSync(path, "w"));
     rmSync(removed!);
@@ -99,7 +89,7 @@ describe("test isolation guard (runtime)", () => {
   });
 
   it("notices a file written into an existing subfolder of the checkout's data/ (recursive fingerprint)", () => {
-    const data = mkdtempSync(join(isolatedEnvironment.root, "checkout-data-"));
+    const data = makeTemporaryDirectory("checkout-data-", isolatedEnvironment.root);
     mkdirSync(join(data, "backups"));
     const before = fingerprint(data, true);
     writeFileSync(join(data, "backups", "snapshot.sqlite"), "synthetic");

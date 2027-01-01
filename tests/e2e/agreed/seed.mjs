@@ -3,13 +3,13 @@
 // Everything the product can store is stored: projects, reviews, evidence and the report go through REST; Sessions,
 // Knowledge, pages and candidates go through the storage package as an Agent's calls do, because only an Agent's call
 // says which Agent it is.
-import { mkdirSync, mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { finalizeSessionInputSchema } from "../../../packages/schema/dist/index.js";
 import { WorkIntelligenceStore } from "../../../packages/storage/dist/index.js";
 import { nextTask } from "../../helpers/waits.ts";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.ts";
 
 const [mode, dataFile, base, database] = process.argv.slice(2);
 const input = JSON.parse(readFileSync(dataFile, "utf8"));
@@ -29,7 +29,7 @@ async function call(method, path, data) {
   return text ? JSON.parse(text) : null;
 }
 
-const parent = mkdtempSync(join(tmpdir(), "agreed-fictional-"));
+const parent = makeTemporaryDirectory("agreed-fictional-");
 const projects = {};
 async function addProjects(list) {
   for (const p of list) {

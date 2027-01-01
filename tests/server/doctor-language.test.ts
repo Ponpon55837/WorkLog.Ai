@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,6 +9,7 @@ import {
   registerMcpProcess,
 } from "../../packages/shared/src/mcp-runtime.js";
 import { createMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Language = "zh-TW" | "en-US";
 
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function home() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-doctor-language-"));
+  const directory = makeTemporaryDirectory("work-intelligence-doctor-language-");
   directories.push(directory);
   const homeDirectory = join(directory, "home");
   mkdirSync(join(homeDirectory, ".claude"), { recursive: true });

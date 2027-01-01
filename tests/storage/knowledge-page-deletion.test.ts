@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { AttentionItem, KnowledgePageSection } from "../../packages/core/src/index.js";
 import { KnowledgePageDeletionError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { shownReminders } from "../helpers/attention-pages.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -13,7 +13,7 @@ const tempDirs: string[] = [];
 const CUSTOM_PAGE = { slug: "hive-inspections", title: "Hive inspections", question: "How are hives inspected?" };
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-knowledge-page-deletion-"));
+  const root = makeTemporaryDirectory("work-intelligence-knowledge-page-deletion-");
   tempDirs.push(root);
   const projectRoot = join(root, "apiary");
   mkdirSync(projectRoot);

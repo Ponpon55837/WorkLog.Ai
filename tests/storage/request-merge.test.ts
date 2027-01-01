@@ -1,6 +1,5 @@
 // How an import merges two copies of a request, what its child rows prove about it, and what cites it.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +19,7 @@ import { everyProject } from "../helpers/every-project.js";
 import { asRead } from "../helpers/submit-as-read.js";
 import { countedUp } from "../helpers/row-versions.js";
 import { setProjectRoot } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const undo: Array<() => void> = [];
 let keys = 0;
@@ -38,7 +38,7 @@ const before = (time: string) => new Date(Date.parse(time) - 1).toISOString();
 
 /** A project is deleted only from a database that can be backed up: one `onDisk`. */
 function open(onDisk = false) {
-  const parent = mkdtempSync(join(tmpdir(), "wi-request-merge-"));
+  const parent = makeTemporaryDirectory("wi-request-merge-");
   undo.push(() => rmSync(parent, { recursive: true, force: true }));
   const root = join(parent, "p");
   mkdirSync(root);

@@ -4,8 +4,7 @@ import {
   WorkIntelligenceStore,
   type DatabaseInitializationErrorCode,
 } from "@work-intelligence/storage";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
@@ -18,6 +17,7 @@ import {
   databaseStatusFor,
   type RepairDatabaseStatus,
 } from "../../packages/desktop-core/src/shell/repair-state.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * #677: one table from what storage reported to what the App shows. Each row is a state a user can reach (the issue's
@@ -338,7 +338,7 @@ describe("an upgrade stop, from storage to the App window (#677)", () => {
   // backup) needs only the switch to WAL; another program holding the write lock past the open's wait made the App say
   // "still at the earlier version" and offer the update. With no upgrade pending, the failure carries no facts.
   it("shows a lock on a current database as the plain busy read, with no update offered", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-busy-current-"));
+    const directory = makeTemporaryDirectory("wi-busy-current-");
     try {
       const path = join(directory, "work.sqlite");
       new WorkIntelligenceStore(path).close();

@@ -1,13 +1,13 @@
 // A computer reached only as its users reach it: an Agent over MCP, a person over REST, another computer by its file.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { connect, send } from "./mcp-write-entries.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 /** An answer as it was sent; a test states the shape it expects. */
 export type Answered = Record<string, any>;
@@ -38,7 +38,7 @@ export const workSummary = (lists: object) => ({
 
 /** `tracked`: false for a computer that gets the project from another one's file. */
 export async function entryComputer({ tracked = true } = {}) {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-entry-computer-")));
+  const directory = makeTemporaryDirectory("wi-entry-computer-");
   const root = join(directory, "orchard");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(join(directory, "data.sqlite"));

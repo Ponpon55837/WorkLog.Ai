@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import {
 } from "../../apps/mcp/src/recall-evaluation.js";
 import { indexedChunks } from "../helpers/indexed-chunks.js";
 import { searchPathRows } from "../helpers/search-path-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const temporaryRoots: string[] = [];
@@ -21,7 +21,7 @@ function setupFileStore(): {
   store: WorkIntelligenceStore;
   temporaryRoot: string;
 } {
-  const temporaryRoot = mkdtempSync(join(tmpdir(), "wi-recall-eval-test-"));
+  const temporaryRoot = makeTemporaryDirectory("wi-recall-eval-test-");
   temporaryRoots.push(temporaryRoot);
   const databasePath = join(temporaryRoot, "source.sqlite");
   const projectRoot = join(temporaryRoot, "synthetic-project");

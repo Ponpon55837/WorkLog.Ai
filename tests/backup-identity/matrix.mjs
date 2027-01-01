@@ -11,13 +11,13 @@
 import console from "node:console";
 import process from "node:process";
 import { spawn } from "node:child_process";
-import { cpSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { contentOf, sha, versionOf } from "./facts.mjs";
 import { arm, ERRORS, fault } from "./faults.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.ts";
 
 const [dist, share = "0/1", coveredFile] = process.argv.slice(2);
 const [k, n] = share.split("/").map(Number);
@@ -33,7 +33,7 @@ const JOURNALS = ["delete", "wal", "pinned"];
 const OTHERS = { kept: [47, 47], more: [40, 44, 47] };
 const FOLDERS = ["empty", "same", "kept", "more"];
 
-const work = mkdtempSync(join(tmpdir(), "bim-"));
+const work = makeTemporaryDirectory("bim-");
 const rename = (path, name, journal = "delete") => {
   const db = new DatabaseSync(path);
   db.exec(`PRAGMA journal_mode = ${journal}; UPDATE projects SET name = '${name}'`);
@@ -62,7 +62,7 @@ function template(journal, folder) {
 
 /** One case: a copy of the template, held open where the WAL is to stay. */
 function open(journal, folder, root) {
-  const at = mkdtempSync(join(work, "case-"));
+  const at = makeTemporaryDirectory("case-", work);
   cpSync(root, at, { recursive: true });
   const [databasePath, directory] = [join(at, "wi.sqlite"), join(at, "backups")];
   const held = [];

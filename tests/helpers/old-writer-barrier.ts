@@ -1,12 +1,12 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { temporaryDirectoryEnvironment } from "./temporary-environment.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 export interface Waiter {
   readonly child: ChildProcess;
@@ -82,7 +82,7 @@ let sharedChildTemporary: string | undefined;
 // One shared TMPDIR: tsx keeps its transform cache in <tmpdir>/tsx-<uid>, and a per-sandbox TMPDIR made every child start cold (about 1 s vs 0.45 s), which stretched the barrier tests past 20 s on a loaded Windows runner.
 function childTemporaryDirectory(): string {
   if (sharedChildTemporary === undefined) {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-old-writer-tmp-"));
+    const directory = makeTemporaryDirectory("work-intelligence-old-writer-tmp-");
     process.once("exit", () => rmSync(directory, { recursive: true, force: true }));
     sharedChildTemporary = directory;
   }
@@ -95,7 +95,7 @@ function tsxLoaderUrl(): string {
 }
 
 export class BarrierSandbox {
-  public readonly root = mkdtempSync(join(tmpdir(), "work-intelligence-old-writer-"));
+  public readonly root = makeTemporaryDirectory("work-intelligence-old-writer-");
   public readonly databasePath = join(this.root, "work-intelligence.sqlite");
   public readonly projectRoot = join(this.root, "apiary");
   public readonly snapshotPath = join(this.root, "snapshot-before-migration.sqlite");

@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
   agentContextFrameLength,
@@ -14,6 +12,7 @@ import {
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { SESSION_DIGESTS_PAGE_LIMIT } from "../../packages/schema/src/index.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Storage tests run with TZ=UTC.
 const stores: WorkIntelligenceStore[] = [];
@@ -25,7 +24,7 @@ afterEach(() => {
 });
 
 function setup(sessionCount: number, summary = "Tended the hives.") {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-agent-view-"));
+  const root = makeTemporaryDirectory("work-intelligence-agent-view-");
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);

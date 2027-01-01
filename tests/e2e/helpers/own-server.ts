@@ -1,10 +1,10 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import process from "node:process";
 import { betweenPolls } from "../../helpers/waits.js";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
 
 /** An API server with a database of its own, for a test that must not share records with the others. */
 export interface OwnServer {
@@ -44,7 +44,7 @@ export async function startOwnServer(
   name: string,
   options: { preload?: string; env?: NodeJS.ProcessEnv } = {},
 ): Promise<OwnServer> {
-  const root = mkdtempSync(join(tmpdir(), `work-intelligence-e2e-${name}-server-`));
+  const root = makeTemporaryDirectory(`work-intelligence-e2e-${name}-server-`);
   const home = join(root, "home");
   mkdirSync(home);
   const port = await freePort();

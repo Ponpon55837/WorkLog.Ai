@@ -1,6 +1,5 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createBackendController, type BackendControllerOptions } from "../../apps/desktop/src/main/backend.js";
@@ -12,6 +11,7 @@ import {
   type BackendInfo,
   type DesktopSettingsV1,
 } from "../../packages/desktop-core/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const IDENTITY = {
   realPath: "/synthetic/data/work.sqlite",
@@ -83,7 +83,7 @@ function setup(
     sameDatabaseServer?: boolean;
   } = {},
 ) {
-  const root = mkdtempSync(join(tmpdir(), "wi-fallback-"));
+  const root = makeTemporaryDirectory("wi-fallback-");
   directories.push(root);
   const settingsFile = join(root, "settings.json");
   const settings: DesktopSettingsV1 = {

@@ -4,17 +4,14 @@ import {
   chmodSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
-  realpathSync,
   renameSync,
   rmSync,
   statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -31,12 +28,13 @@ import { startApi } from "../../apps/server/src/start-api.js";
 import type { DbProbe, DbProbeResult } from "../../packages/desktop-core/src/db-source/types.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 
 function tempDir(): string {
   // Real path: macOS tmpdir() is under /var, a symlink to /private/var, and preflight reports resolved paths.
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-preflight-")));
+  const directory = makeTemporaryDirectory("wi-preflight-");
   directories.push(directory);
   return directory;
 }
