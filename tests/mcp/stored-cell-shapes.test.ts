@@ -36,6 +36,20 @@ const WRITTEN: Readonly<Record<string, z.ZodType>> = {
   ...Object.fromEntries(REPORT_COLUMNS.map((name) => [`report_summaries.${name}_json`, storedReportBlocksSchema])),
 };
 
+/**
+ * An import still takes a JSON null in these, though it says nothing readers can read. They go once an import takes a cell
+ * nobody can read, and the `.nullable()` of their shapes with them.
+ */
+const NULL_STILL_TAKEN = [
+  "session_work_summary_updates.previous_work_summary_json",
+  "session_work_summary_updates.resulting_work_summary_json",
+  "session_work_summary_updates.work_summary_json",
+  "sessions.changed_file_changes_json",
+  "sessions.changed_files_json",
+  "sessions.changed_files_provenance_json",
+  "sessions.work_summary_json",
+];
+
 describe("a stored cell and the zod shapes", () => {
   it.each(Object.keys(WRITTEN))("takes everything the request or the writer of %s may hold", (field) => {
     const [table, column] = field.split(".") as [string, string];
@@ -48,6 +62,7 @@ describe("a stored cell and the zod shapes", () => {
 
   it("takes what an import takes of every column, and nothing it refuses", () => {
     let compared = 0;
+    const nullTaken = new Set<string>();
     for (const [table, columns] of Object.entries(IMPORTED_JSON_SHAPES))
       for (const [column, shape] of Object.entries(columns as Record<string, unknown>)) {
         if (typeof shape === "string") continue;
@@ -62,12 +77,16 @@ describe("a stored cell and the zod shapes", () => {
             expect(decode(cell, text).kind, `${table}.${column} ${text}`).toBe("unreadable");
             continue;
           }
-          // An import stores JSON null as SQL NULL before it asks (`withoutJsonNulls`).
-          if (value === null) continue;
+          if (value === null) {
+            // One the cell takes is stored as SQL NULL before the import asks (`withoutJsonNulls`).
+            if (!cell.accepts(null) && schema.safeParse(null).success) nullTaken.add(`${table}.${column}`);
+            continue;
+          }
           expect(cell.accepts(value), `${table}.${column} ${text}`).toBe(schema.safeParse(value).success);
           compared += 1;
         }
       }
     expect(compared).toBeGreaterThan(500);
+    expect([...nullTaken].sort()).toEqual(NULL_STILL_TAKEN);
   });
 });

@@ -129,8 +129,16 @@ describe("membership of a list", () => {
       "\uFFFD",
     ]);
     for (const value of [undefined, null, "a", { nextSteps: [] }]) expect(listItems(value)).toEqual([]);
-    for (const json of [null, "", "null", "{}", '{"a":1}']) expect(summaryList(json, "nextSteps")).toEqual([]);
-    for (const json of ["{", "[1]", '{"nextSteps":"a"}', '{"nextSteps":["a"],"decisions":7}', '{"nextSteps":["a",1]}'])
+    for (const json of [null, "", "{}", '{"a":1}', '{"nextSteps":null}'])
+      expect(summaryList(json, "nextSteps")).toEqual([]);
+    for (const json of [
+      "{",
+      "null",
+      "[1]",
+      '{"nextSteps":"a"}',
+      '{"nextSteps":["a"],"decisions":7}',
+      '{"nextSteps":["a",1]}',
+    ])
       expect(summaryList(json, "nextSteps")).toBeUndefined();
   });
 
@@ -518,7 +526,7 @@ describe("the upgrade that records which rows are listed", () => {
     expect(everything(db)).toEqual(settled);
   });
 
-  it.each(["{", '{"nextSteps":7}', '{"nextSteps":[],"scope":"x"}'])(
+  it.each(["{", "null", '{"nextSteps":7}', '{"nextSteps":[],"scope":"x"}'])(
     "keeps the rows of a summary nobody can read, each in a place of its own: %s",
     (summary) => {
       const { db, projectId, finalize } = setup();

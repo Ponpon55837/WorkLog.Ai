@@ -15,13 +15,13 @@ describe("one record of work", () => {
     return { agent, person: async () => (await c.person("GET", `/sessions/${id}`)).session as Answered };
   }
 
-  it.each(["{", "7", '{"nextSteps":7}'])("names a summary nobody can read: %s", async (text) => {
+  it.each(["{", "7", "null", '{"nextSteps":7}'])("names a summary nobody can read: %s", async (text) => {
     const { agent, person } = await work(text);
     expect((await person()).unreadable).toEqual(["workSummary"]);
     for (const view of VIEWS) expect((await agent(view)).unreadable, JSON.stringify(view)).toEqual(["workSummary"]);
   });
 
-  it.each([undefined, "null", "{}"])("names nothing beside a summary that reads: %s", async (text) => {
+  it.each([undefined, "{}", '{"nextSteps":null}'])("names nothing beside a summary that reads: %s", async (text) => {
     const { agent, person } = await work(text);
     expect(await person()).not.toHaveProperty("unreadable");
     for (const view of VIEWS) expect(await agent(view), JSON.stringify(view)).not.toHaveProperty("unreadable");

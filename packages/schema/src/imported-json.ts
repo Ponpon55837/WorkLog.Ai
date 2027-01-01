@@ -12,8 +12,9 @@ import { z } from "zod";
 // An import refuses nothing any version wrote, so these are wider than the `stored…Schema` of the same columns: no
 // length (masking may lengthen a text), no set of names (a retired status still reads), no refusal of a further key.
 // Every restriction names a reader that fails without it, or that would show the value as absent; a part no reader
-// needs is not restricted. JSON `null` is an absent value (`parseJson`), so an optional part may be null, and so may
-// a column that has no SQL NULL to store it as; the others are stored as that before the check (`withoutJsonNulls`).
+// needs is not restricted. An optional part may be null. A column whose JSON `null` says nothing has it stored as SQL
+// NULL before the check (`withoutJsonNulls`). The columns that say nothing with `{}` or `[]` are still taken with a
+// `null` here, though readers cannot read it (`CELLS`), until an import takes a cell nobody can read.
 
 const text = z.string();
 const anyList = z.array(z.unknown());

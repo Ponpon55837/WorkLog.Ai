@@ -1,6 +1,7 @@
 // The lists of a work summary nobody can read are its rows: a write, an import or an upgrade takes none off for it.
 // Asked as an Agent asks over MCP, a person over REST and another computer by its file.
 import { describe, expect, it } from "vitest";
+import type { ProjectDataImportPreview } from "../../packages/core/src/index.js";
 import {
   carry,
   editSession,
@@ -10,8 +11,15 @@ import {
   type Answered,
   type EntryComputer,
 } from "../helpers/entry-computer.js";
+import { choicesOf } from "../helpers/import-choices.js";
 
-const SUMMARIES = ["{", "7", '{"nextSteps":7,"decisions":["Use blue"]}', '{"decisions":"x","nextSteps":["Paint"]}'];
+const SUMMARIES = [
+  "{",
+  "7",
+  "null",
+  '{"nextSteps":7,"decisions":["Use blue"]}',
+  '{"decisions":"x","nextSteps":["Paint"]}',
+];
 const LISTED = workSummary({ decisions: ["Use blue", "Keep C"], nextSteps: ["Paint", "Sand", "Ship"] });
 const SHORTER = workSummary({ decisions: ["Keep C"], nextSteps: ["Sand"] });
 
@@ -142,6 +150,22 @@ describe("an import beside a summary nobody can read", () => {
     await editSession(a, id, SHORTER);
     await carry(a, b);
     expect(state(b)).toEqual(state(a));
+  });
+
+  it("deletes no decision for a file whose summary nobody can read, and marks it as left", async () => {
+    const { a, b, id } = await twins();
+    await editSession(b, id, workSummary({ decisions: ["Use blue", "Keep C", "Two coats"], nextSteps: ["Sand"] }));
+    await editSession(a, id, { title: "Newer there" });
+    tick();
+    await editSession(a, id, { title: "Newer again" });
+    // Of the damaged texts, a file is taken with this one alone.
+    damage(a, "null");
+    const bundle = await a.file();
+    const asked = { bundle, remap: [{ from: a.root, to: b.root }], strategy: "newer-wins" };
+    const preview = (await b.person("POST", "/import/preview", asked)) as ProjectDataImportPreview;
+    await b.person("POST", "/import", { ...asked, choices: choicesOf(preview, "file") });
+    expect((await b.person("GET", `/sessions/${id}`)).session).toMatchObject({ unreadable: ["workSummary"] });
+    expect(decisions(b)).toEqual(["on Use blue", "on Keep C", "off Two coats"]);
   });
 
   it.each(SUMMARIES)("keeps the rows where the file has items and not their Session: %s", async (text) => {

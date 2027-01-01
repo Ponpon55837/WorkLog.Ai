@@ -12,8 +12,8 @@ import {
 } from "../helpers/entry-computer.js";
 
 const NOT_JSON = "{";
-const SUMMARIES = [NOT_JSON, "7", '{"nextSteps":7,"decisions":["Keep C"],"outcomes":["Built."]}'];
-const LISTS = [NOT_JSON, "7", '{"path":7}'];
+const SUMMARIES = [NOT_JSON, "7", "null", '{"nextSteps":7,"decisions":["Keep C"],"outcomes":["Built."]}'];
+const LISTS = [NOT_JSON, "7", "null", '{"path":7}'];
 
 const cell = (c: EntryComputer, table: string, column: string, id: string): string | null =>
   (c.store.databaseHandle.prepare(`SELECT ${column} AS text FROM ${table} WHERE id = ?`).get(id) as Answered).text;

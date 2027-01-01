@@ -957,7 +957,6 @@ WITH unread AS MATERIALIZED (
   WHERE CASE
       WHEN COALESCE(work_summary_json, '') = '' THEN 0
       WHEN NOT json_valid(work_summary_json) THEN 1
-      WHEN json_type(work_summary_json) = 'null' THEN 0
       WHEN json_type(work_summary_json) <> 'object' THEN 1
       ELSE EXISTS (
         SELECT 1 FROM json_each(work_summary_json) AS section

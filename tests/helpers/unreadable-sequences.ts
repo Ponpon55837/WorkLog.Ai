@@ -16,7 +16,16 @@ import { randomFrom } from "./random-text.js";
 
 const STEPS = ["Paint", "Sand", "Ship", "Oil", "Hang", "Sweep"];
 const DECISIONS = ["Use blue", "Keep C", "Two coats", "No nails"];
-const DAMAGES = ["{", "7", '"x"', "[]", '{"nextSteps":7}', '{"decisions":"x","nextSteps":["Paint"]}', '{"scope":[7]}'];
+const DAMAGES = [
+  "{",
+  "7",
+  "null",
+  '"x"',
+  "[]",
+  '{"nextSteps":7}',
+  '{"decisions":"x","nextSteps":["Paint"]}',
+  '{"scope":[7]}',
+];
 const OPERATIONS = 7;
 
 interface Line {
@@ -166,8 +175,8 @@ const STEP: Readonly<Record<string, (step: Step) => Promise<void>>> = {
     const [here, there] = [stateOf(c, id), stateOf(other, id)];
     const taken = await importInto(c, other, random(2) === 0 ? "local" : "file");
     const after = stateOf(c, id);
-    // A file with a summary nobody can read is still refused as a whole, and says so.
-    expect(taken).toBe(!isUnreadable(there));
+    // A file with a summary nobody can read is still refused as a whole, and says so; only a JSON null is taken.
+    expect(taken).toBe(!isUnreadable(there) || there.summary === "null");
     if (!taken) return expect(after).toEqual(here);
     // Where both hold the same text, either is the side that stays.
     const sides = [here, there].filter(({ summary }) => summary === after.summary);

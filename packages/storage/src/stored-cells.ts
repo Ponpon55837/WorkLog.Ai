@@ -52,14 +52,14 @@ const appliesTo = whereCell(
     entries.every((entry) => entry.length <= MAX_STORED_APPLIES_TO_ENTRY_LENGTH),
 );
 /** `{}` is a Session without a summary; one section that is not a list of texts makes the whole cell unreadable. */
-const workSummary = nullableCell(
-  objectCell({}, { outcomes: texts, scope: texts, decisions: texts, verification: texts, nextSteps: texts }),
+const workSummary = objectCell(
+  {},
+  { outcomes: texts, scope: texts, decisions: texts, verification: texts, nextSteps: texts },
 );
 const verification = objectCell(
   { status: textCell(oneOf(VERIFICATION_STATUSES)) },
   { summary: textCell(), gaps: texts },
 );
-const updateLogCell = nullableCell(plainRecord);
 const pageSections = listCell(
   objectCell(
     { heading: textCell({ maxLength: 120 }), content: textCell() },
@@ -111,24 +111,23 @@ const sectionKeys = listCell(textCell(oneOf(REPORT_SECTION_KEYS)));
 
 /**
  * The shape of every JSON column of the database, by table and column: `{ columns that hold JSON } = { keys here }`.
- * Masking, the type SQL asks for and the TypeScript type are read from it.
+ * Masking, the type SQL asks for and the TypeScript type are read from it. A cell takes a JSON null only where a column
+ * says nothing with one; the columns that say it with `{}` or `[]` do not.
  */
 export const CELLS = {
   sessions: {
     work_summary_json: workSummary,
-    changed_files_json: nullableCell(plainList),
-    changed_files_provenance_json: nullableCell(
-      listCell(
-        objectCell(
-          { path: textCell(), sources: listCell(textCell(oneOf(CHANGED_FILE_SOURCES))) },
-          { references: plainList },
-        ),
+    changed_files_json: plainList,
+    changed_files_provenance_json: listCell(
+      objectCell(
+        { path: textCell(), sources: listCell(textCell(oneOf(CHANGED_FILE_SOURCES))) },
+        { references: plainList },
       ),
     ),
-    changed_file_changes_json: nullableCell(listCell(objectCell({ path: textCell() }, { previousPath: textCell() }))),
+    changed_file_changes_json: listCell(objectCell({ path: textCell() }, { previousPath: textCell() })),
     verification_json: nullableCell(verification),
     /** The entry of the call that wrote the row (`readFinalizeCell`). */
-    request_fingerprint: updateLogCell,
+    request_fingerprint: nullableCell(plainRecord),
     vv: versions,
   },
   work_events: { details_json: anyCell() },
@@ -145,9 +144,9 @@ export const CELLS = {
   },
   session_verification_updates: { previous_json: nullableCell(verification), resulting_json: verification },
   session_work_summary_updates: {
-    work_summary_json: updateLogCell,
-    previous_work_summary_json: updateLogCell,
-    resulting_work_summary_json: updateLogCell,
+    work_summary_json: plainRecord,
+    previous_work_summary_json: plainRecord,
+    resulting_work_summary_json: plainRecord,
   },
   /** JSON only where `kind` is `architecture`; the other kinds hold the diagram's own language. */
   session_diagrams: { source: plainRecord, vv: versions },

@@ -142,13 +142,19 @@ const reviewedFirst = (left: SideDecision, right: SideDecision): number =>
  * Where the merged rows of one Session stand on `target`, and which of them stay: a row listed there, one reviewed or
  * off its list before that this database holds or whose Session was `decided`, or, where the local list stays, a local
  * row that list has no place for: e(w) = max(0, local rows of the words w - places of w), the reviewed rows placed first. So a local row goes
- * from its own list only when a row of the file takes its place. Who stays is settled first, so a row that goes takes no
+ * from its own list only when a row of the file takes its place. With `listUnread`, `target` is the rows of a summary
+ * nobody can read, which gives up no decision, so every local row stays. Who stays is settled first, so a row that goes takes no
  * place behind the list. Undefined when a place of the list has no row. @internal test-only
  */
 export function placeDecisions(
   target: readonly string[],
   rows: readonly SideDecision[],
-  { fileWins, decided, leftAt }: { fileWins: boolean; decided: boolean; leftAt: string },
+  {
+    fileWins,
+    decided,
+    leftAt,
+    listUnread = false,
+  }: { fileWins: boolean; decided: boolean; leftAt: string; listUnread?: boolean },
 ): { place: Map<string, Placement>; stays: SideDecision[] } | undefined {
   const options = { zip: byWinner, retireAt: (row: SideDecision) => row.left ?? leftAt };
   const first = membership(target, rows, reviewedFirst, options);
@@ -158,6 +164,7 @@ export function placeDecisions(
   const stays = rows.filter(
     (row) =>
       first.place.get(row.id)!.retiredAt === null ||
+      (listUnread && row.local) ||
       ((row.verdict || row.left !== null) && (decided || row.local)) ||
       typeof own.get(row.id)?.retiredAt === "string",
   );
@@ -296,7 +303,12 @@ export function planDecisionSets(
     const rows = swapped(mergedRows(ours, theirs, fileWins), swaps);
     // A time of the winning version, so both machines record the same one.
     const leftAt = new Date(versionRank("sessions", winner)!).toISOString();
-    const placed = placeDecisions(target, rows, { fileWins, decided, leftAt });
+    const placed = placeDecisions(target, rows, {
+      fileWins,
+      decided,
+      leftAt,
+      listUnread: isUnreadableSummary(winner.work_summary_json),
+    });
     if (!placed) continue;
     const { place } = placed;
     for (const [id, placement] of place) plan.place.set(id, placement);
