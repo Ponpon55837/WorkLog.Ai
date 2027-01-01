@@ -11,7 +11,9 @@ interface Coverage {
   thresholds?: Record<string, unknown>;
 }
 
-const inRepository = (pattern: string): string[] => globSync(pattern, { cwd: repositoryRoot });
+/** The files of a pattern, named with `/` as the configs name them; Windows gives `\`. */
+const inRepository = (pattern: string): string[] =>
+  globSync(pattern, { cwd: repositoryRoot }).map((file) => file.replaceAll("\\", "/"));
 
 // Vitest ignores a per-file threshold, an include or an exclude that matches nothing, so a moved file loses its floor
 // (or enters or leaves the measure) without a failure. Valid ⟺ every such entry matches a file.
@@ -74,7 +76,7 @@ it("keeps every sweep of web sources out of the measure, and still runs it", asy
   const sweeping = inRepository("tests/web/**/*.test.ts").filter((file) =>
     /import\.meta\.glob\(\s*\[?\s*"[^"]*apps\/web\/src\//.test(readFileSync(resolve(repositoryRoot, file), "utf8")),
   );
-  expect(sweeping.map((file) => file.replaceAll("\\", "/")).sort()).toEqual([...sweeps].sort());
+  expect(sweeping.sort()).toEqual([...sweeps].sort());
 
   const { scripts } = JSON.parse(readFileSync(resolve(repositoryRoot, "apps/web/package.json"), "utf8")) as {
     scripts: Record<string, string>;

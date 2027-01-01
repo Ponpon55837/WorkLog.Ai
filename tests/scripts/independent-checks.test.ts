@@ -139,7 +139,10 @@ appendFileSync(process.env.WI_RAN, process.argv[2] + "\\n");
 process.exit(process.argv[2] === process.env.WI_RED ? 1 : 0);
 `;
 
-/** Runs `script` as the real pnpm does in a workspace of stand-ins; what ran, in order, and whether it passed. */
+/**
+ * Runs `script` as the real pnpm does in a workspace of stand-ins; what ran, by name, and whether it passed. The order is
+ * no promise: pnpm 11 takes the scripts of a pattern by name, pnpm 12 as they are declared.
+ */
 function runChain(manifest: Manifest, script: string, members: Manifest[], red?: string) {
   const folder = makeTemporaryDirectory("wi-chain-");
   const [standIn, ran] = [join(folder, "stand-in.mjs"), join(folder, "ran.txt")];
@@ -170,7 +173,7 @@ function runChain(manifest: Manifest, script: string, members: Manifest[], red?:
     encoding: "utf8",
     env: { ...process.env, WI_RAN: ran, WI_RED: red ?? "" },
   });
-  return { ran: readFileSync(ran, "utf8").split("\n").filter(Boolean), passed: result.status === 0 };
+  return { ran: readFileSync(ran, "utf8").split("\n").filter(Boolean).sort(), passed: result.status === 0 };
 }
 
 describe("the chains of scripts", () => {
@@ -203,8 +206,9 @@ describe("the chains of scripts", () => {
   it.each(chains)(
     "$manifest.name $script runs every part, and is red for one red part",
     ({ manifest, script, parts }) => {
-      expect(runChain(manifest, script, [])).toEqual({ ran: parts, passed: true });
-      expect(runChain(manifest, script, [], parts[0])).toEqual({ ran: parts, passed: false });
+      expect(runChain(manifest, script, [])).toEqual({ ran: [...parts].sort(), passed: true });
+      for (const red of parts)
+        expect(runChain(manifest, script, [], red)).toEqual({ ran: [...parts].sort(), passed: false });
     },
   );
 
@@ -217,7 +221,7 @@ describe("the chains of scripts", () => {
       expect(rest).toHaveLength(members.length - 1);
       for (const red of [undefined, "core"]) {
         const { ran, passed } = runChain(workspace, script, members, red);
-        expect(ran.sort()).toEqual([...rest].sort());
+        expect(ran).toEqual([...rest].sort());
         expect(passed).toBe(red === undefined);
       }
     },
