@@ -54,6 +54,8 @@ function columnsWithValues(): Column[] {
   );
 }
 
+/** The project that has a row in every table. */
+const project = (tables: Tables): string => String(tables.knowledge_pages[0]!.project_id);
 const ids = (tables: Tables, table: ProjectDataCarriedTable): string[] => tables[table].map((row) => String(row.id));
 const PATH_PARAMETERS: Record<string, (tables: Tables, pattern: string) => string[]> = {
   projectId: (tables) => [project(tables)],
@@ -68,8 +70,6 @@ const PATH_PARAMETERS: Record<string, (tables: Tables, pattern: string) => strin
   list: () => [...REPORT_LISTS],
 };
 
-/** The project that has a row in every table. */
-const project = (tables: Tables): string => String(tables.knowledge_pages[0]!.project_id);
 const projectRoot = (tables: Tables): string =>
   String(tables.projects.find(({ id }) => id === project(tables))!.root_path);
 const root = (tables: Tables): string => encodeURIComponent(projectRoot(tables));
