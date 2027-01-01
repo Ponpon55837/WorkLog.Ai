@@ -36,6 +36,45 @@ describe("canonicalizeProjectRoot platform", () => {
   });
 });
 
+describe("isPathWithinProject", () => {
+  const LOCAL = "C:\\work\\orchard";
+  const SHARED = "\\\\host\\share\\orchard";
+  const PLAIN = "/work/orchard";
+
+  it.each([
+    ["win32", LOCAL, ".", true],
+    ["win32", LOCAL, "src/a.ts", true],
+    ["win32", LOCAL, "..a\\b.ts", true],
+    ["win32", LOCAL, "c:/WORK/Orchard/a.ts", true],
+    ["win32", LOCAL, "..", false],
+    ["win32", LOCAL, "src\\..\\..\\a.ts", false],
+    ["win32", LOCAL, "C:\\work\\orchard-2\\a.ts", false],
+    ["win32", LOCAL, "\\a.ts", false],
+    ["win32", LOCAL, "D:\\work\\orchard\\a.ts", false],
+    ["win32", LOCAL, "D:/", false],
+    ["win32", LOCAL, "\\\\host\\share\\a.ts", false],
+    ["win32", LOCAL, "//host/share/a.ts", false],
+    ["win32", LOCAL, "\\\\?\\C:\\work\\orchard\\a.ts", false],
+    ["win32", SHARED, "a.ts", true],
+    ["win32", SHARED, "//HOST/share/Orchard/a.ts", true],
+    ["win32", SHARED, "..\\grove\\a.ts", false],
+    ["win32", SHARED, "\\\\host\\other\\orchard\\a.ts", false],
+    ["win32", SHARED, "\\\\elsewhere\\share\\orchard\\a.ts", false],
+    ["win32", SHARED, "C:\\work\\orchard\\a.ts", false],
+    ["linux", PLAIN, "src/a.ts", true],
+    ["linux", PLAIN, "..a/b.ts", true],
+    ["linux", PLAIN, "/work/orchard/a.ts", true],
+    ["linux", PLAIN, "../a.ts", false],
+    ["linux", PLAIN, "/work/orchard-2/a.ts", false],
+    ["linux", PLAIN, "/Work/orchard/a.ts", false],
+    // Paths written on Windows stay refused where they would only be odd names.
+    ["linux", PLAIN, "..\\a.ts", false],
+    ["linux", PLAIN, "D:\\a.ts", false],
+  ] as const)("on %s, with the root %j, answers for %j: %j", (platform, root, path, within) => {
+    expect(isPathWithinProject(root, path, platform)).toBe(within);
+  });
+});
+
 describe("ProjectPolicyGate", () => {
   const grant = { checkoutRoot: null, followWorktrees: false };
 
