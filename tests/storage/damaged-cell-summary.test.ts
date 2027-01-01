@@ -2,7 +2,7 @@
  * A person or an Agent mends a work summary that cannot be read: all five sections are sent, without one decision and
  * one next step that were listed before. What was listed cannot be known, so neither may be taken for given up: both may
  * leave their lists only while the step is still pending, the decision is still a row, and the answer says how many of
- * each were kept so.
+ * each were kept so. Exactly one event keeps the text that was replaced.
  */
 import { isDeepStrictEqual } from "node:util";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -42,11 +42,15 @@ function lostBy(source: "agent" | "web", { column, damage, row }: Cell): string 
   const told = { items: items + (result.outstandingItems?.held ?? 0), decisions };
   const decision = db.prepare("SELECT 1 FROM session_decisions WHERE session_id = ? AND text = ?");
   const item = db.prepare("SELECT status FROM outstanding_items WHERE text = ?").get(text("Oil the"));
+  const kept = db
+    .prepare("SELECT COUNT(*) AS n FROM work_events WHERE json_extract(details_json, '$.previous.unreadable') = ?")
+    .get(hit.text);
   return [
     ...(decision.get(ids.first!, text("Three")) ? [] : ["deletes the decision"]),
     ...(item?.status === "pending" ? [] : [`turns the next step ${String(item?.status)}`]),
     ...(isDeepStrictEqual(told, KEPT) ? [] : [`says ${JSON.stringify(told)} were kept`]),
     ...(hit.text.includes(MARK) && !keeps(db, MARK) ? ["loses the bad text"] : []),
+    ...(kept?.n === 1 ? [] : [`has ${String(kept?.n)} events with the bad text`]),
   ].join("; ");
 }
 
