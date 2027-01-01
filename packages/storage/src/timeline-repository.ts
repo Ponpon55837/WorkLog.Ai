@@ -258,7 +258,7 @@ const COUNTS_SQL = `COUNT(*) AS sessions, COUNT(*) FILTER (WHERE verification IN
   COUNT(*) FILTER (WHERE verification = 'in_progress') AS inProgress`;
 
 /** The counts as answered: `inProgress` only where there is something in progress. */
-function toCounts<T extends TimelineSessionCounts>(row: T): T {
+export function toCounts<T extends { inProgress?: number }>(row: T): T {
   const { inProgress, ...counts } = row;
   return (inProgress ? { ...counts, inProgress } : counts) as T;
 }

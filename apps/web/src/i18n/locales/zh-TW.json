@@ -184,6 +184,7 @@
     "weekRange": "{from}至 {to}",
     "previousWeek": "前一週",
     "nextWeek": "後一週",
+    "weekDayUnfiltered": "{label}（未套用專案以外的篩選）",
     "weekDays": "這週每天的工作",
     "completedToday": "今天完成",
     "completedTodayList": "今天完成的工作清單",

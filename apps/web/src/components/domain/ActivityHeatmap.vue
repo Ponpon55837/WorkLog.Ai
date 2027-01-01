@@ -2,15 +2,15 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { PhClockCounterClockwise } from "@phosphor-icons/vue";
-import type { ActivityDay } from "@work-intelligence/core";
 import { useTodayStore } from "../../stores/today";
 import { buildActivityCalendar } from "../../utils/activity-calendar";
+import type { DayCount } from "../../utils/day-counts";
 import { formatCalendar, localDate, weekdayLabel } from "../../utils/format";
 import UiEmptyState from "../ui/UiEmptyState.vue";
 import { t } from "../../i18n";
 
 const props = defineProps<{
-  days: readonly ActivityDay[];
+  days: readonly DayCount[];
   /** The report's words, which count pieces of work instead of Sessions. */
   plain?: boolean;
 }>();

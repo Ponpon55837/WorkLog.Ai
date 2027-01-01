@@ -47,7 +47,7 @@ const {
   attentionLoaded,
 } = storeToRefs(dashboardStore);
 const activityStore = useActivityStore();
-const { days: activityDays, activityLoaded, activityError } = storeToRefs(activityStore);
+const { finishedDays, activityLoaded, activityError } = storeToRefs(activityStore);
 const { today } = storeToRefs(useTodayStore());
 
 const TREND_WEEKS = 8;
@@ -55,7 +55,7 @@ const pausedCount = computed(() => projects.value.filter((project) => project.st
 const visibleProjects = computed(() =>
   [...projects.value].sort((a, b) => Number(b.status === "tracked") - Number(a.status === "tracked")).slice(0, 6),
 );
-const weekTrend = computed(() => weeklySessionTotals(activityDays.value, localDate(today.value), TREND_WEEKS));
+const weekTrend = computed(() => weeklySessionTotals(finishedDays.value, localDate(today.value), TREND_WEEKS));
 const weekTrendLabel = computed(() =>
   t("dashboard.sessionsCompletedPerWeek", { values: weekTrend.value.join(t("session.comma")) }),
 );
@@ -105,7 +105,7 @@ async function openDayReport(date: string): Promise<void> {
         >
       </UiFlash>
       <UiSkeleton v-else-if="!activityLoaded" variant="text" :count="3" :label="t('dashboard.activityLoading')" />
-      <ActivityHeatmap v-else :days="activityDays" @select="openDayReport" />
+      <ActivityHeatmap v-else :days="finishedDays" @select="openDayReport" />
     </UiBox>
 
     <DashboardCycle class="dashboard__cycle" />

@@ -1,9 +1,10 @@
 import { defineStore } from "pinia";
 import { computed, ref } from "vue";
-import type { ActivityDay, ActivityQuery, ActivityResult, TimelineResult } from "@work-intelligence/core";
+import type { ActivityQuery, ActivityResult, TimelineResult } from "@work-intelligence/core";
 import { useApi } from "../composables/useApi";
 import { useQuery } from "../composables/useStoreQuery";
 import { activityRange } from "../utils/activity-calendar";
+import { finishedPerDay, listedPerDay } from "../utils/day-counts";
 import { errorMessage, localDate } from "../utils/format";
 import { weekRange, weekTotal } from "../utils/today";
 import { queryKeys } from "./query-keys";
@@ -14,16 +15,26 @@ export const useActivityStore = defineStore("activity", () => {
   const todayStore = useTodayStore();
   const enabled = ref(false);
   const weekEnabled = ref(false);
+  /** The project the days are of; empty for every tracked one. */
+  const projectId = ref("");
 
   function scope(): ActivityQuery {
-    return activityRange(localDate(todayStore.today));
+    return { ...activityRange(localDate(todayStore.today)), projectId: projectId.value || undefined };
+  }
+
+  /** Yesterday's counts stay up at midnight instead of a skeleton; another project's never do. */
+  function sameProjectDays(
+    previous: ActivityResult | undefined,
+    previousEntry: { key: readonly unknown[] } | undefined,
+  ): ActivityResult | undefined {
+    const asked = previousEntry?.key.at(-1) as ActivityQuery | undefined;
+    return asked?.projectId === scope().projectId ? previous : undefined;
   }
 
   const query = useQuery<ActivityResult>({
     key: () => [...queryKeys.dashboard.activity, scope()],
     enabled,
-    // Only the day changes this key: yesterday's counts stay up at midnight instead of a skeleton.
-    placeholderData: (previous: ActivityResult | undefined) => previous,
+    placeholderData: sameProjectDays,
     query: ({ signal }) => useApi().client.getActivity(scope(), signal),
   });
 
@@ -36,8 +47,12 @@ export const useActivityStore = defineStore("activity", () => {
     query: ({ signal }) => useApi().client.getTimeline({ ...weekRange(localDate(todayStore.today)), limit: 1 }, signal),
   });
 
-  const days = computed<ActivityDay[]>(() => (query.data.value?.outcome === "activity" ? query.data.value.days : []));
-  const activityLoaded = computed(() => query.data.value !== undefined);
+  const activity = computed(() => (query.data.value?.outcome === "activity" ? query.data.value : undefined));
+  /** For a page that says "finished" and opens a day's report. */
+  const finishedDays = computed(() => finishedPerDay(activity.value?.days ?? []));
+  /** For the page that opens a day's Session list. */
+  const listedDays = computed(() => listedPerDay(activity.value?.days ?? []));
+  const activityLoaded = computed(() => activity.value !== undefined);
   const activityError = computed(() =>
     query.error.value ? errorMessage(query.error.value, t("dashboard.couldNotLoadActivity")) : "",
   );
@@ -50,7 +65,9 @@ export const useActivityStore = defineStore("activity", () => {
 
   const weekAnswered = computed(() => weekQuery.data.value !== undefined || Boolean(weekQuery.error.value));
 
-  function setActive(active: boolean): void {
+  /** The page that shows the days says whose: `project` as its own filter has it, every tracked project without one. */
+  function setActive(active: boolean, project = ""): void {
+    projectId.value = project;
     enabled.value = active;
   }
 
@@ -63,5 +80,15 @@ export const useActivityStore = defineStore("activity", () => {
     await query.refetch();
   }
 
-  return { days, activityLoaded, activityError, weekSessions, weekAnswered, setActive, setWeekActive, reloadActivity };
+  return {
+    finishedDays,
+    listedDays,
+    activityLoaded,
+    activityError,
+    weekSessions,
+    weekAnswered,
+    setActive,
+    setWeekActive,
+    reloadActivity,
+  };
 });

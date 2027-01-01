@@ -184,6 +184,7 @@
     "weekRange": "{from} to {to}",
     "previousWeek": "Previous week",
     "nextWeek": "Next week",
+    "weekDayUnfiltered": "{label} (filters other than the project are not applied)",
     "weekDays": "Work on each day of this week",
     "completedToday": "Completed today",
     "completedTodayList": "Work completed today",

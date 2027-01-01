@@ -1,6 +1,7 @@
 import type { AttentionItem, WorkSessionRecord } from "@work-intelligence/core";
 import { PhArticle, PhChartBar, PhDatabase, PhSealQuestion, PhSquare, PhTag, PhWarning } from "@phosphor-icons/vue";
 import type { IconComponent } from "../components/ui/types";
+import { finishedSessions } from "./day-counts";
 import { mondayOf, toDateInputValue } from "./format";
 import { localDayOf } from "./session-day-insights";
 
@@ -29,15 +30,15 @@ export function weekRange(today: Date): { from: string; to: string } {
   return { from: toDateInputValue(dates[0]!), to: toDateInputValue(dates[6]!) };
 }
 
-/** Finished Sessions of the timeline's days: work still in progress is not finished, as in the weekly report. */
+/** Finished Sessions of the timeline's days, as in the weekly report. */
 export function weekTotal(days: readonly { sessions: number; inProgress?: number }[]): number {
-  return days.reduce((sum, day) => sum + day.sessions - (day.inProgress ?? 0), 0);
+  return days.reduce((sum, day) => sum + finishedSessions(day), 0);
 }
 
 /**
- * Today's Sessions among the newest ones the overview read returns. That read holds `limit` records, newest first, so
+ * Today's finished Sessions among the newest ones the overview read returns. That read holds `limit` records, newest first, so
  * the list may miss some of today's only when it is full and its oldest record is from today or later: a record dated
- * after today also takes a place.
+ * after today also takes a place, and so does one still in progress.
  */
 export function completedToday(
   recent: readonly WorkSessionRecord[],
@@ -48,7 +49,10 @@ export function completedToday(
   const oldest = recent.at(-1);
   return {
     sessions: recent.filter(
-      (session) => localDayOf(session.completedAt) === today && (!projectId || session.projectId === projectId),
+      (session) =>
+        localDayOf(session.completedAt) === today &&
+        session.verification?.status !== "in_progress" &&
+        (!projectId || session.projectId === projectId),
     ),
     truncated: recent.length >= limit && oldest !== undefined && localDayOf(oldest.completedAt) >= today,
   };

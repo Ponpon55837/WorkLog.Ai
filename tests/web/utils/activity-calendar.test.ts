@@ -23,10 +23,10 @@ describe("activity calendar", () => {
 
   it("shades days relative to the busiest day and totals the range", () => {
     const calendar = buildActivityCalendar(today, [
-      { date: "2030-10-08", sessions: 8 },
-      { date: "2030-10-09", sessions: 1 },
-      { date: "2029-10-08", sessions: 4 },
-      { date: "2029-10-07", sessions: 50 },
+      { date: "2030-10-08", count: 8 },
+      { date: "2030-10-09", count: 1 },
+      { date: "2029-10-08", count: 4 },
+      { date: "2029-10-07", count: 50 },
     ]);
     expect(calendar.total).toBe(13);
     const last = calendar.weeks[52]!;

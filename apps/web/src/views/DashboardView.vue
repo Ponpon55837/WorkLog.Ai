@@ -48,7 +48,7 @@ const RECENT_LIMIT = 6;
 const projectsStore = useProjectsStore();
 const { dashboard, projects, recentSessions, initialDataReady } = storeToRefs(projectsStore);
 const activityStore = useActivityStore();
-const { days: activityDays, activityLoaded, activityError, weekSessions, weekAnswered } = storeToRefs(activityStore);
+const { finishedDays, activityLoaded, activityError, weekSessions, weekAnswered } = storeToRefs(activityStore);
 const attentionStore = useAttentionStore();
 const { projectId, kind, view, entries, shownCount, listTotal, hasMore, loaded, saving, openDecisionRequestAt } =
   storeToRefs(attentionStore);
@@ -360,7 +360,7 @@ onBeforeUnmount(() => {
         >
       </UiFlash>
       <TodayWeek
-        :days="activityDays"
+        :days="finishedDays"
         :today="today"
         :known="activityLoaded && !activityError"
         @select="router.push({ name: 'reports', query: { period: 'day', date: $event } })"

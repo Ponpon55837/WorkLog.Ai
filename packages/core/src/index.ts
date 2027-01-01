@@ -5931,7 +5931,10 @@ export interface ActivityQuery {
 
 export interface ActivityDay {
   date: string;
+  /** Every Session of the day that is not voided, the ones in progress included. */
   sessions: number;
+  /** How many of `sessions` are still in progress; only where there are any. */
+  inProgress?: number;
 }
 
 export type ActivityResult =

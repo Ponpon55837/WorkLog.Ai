@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { nextTick } from "vue";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useActivityStore } from "../../../apps/web/src/stores/activity.js";
+import { useTodayStore } from "../../../apps/web/src/stores/today.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 
@@ -17,7 +19,7 @@ function responder({ url }: StoreRequest): unknown {
         outcome: "activity",
         from: url.searchParams.get("from"),
         to: url.searchParams.get("to"),
-        days: [{ date: "2030-06-29", sessions: 2 }],
+        days: [{ date: "2030-06-29", sessions: url.searchParams.has("projectId") ? 3 : 5, inProgress: 1 }],
       }
     : {};
 }
@@ -44,8 +46,32 @@ describe("activity store", () => {
     const params = harness.calls.at(-1)!.url.searchParams;
     expect(params.get("to")).toBe("2030-06-30");
     expect(params.get("from")).toBe("2029-06-25");
-    expect(store.days).toEqual([{ date: "2030-06-29", sessions: 2 }]);
+    expect(params.has("projectId")).toBe(false);
+    expect(store.finishedDays).toEqual([{ date: "2030-06-29", count: 4 }]);
+    expect(store.listedDays).toEqual([{ date: "2030-06-29", count: 5 }]);
     expect(harness.count("/api/insights/timeline")).toBe(0);
+  });
+
+  it("asks for the page's project, and never shows another project's days while it reads", async () => {
+    const store = useActivityStore();
+    store.setActive(true);
+    await vi.waitFor(() => expect(store.listedDays).toEqual([{ date: "2030-06-29", count: 5 }]));
+
+    store.setActive(true, "p1");
+    await nextTick();
+    expect([store.activityLoaded, store.listedDays]).toEqual([false, []]);
+    await vi.waitFor(() => expect(store.listedDays).toEqual([{ date: "2030-06-29", count: 3 }]));
+    expect(harness.calls.at(-1)!.url.searchParams.get("projectId")).toBe("p1");
+
+    // The next day of the same project keeps its numbers up while it reads.
+    vi.setSystemTime(new Date(2030, 6, 1, 12));
+    useTodayStore().refresh();
+    await nextTick();
+    expect(store.activityLoaded).toBe(true);
+
+    store.setActive(false);
+    store.setActive(true);
+    await vi.waitFor(() => expect(store.listedDays).toEqual([{ date: "2030-06-29", count: 5 }]));
   });
 
   it("counts this week's finished Sessions from the timeline's totals", async () => {

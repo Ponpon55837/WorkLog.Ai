@@ -31,7 +31,6 @@ test("H1: a paused project still says how many works it holds", async ({ page, r
 });
 
 test("H2: the heatmap of a report counts the works the report counts", async ({ page, request }) => {
-  test.fail();
   await addWork(request, shop, "Paint the door");
   await addWork(request, shop, "Oil the hinge", { verification: { status: "in_progress" } });
   await page.goto(`${shop.server.url}/reports/overview?period=day`);
