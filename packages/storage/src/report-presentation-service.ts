@@ -34,7 +34,7 @@ import { readReportWorks } from "./report-works-service.js";
 import { reportPeriodsFromCalendar, storedCalendar } from "./report-service.js";
 import { CELLS } from "./stored-cells.js";
 import { joinMarks } from "./stored-fields.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 
 type Base = { id: string; project_id: string | null; source_session_ids_json: string; request_id: string };
 export class ReportPresentationError extends Error {
@@ -65,7 +65,10 @@ export class ReportPresentationService {
       )
       .get(summaryId) as Base | undefined;
     if (!row) throw new ReportPresentationError("not_found");
-    const ids = readable(CELLS.report_summaries.source_session_ids_json, row.source_session_ids_json);
+    const ids = withoutWord(
+      decode(CELLS.report_summaries.source_session_ids_json, row.source_session_ids_json),
+      "beside",
+    );
     if (ids && ids.length > REPORT_SOURCE_SESSION_LIMIT) throw new ReportPresentationError("report_unreadable");
     const rows = readReportSourceRows(this.db, ids ?? []);
     // A source of another project is no report of this one.
@@ -180,7 +183,10 @@ export class ReportPresentationService {
       | (Parameters<typeof storedCalendar>[0] & { source_session_ids_json: string; read_revision: number | null })
       | undefined;
     if (!request) throw new ReportPresentationError("not_found");
-    const ids = readable(CELLS.report_synthesis_requests.source_session_ids_json, request.source_session_ids_json);
+    const ids = withoutWord(
+      decode(CELLS.report_synthesis_requests.source_session_ids_json, request.source_session_ids_json),
+      "beside",
+    );
     if (!ids) return { unreadable: ["works"] };
     if (ids.length > REPORT_SOURCE_SESSION_LIMIT) throw new ReportPresentationError("not_found");
     // A request from before stored calendars does not say which instants its days are.

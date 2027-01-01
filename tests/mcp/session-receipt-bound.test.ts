@@ -328,7 +328,7 @@ describe("work_update_session_metadata", () => {
       outcome: "rejected",
       code: "commit_unresolvable",
       field: "git.commitSha",
-      action: "git.commitSha did not name one commit here: send the full id or omit it",
+      action: "git.commitSha names no one commit here: full id, or omit it",
       server: SERVER,
     });
     const world = await opened();

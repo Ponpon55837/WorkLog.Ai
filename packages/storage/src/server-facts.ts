@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { prepared } from "./prepared-statements.js";
 import { refuseOversizedRow } from "./stored-value-limits.js";
-import { eventDetails } from "./stored-json.js";
+import { readEventDetails, withoutWord } from "./stored-json.js";
 import { CELLS } from "./stored-cells.js";
 import { storedCellSql } from "./stored-cell-sql.js";
 
@@ -163,7 +163,7 @@ export function readServerFact(
        ORDER BY e.occurred_at ASC LIMIT 1`,
     )
     .get(sessionId, field) as { details_json: string } | undefined;
-  return eventDetails(row?.details_json);
+  return withoutWord(readEventDetails(row?.details_json), "again");
 }
 
 /** Removes the events of K_local, `unverified` ones too (older, imported); an Agent's of the same field stays. */

@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  decode,
   cutToItems,
   isPrivateBlock,
   listTextOf,
@@ -20,7 +21,7 @@ import type { TextMarks } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { ONE_MARKER, ruledItems, type SelectedBlocks } from "./secret-redaction.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 
 /**
  * The revision of a Session as the API carries it: the database identity (its hash, as cursors carry it) and the
@@ -159,7 +160,7 @@ export function updateLogEntryOf(entry: UpdateLogEntry): string {
  */
 export function readUpdateLogEntry(stored: string, keptCopies = false): UpdateLogEntry {
   if (!keptCopies && stored.startsWith(`{"${ENTRY_MARK}":2`)) {
-    const entry = readable(CELLS.sessions.request_fingerprint, stored);
+    const entry = withoutWord(decode(CELLS.sessions.request_fingerprint, stored), "again");
     if (entry) return entry as UpdateLogEntry;
   }
   return { legacy: sha256(stored) };

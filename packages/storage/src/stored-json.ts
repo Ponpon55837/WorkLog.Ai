@@ -2,8 +2,8 @@
 
 import {
   decode,
-  type Cell,
   type CellValue,
+  type Read,
   type VerificationSummary,
   type WorkSummarySections,
 } from "@work-intelligence/core";
@@ -12,10 +12,26 @@ import { CELLS } from "./stored-cells.js";
 export const isTexts = (value: unknown): value is string[] =>
   Array.isArray(value) && value.every((item) => typeof item === "string");
 
-/** The value a cell holds: undefined both for an absent one and for one nobody can read, where a reader tells it otherwise. */
-export function readable<T>(cell: Cell<T>, text: string | null | undefined): T | undefined {
-  const read = decode(cell, text);
+/** Why a reader takes a value nobody can read for none and says nothing of it itself: what keeps that from being lost. */
+export const WITHOUT_WORD = {
+  beside: "the record it is read for names the column in `unreadable`, or the same answer counts it",
+  history: "the write that replaces the text keeps it in the history",
+  again: "nothing is concluded: what hangs on it is asked for, listed or refused as if nothing was known of it",
+  running: "a Session is in progress only where its verification says so; one nobody can read hides no Session",
+  search: "the index takes words; a record found by its other texts names the column, one not found is a known limit",
+  masking: "masking looks for copies of readable texts; it masks one nobody can read as a whole",
+} as const;
+
+/** The value of a read whose unreadable text needs no word here; `silent-reads.test.ts` lists every use with its reason. */
+export function withoutWord<T>(read: Read<T>, _why: keyof typeof WITHOUT_WORD): T | undefined {
   return read.kind === "value" ? read.value : undefined;
+}
+
+/** `read` with what `map` makes of its value; nothing is stored where that is nothing. */
+export function mapRead<T, U>(read: Read<T>, map: (value: T) => U | undefined): Read<U> {
+  if (read.kind !== "value") return read;
+  const value = map(read.value);
+  return value === undefined ? { kind: "absent" } : { kind: "value", value };
 }
 
 /**
@@ -61,20 +77,14 @@ export function sectionsOf({
   };
 }
 
-/** `sectionsOf` a stored text; the caller says it where nobody can read one. */
-export function readSections(text: string | null | undefined): WorkSummarySections | undefined {
-  const value = readable(CELLS.sessions.work_summary_json, text);
-  return value && sectionsOf(value);
-}
+export const readSections = (text: string | null | undefined): Read<WorkSummarySections> =>
+  mapRead(decode(CELLS.sessions.work_summary_json, text), sectionsOf);
 
-/** `verificationOf` a stored text, likewise. */
-export function readVerification(text: string | null | undefined): VerificationSummary | undefined {
-  const value = readable(CELLS.sessions.verification_json, text);
-  return value ? verificationOf(value) : undefined;
-}
+export const readVerification = (text: string | null | undefined): Read<VerificationSummary> =>
+  mapRead(decode(CELLS.sessions.verification_json, text), verificationOf);
 
-/** The parts of an event's details: none where they are no object, or where nobody can read them. */
-export function eventDetails(text: string | null | undefined): Readonly<Record<string, unknown>> | undefined {
-  const details = readable(CELLS.work_events.details_json, text);
-  return typeof details === "object" && !Array.isArray(details) ? (details as Record<string, unknown>) : undefined;
-}
+/** The parts of an event's details: none where they are no object. */
+export const readEventDetails = (text: string | null | undefined): Read<Readonly<Record<string, unknown>>> =>
+  mapRead(decode(CELLS.work_events.details_json, text), (details) =>
+    typeof details === "object" && !Array.isArray(details) ? (details as Record<string, unknown>) : undefined,
+  );

@@ -32,7 +32,7 @@ import { byIdList, idListJson } from "./query/single-candidate.js";
 import { LIVE_FEEDBACK_SQL, SESSION_STANDS_SQL, SOURCE_STATE_SQL, sessionStands } from "./query/validity.js";
 import { CELLS } from "./stored-cells.js";
 import { readFields } from "./stored-fields.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 import { storedCellSql, storedEntriesSql } from "./stored-cell-sql.js";
 
 const DERIVED_KNOWLEDGE_COLUMNS = ["last_confirmed_at", "last_confirmed_session_id", "review_json"] as const;
@@ -616,7 +616,7 @@ const textOf = (value: unknown): string | undefined => (typeof value === "string
 /** What an audit row says was reported at its own time, compared as instants. */
 function auditedFacts(row: ProjectDataRow): Fact[] {
   const at = instant(row.occurred_at);
-  const after = readable(CELLS.knowledge_audit.after_json, storedText(row.after_json));
+  const after = withoutWord(decode(CELLS.knowledge_audit.after_json, storedText(row.after_json)), "again");
   const changed = typeof row.changed_fields_json === "string" ? row.changed_fields_json : "";
   if (at === undefined || !after) return [];
   const facts: Fact[] = [];
@@ -660,7 +660,7 @@ function joinByNaturalKey(reports: readonly ProjectDataRow[]) {
 /** The reports the item's own columns speak of: its last confirmation and its open contradiction. */
 function reportsOfColumns(item: ProjectDataRow) {
   const doubt = item.review_json
-    ? (readable(CELLS.knowledge.review_json, storedText(item.review_json)) ?? {})
+    ? (withoutWord(decode(CELLS.knowledge.review_json, storedText(item.review_json)), "again") ?? {})
     : undefined;
   const confirmedBy = textOf(item.last_confirmed_session_id) ?? null;
   return [

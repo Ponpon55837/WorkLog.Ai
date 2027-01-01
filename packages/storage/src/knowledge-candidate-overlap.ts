@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { COMPLETE, type KnowledgeCandidateOverlap, type ScanCompleteness } from "@work-intelligence/core";
+import { decode, COMPLETE, type KnowledgeCandidateOverlap, type ScanCompleteness } from "@work-intelligence/core";
 import {
   storedKnowledgeCandidateOverlapsSchema,
   type StoredKnowledgeCandidateOverlap,
@@ -11,7 +11,7 @@ import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { tokenize } from "./search-text.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 
 export interface OverlapCandidate {
   title: string;
@@ -309,7 +309,8 @@ export function storedOverlapsJson(overlaps: readonly KnowledgeCandidateOverlap[
 
 /** None where there is none or nobody can read it, which `toCandidate` tells apart. */
 export const storedOverlapsOf = (json: string | null): StoredKnowledgeCandidateOverlap[] =>
-  (readable(CELLS.knowledge_candidates.overlaps_json, json) ?? []) as StoredKnowledgeCandidateOverlap[];
+  (withoutWord(decode(CELLS.knowledge_candidates.overlaps_json, json), "beside") ??
+    []) as StoredKnowledgeCandidateOverlap[];
 
 export function resolveStoredOverlaps(
   db: DatabaseSync,

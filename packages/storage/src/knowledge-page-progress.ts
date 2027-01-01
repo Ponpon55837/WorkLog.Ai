@@ -11,7 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgePageSection } from "@work-intelligence/core";
+import { decode, type KnowledgePageSection } from "@work-intelligence/core";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { throughIndex } from "./database-schema.js";
 import { rebound } from "./prepared-statements.js";
@@ -19,7 +19,7 @@ import { byIdList, idListJson } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { LINKED_TO_LISTED_SQL, linkedSessionRows } from "./query/link-candidates.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
-import { readable, readChangedFiles } from "./stored-json.js";
+import { readChangedFiles, withoutWord } from "./stored-json.js";
 import { CELLS } from "./stored-cells.js";
 import { storedEntriesSql } from "./stored-cell-sql.js";
 
@@ -207,9 +207,9 @@ export function movedBasis(
 }
 
 export function parseBasis(json: string | null): ReviewBasis | undefined {
-  const value: (Pick<ReviewBasis, "cited" | "files" | "linked"> & Record<string, unknown>) | undefined = readable(
-    CELLS.knowledge_pages.review_basis_json,
-    json,
+  const value: (Pick<ReviewBasis, "cited" | "files" | "linked"> & Record<string, unknown>) | undefined = withoutWord(
+    decode(CELLS.knowledge_pages.review_basis_json, json),
+    "again",
   );
   if (!value) return undefined;
   return {

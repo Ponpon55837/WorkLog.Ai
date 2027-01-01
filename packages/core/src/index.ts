@@ -686,7 +686,8 @@ export type FinalizeLinkRefusal =
 
 /**
  * A link or a Knowledge id a finalize named that the Session still does not hold, by the argument it came in and what
- * stands in its way now (`not_saved`: nothing).
+ * stands in its way now (`not_saved`: nothing); or the slug of a page it did not confirm as maintained because nobody
+ * can read its sections.
  */
 export type FinalizeReferenceReason =
   | ({ id: string; list: "parentSessionId" | "relatedSessionIds"; requestId?: never } & (
@@ -697,7 +698,8 @@ export type FinalizeReferenceReason =
       list: "appliedKnowledgeIds" | "contradictedKnowledgeIds";
       code: "not_found" | "already_corrected" | "not_saved";
       requestId?: never;
-    };
+    }
+  | { id: string; list: "maintainedKnowledgePages"; code: "sections_unreadable"; requestId?: never };
 
 export interface ResolveOutstandingItemsInput {
   sessionId: string;
@@ -4540,6 +4542,7 @@ export type MarkKnowledgePageCheckedResult =
       warningCodes?: KnowledgePageWarningCode[];
     }
   | { outcome: "not_found"; slug: string; reason: string }
+  | StoredValueUnreadableResult
   | KnowledgePageCursorRefusal
   | KnowledgePageTokenRefusal
   | KnowledgePageSkippedResult;
@@ -4570,6 +4573,8 @@ export interface AnswerKnowledgePageRequestsInput {
 export type AnswerKnowledgePageRequestsResult =
   | { outcome: "knowledge_page_requests_answered"; page: KnowledgePageRecord; answered: number }
   | { outcome: "not_found"; pageId: string; reason: string }
+  /** Of "checked": nobody checked what nobody can read. */
+  | StoredValueUnreadableResult
   | KnowledgePageSkippedResult;
 
 export interface KnowledgePageContextSession extends Unreadable<"workSummary"> {
@@ -4906,7 +4911,7 @@ export type DeleteKnowledgePageResult =
     }
   | KnowledgePageSkippedResult;
 
-export interface KnowledgePageDigest {
+export interface KnowledgePageDigest extends Unreadable<"sections"> {
   slug: string;
   title: string;
   status: KnowledgePageStatus;
@@ -5080,6 +5085,8 @@ export interface ContextOmission {
     staleReason?: "broad_applies_to";
     forked?: true;
     needsReview?: true;
+    /** Knowledge pages only: nobody can read its sections, so whether it is relevant is not known. */
+    unreadable?: Array<"sections">;
     sourceState?: KnowledgeSourceState;
   }>;
   readWith: string;

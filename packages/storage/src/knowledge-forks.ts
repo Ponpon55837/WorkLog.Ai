@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgeForkMark, ProjectDataRow } from "@work-intelligence/core";
+import { decode, type KnowledgeForkMark, type ProjectDataRow } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import type { ChainRow } from "./knowledge-service.js";
 import { ownStatus, type StoredStatus } from "./knowledge-own-status.js";
@@ -8,7 +8,7 @@ import { hydrateRow } from "./project-data-spill.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 import { storedCellSql } from "./stored-cell-sql.js";
 
 /**
@@ -466,9 +466,9 @@ interface ImportForks {
 function fileDecision(row: ProjectDataRow): Decision | undefined {
   const full = hydrateRow(row);
   if (full.changed_fields_json !== KEPT_BRANCHES_CHANGE) return undefined;
-  const after: Record<string, unknown> | undefined = readable(
-    CELLS.knowledge_audit.after_json,
-    String(full.after_json),
+  const after: Record<string, unknown> | undefined = withoutWord(
+    decode(CELLS.knowledge_audit.after_json, String(full.after_json)),
+    "again",
   );
   if (!after) return undefined;
   return { auditId: String(full.id), kept: keptBranches(JSON.stringify(after[KEPT_BRANCHES_FIELD] ?? null)) };

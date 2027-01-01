@@ -76,7 +76,7 @@ import { OUTSTANDING_BY_WALK, type WalkKeyRow } from "./query/keyset-specs.js";
 import { admission, type Admission, UNDER_LOCK, writeAdmitted } from "./observation-stamp.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { refusal, type Refusal } from "./policy-helper.js";
-import { readSections } from "./stored-json.js";
+import { readSections, withoutWord } from "./stored-json.js";
 
 export interface OutstandingItemFocus {
   projectId?: string;
@@ -1215,7 +1215,7 @@ export class OutstandingItemService {
     return writeAdmitted(this.db, admit, replay, (found): ResolveOutstandingItemsResult => {
       const { actor, resolvedRequested, supersededRequested, ambiguous, completedBefore, notNeededBefore } = found;
       const { appliedResolved, appliedSuperseded } = found;
-      const nextStepCount = readSections(actor.work_summary_json)?.nextSteps.length ?? 0;
+      const nextStepCount = withoutWord(readSections(actor.work_summary_json), "again")?.nextSteps.length ?? 0;
       const updatedAt = nowIso();
       const resolution = this.transitionPendingInTransaction(
         resolvedRequested.filter((id) => !ambiguous.has(id) && !completedBefore.has(id)),

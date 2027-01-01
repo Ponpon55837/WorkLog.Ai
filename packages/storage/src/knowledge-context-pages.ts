@@ -5,12 +5,13 @@ import { throughIndex } from "./database-schema.js";
 import { isKept, keptCounts } from "./knowledge-page-counts.js";
 import { digestKnowledgePages, type KnowledgePageDigests, type LeftOutKnowledgePage } from "./knowledge-page-digest.js";
 import {
+  citingSections,
   hasUnreadableSections,
   PAGE_BODY_COLUMNS,
   PAGE_COLUMNS,
   pageColumnsSql,
-  parseStoredSections,
   publicSection,
+  shownSections,
   type PageBodyRow,
   type PageRow,
 } from "./knowledge-page-row.js";
@@ -51,6 +52,8 @@ export interface KnowledgePageText {
   title: string;
   question: string;
   sections: KnowledgePageSection[];
+  /** Nobody can read its sections: whether they say what is asked for is not known. */
+  unreadable?: Array<"sections">;
   updatedAt: string;
   needsReview: boolean;
 }
@@ -97,7 +100,7 @@ export function pagesToReview<Row extends PageKey>(
   const kept = keptCounts(db, rows, isCurrent);
   if (kept) return (row) => kept.get(row.id)?.stale === true;
   const sources = sourcesOf(rows);
-  const sections = new Map(sources.map((row) => [row.id, parseStoredSections(row.sections_json)]));
+  const sections = new Map(sources.map((row) => [row.id, citingSections(row)]));
   const cited = readCitedSources(db, sources, sections);
   const stale = new Set(
     sources
@@ -108,6 +111,11 @@ export function pagesToReview<Row extends PageKey>(
       .map(({ id }) => id),
   );
   return (row) => stale.has(row.id);
+}
+
+function shownText(row: Pick<PageRow, "sections_json">): Pick<KnowledgePageText, "sections" | "unreadable"> {
+  const { sections, unreadable } = shownSections(row.sections_json);
+  return { sections: sections.map(publicSection), ...(unreadable ? { unreadable } : {}) };
 }
 
 export class KnowledgeContextPages {
@@ -175,7 +183,17 @@ export class KnowledgeContextPages {
         behind.map(({ id }) => id),
       );
     const needsReview = pagesToReview(this.db, rows, readSources, kept);
-    return rows.map((row) => ({ slug: row.slug, needsReview: needsReview(row) }));
+    // One nobody can read always waits for a check, so no other page's text is read for the mark.
+    const unreadable = new Set(
+      readSources(rows.filter(needsReview))
+        .filter((page) => hasUnreadableSections(page.sections_json))
+        .map(({ id }) => id),
+    );
+    return rows.map((row) => ({
+      slug: row.slug,
+      needsReview: needsReview(row),
+      ...(unreadable.has(row.id) ? { unreadable: ["sections" as const] } : {}),
+    }));
   }
 
   /** The written pages of a project, or of every tracked one, in the order they are listed. Once per context. */
@@ -197,7 +215,7 @@ export class KnowledgeContextPages {
         slug: row.slug,
         title: row.title,
         question: row.question,
-        sections: parseStoredSections(row.sections_json).map(publicSection),
+        ...shownText(row),
         updatedAt: row.updated_at,
         needsReview: needsReview(row),
       }));

@@ -24,6 +24,7 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import {
+  decode,
   CALENDAR_RANGE_RULES,
   COMPLETE,
   SESSION_DECISION_REVIEW_STATUSES,
@@ -79,7 +80,7 @@ import {
 } from "./query/spanning-sessions.js";
 import { refusal } from "./policy-helper.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 import { storedCellSql, storedCountSql } from "./stored-cell-sql.js";
 
 /** A report's period: its days and the period before, and the calendar both are read from. */
@@ -108,7 +109,7 @@ export function storedCalendar(row: {
   range_to: string;
   calendar_json: string | null;
 }): StoredReportCalendar | undefined {
-  const instants = readable(CELLS.report_synthesis_requests.calendar_json, row.calendar_json);
+  const instants = withoutWord(decode(CELLS.report_synthesis_requests.calendar_json, row.calendar_json), "beside");
   if (!instants) return undefined;
   if (row.time_zone === null) throw new Error(`Report synthesis request ${row.id} has a calendar without its zone.`);
   return {

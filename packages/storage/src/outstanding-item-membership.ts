@@ -1,10 +1,16 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { projectListRow, rankBy, type OutstandingItemStatus, type ProjectDataRow } from "@work-intelligence/core";
+import {
+  decode,
+  projectListRow,
+  rankBy,
+  type OutstandingItemStatus,
+  type ProjectDataRow,
+} from "@work-intelligence/core";
 import { prepared } from "./prepared-statements.js";
 import { redactJsonText } from "./secret-redaction.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 
 /** A row that stands at a place of a list, or left it: an outstanding item or a Session decision. */
 export interface PlacedRow {
@@ -133,7 +139,8 @@ export function rewrittenItems(
   after: string,
   section: "nextSteps" | "decisions" = "nextSteps",
 ): { before: string[]; after: string[]; at: number[] } {
-  const stored = (json: string) => readable(CELLS.sessions.work_summary_json, json)?.[section] ?? [];
+  const stored = (json: string) =>
+    withoutWord(decode(CELLS.sessions.work_summary_json, json), "masking")?.[section] ?? [];
   const original = stored(before);
   const rewritten = after === before ? original : stored(after);
   const pairs = { before: [] as string[], after: [] as string[], at: [] as number[] };

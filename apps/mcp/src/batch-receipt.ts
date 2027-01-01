@@ -723,6 +723,7 @@ const BACKFILL_REQUEST_AFTER = {
   idOmitted: TOO_WIDE,
   status: oneOf(...METADATA_BACKFILL_REQUEST_STATUSES),
   completedAt: INSTANT,
+  unreadable: subsetOf("sourceSessionIds"),
 } as const satisfies Shape;
 
 const BACKFILL_SHAPES = {
@@ -764,6 +765,7 @@ function putRequestAfter(
   if (!id) receipt.put("request.idOmitted", "too_wide");
   receipt.put("request.status", request.status);
   receipt.put("request.completedAt", storedInstant(request.completedAt));
+  if (request.unreadable) receipt.put("request.unreadable", request.unreadable);
 }
 
 /** The answer to a batch whose request takes no updates now: what the request is, and none of the updates. */

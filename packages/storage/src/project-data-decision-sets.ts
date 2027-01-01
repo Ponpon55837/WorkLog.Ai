@@ -1,5 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import { rankBy, type ProjectDataImportConflictCategory, type ProjectDataRow } from "@work-intelligence/core";
+import {
+  rankBy,
+  type ProjectDataImportConflictCategory,
+  type ProjectDataRow,
+  type Read,
+} from "@work-intelligence/core";
 import {
   applyMembership,
   byWinner,
@@ -18,7 +23,7 @@ import { staysReadable } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict, verdictFirst } from "./session-decision-service.js";
-import { readSections } from "./stored-json.js";
+import { mapRead, readSections, withoutWord } from "./stored-json.js";
 import { isUnreadableSummary, listedWords } from "./summary-lists.js";
 import { versionColumns, versionRank } from "./version-rank.js";
 
@@ -185,19 +190,24 @@ function standsAlike(theirs: PlacedRow, ours: PlacedRow | undefined): boolean {
   );
 }
 
-/** The listed decisions of a Session row's summary; undefined where it holds none of its sections. */
-function decisionsOf(session: ProjectDataRow): string[] | undefined {
+/** The listed decisions of a Session row's summary; absent where it holds none of its sections. */
+function decisionsOf(session: ProjectDataRow): Read<string[]> {
   const json = session.work_summary_json;
-  const sections = readSections(typeof json === "string" ? json : null);
-  return sections && listItems(sections.decisions);
+  return mapRead(readSections(typeof json === "string" ? json : null), (sections) => listItems(sections.decisions));
 }
 
 /** The list of the side whose summary stays (`summary-lists.ts`); undefined where it has no summary. */
-const targetOf = (session: ProjectDataRow, rows: readonly PlacedRow[]): string[] | undefined =>
-  isUnreadableSummary(session.work_summary_json) ? listedWords(rows) : decisionsOf(session);
+function targetOf(session: ProjectDataRow, rows: readonly PlacedRow[]): string[] | undefined {
+  const listed = decisionsOf(session);
+  if (listed.kind === "unreadable") return listedWords(rows);
+  return listed.kind === "value" ? listed.value : undefined;
+}
 
-/** A summary that cannot be read leaves no row without a place. */
-const placesOf = (session: ProjectDataRow): number => decisionsOf(session)?.length ?? Infinity;
+/** A summary that is not there or cannot be read leaves no row without a place. */
+function placesOf(session: ProjectDataRow): number {
+  const listed = decisionsOf(session);
+  return listed.kind === "value" ? listed.value.length : Infinity;
+}
 
 interface PlacedSession {
   row: ProjectDataRow;
@@ -277,7 +287,7 @@ export function planDecisionSets(
     const here = localSessions.get(sessionId);
     if (!here) continue;
     const fromFile = hydrateRow(row);
-    const fileList = decisionsOf(fromFile) ?? [];
+    const fileList = withoutWord(decisionsOf(fromFile), "beside") ?? [];
     // A row the import refuses takes no place. The rest take the words the import gives the file's summary.
     const file = projectedRows(
       (fileRows.get(sessionId) ?? [])

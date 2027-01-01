@@ -9,9 +9,9 @@
  * before 1.8 compared times; their rule lands a section at the upgrade (`knowledge-page-source-landing.ts`).
  */
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgePageReviewReason } from "@work-intelligence/core";
+import { decode, type KnowledgePageReviewReason } from "@work-intelligence/core";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 
 /** One per stored section, in the same order; `knowledge_pages.source_marks_json`. */
 export interface SectionMark {
@@ -25,7 +25,7 @@ export interface SourceVoidEvent {
 }
 
 export function parseMarks(json: string | null | undefined): SectionMark[] {
-  return readable(CELLS.knowledge_pages.source_marks_json, json) ?? [];
+  return withoutWord(decode(CELLS.knowledge_pages.source_marks_json, json), "again") ?? [];
 }
 
 /** A section without a mark knows nothing of its sources. */

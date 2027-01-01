@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  decode,
   REPORT_SECTION_KEYS,
   REPORT_SOURCE_SESSION_LIMIT,
   type KnowledgeReview,
@@ -23,7 +24,7 @@ import { redactText } from "./secret-redaction.js";
 import type { SessionAdmission } from "./session-record-service.js";
 import { REPORT_BLOCK_COLUMNS } from "./stored-json-shapes.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { citesSessionsSql, storedCellSql } from "./stored-cell-sql.js";
 
@@ -246,12 +247,12 @@ interface StoredReport {
 }
 
 function storedIds(json: string): string[] | undefined {
-  const ids = readable(CELLS.report_summaries.source_session_ids_json, json);
+  const ids = withoutWord(decode(CELLS.report_summaries.source_session_ids_json, json), "beside");
   return ids && ids.length <= REPORT_SOURCE_SESSION_LIMIT ? ids : undefined;
 }
 
 /** A section nobody can read is named as such in the report, which is shown. */
 function citesOnly(section: string | null, sources: ReadonlySet<string>): boolean {
-  const blocks = readable(CELLS.report_summaries.highlights_json, section) ?? [];
+  const blocks = withoutWord(decode(CELLS.report_summaries.highlights_json, section), "beside") ?? [];
   return blocks.every((block) => block.sourceSessionIds.every((id) => sources.has(id)));
 }

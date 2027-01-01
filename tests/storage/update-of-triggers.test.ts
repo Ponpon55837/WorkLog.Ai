@@ -46,7 +46,9 @@ const untouched = { differing: [], unread: [] };
 function columnsThatCount(db: DatabaseSync) {
   const differing: string[] = [];
   const unread: string[] = [];
-  for (const [table, own] of Map.groupBy(updateOfTriggers(db), (trigger) => trigger.table)) {
+  const triggers = updateOfTriggers(db);
+  for (const table of new Set(triggers.map((trigger) => trigger.table))) {
+    const own = triggers.filter((trigger) => trigger.table === table);
     const columns = new Set(own.flatMap((trigger) => trigger.columns));
     const all = db.prepare("SELECT name FROM pragma_table_info(?)").all(table);
     const other = all.map(({ name }) => String(name)).find((name) => !columns.has(name))!;

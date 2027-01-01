@@ -209,6 +209,7 @@ const CHECKED_SHAPES = {
   not_found: PAGE_NOT_FOUND,
   invalid_review_token: INVALID_TOKEN,
   invalid_cursor: INVALID_CURSOR,
+  stored_value_unreadable: VALUE_UNREADABLE,
   skipped: SKIPPED,
 } as const satisfies Record<CheckedResult["outcome"], Shape>;
 
@@ -460,6 +461,7 @@ export function toKnowledgePageCheckedReceipt(
 ): Record<string, unknown> {
   if (result.outcome === "skipped") return skippedReceipt(result, around);
   if (result.outcome === "not_found") return pageNotFoundReceipt(around);
+  if (result.outcome === "stored_value_unreadable") return valueUnreadableReceipt(result, around);
   if (result.outcome !== "knowledge_page_checked") return refusedReceipt(result, around);
   const { page } = result;
   const receipt = new Receipt(CHECKED_SHAPES.knowledge_page_checked);

@@ -3,13 +3,13 @@
  * projection (`projector/search.ts`) indexes what these return, and a hit is shown from what they return.
  */
 import type { DatabaseSync, StatementSync } from "node:sqlite";
-import { TIME_ORDERED_INDEX_SOURCES, type TimeOrderedIndexSource } from "@work-intelligence/core";
+import { decode, TIME_ORDERED_INDEX_SOURCES, type TimeOrderedIndexSource } from "@work-intelligence/core";
 import type { RecallField } from "@work-intelligence/core";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { rebound, type PrepareOnce } from "./prepared-statements.js";
 import { hasWord, normalizePath, normalizeReference, splitMarkdownSections, type PathContext } from "./search-text.js";
 import { CELLS } from "./stored-cells.js";
-import { isTexts, readChangedFiles, readable, readVerification } from "./stored-json.js";
+import { isTexts, readChangedFiles, readVerification, withoutWord } from "./stored-json.js";
 
 export type DocType = "session" | "knowledge";
 export type ChunkField = Exclude<RecallField, "path">;
@@ -94,7 +94,7 @@ function wholeText([value]: Array<string | null>): Piece[] {
 
 /** The sections in the order they are stored, which is that of their chunks. */
 function workSummarySections([value]: Array<string | null>): Piece[] {
-  const sections: object = readable(CELLS.sessions.work_summary_json, value) ?? {};
+  const sections: object = withoutWord(decode(CELLS.sessions.work_summary_json, value), "search") ?? {};
   return Object.entries(sections).flatMap(([heading, items]: [string, unknown]) =>
     isTexts(items) && items.length > 0 ? [{ heading, content: items.join("\n") }] : [],
   );
@@ -102,7 +102,7 @@ function workSummarySections([value]: Array<string | null>): Piece[] {
 
 /** The stored verification's `gaps`; nothing else of it is searched (#527). */
 function verificationGaps([value]: Array<string | null>): Piece[] {
-  const gaps = readVerification(value)?.gaps ?? [];
+  const gaps = withoutWord(readVerification(value), "search")?.gaps ?? [];
   return gaps.length > 0 ? [{ content: gaps.join("\n") }] : [];
 }
 
@@ -118,8 +118,10 @@ const textList =
     return items.length > 0 ? [{ content: items.join(separator) }] : [];
   };
 const listedFiles = (stored: string | null | undefined) => readChangedFiles(stored).files;
-const tagsOf = (stored: string | null | undefined) => readable(CELLS.knowledge.tags_json, stored) ?? [];
-const referencesOf = (stored: string | null | undefined) => readable(CELLS.knowledge.references_json, stored) ?? [];
+const tagsOf = (stored: string | null | undefined) =>
+  withoutWord(decode(CELLS.knowledge.tags_json, stored), "search") ?? [];
+const referencesOf = (stored: string | null | undefined) =>
+  withoutWord(decode(CELLS.knowledge.references_json, stored), "search") ?? [];
 
 function joinedRows(values: Array<string | null>): Piece[] {
   return values.length > 0 ? [{ content: values.join("\n") }] : [];

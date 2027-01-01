@@ -94,6 +94,7 @@ describe("static bounds", () => {
         not_found: 209,
         invalid_review_token: 202,
         invalid_cursor: 202,
+        stored_value_unreadable: 459,
         skipped: 253,
       },
     });
@@ -460,6 +461,10 @@ describe("through the store", () => {
     expect(
       await save(world, "unreadable", { reviewToken: fresh, upsertSections: [section("Build", [source])] }),
     ).toMatchObject({ outcome: "stored_value_unreadable" });
+    expect(await mark(world, { reviewToken: fresh })).toMatchObject({
+      outcome: "stored_value_unreadable",
+      field: "sections",
+    });
     store.run(intact, page.slug);
 
     const code = (answer: Any) => `${answer.outcome}: ${answer.code}`;

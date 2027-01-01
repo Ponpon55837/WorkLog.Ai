@@ -10,7 +10,7 @@ import { perTrackedProjectRow } from "./query/single-candidate.js";
 import { windowHit } from "./query/scan-window.js";
 import { pagesToReview, readPagesById } from "./knowledge-context-pages.js";
 import { excerptAround, hasTerm, parseQueryWords, tokenize, type QueryWord } from "./search-text.js";
-import { hasUnreadableSections, parseStoredSections } from "./knowledge-page-row.js";
+import { shownSections } from "./knowledge-page-row.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 interface PageRow {
@@ -167,14 +167,14 @@ function scanPages(rows: Iterable<PageRow>, words: readonly Word[], budget: numb
     if (used >= budget) return { matches, used, cut: true, unreadable };
     used += ROW_COST + row.title.length + row.sections_json.length;
     // Sections nobody can read may hold the words, so each such page is counted until its title answers.
-    const isUnreadable = hasUnreadableSections(row.sections_json);
+    const { sections, unreadable: marks } = shownSections(row.sections_json);
+    const isUnreadable = marks !== undefined;
     unreadable += Number(isUnreadable);
     // Stored JSON writes letters and digits as themselves unless it was written with \u escapes, so the page can be
     // refused before it is parsed.
     const escaped = row.sections_json.includes("\\u");
     if (!escaped && possibleWords(words, `${row.title}\n${row.sections_json}`).length < words.length) continue;
     const inTitle = hits(row.title);
-    const sections = parseStoredSections(row.sections_json);
     const own = sections.map((section, index) => ({ index, words: hits(`${section.heading}\n${section.content}`) }));
     if (!words.every((word) => inTitle.has(word) || own.some((section) => section.words.has(word)))) continue;
     const ranked = own

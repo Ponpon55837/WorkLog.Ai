@@ -1,6 +1,7 @@
+import { decode } from "@work-intelligence/core";
 import { storedCellSql } from "./stored-cell-sql.js";
 import { CELLS } from "./stored-cells.js";
-import { isTexts, readable } from "./stored-json.js";
+import { isTexts, withoutWord } from "./stored-json.js";
 
 const CHANGED_FILES = CELLS.sessions.changed_files_json;
 
@@ -22,6 +23,6 @@ export function changedFilesUnreadableSql(json: string): string {
 }
 
 export function isChangedFilesMetadataConfirmed(value: string | null, confirmed: number | undefined): boolean {
-  const files = readable(CHANGED_FILES, value);
+  const files = withoutWord(decode(CHANGED_FILES, value), "again");
   return isTexts(files) && (files.length > 0 || confirmed === 1);
 }

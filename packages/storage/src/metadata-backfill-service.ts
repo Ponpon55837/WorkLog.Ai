@@ -990,11 +990,15 @@ export class MetadataBackfillService {
     return request.status === "completed" && !request.unreadable ? { notCollected: this.notCollected(request) } : {};
   }
 
-  /** The request after a batch, completed when nothing is left, and every gap it still has, page after page. */
+  /**
+   * The request after a batch, completed when nothing is left, and every gap it still has, page after page. How many a
+   * request has whose Sessions nobody can read is not known, so it says none.
+   */
   private leftOf(
     requestId: string,
-  ): Required<Pick<MetadataBackfillResult, "request" | "remainingItems">> & { notCollected?: number } {
+  ): { request: MetadataBackfillRequest } & Pick<MetadataBackfillResult, "remainingItems" | "notCollected"> {
     const request = this.completeFilled(requestId) ?? toMetadataBackfillRequest(this.requestById(requestId)!);
+    if (request.unreadable) return { request };
     const remainingItems: MetadataBackfillItem[] = [];
     let cursor: string | undefined;
     do {

@@ -101,6 +101,7 @@ export interface LeftOutNow {
     readonly blocked: ReadonlyMap<string, FinalizeLinkRefusal>;
   };
   readonly knowledge: NamedKnowledge;
+  readonly unreadablePages: ReadonlySet<string>;
 }
 
 /** What the write told of the request's lists once the Session's row was there. */
@@ -111,7 +112,7 @@ export interface ListOutcomes {
   readonly held: number | undefined;
   readonly heldForReview: number | undefined;
   readonly knowledge: KnowledgeFeedbackResult;
-  readonly pages: readonly string[];
+  readonly pages: { readonly acknowledged: readonly string[]; readonly unreadable: readonly string[] };
 }
 
 /** The outcomes as they are kept: every id the request named as its position. */
@@ -141,7 +142,8 @@ export function listFacts(request: Request, outcomes: ListOutcomes): FirstWrite 
     knowledge: reports("not_found"),
     corrected: reports("already_corrected"),
     conventions: places(conventionsStillWithdrawn, conventionsWithdrawn),
-    pages: positionsOf(request.maintainedKnowledgePages, pages),
+    pages: positionsOf(request.maintainedKnowledgePages, pages.acknowledged),
+    pagesUnreadable: positionsOf(request.maintainedKnowledgePages, pages.unreadable),
   };
 }
 
@@ -193,12 +195,13 @@ export function leftOut(request: Request, kept: FirstWrite | undefined, record: 
     knowledge: reportsAt(request, first?.knowledge),
     corrected: reportsAt(request, first?.corrected),
     conventions: reportsAt(request, first?.conventions),
+    pages: at(request.maintainedKnowledgePages, first?.pagesUnreadable),
   };
 }
 
 /** For the call that writes: everything left out stands as it was just found, so nothing is read again. */
 function asKept(request: Request, first: FirstWrite | undefined, record: WorkSessionRecord): LeftOutNow {
-  const { resolved, superseded, knowledge, conventions } = leftOut(request, first, record);
+  const { resolved, superseded, knowledge, conventions, pages } = leftOut(request, first, record);
   const requested = requestedLinks(request);
   const refusals = (first?.links ?? []).map((kept) => [requested[kept[0]]!.id, linkRefusalOf(kept)] as const);
   return {
@@ -210,6 +213,7 @@ function asKept(request: Request, first: FirstWrite | undefined, record: WorkSes
       blocked: new Map(knowledge.map(({ id }) => [id, { code: "not_found" }])),
       conventionLost: new Set(conventions.map(({ id }) => id)),
     },
+    unreadablePages: new Set(pages),
   };
 }
 
@@ -236,7 +240,10 @@ function stillLeftOut(list: OutstandingItemList, refused: ReturnType<typeof refu
 }
 
 /** The links or Knowledge ids still to be told: { x ∈ refused | ¬done(x) }, reason = blocked(x) ?? not_saved. */
-function referencesLeftOut<List extends FinalizeReferenceReason["list"], Refusal extends { readonly code: string }>(
+function referencesLeftOut<
+  List extends Exclude<FinalizeReferenceReason["list"], "maintainedKnowledgePages">,
+  Refusal extends { readonly code: string },
+>(
   refused: ReadonlyArray<{ readonly id: string; readonly list: List }>,
   now: { readonly done: ReadonlySet<string>; readonly blocked: ReadonlyMap<string, Refusal> },
 ) {
@@ -326,11 +333,14 @@ const ANSWER: {
   timestampWarningCodes: (_request, { first }, record) =>
     some(stillUnusual(first?.times ?? [], record).map(([code]) => code)),
   referenceWarnings: (request, { first }, record, now) => {
-    const { links, knowledge, corrected } = leftOut(request, first, record);
+    const { links, knowledge, corrected, pages } = leftOut(request, first, record);
     return some<FinalizeReferenceReason>([
       ...referencesLeftOut(links, now.links),
       ...referencesLeftOut(knowledge, now.knowledge),
       ...corrected.map((report) => ({ ...report, code: "already_corrected" as const })),
+      ...pages
+        .filter((slug) => now.unreadablePages.has(slug))
+        .map((id) => ({ id, list: "maintainedKnowledgePages", code: "sections_unreadable" }) as const),
     ]);
   },
   knowledgePagesAcknowledged: (request, { first }) => some(at(request.maintainedKnowledgePages, first?.pages)),

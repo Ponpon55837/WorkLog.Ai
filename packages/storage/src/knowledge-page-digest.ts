@@ -6,7 +6,7 @@ import type {
   KnowledgePageSection,
 } from "@work-intelligence/core";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
-import { citedSessionIds, publicSections, type PageBodyRow } from "./knowledge-page-row.js";
+import { citedSessionIds, knownSections, type PageBodyRow } from "./knowledge-page-row.js";
 
 const DIGEST_PAGE_CHARS = 1_500;
 const DIGEST_TOTAL_CHARS = 4_500;
@@ -87,6 +87,7 @@ function sourceIdsOf(
 export interface LeftOutKnowledgePage {
   slug: string;
   needsReview: boolean;
+  unreadable?: Array<"sections">;
 }
 
 export interface KnowledgePageDigests {
@@ -108,7 +109,7 @@ export function digestKnowledgePages(
   let remaining = DIGEST_TOTAL_CHARS;
   for (const page of pages) {
     const { text, truncated } = truncateAtSentenceBoundary(
-      renderKnowledgePage(publicSections(page)),
+      renderKnowledgePage(knownSections(page.sections_json, "beside")),
       Math.min(DIGEST_PAGE_CHARS, remaining),
     );
     shown.push({ page, content: text, truncated });
@@ -136,6 +137,7 @@ export function digestKnowledgePages(
       ...sourceIds.get(page.id)!,
       truncated,
       ...(page.needsReview ? { needsReview: true, reviewSections } : {}),
+      ...(page.unreadable ? { unreadable: page.unreadable } : {}),
     };
   });
   return { pages: digests, leftOut };

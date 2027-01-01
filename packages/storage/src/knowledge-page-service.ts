@@ -73,14 +73,15 @@ import {
 import {
   citedSessionIds,
   compareCursor,
+  citingSections,
   hasUnreadableSections,
   parseStoredSections,
   publicSection,
   PAGE_BODY_COLUMNS,
   PAGE_COLUMNS,
   pageColumnsSql,
-  publicSections,
   sectionsText,
+  shownSections,
   sessionCoverage,
   type CompletedSessionCursor,
   type CoveragePoint,
@@ -103,7 +104,7 @@ import { prepared } from "./prepared-statements.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
 import { readFields } from "./stored-fields.js";
-import { readChangedFiles, readSections } from "./stored-json.js";
+import { readChangedFiles, readSections, withoutWord } from "./stored-json.js";
 import { hasTerm, parseQueryWords, tokenize } from "./search-text.js";
 import {
   arrivalFilter,
@@ -483,7 +484,7 @@ function previewWorkSummary(sections: WorkSummarySections | undefined): {
 
 /** What a preview shows of the Session's own words: a token holds the digest of these (`previewsDigest`). */
 function previewText(row: ContextSessionRow): Omit<KnowledgePageContextSession, "checkout" | "reasons"> {
-  const preview = previewWorkSummary(readSections(row.work_summary_json));
+  const preview = previewWorkSummary(withoutWord(readSections(row.work_summary_json), "beside"));
   return {
     id: row.id,
     title: row.title,
@@ -1094,7 +1095,7 @@ function readStale(
 
 function markedSections(row: PageRow): MarkedSection[] {
   const marks = parseMarks(row.source_marks_json);
-  return parseStoredSections(row.sections_json).map((section, index) => ({ ...section, mark: marks[index] }));
+  return citingSections(row).map((section, index) => ({ ...section, mark: marks[index] }));
 }
 
 /** The stored sections with the update in them, or why it cannot be merged. */
@@ -1347,10 +1348,9 @@ function toVersion(row: VersionRow): KnowledgePageVersionRecord {
     version: row.version,
     title: row.title,
     question: row.question,
-    sections: parseStoredSections(row.sections_json),
+    ...shownSections(row.sections_json),
     author: row.author,
     createdAt: row.created_at,
-    ...(hasUnreadableSections(row.sections_json) ? { unreadable: ["sections"] } : {}),
   };
 }
 
@@ -1482,7 +1482,7 @@ export class KnowledgePageService {
     const projectId = decision.project.id;
     const row = this.findPage(projectId, query.slug);
     if (!row) return this.pageNotFound(projectId, query.slug);
-    const now = readPageBasis(this.db, row.project_id, publicSections(row));
+    const now = readPageBasis(this.db, row.project_id, citingSections(row));
     const kept = isKept(this.db, [projectId]);
     const read: ContextRead = {
       ...started,
@@ -1642,8 +1642,11 @@ export class KnowledgePageService {
             "reviewToken must be passed unchanged from work_get_knowledge_page_context for this page. Read the page again and pass its reviewToken.",
         };
       }
+      const sections = parseStoredSections(row.sections_json);
+      if (sections.kind === "unreadable") return storedValueUnreadable("sections");
       const read = this.checkReviewToken(row, token);
-      const result = "refusal" in read ? read.refusal : this.advanceChecked(row, input.throughSessionId, read);
+      const result =
+        "refusal" in read ? read.refusal : this.advanceChecked(row, input.throughSessionId, read, sections.value);
       if (result && typeof result !== "string") return result;
       settleRequests(this.db, row.id, seenBy(token), answerWithoutVersion("checked"));
       return {
@@ -1655,16 +1658,30 @@ export class KnowledgePageService {
     return writeFor(this.db, forFolder(decision), UNDER_LOCK, write);
   }
 
-  /** Runs inside the finalize transaction. When other Sessions finished in between, nothing moves, so none is hidden. */
-  public acknowledgeMaintenance(projectId: string, sessionId: string, slugs: readonly string[]): string[] {
+  /**
+   * Runs inside the finalize transaction. When other Sessions finished in between, nothing moves, so none is hidden;
+   * nor does a page whose sections nobody can read, which is named apart.
+   */
+  public acknowledgeMaintenance(
+    projectId: string,
+    sessionId: string,
+    slugs: readonly string[],
+  ): { acknowledged: string[]; unreadable: string[] } {
     const acknowledged: string[] = [];
+    const unreadable: string[] = [];
     const firstAfter = prepared(this.db, FIRST_SESSION_AFTER_SQL);
     const cursorOf = prepared(this.db, "SELECT id, completed_at FROM sessions WHERE id = ?");
     const readRevision = currentDataRevision(this.db);
     for (const slug of new Set(slugs)) {
       const row = this.findPage(projectId, slug);
-      const after = row && row.version > 0 ? sessionCoverage(row) : undefined;
-      if (!row || !after) continue;
+      if (!row || row.version === 0) continue;
+      const sections = parseStoredSections(row.sections_json);
+      if (sections.kind === "unreadable") {
+        unreadable.push(slug);
+        continue;
+      }
+      const after = sessionCoverage(row);
+      if (!after) continue;
       // A null id compares as unknown, so a coverage without a Session position keeps the strict time rule.
       const next = firstAfter.get(projectId, after.completedAt, after.completedAt, after.id ?? null) as
         { id: string } | undefined;
@@ -1674,7 +1691,7 @@ export class KnowledgePageService {
       const finished = cursorOf.get(sessionId) as { id: string; completed_at: string };
       const stored = parseBasis(row.review_basis_json);
       // Nothing waits, so every passed Session was listed or is unrelated to what the page cites now; `w` stays.
-      const { basis } = readPageBasis(this.db, projectId, publicSections(row));
+      const { basis } = readPageBasis(this.db, projectId, sections.value);
       this.writeProgress(row.id, {
         position: reviewedThrough(after, { id: finished.id, completedAt: finished.completed_at }),
         revision: Math.max(row.reviewed_through_revision, readRevision),
@@ -1683,7 +1700,17 @@ export class KnowledgePageService {
       });
       acknowledged.push(slug);
     }
-    return acknowledged;
+    return { acknowledged, unreadable };
+  }
+
+  /** Which of these pages have sections nobody can read now. */
+  public unreadablePages(projectId: string, slugs: readonly string[]): Set<string> {
+    return new Set(
+      slugs.filter((slug) => {
+        const row = this.findPage(projectId, slug);
+        return row !== undefined && hasUnreadableSections(row.sections_json);
+      }),
+    );
   }
 
   public updatePage(input: UpdateKnowledgePageInput): UpdateKnowledgePageResult {
@@ -1728,6 +1755,10 @@ export class KnowledgePageService {
     const decision = this.dependencies.checkProjectById(scope.project_id);
     if (!decision.allowed) return skipped(decision);
     return writeFor(this.db, forFolder(decision), UNDER_LOCK, (): AnswerKnowledgePageRequestsResult => {
+      const asked = this.findPageById(input.pageId);
+      // Nobody checked what nobody can read; withdrawing a request says nothing of the page.
+      if (input.answer === "checked" && asked && hasUnreadableSections(asked.sections_json))
+        return storedValueUnreadable("sections");
       const answered = settleRequests(
         this.db,
         input.pageId,
@@ -1824,8 +1855,9 @@ export class KnowledgePageService {
       )
       .all(projectId) as Array<{ id: string; slug: string; title: string; sections_json: string }>;
     const pages = rows.flatMap(({ id, slug, title, sections_json }) => {
-      if (hasUnreadableSections(sections_json)) unreadable += 1;
-      const sections = parseStoredSections(sections_json)
+      const stored = shownSections(sections_json);
+      if (stored.unreadable) unreadable += 1;
+      const sections = stored.sections
         .filter((section) => section.sourceSessionIds.some((sessionId) => sessionIds.has(sessionId)))
         .map((section) => section.heading);
       return sections.length > 0 ? [{ id, slug, title, sections }] : [];
@@ -1935,7 +1967,7 @@ export class KnowledgePageService {
   private toRecords(rows: readonly PageBodyRow[], asked: RecordsAsked = {}): KnowledgePageRecord[] {
     return runReadTransaction(this.db, () => {
       const checkedPositions = this.checkedPositions(rows);
-      const sectionsByPage = new Map(rows.map((row) => [row.id, parseStoredSections(row.sections_json)]));
+      const sectionsByPage = new Map(rows.map((row) => [row.id, citingSections(row)]));
       const { read, details, kept } = asked;
       const counts = read ? new Map([[rows[0]!.id, read.counts]]) : pageCounts(this.db, rows, kept);
       const cited = this.citedSources(rows, sectionsByPage, counts, details);
@@ -2076,11 +2108,7 @@ export class KnowledgePageService {
       )
       .get(row.id, sent.idempotencyKey) as { version: number; sections_json: string; created_at: string } | undefined;
     if (!saved) return undefined;
-    const { input, dropped } = this.reconcileSourceIds(
-      sent,
-      parseStoredSections(saved.sections_json),
-      saved.created_at,
-    );
+    const { input, dropped } = this.reconcileSourceIds(sent, citingSections(saved), saved.created_at);
     const holds = (sections: readonly KnowledgePageSection[]) =>
       sectionsText(saved.sections_json) === JSON.stringify(storedSections(sections).value);
     if (input.sections) return { row, input, dropped, same: holds(input.sections) };
@@ -2104,7 +2132,7 @@ export class KnowledgePageService {
       )
       .all(pageId, saved.version, saved.created_at) as Array<{ id: string }>;
     const read = this.db.prepare("SELECT sections_json FROM knowledge_page_versions WHERE id = ?");
-    for (const { id } of others) yield parseStoredSections((read.get(id) as { sections_json: string }).sections_json);
+    for (const { id } of others) yield citingSections(read.get(id) as { sections_json: string });
     yield [];
   }
 
@@ -2160,9 +2188,13 @@ export class KnowledgePageService {
     return "outcome" in cursor || withinRead(read, cursor) ? cursor : CURSOR_PAST_READ_RESULT;
   }
 
-  /** The progress of a page whose content the save leaves as it is. */
-  private progressWithoutChange(page: PageRow, read: CheckedReviewToken, cursor: CompletedSessionCursor | undefined) {
-    const sections = publicSections(page);
+  /** The progress of a page whose content, `sections`, the save leaves as it is. */
+  private progressWithoutChange(
+    page: PageRow,
+    read: CheckedReviewToken,
+    cursor: CompletedSessionCursor | undefined,
+    sections: readonly KnowledgePageSection[],
+  ) {
     if (cursor) return this.advance(page, read, { cursor, move: true, sections });
     return this.isStale(page, read, readPageBasis(this.db, page.project_id, sections)) ? "stale" : undefined;
   }
@@ -2189,7 +2221,7 @@ export class KnowledgePageService {
     const checked = this.cursorWithinRead(current, update.checkedThroughSessionId, read);
     if (checked && "outcome" in checked) return checked;
     const redacted = storedSections(merged.sections);
-    const stored = parseStoredSections(current.sections_json);
+    const stored = citingSections(current);
     const unread = this.unreadSources(current, maskedHeadings(stored, read.hidden));
     const stale = readStale(stored, merged.sections, unread);
     const k = Math.min(token.readRevision, currentDataRevision(this.db));
@@ -2198,7 +2230,7 @@ export class KnowledgePageService {
       !hasContentChange(merged.changes) &&
       !this.clearsSourceCheck(current, merged.sections, stale, { k, unshownUnknown })
     ) {
-      const progress = this.progressWithoutChange(current, read, checked);
+      const progress = this.progressWithoutChange(current, read, checked, merged.sections);
       return {
         changes: merged.changes,
         redactions: redacted.redactions,
@@ -2368,15 +2400,21 @@ export class KnowledgePageService {
   private moveProgress({ row, input }: SavedUnderKey): boolean {
     const token = tokenOfPage(row, input.reviewToken);
     if (!token || input.checkedThroughSessionId === undefined) return false;
+    const sections = parseStoredSections(row.sections_json);
+    if (sections.kind === "unreadable") return false;
     const read = this.checkReviewToken(row, token, { replay: true });
-    return !("refusal" in read) && this.advanceChecked(row, input.checkedThroughSessionId, read) === undefined;
+    return (
+      !("refusal" in read) &&
+      this.advanceChecked(row, input.checkedThroughSessionId, read, sections.value) === undefined
+    );
   }
 
-  /** A mark: the content stays, so the basis it moves to is the one of the sections the page holds. */
+  /** A mark: the content stays, so the basis it moves to is the one of `sections`, which the page holds. */
   private advanceChecked(
     row: PageRow,
     throughSessionId: string | undefined,
     read: CheckedReviewToken,
+    sections: readonly KnowledgePageSection[],
   ): InvalidCursorResult | NotAdvanced | undefined {
     let cursor: CompletedSessionCursor | undefined;
     if (throughSessionId !== undefined) {
@@ -2388,7 +2426,7 @@ export class KnowledgePageService {
     const progress = this.advance(row, read, {
       ...(cursor ? { cursor } : {}),
       move: true,
-      sections: publicSections(row),
+      sections,
     });
     if (progress === "behind") return CURSOR_BEHIND_RESULT;
     return progress === "advanced" ? undefined : progress;
@@ -2428,7 +2466,7 @@ export class KnowledgePageService {
     },
   ): ProgressResult {
     const basisOf = pageBasisReader(this.db, before.project_id);
-    const was = basisOf(publicSections(before));
+    const was = basisOf(citingSections(before));
     if (this.isStale(before, read, was)) return "stale";
     const stored = parseBasis(before.review_basis_json);
     const position = sessionCoverage(before);
@@ -2557,7 +2595,7 @@ export class KnowledgePageService {
 
   /** Whether any passed Session still waits to be listed: an arrival, or a returned one. */
   private hasPendingLate(row: PageRow, readRevision: number): boolean {
-    const sections = publicSections(row);
+    const sections = citingSections(row);
     const now = readPageBasis(this.db, row.project_id, sections);
     const late = this.lateSessions(row, this.reviewedPoint(row), readRevision, now);
     return late.returned.length > 0 || late.rows.length > 0 || late.cut;
@@ -2681,10 +2719,11 @@ export class KnowledgePageService {
    */
   private changedSince(current: PageRow, version: number): string[] | undefined {
     const earlier = version < current.version ? this.sectionsAtVersion(current.id, version) : undefined;
-    return earlier && changedSectionHeadings(earlier, parseStoredSections(current.sections_json).map(publicSection));
+    const now = parseStoredSections(current.sections_json);
+    return earlier && now.kind === "value" ? changedSectionHeadings(earlier, now.value.map(publicSection)) : undefined;
   }
 
-  /** The sections of a stored version of the page, or undefined when that version is not here. */
+  /** The sections of a stored version of the page, or undefined when that version is not here or nobody can read it. */
   private sectionsAtVersion(pageId: string, version: number): KnowledgePageSection[] | undefined {
     const json =
       version === 0
@@ -2694,7 +2733,8 @@ export class KnowledgePageService {
               .prepare("SELECT sections_json FROM knowledge_page_versions WHERE page_id = ? AND version = ?")
               .get(pageId, version) as { sections_json: string } | undefined
           )?.sections_json;
-    return json === undefined ? undefined : parseStoredSections(json);
+    const read = json === undefined ? undefined : parseStoredSections(json);
+    return read?.kind === "value" ? read.value : undefined;
   }
 
   private insertVersion(
@@ -2849,7 +2889,7 @@ export class KnowledgePageService {
       marks: sections.map((): SectionMark => ({ k, stale: [] })),
     });
     const fromRead = (claimed: CheckedReviewToken) => {
-      const stored = parseStoredSections(current.sections_json);
+      const stored = citingSections(current);
       const unread = this.unreadSources(current, maskedHeadings(stored, claimed.hidden));
       const stale = readStale(stored, redactedSections.value, unread);
       const shown = readBaseline(claimed.readAt, now);
@@ -2906,7 +2946,7 @@ export class KnowledgePageService {
     const readRevision = currentDataRevision(this.db);
     const stored = parseBasis(before.review_basis_json);
     const w = knownRevision(before.reviewed_through_revision, stored);
-    const judged = new Set(citedSessionIds(publicSections(before)));
+    const judged = new Set(citedSessionIds(citingSections(before)));
     const changed = idsOf(readChangedCitations(this.db, before.project_id, [...judged], w));
     for (const id of changed) judged.delete(id);
     const other = (session: { id: string }) => !judged.has(session.id);
@@ -3257,7 +3297,7 @@ export class KnowledgePageService {
       version: row.version,
       versionRef: this.versionRef(versionId),
       questionDigest: digest,
-      basis: read.basis ?? this.currentBasisDigest(row, readPageBasis(this.db, row.project_id, publicSections(row))),
+      basis: read.basis ?? this.currentBasisDigest(row, readPageBasis(this.db, row.project_id, citingSections(row))),
     });
   }
 
@@ -3313,7 +3353,7 @@ export class KnowledgePageService {
       this.readPoint(row, token.through) ??
       // The page moved off a Session deleted since: nothing moves for a stale token, so its position claims nothing.
       // A page never written has moved off nothing.
-      (row.version > 0 && this.isStale(row, token, readPageBasis(this.db, row.project_id, publicSections(row)))
+      (row.version > 0 && this.isStale(row, token, readPageBasis(this.db, row.project_id, citingSections(row)))
         ? this.reviewedPoint(row)
         : undefined);
     if (!through) return { refusal: UNREAD_REVIEW_POINT_RESULT };

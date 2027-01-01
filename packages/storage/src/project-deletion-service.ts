@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type {
-  DeleteProjectResult,
-  ProjectDeletionAuditRecord,
-  ProjectDeletionCounts,
-  ProjectDeletionImpactResult,
+import {
+  decode,
+  type DeleteProjectResult,
+  type ProjectDeletionAuditRecord,
+  type ProjectDeletionCounts,
+  type ProjectDeletionImpactResult,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { type BackupRetentionOptions, keptBesideDatabase } from "./backup.js";
@@ -18,7 +19,7 @@ import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { SearchRepository } from "./search-repository.js";
 import { CELLS } from "./stored-cells.js";
 import { citesSessionsSql } from "./stored-cell-sql.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 import { forgetReplacedCells } from "./project-data-unreadable-cells.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { undeterminedReports } from "./void-impact.js";
@@ -110,7 +111,7 @@ const projectDeletionCountKeys = [
 
 /** The stored counts of a deletion; nothing where the text, or one count it must hold, cannot be read. */
 function readDeletionCounts(text: string): ProjectDeletionCounts | undefined {
-  const stored = readable(CELLS.project_deletion_audit.deleted_counts_json, text);
+  const stored = withoutWord(decode(CELLS.project_deletion_audit.deleted_counts_json, text), "beside");
   if (!stored) return undefined;
   const counts = {} as ProjectDeletionCounts;
   for (const key of projectDeletionCountKeys) {

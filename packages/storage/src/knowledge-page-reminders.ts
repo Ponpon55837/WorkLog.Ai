@@ -16,7 +16,7 @@ import {
   type ProgressSessionRow,
   type ReviewBasis,
 } from "./knowledge-page-progress.js";
-import { parseStoredSections, sessionCoverage, type PageRow } from "./knowledge-page-row.js";
+import { knownSections, sessionCoverage, type PageRow } from "./knowledge-page-row.js";
 import { parseMarks } from "./knowledge-page-source-marks.js";
 import { pendingRequestIds } from "./knowledge-page-requests.js";
 import { byPosition, placeUnder, SessionsAfter, type PageWaiting } from "./knowledge-page-waiting.js";
@@ -89,7 +89,7 @@ const flaggedSources = (page: KnowledgePageRecord): string[] =>
 function sectionChecks(row: PageRow): Map<string, number[]> {
   const marks = parseMarks(row.source_marks_json);
   const checks = new Map<string, number[]>();
-  parseStoredSections(row.sections_json).forEach(({ heading }, index) => {
+  knownSections(row.sections_json, "beside").forEach(({ heading }, index) => {
     const k = marks[index]?.k ?? 0;
     const held = checks.get(heading);
     if (held) held.push(k);

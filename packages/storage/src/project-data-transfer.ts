@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  decode,
   conventionAnswer,
   isMissingProjectRoot,
   isSafeRepositoryUrl,
@@ -147,7 +148,7 @@ import { missingProjectName } from "./missing-parents.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { rebound } from "./prepared-statements.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
-import { eventDetails, readable, readVerification } from "./stored-json.js";
+import { readEventDetails, readVerification, withoutWord } from "./stored-json.js";
 import { deleteLocalFacts, LOCAL_FACT_KEYS, EVIDENCE_SUMMARY_FIELD } from "./server-facts.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import {
@@ -1212,10 +1213,12 @@ function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly 
 }
 
 /** What a page says, without the check time of each section, which only the page row carries. */
-const pageText = (sectionsJson: string): string =>
-  hasUnreadableSections(sectionsJson)
-    ? sectionsJson
-    : JSON.stringify(parseStoredSections(sectionsJson).map(({ sourcedThrough: _time, ...section }) => section));
+function pageText(sectionsJson: string): string {
+  const read = parseStoredSections(sectionsJson);
+  return read.kind === "value"
+    ? JSON.stringify(read.value.map(({ sourcedThrough: _time, ...section }) => section))
+    : read.text;
+}
 
 const latestFirst = (versions: readonly PageVersionEntry[]): PageVersionEntry[] =>
   [...versions].sort((left, right) => byCreation(right, left));
@@ -1584,7 +1587,7 @@ function correctionsInFile(events: readonly ProjectDataRow[]): Set<string> {
   for (const event of events) {
     const text = String(hydrateRow(event).details_json ?? "");
     if (!text.includes(EVIDENCE_SUMMARY_FIELD)) continue;
-    const details = eventDetails(text);
+    const details = withoutWord(readEventDetails(text), "again");
     if (details?.field === EVIDENCE_SUMMARY_FIELD) corrections.add(correctionKey(details.evidenceId, details.next));
   }
   return corrections;
@@ -2110,7 +2113,7 @@ const withdrawalAnswer = ({
   (json ?? null) === null
     ? undefined
     : conventionAnswer(
-        (readable(CELLS.knowledge.convention_withdrawal_json, String(json)) ??
+        (withoutWord(decode(CELLS.knowledge.convention_withdrawal_json, String(json)), "again") ??
           {}) as Partial<KnowledgeConventionWithdrawal>,
       );
 
@@ -3561,12 +3564,12 @@ const IMPORTED_REVISION_ASSIGNMENT = receiptRevisionAssignment("? IS NULL AND ?"
 
 /** Whether the stored verification of a Session row says it is still in progress; one nobody can read does not. */
 function isInProgressRow(row: ProjectDataRow): boolean {
-  return readVerification(row.verification_json as string | null)?.status === "in_progress";
+  return withoutWord(readVerification(row.verification_json as string | null), "running")?.status === "in_progress";
 }
 
 /** A work event of K_local (`LOCAL_FACT_KEYS`): a file carries no origin, so the field alone tells it. */
 function isLocalFactEvent(row: ProjectDataRow): boolean {
-  return LOCAL_FACT_KEYS.has(eventDetails(row.details_json as string | null)?.field);
+  return LOCAL_FACT_KEYS.has(withoutWord(readEventDetails(row.details_json as string | null), "again")?.field);
 }
 
 function updateRow(table: ProjectDataTable, row: ProjectDataRow, statement: InsertStatement): void {

@@ -153,6 +153,8 @@ const CONTEXT_PAGE_SECTION_LIMIT = 5;
 const CONTEXT_REVIEW_SOURCE_LIMIT = 8;
 const CONTEXT_SOURCE_SESSION_LIMIT = 8;
 const PAGE_BUDGET_REASON = "預算限制：較低優先頁面";
+/** Whether its words match is not known, so it is never said not to be relevant. */
+const PAGE_UNREADABLE_REASON = "章節讀不懂，無法判斷是否相關；用 readWith 讀取";
 const CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH = 500;
 const CONTEXT_PAGE_SECTION_CHARS = 500;
 const CONTEXT_EXCERPT_CHARS = 240;
@@ -170,6 +172,7 @@ type MetadataBackfillTotals = Extract<MetadataBackfillPreviewResult, { outcome: 
 interface OmittedItem extends StaleFlags {
   id: string;
   reason: string;
+  unreadable?: Array<"sections">;
   pathKnowledge?: Pick<PathKnowledge, "title" | "path" | "rank">;
 }
 
@@ -564,7 +567,7 @@ function addFlaggedEntry(omission: ContextOmission, item: OmittedItem): void {
     entry = { id: item.id };
     entries.push(entry);
   }
-  Object.assign(entry, staleFlags(item));
+  Object.assign(entry, staleFlags(item), item.unreadable && { unreadable: item.unreadable });
   omission.ids = omission.ids?.filter((id) => id !== item.id);
   if (omission.ids?.length === 0) delete omission.ids;
 }
@@ -603,13 +606,18 @@ function addOmission(context: ContextResult, section: string, item: OmittedItem,
 
 function omitKnowledgePage(
   context: ContextResult,
-  page: { slug: string; needsReview?: boolean },
+  page: { slug: string; needsReview?: boolean; unreadable?: Array<"sections"> },
   reason: string,
 ): void {
   addOmission(
     context,
     "knowledgePages",
-    { id: page.slug, reason, ...(page.needsReview ? { needsReview: true } : {}) },
+    {
+      id: page.slug,
+      reason: page.unreadable ? PAGE_UNREADABLE_REASON : reason,
+      ...(page.needsReview ? { needsReview: true } : {}),
+      ...(page.unreadable ? { unreadable: page.unreadable } : {}),
+    },
     "work_get_knowledge_page_context",
   );
 }

@@ -3067,9 +3067,11 @@ export class AgentStore {
           ? this.diagrams.replaceWithFinalize(sessionId, project.id, input.diagrams, createdAt)
           : this.diagrams.attachWithFinalize(sessionId, project.id, input.idempotencyKey, input.diagrams, createdAt));
 
-      const knowledgePagesAcknowledged = input.maintainedKnowledgePages?.length
-        ? this.knowledgePages.acknowledgeMaintenance(project.id, sessionId, input.maintainedKnowledgePages)
-        : [];
+      const pages = this.knowledgePages.acknowledgeMaintenance(
+        project.id,
+        sessionId,
+        input.maintainedKnowledgePages ?? [],
+      );
       hideSessionCopies(this.db, sessionId, hidden);
       checkGrown(sessionId, hidden.length > 0);
       dateContent?.(createdAt);
@@ -3090,7 +3092,7 @@ export class AgentStore {
             held: listed.held,
             heldForReview: listed.heldForReview,
             knowledge: knowledgeFeedback,
-            pages: knowledgePagesAcknowledged,
+            pages,
           }),
         },
       });
@@ -3544,7 +3546,7 @@ export class AgentStore {
 
   /** Reads how what the first call left out stands now; nothing left out, nothing read. */
   private leftOutNow(input: FinalizeSessionInput, entry: FinalizeLogEntry, record: WorkSessionRecord): LeftOutNow {
-    const { resolved, superseded, links, knowledge, conventions } = leftOut(input, entry.first, record);
+    const { resolved, superseded, links, knowledge, conventions, pages } = leftOut(input, entry.first, record);
     const items = this.outstandingItems.explainRejections(record.projectId, {
       unresolvedIds: resolved.ids,
       unsupersededIds: superseded.ids,
@@ -3563,6 +3565,7 @@ export class AgentStore {
         [...knowledge, ...conventions].map(({ id }) => id),
       ),
     };
+      unreadablePages: this.knowledgePages.unreadablePages(record.projectId, pages),
   }
 
   private linksLeftOutNow(sessionId: string, links: ReadonlyArray<Pick<RequestedLink, "id" | "relation">>) {

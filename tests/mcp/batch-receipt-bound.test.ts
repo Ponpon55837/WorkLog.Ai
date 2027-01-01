@@ -165,8 +165,8 @@ describe("static bounds", () => {
     expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_908);
     expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_885);
     expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
-      backfill_applied: 5_261,
-      metadata_backfill_request_not_ready: 361,
+      backfill_applied: 5_295,
+      metadata_backfill_request_not_ready: 395,
       skipped: 253,
     });
     expect(BATCH_RECEIPT_BOUNDS[HANDOFF_IMPORT]).toEqual({ imported: 17_986, skipped: 253 });
@@ -1233,6 +1233,16 @@ describe(BACKFILL, () => {
       remainingReadWith: "work_get_metadata_backfill_context",
     });
     expect(positionsOf(answer.json.privateTagWarnings as Any as Record<string, number[]>)).toHaveLength(100);
+
+    // Nobody can count what is left of a list nobody can read.
+    database(world)
+      .prepare("UPDATE metadata_backfill_requests SET source_session_ids_json = '{' WHERE id = ?")
+      .run(request.id);
+    const uncounted = await world.call(BACKFILL, { requestId: request.id, updates: updates.slice(0, 1) });
+    within(BACKFILL, uncounted);
+    expect(uncounted.json.request).toMatchObject({ status: "processing", unreadable: ["sourceSessionIds"] });
+    expect(uncounted.json).not.toHaveProperty("remaining");
+    expect(uncounted.json).not.toHaveProperty("remainingReadWith");
   });
 
   it("skips the whole call of a request whose project was paused", async () => {

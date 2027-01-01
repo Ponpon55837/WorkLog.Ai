@@ -8,7 +8,7 @@ import type {
   ReportWorkState,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import { readChangedFiles, readVerification } from "./stored-json.js";
+import { readChangedFiles, readVerification, withoutWord } from "./stored-json.js";
 import {
   readReportProjectNames,
   readReportRunning,
@@ -221,7 +221,8 @@ export function readReportWorks(
     ...drafts.flatMap((draft) => draft.last?.id ?? []),
     ...drafts.flatMap(({ all }) => all.flatMap((row) => (row.gaps ? row.id : []))),
   ]);
-  const gapsOf = (row: ReportWorkRow): string[] => readVerification(details.get(row.id)?.verification_json)?.gaps ?? [];
+  const gapsOf = (row: ReportWorkRow): string[] =>
+    withoutWord(readVerification(details.get(row.id)?.verification_json), "beside")?.gaps ?? [];
   /** Each thing a record of the work left unchecked, with whether only an earlier record than the newest says so. */
   const uncheckedOf = (records: readonly ReportWorkRow[]) => {
     const unchecked = new Map<string, boolean>();

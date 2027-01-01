@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
+import { decode, pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
 import {
   countedRowsOfKey,
@@ -17,7 +17,7 @@ import { NEWEST_FIRST_SQL, pathsOfSession, rowsOfSpelling, spellingTag } from ".
 import { storedCellSql } from "../stored-cell-sql.js";
 import { CELLS } from "../stored-cells.js";
 import { joinMarks, readFields } from "../stored-fields.js";
-import { readable, readChangedFiles } from "../stored-json.js";
+import { readChangedFiles, withoutWord } from "../stored-json.js";
 import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./single-candidate.js";
 
 export function fileNodeId(projectId: string, path: string): string {
@@ -144,7 +144,7 @@ function listedTotals(
   let edges = 0;
   for (const { project_id: projectId, files: json, held, unread } of sessions) {
     // Whatever the list holds is counted, a name or not.
-    const list = readable(CELLS.sessions.changed_files_json, json) ?? [];
+    const list = withoutWord(decode(CELLS.sessions.changed_files_json, json), "beside") ?? [];
     const unreadPaths = new Set(JSON.parse(unread) as string[]);
     const heldUnread = list.filter((item) => typeof item === "string" && unreadPaths.has(pathExact(item) ?? ""));
     edges += list.length - held - heldUnread.length;

@@ -34,6 +34,7 @@ import {
   type Hit,
 } from "./damaged-cell.js";
 import { plain, tryCells, type Cell, type Row } from "./damaged-cell-known.js";
+import { unsaid } from "./damaged-cell-told.js";
 import { changesBetween, COUNTED, rowsOf, type Rows } from "./row-changes.js";
 import { DERIVED, type Answer, type Call, type WriteEntry } from "./write-world.js";
 
@@ -121,6 +122,8 @@ interface Outcome {
   readonly left: Left;
   /** The records that the row of the bad text names. */
   readonly own: ReadonlySet<string>;
+  /** The ID of that row. */
+  readonly row: unknown;
   readonly isLost: boolean;
   /** The bad text that the call wrote another over, where an event has to keep it. */
   readonly replaced?: string;
@@ -136,7 +139,7 @@ const TELLS =
 const tellsMore = (said: string, whole: string) => (said.match(TELLS)?.length ?? 0) > (whole.match(TELLS)?.length ?? 0);
 
 /** What is wrong in an answer beside a bad text. A derived table with one is made again, and the answer says it is behind. */
-function saidWrongly({ answer, own }: Outcome, whole: Outcome, empty: Outcome, column: Column): string[] {
+function saidWrongly({ answer, own, row }: Outcome, whole: Outcome, empty: Outcome, column: Column): string[] {
   const said = saidBy(answer);
   if (said === saidBy(whole.answer)) return [];
   const isTold = tellsMore(said, saidBy(whole.answer));
@@ -148,6 +151,9 @@ function saidWrongly({ answer, own }: Outcome, whole: Outcome, empty: Outcome, c
     ...(missed.length > 0 ? [`misses ${missed.length} other records`] : []),
     ...(said === saidBy(empty.answer) && !isTold ? ["answers as if it was empty"] : []),
     ...(said.includes(MARK) && !isTold ? ["gives the bad text as a value"] : []),
+    ...unsaid(JSON.parse(saidBy(whole.answer)), JSON.parse(said), column, row).map(
+      (place) => `says nothing at ${place}`,
+    ),
   ];
 }
 
@@ -229,6 +235,7 @@ class Subject {
       before,
       left: rowsOf(db),
       own: idsIn(hit?.record),
+      row: hit?.record.id,
       isLost:
         cell !== undefined &&
         !answer.failed &&

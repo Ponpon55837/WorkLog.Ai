@@ -12,7 +12,7 @@ import type { KnowledgePageReviewReason } from "@work-intelligence/core";
 import { CHANGED_REVISION_SQL, knownRevision, parseBasis } from "./knowledge-page-progress.js";
 import { baselineOf, type SectionMark, type SourceVoidEvent, voidReasons } from "./knowledge-page-source-marks.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { parseStoredSections } from "./knowledge-page-row.js";
+import { citingSections } from "./knowledge-page-row.js";
 
 interface ReleasedSource {
   id: string;
@@ -101,7 +101,7 @@ export function landSourceMarks(db: DatabaseSync): void {
   }
   const write = db.prepare("UPDATE knowledge_pages SET source_marks_json = ? WHERE id = ?");
   for (const page of pages) {
-    const sections = parseStoredSections(page.sections_json);
+    const sections = citingSections(page);
     const cited = JSON.stringify([...new Set(sections.flatMap((section) => section.sourceSessionIds))]);
     const sources = new Map(
       (sourcesOf.all(page.project_id, cited) as unknown as ReleasedSource[]).map((source) => [source.id, source]),

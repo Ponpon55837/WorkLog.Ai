@@ -15,7 +15,7 @@ import { redactStoredValue } from "./secret-redaction.js";
 import { DETAIL_FIELD_SQL, DETAILS, HISTORY_EVENT_SQL, insertEvent, serverFact } from "./server-facts.js";
 import { sameVerification } from "./session-record-codecs.js";
 import { readUpdateLogEntry, updateLogEntryOf } from "./session-text-writes.js";
-import { isTexts, readSections, readVerification } from "./stored-json.js";
+import { isTexts, readSections, readVerification, withoutWord } from "./stored-json.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { keptCopy } from "./stored-value-limits.js";
 import { CELLS } from "./stored-cells.js";
@@ -263,8 +263,8 @@ const textsIn = (row: StoredTexts) =>
   new Map<string, unknown>([
     ["title", row.title],
     ["summary", row.summary],
-    [VERIFICATION, readVerification(row.verification_json)],
-    ...sectionChanges(undefined, readSections(row.work_summary_json) ?? {}).map(
+    [VERIFICATION, withoutWord(readVerification(row.verification_json), "history")],
+    ...sectionChanges(undefined, withoutWord(readSections(row.work_summary_json), "history") ?? {}).map(
       ({ field, next }) => [field, next] as const,
     ),
   ]);

@@ -38,8 +38,8 @@ import { isLiveLink } from "./query/validity.js";
 import { baselineOf, parseMarks, type SectionMark } from "./knowledge-page-source-marks.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { parseStoredSections, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
-import { readVerification } from "./stored-json.js";
+import { citingSections, parseStoredSections, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
+import { readVerification, withoutWord } from "./stored-json.js";
 
 /** The first schema version whose files leave a page's position stopped before what is still pending. */
 const STOPPED_POSITION_SCHEMA_VERSION = 72;
@@ -110,7 +110,7 @@ const pointOf = (completedAt: unknown, id: unknown): PagePoint | undefined => {
 };
 
 function isInProgress(verification: unknown): boolean {
-  return readVerification(text(verification))?.status === "in_progress";
+  return withoutWord(readVerification(text(verification)), "running")?.status === "in_progress";
 }
 
 function sessionFacts(row: ProjectDataRow): SessionFacts {
@@ -210,7 +210,10 @@ export class PageImport {
     const position = pointOf(page.covered_through_completed_at, page.covered_through_session_id) ?? { completedAt: "" };
     let after = this.planned.get(page.project_id);
     if (!after) this.planned.set(page.project_id, (after = orderedWorld(this.plannedWorld(page.project_id))));
-    const sections = parseStoredSections(page.sections_json);
+    const read = parseStoredSections(page.sections_json);
+    // Nothing says which Sessions a page cites whose sections nobody can read, so none of them is passed here.
+    if (read.kind === "unreadable") return undefined;
+    const sections = read.value;
     const { basis } = worldBasis(after, sections);
     const before = parseBasis(page.review_basis_json);
     if (
@@ -264,7 +267,7 @@ export class PageImport {
       if (!transfer.through) continue;
       let after = worlds.get(page.project_id);
       if (!after) worlds.set(page.project_id, (after = orderedWorld(storedWorld(this.db, page.project_id))));
-      const sections = parseStoredSections(page.sections_json);
+      const sections = citingSections(page);
       const { basis, evidence } = worldBasis(after, sections);
       const vouched = this.vouched(page.project_id, transfer.through, sections, basis);
       const stored = pointOf(page.covered_through_completed_at, page.covered_through_session_id);
@@ -311,7 +314,7 @@ export class PageImport {
     if (!page) return new Map();
     const marks = parseMarks(page.source_marks_json);
     return new Map(
-      parseStoredSections(page.sections_json).flatMap((section, index) =>
+      citingSections(page).flatMap((section, index) =>
         marks[index] ? [[sectionKey(section, page.sourced_through), marks[index]] as const] : [],
       ),
     );
@@ -327,7 +330,7 @@ export class PageImport {
   private land(transfer: Extract<PageTransfer, { kind: "adopted" }>, page: StoredPage): void {
     this.rows ??= new Map(this.sessions.map(({ row }) => [String(row.id), row]));
     const k = currentDataRevision(this.db);
-    const sections = parseStoredSections(page.sections_json);
+    const sections = citingSections(page);
     const here = new Set(
       (
         this.db

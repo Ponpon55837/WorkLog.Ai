@@ -3,11 +3,12 @@
  * pass over text or paths is charged to the caller's match budget before it runs.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { decode } from "@work-intelligence/core";
 import { chargeAppliesTo, chargeNormalizePath, type AppliesToBudget } from "./applies-to-match.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 
 export interface KnowledgeText {
   title: string;
@@ -158,7 +159,7 @@ export function* knowledgeTextRows(db: DatabaseSync, ids: readonly string[]): Ge
       id: row.id,
       title: row.title,
       body: row.body,
-      references: readable(CELLS.knowledge.references_json, row.references_json) ?? [],
+      references: withoutWord(decode(CELLS.knowledge.references_json, row.references_json), "search") ?? [],
     };
   }
 }

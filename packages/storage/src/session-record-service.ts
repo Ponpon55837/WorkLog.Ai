@@ -191,7 +191,7 @@ import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.
 import { SESSION_PART_SQL } from "./query/session-parts.js";
 import { refusal } from "./policy-helper.js";
 import { holdSessionContent } from "./session-content-time.js";
-import { readSections, readVerification } from "./stored-json.js";
+import { readSections, readVerification, withoutWord } from "./stored-json.js";
 
 /** The commit the record holds, when the request sends a prefix of it (or all of it). */
 function heldPrefix(input: UpdateSessionMetadataInput, commitSha: string | null): CommitOid | undefined {
@@ -460,7 +460,7 @@ export class SessionRecordService {
         | undefined,
     );
     const unreadable = keepUnreadable(this.db, sessionId, ["verification"], source, updatedAt).get("verification");
-    const previous = unreadable ? undefined : readVerification(row.verification_json);
+    const previous = unreadable ? undefined : withoutWord(readVerification(row.verification_json), "history");
     const result = redactUpdatedValue(
       normalizeVerification(verification),
       storedShape("sessions", "verification_json"),
@@ -1314,7 +1314,7 @@ export class SessionRecordService {
     const held = this.readSessionRow(sessionId);
     if (!held) return undefined;
     const unreadable = keepUnreadable(this.db, sessionId, ["workSummary"], source, createdAt).get("workSummary");
-    const storedWorkSummary = readSections(held.work_summary_json);
+    const storedWorkSummary = withoutWord(readSections(held.work_summary_json), "history");
     const merged = mergeWorkSummary(storedWorkSummary, sentPatch);
     const appliedResult = redactUpdatedValue(merged, undefined, selectedUnder(selected, "workSummary."));
     const appliedWorkSummary = appliedResult.value;

@@ -127,7 +127,7 @@ const TIME_WARNINGS = {
 const TIME_WARNING_CODES = Object.keys(TIME_WARNINGS) as FinalizeTimeWarningCode[];
 
 /** What to do about a `git.commitSha` the server could not resolve: one text for the three codes, which name why. */
-export const COMMIT_ACTION = "git.commitSha did not name one commit here: send the full id or omit it";
+export const COMMIT_ACTION = "git.commitSha names no one commit here: full id, or omit it";
 
 /** Every reason the store gives for storing no Git facts when the request sent none (the receipt's `gitOmitted`). */
 type GitOmittedCode = NonNullable<FinalizedResult["gitOmitted"]>;
@@ -156,7 +156,7 @@ const KEY_QUESTION_ACTIONS = {
   record_deleted: "the user deleted it for good: never record it again; other work: a new key",
 } as const satisfies Record<FinalizeKeyQuestion, string>;
 
-const ONE_LIST = "an id is in both lists of its kind: keep it in one";
+const ONE_LIST = "keep an id in one list of its kind";
 /** A rejected request wrote nothing: what to change before sending it again with the same idempotencyKey. */
 const REJECTION_ACTIONS = {
   both_lists: ONE_LIST,
@@ -204,7 +204,7 @@ const ITEM_ACTIONS = {
   other_project: NOTHING_TO_DO,
   already_completed: NOTHING_TO_DO,
   already_not_needed: "if this work did it, tell the user",
-  reopened: "the user reopened it: ask first",
+  reopened: "by the user: ask first",
   source_voided: NOTHING_TO_DO,
   held_by_cleanup:
     "answer its request (requestId) via work_submit_outstanding_cleanup_proposals or ask the user to cancel it",
@@ -222,6 +222,9 @@ const KNOWLEDGE_ACTIONS = {
   not_found: "see work_search_knowledge",
   already_corrected: NOTHING_TO_DO,
 } as const satisfies Record<BlockedCode<"appliedKnowledgeIds">, string>;
+const PAGE_ACTIONS = {
+  sections_unreadable: "tell the user, then save the whole page",
+} as const satisfies Record<BlockedCode<"maintainedKnowledgePages">, string>;
 
 /**
  * What to do about an entry of each list that something still stands in the way of, by its code. A list, or a code of
@@ -234,9 +237,12 @@ const UNRESOLVED_ACTIONS = {
   relatedSessionIds: LINK_ACTIONS,
   appliedKnowledgeIds: KNOWLEDGE_ACTIONS,
   contradictedKnowledgeIds: KNOWLEDGE_ACTIONS,
+  maintainedKnowledgePages: PAGE_ACTIONS,
 } as const satisfies { [List in LeftOutList]: Record<BlockedCode<List>, string> };
 const UNRESOLVED_LISTS = Object.keys(UNRESOLVED_ACTIONS) as LeftOutList[];
 
+/** The lists an entry of can be left with nothing in its way. */
+type SavedList = { [List in LeftOutList]: "not_saved" extends CodeOf<List> ? List : never }[LeftOutList];
 /**
  * The call that saves an entry nothing stands in the way of (`not_saved`), which the entry itself carries: the tool, and
  * the argument whose default would save something else.
@@ -248,14 +254,15 @@ const SAVED_BY = {
   relatedSessionIds: { tool: "work_link_sessions" },
   appliedKnowledgeIds: { tool: "work_update_session_metadata" },
   contradictedKnowledgeIds: { tool: "work_update_session_metadata" },
-} as const satisfies Record<LeftOutList, { tool: string; relation?: SessionLinkRelation }>;
+} as const satisfies Record<SavedList, { tool: string; relation?: SessionLinkRelation }>;
 
-/** The codes of an id that is not a row of this project's to name: the entry gives its place in the request instead. */
+/** The codes of an id that is not a row of this project's to name, or is a slug: the entry gives its place in the request. */
 const NAMED_BY_PLACE: ReadonlySet<string> = new Set([
   "not_found",
   "other_project",
   "related_not_found",
   "related_not_tracked",
+  "sections_unreadable",
 ] satisfies Array<BlockedCode<LeftOutList>>);
 
 /** The key every list may hold beside its items. */
@@ -384,7 +391,7 @@ const ITEMS = {
     list: oneOf(...UNRESOLVED_LISTS),
     code: oneOf("not_saved", ...new Set(UNRESOLVED_LISTS.flatMap((list) => Object.keys(UNRESOLVED_ACTIONS[list])))),
     requestId: ID,
-    tool: oneOf(...UNRESOLVED_LISTS.map((list) => SAVED_BY[list].tool)),
+    tool: oneOf(...Object.values(SAVED_BY).map(({ tool }) => tool)),
     // of not_saved, the one to send; of linked_otherwise, the one stored
     relation: oneOf(...everyCode<SessionLinkDirection>({ continues: true, continued_by: true, related: true })),
   },
@@ -452,9 +459,9 @@ export const FINALIZE_RECEIPT_GUIDE = [
   `\`gitOmitted\` (no HEAD stored; send your checkout's full HEAD as ${GIT_OMITTED.send} via ${GIT_OMITTED.tool}):`,
   ...GIT_OMITTED_CODES.map((code) => `- ${code}: ${GIT_OMITTED.causes[code]}`),
   "`position`: the folder you named; `session.checkout`: the stored kind (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: they differ. `session.projectId`: stored here through a followed worktree.",
-  "A `rejected` code (fix, then resend, same key):",
+  "`rejected` (fix, then resend, same key):",
   ...actionLines(REJECTION_ACTIONS),
-  "An `idempotency_conflict` about the key itself:",
+  "`idempotency_conflict` about the key:",
   ...actionLines(KEY_QUESTION_ACTIONS),
   "`unresolved`: ids you sent, not done, by `list` (your argument; index: place in it) and `code`.",
   "- not_saved: call its `tool` now with this sessionId and the id (same list, or relatedSessionId with its `relation`)",
@@ -571,9 +578,11 @@ function unresolvedEntries(
     relatedSessionIds: positionsOf(input.relatedSessionIds),
     appliedKnowledgeIds: positionsOf(input.appliedKnowledgeIds),
     contradictedKnowledgeIds: positionsOf(input.contradictedKnowledgeIds),
+    maintainedKnowledgePages: positionsOf(input.maintainedKnowledgePages),
   } satisfies Record<Exclude<LeftOutList, "parentSessionId">, Map<string, number>>;
   const named = (entry: LeftOut): Candidate[] => {
     const { id, list, code, requestId } = entry;
+    const savedBy = entry.code === "not_saved" ? SAVED_BY[entry.list] : {};
     if (code === "both_lists" || code === "no_next_steps") return []; // no line in the guide
     if (NAMED_BY_PLACE.has(code)) {
       if (list === "parentSessionId") return [{ list, code }];
@@ -587,7 +596,7 @@ function unresolvedEntries(
         list,
         code: codeOf(ITEMS.unresolved.code, code),
         ...(requestId !== undefined ? { requestId } : {}),
-        ...(code === "not_saved" ? SAVED_BY[list] : {}),
+        ...savedBy,
         ...(entry.code === "linked_otherwise" ? { relation: entry.relation } : {}),
       },
     ];

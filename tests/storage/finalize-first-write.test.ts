@@ -549,6 +549,7 @@ describe("what is said of an item left out, for every first reason and every sta
       hasNextSteps,
       links: { done: new Set(), blocked: new Map() },
       knowledge: { done: new Set(), blocked: new Map(), conventionLost: new Set() },
+      unreadablePages: new Set(),
     };
     const input = request({ id: "", root: "/fictional" }, { [list]: [ID] });
     const kept = list === "resolvedOutstandingItemIds" ? "resolved" : "superseded";
