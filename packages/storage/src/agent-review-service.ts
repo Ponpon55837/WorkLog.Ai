@@ -1867,12 +1867,13 @@ export class AgentReviewService {
     );
     const { pages, total, state } = this.dependencies.pages.ofReview(projectId, applied, MAX_COMPLETION_PAGES);
     return {
-      items: pages.map(({ slug, title, cites, waits }) => ({
+      items: pages.map(({ slug, title, cites, waits, unreadable }) => ({
         slug,
         title,
         reasons: [
           ...(cites ? (["cites_reviewed_session"] as const) : []),
           ...(waits ? (["queued_for_update"] as const) : []),
+          ...(unreadable ? (["sections_unreadable"] as const) : []),
         ],
       })),
       total: total ?? null,

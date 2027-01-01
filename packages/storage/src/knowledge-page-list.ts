@@ -1,8 +1,9 @@
 /**
  * What the lists of Knowledge pages read (#659): the pages by their last save, the pages that need an update, and the
  * pages an Agent review touches.
- * Neither reads a page's sections: what a list says of a page is its row in the `knowledge_page_state` projection, and a
- * total is a stored count, so a list costs its own rows whatever the project holds.
+ * None reads what a page's sections say (a review asks only whether the pages it shows can be read): what a list says of a
+ * page is its row in the `knowledge_page_state` projection, and a total is a stored count, so a list costs its own rows
+ * whatever the project holds.
  */
 import type { DatabaseSync } from "node:sqlite";
 import {
@@ -16,6 +17,7 @@ import {
   type KnowledgePageSummary,
 } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
+import { hasUnreadableSections } from "./knowledge-page-row.js";
 import { HAS_REQUEST_SQL, NEWEST_REQUEST_SQL, REQUESTED_PAGES_SQL } from "./knowledge-page-requests.js";
 import { prepared } from "./prepared-statements.js";
 import { KNOWLEDGE_PAGE_STATE, somePageWaitsNow } from "./projector/knowledge-page-state.js";
@@ -45,6 +47,8 @@ export interface ReviewPage {
   title: string;
   cites: boolean;
   waits: boolean;
+  /** Nobody can read its sections, so `cites` is not known. Such a page always waits. */
+  unreadable: boolean;
 }
 
 interface PageRow {
@@ -244,9 +248,16 @@ export class KnowledgePageList {
       const cited = new Set(citing.map(({ slug }) => slug));
       const waits = this.waitingIn(standing, projectId, limit);
       const waiting = waits.items.filter(({ slug }) => !cited.has(slug));
+      const unread = this.unreadable(projectId, waiting);
       const pages = [
-        ...citing.map(({ slug, title, waits }) => ({ slug, title, cites: true, waits: waits === 1 })),
-        ...waiting.map(({ slug, title }) => ({ slug, title, cites: false, waits: true })),
+        ...citing.map(({ slug, title, waits }) => ({
+          slug,
+          title,
+          cites: true,
+          waits: waits === 1,
+          unreadable: false,
+        })),
+        ...waiting.map(({ slug, title }) => ({ slug, title, cites: false, waits: true, unreadable: unread.has(slug) })),
       ];
       if (waits.total === undefined) return { pages: pages.slice(0, limit), state };
       const { total: citingTotal, waiting: citingWaiting } = citing[0] ?? { total: 0, waiting: 0 };
@@ -254,6 +265,16 @@ export class KnowledgePageList {
       const total = citingTotal + Math.max(0, waits.total - citingWaiting);
       return { pages: pages.slice(0, limit), total, state };
     });
+  }
+
+  /** Which of some pages of a project have sections nobody can read: one seek and the text of each. */
+  private unreadable(projectId: string, pages: readonly { slug: string }[]): Set<string> {
+    const rows = prepared(
+      this.db,
+      `SELECT k.slug, k.sections_json FROM ${byIdList("idx_knowledge_pages_project_slug", "k")}
+         ON k.project_id = ? AND k.slug = ids.value`,
+    ).all(idListJson(pages.map(({ slug }) => slug)), projectId) as Array<{ slug: string; sections_json: string }>;
+    return new Set(rows.filter((row) => hasUnreadableSections(row.sections_json)).map(({ slug }) => slug));
   }
 
   /**

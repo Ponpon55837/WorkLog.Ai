@@ -157,6 +157,19 @@ describe("Agent review completion pages", () => {
     expect(fixture.listed()[0]!.knowledgePages).toMatchObject(expected);
   });
 
+  it.each(["{", "7", '[{"heading":7}]', null])("says whose sections nobody can read: %s", (text) => {
+    const fixture = setup();
+    const { decisionId, sessionId } = fixture.finalize("a");
+    fixture.queue("gates");
+    fixture.save("gates", sessionId, "gates-page");
+    const request = fixture.open();
+    if (text !== null) fixture.db.prepare("UPDATE knowledge_pages SET sections_json = ?").run(text);
+    buildProjections(fixture.store);
+    const reasons = text === null ? ["cites_reviewed_session"] : ["queued_for_update", "sections_unreadable"];
+    const pages = fixture.complete(request.id, [{ decisionId }]).completion?.knowledgePages;
+    expect(pages).toEqual([{ slug: "gates", title: expect.any(String), reasons }]);
+  });
+
   it("stores the list when the request completes and keeps it after a page leaves the queue", () => {
     const fixture = setup();
     const { decisionId } = fixture.finalize("a");

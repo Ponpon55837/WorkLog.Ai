@@ -5692,7 +5692,12 @@ export interface AgentReviewVerdictResult {
   conventionWithdrawn?: true;
 }
 
-export const AGENT_REVIEW_PAGE_REASONS = ["cites_reviewed_session", "queued_for_update"] as const;
+/** `sections_unreadable`: nobody can tell whether the page cites a reviewed Session. */
+export const AGENT_REVIEW_PAGE_REASONS = [
+  "cites_reviewed_session",
+  "queued_for_update",
+  "sections_unreadable",
+] as const;
 
 export interface AgentReviewKnowledgePage {
   slug: string;
