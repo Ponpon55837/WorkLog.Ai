@@ -79,7 +79,8 @@ it("keeps every sweep of web sources out of the measure, and still runs it", asy
   const { scripts } = JSON.parse(readFileSync(resolve(repositoryRoot, "apps/web/package.json"), "utf8")) as {
     scripts: Record<string, string>;
   };
-  const plainRun = scripts["test:coverage"]!.split("&&")[0]!;
+  // `test:coverage` runs every script named under it (independent-checks.test.ts).
+  const plainRun = scripts["test:coverage:sweeps"]!;
   expect(plainRun).toContain("apps/web/vitest.config.ts");
   for (const sweep of sweeps) expect(plainRun).toContain(sweep.slice("tests/web/".length, -".test.ts".length));
 });

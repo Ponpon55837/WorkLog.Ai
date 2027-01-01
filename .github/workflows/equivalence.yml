@@ -49,13 +49,20 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm build
+      - id: build
+        run: pnpm build
 
       - name: Equivalence on tiers W, S and M
-        run: pnpm run test:equivalence 2>&1 | tee equivalence-report.txt
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: pnpm run test:equivalence:check 2>&1 | tee equivalence-report.txt
+
+      - name: The same synthetic data in two runs
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: pnpm run test:equivalence:determinism 2>&1 | tee -a equivalence-report.txt
 
       # Reproductions of the claimed issues: open ones fail by assertion on both builds, fixed ones fail on base and pass here.
       - name: Issue reproductions
+        if: steps.build.outcome == 'success' && !cancelled()
         run: pnpm run verify:repros -- --phase 1 2>&1 | tee -a equivalence-report.txt
 
       - if: always()
