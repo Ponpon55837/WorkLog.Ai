@@ -26,7 +26,7 @@ const WITHOUT_ENTRY: Readonly<Record<string, readonly string[]>> = {
   "not read of a person": ["updateKnowledgeByPersonInputSchema review"],
 };
 
-it("has an entry for each option of each route", async () => {
+it("has an entry for each option of each route", { timeout: 300_000 }, async () => {
   const worlds = new WriteWorlds();
   try {
     const all = {

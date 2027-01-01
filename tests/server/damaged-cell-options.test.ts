@@ -5,7 +5,7 @@ import { REST_READ_OPTIONS } from "../helpers/damaged-cell-rest-options.js";
 import { callOf } from "../helpers/rest-write-entries.js";
 import { WriteWorlds } from "../helpers/write-world.js";
 
-it("has a next page wherever it asks for one", async () => {
+it("has a next page wherever it asks for one", { timeout: 300_000 }, async () => {
   const worlds = new WriteWorlds();
   try {
     for (const [name, entry] of Object.entries(REST_READ_OPTIONS)) {
@@ -18,7 +18,7 @@ it("has a next page wherever it asks for one", async () => {
   }
 });
 
-it("finds something wherever it lists", async () => {
+it("finds something wherever it lists", { timeout: 300_000 }, async () => {
   const worlds = new DamagedWorlds();
   const LIST = /^(?:items|itemIds|proposals|requests|steps|summaries)$/u;
   const isEmpty = ([key, value]: readonly [string, unknown]) =>

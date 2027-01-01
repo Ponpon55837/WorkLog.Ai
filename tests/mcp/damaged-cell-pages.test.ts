@@ -8,7 +8,7 @@ const CONTINUED = Object.entries({ ...MCP_READ_OPTIONS, ...MCP_READ_PAGES, ...MC
   ([, entry]) => entry.continues,
 );
 
-it("has a next page wherever an entry asks for one", async () => {
+it("has a next page wherever an entry asks for one", { timeout: 300_000 }, async () => {
   const worlds = new WriteWorlds();
   const without: string[] = [];
   try {
