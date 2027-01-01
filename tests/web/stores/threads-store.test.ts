@@ -1,7 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { useThreadsStore } from "../../../apps/web/src/stores/threads.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { createStoreHarness, type StoreRequest } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const complete = { state: "complete" };
 const member = (sessionId: string, overrides: object = {}) => ({
@@ -50,7 +51,7 @@ async function openedStore() {
   harness = createStoreHarness(respond);
   const store = useThreadsStore();
   store.setActive(true);
-  await vi.waitFor(() => expect(store.thread?.startSessionId).toBe("s1"));
+  await eventually(() => expect(store.thread?.startSessionId).toBe("s1"));
   return store;
 }
 
@@ -71,7 +72,7 @@ describe("threads store", () => {
     const store = useThreadsStore();
     expect(store.threadTotal).toBeUndefined();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.threadTotal).toBe(40));
+    await eventually(() => expect(store.threadTotal).toBe(40));
     await store.loadMoreList();
     expect(store.threads).toHaveLength(2);
     expect(store.threadTotal).toBe(41);
@@ -79,7 +80,7 @@ describe("threads store", () => {
 
   it("reads the records the line says something about, and no others", async () => {
     const store = await openedStore();
-    await vi.waitFor(() => expect([...store.noted.keys()]).toEqual(["s9"]));
+    await eventually(() => expect([...store.noted.keys()]).toEqual(["s9"]));
     expect(harness.count("/api/sessions/s1")).toBe(0);
     // The record where the thread stopped is also the one read beside the line: one read serves both.
     expect(store.member?.session.id).toBe("s9");
@@ -89,16 +90,16 @@ describe("threads store", () => {
   it("opens the fold a named record is in and reads that one", async () => {
     const store = await openedStore();
     store.openMember("s2");
-    await vi.waitFor(() => expect(store.selectedMemberId).toBe("s2"));
+    await eventually(() => expect(store.selectedMemberId).toBe("s2"));
     expect(store.folds.size).toBe(1);
     // It failed, so the line now has its words too.
-    await vi.waitFor(() => expect([...store.noted.keys()].sort()).toEqual(["s2", "s9"]));
+    await eventually(() => expect([...store.noted.keys()].sort()).toEqual(["s2", "s9"]));
   });
 
   it("shows no other record when the named one is not in the thread", async () => {
     const store = await openedStore();
     store.linkedMember = "s7";
-    await vi.waitFor(() => expect(store.refusal).toBe(t("threads.memberNotInThread")));
+    await eventually(() => expect(store.refusal).toBe(t("threads.memberNotInThread")));
     expect(store.selectedMember).toBeUndefined();
     expect(store.linkedMember).toBe("");
     store.selectMember("s1");
@@ -109,9 +110,9 @@ describe("threads store", () => {
   it("reads where the thread stopped once the fold holding the record is closed", async () => {
     const store = await openedStore();
     store.openMember("s2");
-    await vi.waitFor(() => expect(store.selectedMemberId).toBe("s2"));
+    await eventually(() => expect(store.selectedMemberId).toBe("s2"));
     store.toggleFold("s1", "s9");
-    await vi.waitFor(() => expect(store.selectedMemberId).toBe("s9"));
+    await eventually(() => expect(store.selectedMemberId).toBe("s9"));
     expect(store.refusal).toBe("");
   });
 });

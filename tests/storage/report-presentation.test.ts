@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,10 +9,11 @@ import { ReportPresentationError } from "../../packages/storage/src/report-prese
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { seedReportPresentation } from "../helpers/report-presentation-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ root: string; store: WorkIntelligenceStore }> = [];
 function fixture(global = false) {
-  const root = mkdtempSync(join(tmpdir(), "wi-presentation-"));
+  const root = makeTemporaryDirectory("wi-presentation-");
   const store = new WorkIntelligenceStore(join(root, "fixture.sqlite"));
   resources.push({ root, store });
   return { root, store, ...seedReportPresentation(store, root, global) };

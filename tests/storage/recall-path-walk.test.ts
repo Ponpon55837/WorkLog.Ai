@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/index.js";
@@ -21,6 +20,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { insertSearchPaths, SEARCH_PATH_ROWS_SQL } from "../helpers/search-path-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type DocType = "session" | "knowledge";
 
@@ -174,7 +174,7 @@ const NAMES = ["index.ts", "index.ts", "one.ts", "two.ts", "README.md", "loom", 
 const SYNTHETIC = { doc_type: "session", doc_date: "2026-02-01T00:00:00.000Z" } as const;
 
 function syntheticWorld() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-path-walk-"));
+  const directory = makeTemporaryDirectory("wi-path-walk-");
   const store = new WorkIntelligenceStore(":memory:");
   cleanups.push(
     () => rmSync(directory, { recursive: true, force: true }),
@@ -341,7 +341,7 @@ describe("recall path walk", () => {
 /** A tracked project with fixed rows, and `others` rows of a second tracked project under the same paths and names. */
 function besideAnother(others: number) {
   const store = new WorkIntelligenceStore(":memory:");
-  const directory = mkdtempSync(join(tmpdir(), "wi-path-beside-"));
+  const directory = makeTemporaryDirectory("wi-path-beside-");
   cleanups.push(
     () => rmSync(directory, { recursive: true, force: true }),
     () => store.close(),
@@ -456,7 +456,7 @@ describe("recall path reads of one project", () => {
 /** `rows` rows: the queried file in `matched` Sessions, the rest spread over 200 other paths. */
 function stepsOf(rows: number, matched: number, queries: number): number {
   const store = new WorkIntelligenceStore(":memory:");
-  const root = mkdtempSync(join(tmpdir(), "wi-path-steps-"));
+  const root = makeTemporaryDirectory("wi-path-steps-");
   cleanups.push(
     () => rmSync(root, { recursive: true, force: true }),
     () => store.close(),

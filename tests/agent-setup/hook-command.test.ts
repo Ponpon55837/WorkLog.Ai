@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -14,6 +13,7 @@ import {
   type HookInstallation,
 } from "@work-intelligence/agent-setup";
 import { createFixture, writeJson } from "./fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const CLAUDE_ACTION = "claude-finalize-reminder";
 const CODEX_ACTION = "codex-finalize-reminder";
@@ -22,7 +22,7 @@ const POSIX_SHIM = "/opt/Work Intelligence's App/bin/work-intelligence-launcher"
 const temporaryRoots: string[] = [];
 
 function temporaryRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-hook-command-"));
+  const root = makeTemporaryDirectory("work-intelligence-hook-command-");
   temporaryRoots.push(root);
   return root;
 }

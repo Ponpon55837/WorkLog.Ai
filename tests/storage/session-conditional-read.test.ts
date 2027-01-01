@@ -1,17 +1,16 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SessionAgentReadResult } from "../../packages/core/src/index.js";
 import { sessionDetailQuerySchema } from "../../packages/schema/src/index.js";
 import { extractAgentReadRecords } from "../../packages/storage/src/agent-read-audit-service.js";
 import { sameSessionRevision } from "../../packages/storage/src/session-agent-read-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanup: Array<() => void> = [];
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "wi-conditional-read-"));
+  const root = makeTemporaryDirectory("wi-conditional-read-");
   const store = new WorkIntelligenceStore(":memory:");
   cleanup.push(() => {
     store.close();

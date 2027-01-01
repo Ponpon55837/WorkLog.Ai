@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
 import { buildProjections } from "../helpers/build-projections.js";
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { DatabaseInitializationError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
@@ -10,13 +9,14 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrati
 import { LEGACY_OPEN_REQUEST_REASON } from "../../packages/storage/src/report-versions.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { stampedTables } from "../helpers/stamp-invariant.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Fingerprint = Record<string, { rows: number; hash: string }>;
 
 const tempDirs: string[] = [];
 
 function paths() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-schema-33-"));
+  const root = makeTemporaryDirectory("work-intelligence-schema-33-");
   tempDirs.push(root);
   const projectRoot = join(root, "meadow");
   return { root, projectRoot, databasePath: join(root, "wi.sqlite"), backupDirectory: join(root, "backups") };

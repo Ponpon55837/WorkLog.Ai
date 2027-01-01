@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeCandidateInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SESSIONS = 14;
 const stores: WorkIntelligenceStore[] = [];
@@ -26,7 +26,7 @@ const databaseOf = (store: WorkIntelligenceStore) => (store as unknown as { db: 
 
 /** Two processes' stores on one file, with an open request and Sessions enough for a next one. */
 function twoStores() {
-  const parent = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-candidate-races-")));
+  const parent = makeTemporaryDirectory("wi-candidate-races-");
   directories.push(parent);
   const root = join(parent, "p");
   mkdirSync(root);

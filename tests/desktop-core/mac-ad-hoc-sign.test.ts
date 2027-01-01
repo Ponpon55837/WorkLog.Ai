@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -9,6 +8,7 @@ import {
   planSigningOrder,
   type AppEntry,
 } from "../../apps/desktop/scripts/mac-ad-hoc-sign.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const FRAMEWORK = "Contents/Frameworks/Electron Framework.framework";
 const HELPER = "Contents/Frameworks/Work Intelligence Helper (GPU).app";
@@ -103,7 +103,7 @@ describe("signing order", () => {
 
 describe("app tree listing", () => {
   it("detects Mach-O files by content and never follows symbolic links", () => {
-    const root = mkdtempSync(join(tmpdir(), "worklog-sign-"));
+    const root = makeTemporaryDirectory("worklog-sign-");
     temporaryDirectories.push(root);
     mkdirSync(join(root, "Contents/Frameworks/A.framework/Versions/A"), { recursive: true });
     writeFileSync(join(root, "Contents/Frameworks/A.framework/Versions/A/lib.dylib"), header(0xcf, 0xfa, 0xed, 0xfe));

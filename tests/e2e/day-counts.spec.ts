@@ -1,13 +1,12 @@
 // Every place that says how many works a day or a week has says what opening it shows. The works are random (finished,
 // in progress, voided, of two projects) and the expected numbers are added up here. Synthetic data only.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { send } from "./click-a/shop.js";
 import { tt } from "./helpers/i18n.js";
 import { openOverview } from "./helpers/overview.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface Work {
   project: string;
@@ -52,7 +51,7 @@ async function fill(request: APIRequestContext, seed: number): Promise<Work[]> {
   const pick = (count: number) => Math.floor(random() * count);
   const projects: { id: string; root: string }[] = [];
   for (const name of ["Harbour shop", "Orchard"]) {
-    const root = mkdtempSync(join(tmpdir(), "day-counts-fictional-"));
+    const root = makeTemporaryDirectory("day-counts-fictional-");
     roots.push(root);
     const { id } = await send<{ id: string }>(request, "post", `${server.url}/api/projects`, { name, rootPath: root });
     await send(request, "patch", `${server.url}/api/projects/${id}`, { status: "tracked" });

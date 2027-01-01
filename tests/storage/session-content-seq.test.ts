@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -9,6 +8,7 @@ import { SESSION_COLUMN_CLASSES } from "../../packages/storage/src/schema-migrat
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { World, type Step } from "../helpers/two-computer-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const fixtures = join(dirname(fileURLToPath(import.meta.url)), "../fixtures/upgrade");
 const directories: string[] = [];
@@ -96,7 +96,7 @@ function revision(db: DatabaseSync): number {
 }
 
 function temporary(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-content-seq-"));
+  const directory = makeTemporaryDirectory("wi-content-seq-");
   directories.push(directory);
   return join(directory, "work.db");
 }

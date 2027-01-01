@@ -3,12 +3,12 @@
  * loaded from git to show that it does nothing with such a record. A clone without the tag skips this.
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { applyAgentSetupPlan, createAgentSetupPlan } from "../../packages/agent-setup/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const RELEASED = "v1.7.36";
 const REPOSITORY = fileURLToPath(new URL("../..", import.meta.url));
@@ -35,11 +35,11 @@ describe.skipIf(!hasRelease)(`${RELEASED} and the record of a setup made with CL
 
   beforeAll(async () => {
     mkdirSync(cache, { recursive: true });
-    extracted = mkdtempSync(join(cache, "released-"));
+    extracted = makeTemporaryDirectory("released-", cache);
     const archive = git(["archive", RELEASED, "packages/agent-setup/src"]);
     execFileSync("tar", ["-x", "-C", extracted], { input: archive });
     released = await import(pathToFileURL(join(extracted, "packages/agent-setup/src/index.ts")).href);
-    root = mkdtempSync(join(tmpdir(), "wi-released-"));
+    root = makeTemporaryDirectory("wi-released-");
   });
 
   afterAll(() => {

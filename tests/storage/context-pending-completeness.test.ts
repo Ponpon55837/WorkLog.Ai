@@ -1,9 +1,8 @@
 // The two outstanding-item digests of the context keep a pending completeness (#659): the answer must not read as whole.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -12,7 +11,7 @@ afterEach(() => {
 
 describe("context outstanding digests and a pending completeness", () => {
   it.each(["contextOutstandingItemDigest", "contextContinuedDigest"])("%s keeps it", (method) => {
-    const root = mkdtempSync(join(tmpdir(), "context-pending-"));
+    const root = makeTemporaryDirectory("context-pending-");
     const store = new WorkIntelligenceStore(":memory:");
     cleanups.push(() => {
       store.close();

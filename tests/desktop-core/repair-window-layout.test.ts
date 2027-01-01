@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { RepairApi, RepairState, RestoreBackupView } from "../../packages/desktop-core/src/index.js";
 import { restoreMessages, shellMessages } from "../../packages/desktop-core/src/index.js";
 import type { ViewContext } from "../../apps/desktop/src/renderer/repair/context.js";
+import { eventually } from "../helpers/eventually.js";
 
 let active: FakeElement | null = null;
 
@@ -312,9 +313,9 @@ describe("one backup a row", () => {
       refresh: () => undefined,
     };
     restoreSection(host);
-    await vi.waitFor(() => expect(listed).toBe(true));
+    await eventually(() => expect(listed).toBe(true));
     const drawn = () => fake(restoreSection(host));
-    await vi.waitFor(() => byDataId(drawn(), "restore-item-1-run"));
+    await eventually(() => byDataId(drawn(), "restore-item-1-run"));
     byDataId(drawn(), "restore-item-1-run").click();
     const rows = drawn();
     expect(["restore-item-0-run", "restore-item-1-run"].map((id) => byDataId(rows, id).textContent)).toEqual([

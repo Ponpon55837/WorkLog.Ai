@@ -10,6 +10,7 @@ import { useKnowledgeStore } from "../../../apps/web/src/stores/knowledge.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const showToast = vi.hoisted(() => vi.fn());
 const confirmAction = vi.hoisted(() => vi.fn());
@@ -143,7 +144,7 @@ describe("useRecordVoid", () => {
       );
     const first = actions.deleteVoidedSession({ ...target, type: "session" });
     await actions.deleteVoidedSession({ ...target, type: "session" });
-    await vi.waitFor(() => expect(remove).toHaveBeenCalledOnce());
+    await eventually(() => expect(remove).toHaveBeenCalledOnce());
     expect(confirmAction).toHaveBeenCalledOnce();
     expect(actions.deletingSessionIds.value).toEqual(["e-1"]);
     finish();
@@ -281,7 +282,7 @@ describe("useKnowledgeRecordAction", () => {
       .spyOn(useKnowledgeStore(), "updateKnowledge")
       .mockResolvedValue({ outcome: "knowledge_updated", knowledge: record } as never);
     useKnowledgeRecordAction()(action as never, record as KnowledgeRecord);
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(write).toHaveBeenCalledWith({
         knowledgeId: "k-1",
         projectRoot: "/orchard",
@@ -299,7 +300,7 @@ describe("useKnowledgeRecordAction", () => {
       .spyOn(useKnowledgeStore(), "setKnowledgeConvention")
       .mockResolvedValue({ outcome: "knowledge_updated" } as never);
     useKnowledgeRecordAction()("convention", { ...item, conventionConfirmedAt });
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(write).toHaveBeenCalledWith({
         knowledgeId: "k-1",
         projectRoot: "/orchard",

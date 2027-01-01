@@ -1,5 +1,4 @@
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -20,6 +19,7 @@ import { capture, expectBoundedPlan, planFacts } from "../helpers/query-plan.js"
 import { copyRows, fixture } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { LAST_RELEASED_SCHEMA_VERSION } from "../helpers/schema-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SESSIONS = /\bsessions s\b/;
 
@@ -229,7 +229,7 @@ describe("Sessions list query plans", () => {
   });
 
   it("has every named index in its current form after an upgrade, and puts each back after it is dropped", () => {
-    const root = mkdtempSync(join(tmpdir(), "wi-named-indexes-"));
+    const root = makeTemporaryDirectory("wi-named-indexes-");
     try {
       const options = { backup: { directory: join(root, "backups") } };
       const path = join(root, "work.sqlite");

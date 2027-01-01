@@ -1,8 +1,7 @@
 // What the work baseline's definition rests on (docs/testing.md, "讀取工作量"): a value measured after advancing
 // `data_revision` is the cold value, `result` and `(fixture)` say the same thing on every run, and a cache that is not
 // keyed by the data revision is found. Fictional fixtures only.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { inspect, isDeepStrictEqual } from "node:util";
@@ -19,7 +18,6 @@ import {
   resultHash,
   seedDatabaseId,
 } from "../../packages/storage/bench/lib/work-result.mjs";
-import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { clearAppliesToCaches, setAppliesToBudgetProbe } from "../../packages/storage/src/applies-to-match.js";
 import {
   CONNECTION_IDENTITY_SQL,
@@ -32,6 +30,8 @@ import { contextHash } from "../../packages/storage/src/projector/knowledge-wait
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyReminder } from "../helpers/attention-pages.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Before any store is opened: a connection is new when its first prepare comes after the mark (connectionMark).
 trackConnections();
@@ -51,7 +51,7 @@ afterEach(() => {
 });
 
 function seeded(): { path: string; root: string; open: () => WorkIntelligenceStore } {
-  const directory = mkdtempSync(join(tmpdir(), "wi-cold-"));
+  const directory = makeTemporaryDirectory("wi-cold-");
   directories.push(directory);
   const root = join(directory, "project");
   mkdirSync(root);
@@ -487,7 +487,7 @@ describe("result and (fixture) say the same thing on every run", () => {
     // The move leaves no other mark: a trigger would count it as a revision.
     for (const { name } of copy.prepare("SELECT name FROM sqlite_schema WHERE type = 'trigger'").all())
       copy.exec(`DROP TRIGGER "${name}"`);
-    copy.prepare("UPDATE projects SET root_path = ?").run(canonicalizeProjectRoot(second.root));
+    setProjectRoot(copy, second.root);
     const moved = hashOf(dirname(second.path));
     const { changes } = copy
       .prepare("UPDATE knowledge_waiting SET context = ?")
@@ -500,7 +500,7 @@ describe("result and (fixture) say the same thing on every run", () => {
 
   it("seeds the author a database counts its changes under: alike in two builds, its own in every file of one", () => {
     const authorsOf = (name: string): unknown[] => {
-      const directory = mkdtempSync(join(tmpdir(), "wi-fx-"));
+      const directory = makeTemporaryDirectory("wi-fx-");
       directories.push(directory);
       const store = new WorkIntelligenceStore(join(directory, name));
       stores.push(store);
@@ -522,7 +522,7 @@ describe("result and (fixture) say the same thing on every run", () => {
 
   it("hashes the seeded data: the same seed in two directories alike, a project more or a value more not", () => {
     const directoryOf = (): string => {
-      const directory = mkdtempSync(join(tmpdir(), "wi-fx-"));
+      const directory = makeTemporaryDirectory("wi-fx-");
       directories.push(directory);
       return directory;
     };

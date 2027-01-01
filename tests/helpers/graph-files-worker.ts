@@ -7,6 +7,7 @@ import type { DatabaseSync } from "node:sqlite";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { runProjectionSlice } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { letPass } from "./waits.js";
 
 /** Sessions each writing process records. */
 export const SESSIONS_PER_WRITER = 60;
@@ -32,7 +33,7 @@ if (mode === "write") {
     });
     if (result.outcome !== "finalized") throw new Error(result.outcome);
     // Between two writes the sweep of this process has its turn, beside the other process's writes.
-    await new Promise((resolve) => setTimeout(resolve, 1));
+    await letPass(1, "the sweep of this process has its turn between two writes");
   }
   process.stdout.write("done\n");
   store.close();

@@ -1,8 +1,7 @@
 import { createServer, request as httpRequest, type Server } from "node:http";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import type {
   ImportDifferencesPage,
   ProjectDataExport,
@@ -24,6 +23,9 @@ import {
 } from "../../apps/server/src/staged-imports.js";
 import { everyProject } from "../helpers/every-project.js";
 import { countedUp } from "../helpers/row-versions.js";
+import { betweenPolls, letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { eventually } from "../helpers/eventually.js";
 
 const roots: string[] = [];
 const servers: Server[] = [];
@@ -38,7 +40,7 @@ afterEach(async () => {
 });
 
 function tempRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-staged-import-"));
+  const root = makeTemporaryDirectory("work-intelligence-staged-import-");
   roots.push(root);
   return root;
 }
@@ -200,7 +202,7 @@ describe("API handler activity with staged imports", () => {
     outgoing.on("error", () => undefined);
     outgoing.write("{");
     const deadline = Date.now() + 5_000;
-    while (handler.activity().length === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 10));
+    while (handler.activity().length === 0 && Date.now() < deadline) await betweenPolls(10);
     expect(handler.activity()).toEqual(["import"]);
     expect(handler.hasPendingImport()).toBe(false);
     outgoing.destroy();
@@ -242,9 +244,9 @@ describe("a client that leaves while its upload is inspected", () => {
     outgoing.end(syntheticExport(root));
     await inspecting;
     outgoing.destroy();
-    await new Promise((resolve) => setTimeout(resolve, 100));
+    await letPass(100, "the server has seen the client go before the inspection goes on");
     release();
-    await vi.waitFor(() => expect(handler.activity()).toEqual([]));
+    await eventually(() => expect(handler.activity()).toEqual([]));
 
     expect(handler.hasPendingImport()).toBe(false);
     expect(stagedDirectories(root)).toEqual([]);
@@ -324,7 +326,7 @@ describe("StagedImports", () => {
     const answers = ["first", "second", "third", "last"].map(ask);
     const settled = Promise.allSettled(answers);
     for (const name of ["first", "second", "third"]) left.add(name);
-    await vi.waitFor(() => expect(made).toEqual(["last"]));
+    await eventually(() => expect(made).toEqual(["last"]));
     release.get("last")!();
     expect((await settled).map((answer) => answer.status === "fulfilled" && answer.value)).toEqual([
       undefined,
@@ -336,10 +338,10 @@ describe("StagedImports", () => {
     // One that fails does not hold up the next.
     left.clear();
     const [failing, next] = [ask("first"), ask("second")];
-    await vi.waitFor(() => expect(made).toEqual(["last", "first"]));
+    await eventually(() => expect(made).toEqual(["last", "first"]));
     release.get("first")!();
     await expect(failing).rejects.toThrow("Fictional failure.");
-    await vi.waitFor(() => expect(made).toEqual(["last", "first", "second"]));
+    await eventually(() => expect(made).toEqual(["last", "first", "second"]));
     release.get("second")!();
     expect(await next).toBe("second");
     expect(staged.inUse).toBe(false);

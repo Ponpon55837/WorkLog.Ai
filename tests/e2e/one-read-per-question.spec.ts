@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page, type Request } from "@playwright/test";
 
 const pages = [
   "/dashboard",
@@ -20,6 +20,30 @@ const pages = [
   "/usage",
 ];
 
+/**
+ * Says whether the page has asked all it will: no request is open, scripts included, and none starts while the page
+ * draws four frames. An answer leads to the next question, and a script to the questions of its part of the page, so
+ * none being open for a moment does not say so.
+ */
+function watchRequests(page: Page): () => Promise<boolean> {
+  const open = new Set<Request>();
+  let started = 0;
+  page.on("request", (request) => {
+    started += 1;
+    open.add(request);
+  });
+  page.on("requestfinished", (request) => open.delete(request));
+  page.on("requestfailed", (request) => open.delete(request));
+  return async () => {
+    const before = started;
+    if (open.size > 0) return false;
+    await page.evaluate(async () => {
+      for (let frame = 0; frame < 4; frame += 1) await new Promise((drawn) => requestAnimationFrame(drawn));
+    });
+    return open.size === 0 && started === before;
+  };
+}
+
 /** Opens a page and gives every question it asked the server, once all are answered. */
 async function questionsOf(page: Page, path: string): Promise<string[]> {
   // Other tests write to the same database, and a change makes a page rightly ask again. A refused stream would count
@@ -30,19 +54,17 @@ async function questionsOf(page: Page, path: string): Promise<string[]> {
     } as unknown as typeof EventSource;
   });
   const asked: string[] = [];
-  let waiting = 0;
+  const settled = watchRequests(page);
   page.on("request", (request) => {
     const url = new URL(request.url());
     if (request.method() !== "GET" || !url.pathname.startsWith("/api/")) return;
     url.searchParams.sort();
     asked.push(`${url.pathname}?${url.searchParams.toString()}`);
-    waiting += 1;
-    void request.response().finally(() => (waiting -= 1));
   });
 
   await page.goto(path);
   await expect(page.locator("main h1, main h2").first()).toBeVisible();
-  await expect.poll(() => asked.length > 0 && waiting === 0).toBe(true);
+  await expect.poll(settled).toBe(true);
   return asked;
 }
 

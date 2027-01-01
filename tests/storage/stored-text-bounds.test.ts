@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import {
   MAX_LIST_SEARCH_TERM_LENGTH,
@@ -27,6 +25,7 @@ import { buildProjections, builtBeforeReads, indexSearch } from "../helpers/buil
 import { holdClock } from "../helpers/held-clock.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
 import { stalenessPending } from "../helpers/staleness-pending.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const ENTRY = "a".repeat(1_000);
 /** 30 entries of 1,000 characters; the last ends with every near-miss word's tail, so each word matches only there. */
@@ -45,7 +44,7 @@ function trackedStore(): { store: WorkIntelligenceStore; root: string; db: Datab
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   // Not the text index of the Sessions list: the row checks of its search are what a file without one runs.
   indexSearch(store.databaseHandle);
-  const root = mkdtempSync(join(tmpdir(), "wi-text-bounds-"));
+  const root = makeTemporaryDirectory("wi-text-bounds-");
   cleanups.push(
     () => rmSync(root, { recursive: true, force: true }),
     () => store.close(),

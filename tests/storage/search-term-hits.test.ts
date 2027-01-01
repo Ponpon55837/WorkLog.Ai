@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { readTermHits } from "../../packages/storage/src/search-term-hits.js";
 import { ftsTermExpression } from "../../packages/storage/src/search-text.js";
 import { indexSearch } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -19,7 +19,7 @@ afterEach(() => {
 
 /** 40 Sessions: every one holds "alpha", one in four "bravo", one "charlie". */
 function corpus() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-term-hits-"));
+  const directory = makeTemporaryDirectory("wi-term-hits-");
   directories.push(directory);
   const store = new WorkIntelligenceStore(join(directory, "work-intelligence.sqlite"));
   stores.push(store);

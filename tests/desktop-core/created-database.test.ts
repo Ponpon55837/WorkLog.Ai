@@ -1,13 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { missingParentDirectories, removeEmptyDirectories } from "../../packages/desktop-core/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 
 function tempRoot(): string {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-created-")));
+  const root = makeTemporaryDirectory("wi-created-");
   roots.push(root);
   return root;
 }

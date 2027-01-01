@@ -1,11 +1,10 @@
 // #647: previous and next in the Session panel move only through the list the panel was opened from.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { goToPage } from "./helpers/nav.js";
 import { filterSelect } from "./helpers/filter-select.js";
 import { textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Design change: the page names the generated verification evidence with its result.
 const verificationPassed = textIn("zh-TW", "reports.groupPassed");
@@ -21,7 +20,7 @@ function runTag(): string {
 }
 
 async function trackedProject(request: APIRequestContext, name: string): Promise<string> {
-  const root = mkdtempSync(join(tmpdir(), "rollover-fictional-"));
+  const root = makeTemporaryDirectory("rollover-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", { data: { name, rootPath: root } });
   const project = (await created.json()) as { id: string };

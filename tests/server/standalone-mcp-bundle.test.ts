@@ -1,12 +1,16 @@
 import { spawnSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build } from "esbuild";
-import { describe, expect, it } from "vitest";
+import { build, stop } from "esbuild";
+import { afterAll, describe, expect, it } from "vitest";
 import { AGENT_RESOURCES, bundleGroups, bundleOptions } from "../../scripts/bundle.mjs";
 import { PROCESS_TIMEOUT_MS } from "../helpers/process-limit.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+
+// esbuild keeps a process running for the next build.
+afterAll(() => stop());
 
 const repositoryRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 /** MCP_ENTRIES of scripts/build-standalone.mjs. */
@@ -96,7 +100,7 @@ function askServer(entry: string, home: string, requests: object[]) {
 
 describe("the bundled MCP server", () => {
   it("runs with no checkout, serves every guide as written and keeps its database in the user's directory", async () => {
-    const home = mkdtempSync(join(process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir(), "wi-bundled-mcp-"));
+    const home = makeTemporaryDirectory("wi-bundled-mcp-", process.env.WORK_INTELLIGENCE_TEST_TMP?.trim() || tmpdir());
     try {
       const libexec = join(home, "libexec");
       const [server] = bundleGroups(MCP_ENTRIES);

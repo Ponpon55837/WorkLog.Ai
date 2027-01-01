@@ -10,6 +10,7 @@ import { useKnowledgePagesStore } from "../../../apps/web/src/stores/knowledge-p
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { descendants, hostRenderer, textOf, type HostNode } from "../helpers/host-renderer.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+import { nextTask } from "../../helpers/waits.js";
 
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: () => undefined }) }));
 
@@ -86,7 +87,7 @@ function held(): { promise: Promise<void>; release: () => void } {
 }
 
 async function settle(): Promise<void> {
-  for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+  for (let turn = 0; turn < 20; turn += 1) await nextTask();
   await nextTick();
 }
 

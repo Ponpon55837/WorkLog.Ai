@@ -12,7 +12,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -27,6 +26,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { arm } from "./faults.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.ts";
 const [dist] = process.argv.slice(2);
 const load = (file) => import(pathToFileURL(`${dist}/${file}`).href);
 const { openDatabaseConnection } = await load("database-connection.js");
@@ -64,7 +64,7 @@ const list = (directory) =>
         .sort()
     : [];
 function scene(title, run) {
-  const root = mkdtempSync(join(tmpdir(), "bis-"));
+  const root = makeTemporaryDirectory("bis-");
   const path = join(root, "wi.sqlite");
   const directory = join(root, "backups");
   copyFileSync(fixture, path);

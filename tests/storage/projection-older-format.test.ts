@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
@@ -9,6 +8,7 @@ import { SESSION_TEXT } from "../../packages/storage/src/projector/session-text.
 import { buildProjections } from "../helpers/build-projections.js";
 import { expectProjectionsMatchFacts } from "../helpers/projection-truth.js";
 import { all } from "../helpers/projector-toy.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * A full-text projection whose build an older version left part-way (#659). What that version wrote is in its own form,
@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-older-format-"));
+  const directory = makeTemporaryDirectory("wi-older-format-");
   const store = new WorkIntelligenceStore(join(directory, "work-intelligence.sqlite"));
   made = { store, directory };
   const root = join(directory, "root");

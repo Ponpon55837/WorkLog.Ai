@@ -1,15 +1,15 @@
 // Writes `release-1.7.36.sqlite.gz`: synthetic reminders hidden by the 1.7.36 build itself, one project per case.
 //   node tests/fixtures/reminders/generate.mjs <a built checkout of 1.7.36>
 import crypto from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { mock } from "node:test";
 import { pathToFileURL, URL } from "node:url";
 import { gzipSync } from "node:zlib";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.ts";
 
 const release = resolve(process.argv[2]);
 const product = await import(pathToFileURL(join(release, "packages/storage/dist/index.js")).href);
@@ -29,7 +29,7 @@ const tick = () => {
   return new Date(now).toISOString();
 };
 
-const scratch = mkdtempSync(join(tmpdir(), "wi-release-reminders-"));
+const scratch = makeTemporaryDirectory("wi-release-reminders-");
 const path = join(scratch, "work.db");
 const store = new product.WorkIntelligenceStore(path, { backup: { directory: join(scratch, "backups") } });
 const FRAME = "src/hive/frame.ts";

@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { discoverHandoffCandidates, MAX_HANDOFF_FILE_BYTES } from "../../packages/storage/src/handoff-importer.js";
 import { readRegularFileUtf8 } from "../../packages/storage/src/regular-file-read.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const MAX_MILLISECONDS = 1_000;
 const COMPLETE_HANDOFF = "# Fictional orchard handoff\n\nStatus: complete\nRecorded date: 2026-09-14\n";
@@ -14,7 +14,7 @@ const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 function trackedProject(): { store: WorkIntelligenceStore; root: string; handoffDirectory: string } {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-handoff-fifo-"));
+  const root = makeTemporaryDirectory("work-intelligence-handoff-fifo-");
   tempDirs.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);

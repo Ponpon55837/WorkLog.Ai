@@ -1,18 +1,17 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { VerificationSummary } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { normalizeVerification, sameVerification } from "../../packages/storage/src/session-record-codecs.js";
 import { findVerificationGapsHint } from "../../packages/storage/src/verification-gaps-hint.js";
 import { GAP_CASES, type GapCase } from "./verification-gaps-cases.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "wi-gaps-fixture-"));
+  const root = makeTemporaryDirectory("wi-gaps-fixture-");
   directories.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);

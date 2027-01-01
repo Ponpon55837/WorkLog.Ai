@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDiscardImportOnLeave } from "../../../apps/web/src/composables/useDiscardImportOnLeave.js";
 import { useProjectDataTransferStore } from "../../../apps/web/src/stores/project-data-transfer.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const router = vi.hoisted(() => ({ leaveGuards: new Set<() => unknown>() }));
 vi.mock("vue-router", () => ({
@@ -110,7 +111,7 @@ describe("useDiscardImportOnLeave", () => {
     expect(router.leaveGuards.size).toBe(1);
     const [guard] = [...router.leaveGuards];
     expect(guard?.()).toBeUndefined();
-    await vi.waitFor(() => expect(deletes()).toEqual([{ path: "/api/import/staged/stage-1", keepalive: undefined }]));
+    await eventually(() => expect(deletes()).toEqual([{ path: "/api/import/staged/stage-1", keepalive: undefined }]));
     app.unmount();
     expect(deletes()).toHaveLength(1);
   });
@@ -118,7 +119,7 @@ describe("useDiscardImportOnLeave", () => {
   it("discards with a keepalive request on pagehide", async () => {
     const app = await mountWithStagedFile();
     for (const listener of pageListeners.get("pagehide") ?? []) listener(new Event("pagehide"));
-    await vi.waitFor(() => expect(deletes()).toEqual([{ path: "/api/import/staged/stage-1", keepalive: true }]));
+    await eventually(() => expect(deletes()).toEqual([{ path: "/api/import/staged/stage-1", keepalive: true }]));
     app.unmount();
     expect(deletes()).toHaveLength(1);
   });

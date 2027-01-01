@@ -1,13 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { KnowledgeCursorQuery } from "../../packages/core/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { contradictDirectly } from "../helpers/doubt-knowledge.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -15,7 +14,7 @@ const tempDirs: string[] = [];
 function setup() {
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-knowledge-compact-"));
+  const root = makeTemporaryDirectory("work-intelligence-knowledge-compact-");
   tempDirs.push(root);
   const project = store.addProject("Orchard", root);
   store.updateProject(project.id, { status: "tracked" });

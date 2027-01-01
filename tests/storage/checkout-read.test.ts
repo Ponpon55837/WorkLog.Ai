@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { toSessionDigest } from "../../packages/storage/src/digest.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const OID = "d".repeat(40);
 const directories: string[] = [];
@@ -22,7 +22,7 @@ const handle = (store: WorkIntelligenceStore) => (store as unknown as { db: Data
 // legacy row 21 characters of a budgeted page, and one that left a source out would read as no observation.
 describe("a read of sessions.checkout", () => {
   function world(origin = false) {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-checkout-read-"));
+    const directory = makeTemporaryDirectory("work-intelligence-checkout-read-");
     directories.push(directory);
     const root = join(directory, "orchard");
     mkdirSync(root);

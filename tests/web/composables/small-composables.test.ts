@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { effectScope, nextTick, ref } from "vue";
 import { useProjectChip } from "../../../apps/web/src/composables/useProjectChip.js";
 import { useAppearance } from "../../../apps/web/src/composables/useAppearance.js";
@@ -8,6 +8,7 @@ import { usePreferencesStore } from "../../../apps/web/src/stores/preferences.js
 import { loadCatalog, locale } from "../../../apps/web/src/i18n/index.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { stubWindow } from "../helpers/fake-window.js";
+import { eventually } from "../../helpers/eventually.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 
@@ -44,7 +45,7 @@ describe("useAppearance", () => {
     scope.run(() => useAppearance());
     expect(dom.document.documentElement.lang).toBe("zh-TW");
     preferences.locale = "en-US";
-    await vi.waitFor(() => expect(locale.value).toBe("en-US"));
+    await eventually(() => expect(locale.value).toBe("en-US"));
     await nextTick();
     expect(dom.document.documentElement.lang).toBe("en-US");
     scope.stop();

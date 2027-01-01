@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import { applySchemaMigrations } from "../../packages/storage/src/schema-migrati
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SLUG = "architecture";
 const stores: WorkIntelligenceStore[] = [];
@@ -23,7 +23,7 @@ const revision = (db: DatabaseSync) =>
   Number(db.prepare("SELECT data_revision FROM change_revisions").get()!.data_revision);
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "wi-page-position-"));
+  const root = makeTemporaryDirectory("wi-page-position-");
   tempDirs.push(root);
   const projectRoot = join(root, "apiary");
   mkdirSync(projectRoot);

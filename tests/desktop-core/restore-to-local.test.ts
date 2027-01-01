@@ -1,16 +1,5 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -26,6 +15,7 @@ import {
 import { LATEST_SCHEMA_VERSION, repairStoredTimes, WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { inspectBackups, restoreFromBackup } from "../../apps/server/src/backup-restore.js";
 import { copyDatabaseConsistently } from "../../apps/server/src/database-copy.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The way out of a restore refused for its location (#666), with the real restore, copy and check on real files.
 // Stood in for: Electron, the process between them and the App, and the start of the service.
@@ -65,7 +55,7 @@ interface Setup {
 
 /** A database in a synced folder, a backup beside it, and an App data folder that was never made. */
 function world(options: Setup = {}) {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-to-local-")));
+  const root = makeTemporaryDirectory("wi-to-local-");
   directories.push(root);
   place.data = join(root, "app", "data");
   const databasePath = join(root, "synced", "work-intelligence.sqlite");

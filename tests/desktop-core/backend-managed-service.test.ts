@@ -17,6 +17,7 @@ import {
   type ChildScript,
 } from "./backend-helpers.js";
 import { makeClock } from "./operations-helpers.js";
+import { eventually } from "../helpers/eventually.js";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -239,7 +240,7 @@ describe("an upgrade the App is quit in (M2, C2)", () => {
     const started = service.start(
       request({ backend: { port: PORT, databasePath: DB_PATH, allowSchemaMigration: true } }),
     );
-    await vi.waitFor(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
+    await eventually(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
     await vi.advanceTimersByTimeAsync(120_000);
     expect(await journal.get("op-start-1")).toMatchObject({ status: "in-progress", phase: "STARTING" });
 

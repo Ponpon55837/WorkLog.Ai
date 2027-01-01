@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +13,7 @@ import {
 } from "../../packages/storage/src/version-rank.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { RANKED_TABLES } from "../helpers/version-rank.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const NOW = "2030-01-01T00:00:00.000Z";
 const LATER = "2031-01-01T00:00:00.000Z";
@@ -47,7 +47,7 @@ function tick(): string {
 
 /** A machine with one tracked project; a second machine takes the project from the first one's export. */
 function machine(name: string, projectId?: string): Machine {
-  const parent = mkdtempSync(join(tmpdir(), "wi-version-rank-"));
+  const parent = makeTemporaryDirectory("wi-version-rank-");
   tempDirs.push(parent);
   const root = join(parent, name);
   mkdirSync(root);

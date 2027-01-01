@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { windowExcerpt } from "../../packages/storage/src/excerpt-window.js";
 import { toAgentReport, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { excerptAround } from "../../packages/storage/src/search-text.js";
 import { shownReminders } from "../helpers/attention-pages.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** A lone half of a surrogate pair, which is not a character. */
 const BROKEN = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
@@ -32,7 +32,7 @@ describe("the other bounds on text a reader sees", () => {
   });
 
   it("keeps whole characters in a pending decision's title and a report source preview", () => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-characters-"));
+    const directory = makeTemporaryDirectory("wi-characters-");
     const root = join(directory, "project");
     mkdirSync(root);
     const store = new WorkIntelligenceStore(":memory:");

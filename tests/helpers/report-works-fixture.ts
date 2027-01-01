@@ -1,11 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
 import type { ReportSummaryBlock } from "../../packages/core/src/index.js";
 import { readReportWorks } from "../../packages/storage/src/report-works-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 export type FixtureStatus = "passed" | "partial" | "failed" | "in_progress" | "not_run";
 
@@ -29,7 +28,7 @@ export function laterListed(markdown: string): number {
 export function reportWorksWorld() {
   const store = new WorkIntelligenceStore(":memory:");
   const db = (store as unknown as { db: DatabaseSync }).db;
-  const roots = [0, 1].map(() => mkdtempSync(join(tmpdir(), "wi-works-")));
+  const roots = [0, 1].map(() => makeTemporaryDirectory("wi-works-"));
   const projects = roots.map((root, index) => {
     const project = store.addProject(`Fictional ${index}`, root);
     store.updateProject(project.id, { status: "tracked" });

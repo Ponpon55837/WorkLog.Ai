@@ -1,12 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { pathExact, pathKey } from "../../packages/core/src/path-key.js";
 import { normalizePath } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { fileKeyTruth } from "../helpers/file-key-truth.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const ROUNDS = 60_000;
 const ATOMS = ["/", "/", "\\", "//", "./", ".", "a", "B", " ", "#L1", ":12", ".ts"];
@@ -89,7 +88,7 @@ describe("the key of a path", () => {
   });
 
   it("finds one file under a spelling with a dot segment, whichever side wrote it", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-dot-segment-"));
+    const root = makeTemporaryDirectory("work-intelligence-dot-segment-");
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     try {
       store.updateProject(store.addProject("Apiary", root).id, { status: "tracked" });

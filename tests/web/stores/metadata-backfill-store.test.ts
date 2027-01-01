@@ -3,6 +3,7 @@ import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useMetadataBackfillStore } from "../../../apps/web/src/stores/metadata-backfill.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn(), confirmAction: vi.fn(async () => true) }));
 
@@ -179,7 +180,7 @@ describe("metadata backfill request shown after a create", () => {
     createAnswer = answer;
     const release = holdCreate();
     const previewed = store.previewMetadataBackfill();
-    await vi.waitFor(() => expect(harness.count(listPath, "POST")).toBe(1));
+    await eventually(() => expect(harness.count(listPath, "POST")).toBe(1));
 
     store.projectId = "project-2";
     store.requestId = "";

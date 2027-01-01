@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useAgentReviewStore } from "../../../apps/web/src/stores/agent-review.js";
 import { useSessionDecisionsStore } from "../../../apps/web/src/stores/session-decisions.js";
 import { createStoreHarness, type StoreRequest } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const request = {
   id: "review-1",
@@ -55,7 +56,7 @@ describe("agent review store", () => {
     const store = useAgentReviewStore();
     store.setScope("project-1", "/work/orchard");
     store.setActive(true);
-    await vi.waitFor(() => expect(store.requestLoaded).toBe(true));
+    await eventually(() => expect(store.requestLoaded).toBe(true));
     expect(store.shownRequest?.id).toBe("review-1");
     expect(store.hasOpenRequest).toBe(true);
     expect(harness.calls.some((call) => call.url.search === "?projectId=project-1&page=1&pageSize=1")).toBe(true);
@@ -63,7 +64,7 @@ describe("agent review store", () => {
     requestStatus = "cancelled";
     store.setScope("project-1", "/work/orchard");
     await store.createRequest("project-1");
-    await vi.waitFor(() => expect(store.shownRequest).toBeUndefined());
+    await eventually(() => expect(store.shownRequest).toBeUndefined());
   });
 
   it("keeps the latest completed request apart from a newer open one", async () => {
@@ -76,7 +77,7 @@ describe("agent review store", () => {
     const store = useAgentReviewStore();
     store.setScope("project-1", "/work/orchard");
     store.setActive(true);
-    await vi.waitFor(() => expect(store.latestCompletedRequest?.id).toBe("review-0"));
+    await eventually(() => expect(store.latestCompletedRequest?.id).toBe("review-0"));
     expect(store.shownRequest?.id).toBe("review-1");
     expect(store.latestCompletedRequest?.knowledgePages).toEqual([]);
   });
@@ -93,20 +94,20 @@ describe("agent review store", () => {
     const store = useAgentReviewStore();
     store.setScope("project-1", "/work/orchard");
     store.setActive(true);
-    await vi.waitFor(() => expect(store.requestLoaded).toBe(true));
+    await eventually(() => expect(store.requestLoaded).toBe(true));
     expect(store.shownRequest?.id).toBe("review-1");
     expect(store.hasOpenRequest).toBe(true);
 
     workable = [];
     await store.cancelRequest("review-1");
-    await vi.waitFor(() => expect(store.shownRequest?.id).toBe("review-2"));
+    await eventually(() => expect(store.shownRequest?.id).toBe("review-2"));
     expect(store.hasOpenRequest).toBe(false);
   });
 
   it("does not query a single project's latest request without one", async () => {
     const store = useAgentReviewStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.pendingLoaded).toBe(true));
+    await eventually(() => expect(store.pendingLoaded).toBe(true));
     expect(harness.calls.some((call) => call.url.searchParams.has("projectId"))).toBe(false);
   });
 
@@ -132,7 +133,7 @@ describe("agent review store", () => {
     });
     const store = useAgentReviewStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.openRequests).toHaveLength(2));
+    await eventually(() => expect(store.openRequests).toHaveLength(2));
     expect(store.openRequests.map((item) => item.id)).toEqual(["review-2", "review-1"]);
     expect(store.pendingProjects).toEqual([expect.objectContaining({ projectId: "project-1", decisionCount: 2 })]);
     expect(
@@ -146,15 +147,15 @@ describe("agent review store", () => {
   it("refreshes the pending counts after a request is created or cancelled", async () => {
     const store = useAgentReviewStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.pendingLoaded).toBe(true));
+    await eventually(() => expect(store.pendingLoaded).toBe(true));
     const loads = harness.count("/api/agent-review-pending");
 
     await store.createRequest("project-1");
-    await vi.waitFor(() => expect(harness.count("/api/agent-review-pending")).toBeGreaterThan(loads));
+    await eventually(() => expect(harness.count("/api/agent-review-pending")).toBeGreaterThan(loads));
     const afterCreate = harness.count("/api/agent-review-pending");
 
     await store.cancelRequest("review-1");
-    await vi.waitFor(() => expect(harness.count("/api/agent-review-pending")).toBeGreaterThan(afterCreate));
+    await eventually(() => expect(harness.count("/api/agent-review-pending")).toBeGreaterThan(afterCreate));
   });
 
   it("keeps one idempotency key per project while a create is retried", async () => {
@@ -196,14 +197,14 @@ describe("agent review store", () => {
     const decisions = useSessionDecisionsStore();
     decisions.setListActive(true, "/work/orchard");
     store.setActive(true);
-    await vi.waitFor(() => expect(harness.count("/api/session-decisions")).toBe(1));
+    await eventually(() => expect(harness.count("/api/session-decisions")).toBe(1));
     expect(harness.calls.find((call) => call.url.pathname === "/api/session-decisions")?.url.search).toContain(
       "status=pending",
     );
     expect(harness.calls.some((call) => call.url.searchParams.get("reviewedBy") === "agent")).toBe(false);
 
     store.filter = "agent";
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(
         harness.calls.some(
           (call) =>
@@ -211,7 +212,7 @@ describe("agent review store", () => {
         ),
       ).toBe(true),
     );
-    await vi.waitFor(() => expect(store.reviewedCandidatesLoaded).toBe(true));
+    await eventually(() => expect(store.reviewedCandidatesLoaded).toBe(true));
     expect(harness.calls.some((call) => call.url.searchParams.get("reviewedBy") === "agent")).toBe(true);
   });
 
@@ -219,7 +220,7 @@ describe("agent review store", () => {
     const store = useAgentReviewStore();
     const decisions = useSessionDecisionsStore();
     decisions.setListActive(true, "/work/orchard");
-    await vi.waitFor(() => expect(harness.count("/api/session-decisions")).toBe(1));
+    await eventually(() => expect(harness.count("/api/session-decisions")).toBe(1));
     const result = await store.overturn({
       projectRoot: "/work/orchard",
       itemKind: "decision",
@@ -228,7 +229,7 @@ describe("agent review store", () => {
     });
     expect(result.outcome).toBe("agent_review_overturned");
     expect(harness.count("/api/session-decisions/d1/overturn", "POST")).toBe(1);
-    await vi.waitFor(() => expect(harness.count("/api/session-decisions")).toBeGreaterThan(1));
+    await eventually(() => expect(harness.count("/api/session-decisions")).toBeGreaterThan(1));
   });
 
   it("loads Agent-processed Knowledge only while the list is active, keyed by project root", async () => {
@@ -239,13 +240,13 @@ describe("agent review store", () => {
 
     store.setScope("project-1", "/work/orchard");
     store.setKnowledgeActive(true);
-    await vi.waitFor(() => expect(store.reviewedKnowledgeLoaded).toBe(true));
+    await eventually(() => expect(store.reviewedKnowledgeLoaded).toBe(true));
     expect(harness.calls.find((call) => call.url.pathname === "/api/agent-review-knowledge")?.url.search).toBe(
       "?projectRoot=%2Fwork%2Forchard",
     );
 
     store.setScope("project-2", "/work/harbour");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(
         harness.calls.some(
           (call) =>
@@ -285,7 +286,7 @@ describe("agent review store", () => {
     store.setScope("project-1", "/work/orchard");
     store.setActive(true);
     store.setKnowledgeActive(true);
-    await vi.waitFor(() => expect(store.reviewedKnowledgeHasMore).toBe(true));
+    await eventually(() => expect(store.reviewedKnowledgeHasMore).toBe(true));
     expect(store.reviewedKnowledgeTotal).toBe(2);
     await store.loadMoreReviewedKnowledge();
     expect(store.reviewedKnowledge.map((item) => item.knowledge.id)).toEqual(["k-1", "k-2"]);
@@ -302,7 +303,7 @@ describe("agent review store", () => {
     store.setScope("project-1", "/work/orchard");
     store.setActive(true);
     store.setKnowledgeActive(true);
-    await vi.waitFor(() => expect(harness.count("/api/agent-review-knowledge")).toBe(1));
+    await eventually(() => expect(harness.count("/api/agent-review-knowledge")).toBe(1));
     harness.setResponder((input) =>
       input.method === "POST" ? { outcome: "agent_review_overturned", itemKind: "knowledge" } : responder(input),
     );
@@ -314,6 +315,6 @@ describe("agent review store", () => {
       expectedKnowledgeRevision: "5",
     });
     expect(harness.count("/api/knowledge/k1/overturn", "POST")).toBe(1);
-    await vi.waitFor(() => expect(harness.count("/api/agent-review-knowledge")).toBeGreaterThan(1));
+    await eventually(() => expect(harness.count("/api/agent-review-knowledge")).toBeGreaterThan(1));
   });
 });

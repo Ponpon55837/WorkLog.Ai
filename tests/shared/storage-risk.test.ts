@@ -1,5 +1,4 @@
-import { mkdtempSync, linkSync, mkdirSync, symlinkSync, writeFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { linkSync, mkdirSync, symlinkSync, writeFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -13,6 +12,7 @@ import {
   runCommand,
   upgradeAllowedAt,
 } from "../../packages/shared/src/storage-risk-node.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface Node {
   readonly link?: string;
@@ -475,7 +475,7 @@ describe("the node adapters", () => {
   });
 
   it("classifies real files: a plain one, a hard link and a symlinked folder", async () => {
-    const root = mkdtempSync(path.join(tmpdir(), "wi-risk-"));
+    const root = makeTemporaryDirectory("wi-risk-");
     dirs.push(root);
     mkdirSync(path.join(root, "real"));
     const plain = path.join(root, "real", "wi.db");
@@ -498,7 +498,7 @@ describe("the node adapters", () => {
   });
 
   it("reads and runs through the real deps", async () => {
-    const root = mkdtempSync(path.join(tmpdir(), "wi-risk-"));
+    const root = makeTemporaryDirectory("wi-risk-");
     dirs.push(root);
     const file = path.join(root, "f.txt");
     writeFileSync(file, "abc");
@@ -525,7 +525,7 @@ describe("upgradeAllowedAt", () => {
 
   // Making symbolic links needs a right on Windows.
   it.skipIf(process.platform === "win32")("allows nothing where links go round", async () => {
-    const folder = mkdtempSync(path.join(tmpdir(), "wi-loop-"));
+    const folder = makeTemporaryDirectory("wi-loop-");
     try {
       symlinkSync("b.sqlite", path.join(folder, "a.sqlite"));
       symlinkSync("a.sqlite", path.join(folder, "b.sqlite"));

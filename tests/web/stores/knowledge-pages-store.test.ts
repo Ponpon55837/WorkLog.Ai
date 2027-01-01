@@ -7,6 +7,8 @@ import { refresh } from "../../../apps/web/src/composables/useAppRefresh.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { formatDate } from "../../../apps/web/src/utils/format";
+import { letPass } from "../../helpers/waits.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn(), confirmAction: vi.fn(async () => true) }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
@@ -110,12 +112,12 @@ describe("Knowledge pages store", () => {
   it("lists pages per project, counts stale pages, and reports a skipped project", async () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true, "/projects/a");
-    await vi.waitFor(() => expect(store.pages).toHaveLength(1));
+    await eventually(() => expect(store.pages).toHaveLength(1));
     expect(store.newDataCount).toBe(1);
     expect(harness.calls.at(-1)?.url.searchParams.get("projectRoot")).toBe("/projects/a");
 
     store.setListActive(true, "/paused");
-    await vi.waitFor(() => expect(store.pagesError).toBe("此專案已暫停記錄。"));
+    await eventually(() => expect(store.pagesError).toBe("此專案已暫停記錄。"));
     expect(store.pages).toEqual([]);
   });
 
@@ -123,10 +125,10 @@ describe("Knowledge pages store", () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true);
     store.showPage("page-1");
-    await vi.waitFor(() => expect(store.versions).toHaveLength(1));
+    await eventually(() => expect(store.versions).toHaveLength(1));
     expect(store.openPage?.id).toBe("page-1");
     // The current version's sources come from its own read by ID.
-    await vi.waitFor(() => expect(store.sources).toEqual([{ id: "session-1", title: "Source of version 2" }]));
+    await eventually(() => expect(store.sources).toEqual([{ id: "session-1", title: "Source of version 2" }]));
     expect(harness.calls.some((call) => call.url.pathname.endsWith("/versions/v2"))).toBe(true);
 
     const listCalls = harness.count("/api/knowledge-pages");
@@ -136,7 +138,7 @@ describe("Knowledge pages store", () => {
     await expect(store.requestUpdate({ projectRoot: "/projects/a", slug: "pitfalls" })).resolves.toMatchObject({
       outcome: "knowledge_page_update_requested",
     });
-    await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(listCalls));
+    await eventually(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(listCalls));
     await store.reload();
 
     store.closePage();
@@ -147,9 +149,9 @@ describe("Knowledge pages store", () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true);
     store.showPage("page-1");
-    await vi.waitFor(() => expect(store.versions).toHaveLength(1));
+    await eventually(() => expect(store.versions).toHaveLength(1));
     store.showVersion("v1");
-    await vi.waitFor(() => expect(store.shownVersion?.id).toBe("v1"));
+    await eventually(() => expect(store.shownVersion?.id).toBe("v1"));
     const answers: Array<() => void> = [];
     harness.setResponder((request) =>
       request.url.pathname.includes("/versions")
@@ -157,7 +159,7 @@ describe("Knowledge pages store", () => {
         : responder(request),
     );
     const reread = useQueryCache().invalidateQueries({ key: ["knowledge"] });
-    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    await eventually(() => expect(answers).toHaveLength(2));
     expect([store.versionsLoading, store.shownVersionLoading]).toEqual([false, false]);
     expect(store.versions).toHaveLength(1);
     for (const answer of answers) answer();
@@ -168,7 +170,7 @@ describe("Knowledge pages store", () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true);
     store.showPage("page-1");
-    await vi.waitFor(() => expect(store.hasOlderVersions).toBe(true));
+    await eventually(() => expect(store.hasOlderVersions).toBe(true));
     expect(store.versionsTotal).toBe(2);
     await store.loadOlderVersions();
     expect(store.versionsTotal).toBe(2);
@@ -177,13 +179,13 @@ describe("Knowledge pages store", () => {
     expect(harness.calls.find((call) => call.url.searchParams.get("cursor") === "older")).toBeDefined();
 
     store.showVersion("v1");
-    await vi.waitFor(() => expect(store.shownVersion?.sections[0]?.content).toBe("Version 1 text."));
+    await eventually(() => expect(store.shownVersion?.sections[0]?.content).toBe("Version 1 text."));
     expect(store.sources).toEqual([{ id: "session-1", title: "Source of version 1" }]);
     expect(store.previousVersionId).toBeUndefined();
 
     store.showVersion(null);
     store.comparing = true;
-    await vi.waitFor(() => expect(store.previousVersion?.version).toBe(1));
+    await eventually(() => expect(store.previousVersion?.version).toBe(1));
     expect(store.shownVersion).toBeUndefined();
 
     // Picking the current version shows the current page, not a historical copy of it.
@@ -191,7 +193,7 @@ describe("Knowledge pages store", () => {
     expect(store.shownVersionId).toBeNull();
 
     store.showVersion("v9");
-    await vi.waitFor(() => expect(store.shownVersionUnavailable).toBe(true));
+    await eventually(() => expect(store.shownVersionUnavailable).toBe(true));
     expect(store.shownVersion).toBeUndefined();
   });
 
@@ -199,9 +201,9 @@ describe("Knowledge pages store", () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true);
     store.showPage("page-1");
-    await vi.waitFor(() => expect(store.versions.map((version) => version.id)).toEqual(["v2"]));
+    await eventually(() => expect(store.versions.map((version) => version.id)).toEqual(["v2"]));
     store.comparing = true;
-    await vi.waitFor(() => expect(store.previousVersion?.id).toBe("v1"));
+    await eventually(() => expect(store.previousVersion?.id).toBe("v1"));
     expect(store.versions.map((version) => version.id)).toEqual(["v2"]);
   });
 
@@ -238,7 +240,7 @@ describe("Knowledge pages store", () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true);
     store.showPage("page-1");
-    await vi.waitFor(() => expect(store.versions.map((version) => version.version)).toEqual([2]));
+    await eventually(() => expect(store.versions.map((version) => version.version)).toEqual([2]));
     // Opening the page and its history does not count the versions; the confirmation does, each time it asks.
     expect(harness.count("/api/knowledge-pages/page-1/version-count")).toBe(0);
     mocks.confirmAction.mockResolvedValueOnce(false);
@@ -268,7 +270,7 @@ describe("Knowledge pages store", () => {
       undefined,
       { persist: false },
     );
-    await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(listCalls));
+    await eventually(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(listCalls));
   });
 
   it("says so when the file was not rewritten after the deletion", async () => {
@@ -276,7 +278,7 @@ describe("Knowledge pages store", () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true);
     store.showPage("page-1");
-    await vi.waitFor(() => expect(store.openPage?.id).toBe("page-1"));
+    await eventually(() => expect(store.openPage?.id).toBe("page-1"));
 
     await store.deleteOpenPage();
 
@@ -293,7 +295,7 @@ describe("Knowledge pages store", () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true);
     store.showPage("page-1");
-    await vi.waitFor(() => expect(store.openPage?.id).toBe("page-1"));
+    await eventually(() => expect(store.openPage?.id).toBe("page-1"));
     harness.setResponder((request) =>
       request.url.pathname.endsWith("/version-count")
         ? { outcome: "not_found", pageId: "page-1", reason: "Knowledge page does not exist." }
@@ -307,14 +309,14 @@ describe("Knowledge pages store", () => {
     expect(harness.count("/api/knowledge-pages/page-1", "DELETE")).toBe(0);
     expect(mocks.showToast).toHaveBeenCalledWith(t("format.knowledgePageNotFoundRefresh"), "danger");
     expect(store.openPageId).toBeNull();
-    await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(listCalls));
+    await eventually(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(listCalls));
   });
 
   it("names a skipped project in the interface language, not the server's reason", async () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true);
     store.showPage("page-1");
-    await vi.waitFor(() => expect(store.openPage?.id).toBe("page-1"));
+    await eventually(() => expect(store.openPage?.id).toBe("page-1"));
     harness.setResponder((request) =>
       request.url.pathname.endsWith("/version-count")
         ? { outcome: "skipped", projectStatus: "paused", reason: "Project recording is paused." }
@@ -331,7 +333,7 @@ describe("Knowledge pages store", () => {
     const store = useKnowledgePagesStore();
     store.setListActive(true);
     store.showPage("page-1");
-    await vi.waitFor(() => expect(store.openPage?.id).toBe("page-1"));
+    await eventually(() => expect(store.openPage?.id).toBe("page-1"));
     // An Agent saves an eighth version after the first confirmation: the first deletion is refused, the count is read
     // again, and the second confirmation names 8.
     let counts = 0;
@@ -365,7 +367,7 @@ describe("Knowledge pages store", () => {
     // The page record comes from the page list only.
     store.setListActive(true);
     store.showPage("page-1");
-    await vi.waitFor(() => expect(store.openPage?.id).toBe("page-1"));
+    await eventually(() => expect(store.openPage?.id).toBe("page-1"));
     harness.setResponder((request) =>
       request.method === "DELETE"
         ? jsonResponse({ code: "knowledge_page_default", error: "A default Knowledge page cannot be deleted." }, 409)
@@ -396,7 +398,7 @@ describe("Knowledge pages store: opening a page asked for from outside the list"
   async function onPagesTab() {
     const store = useKnowledgePagesStore();
     store.setListActive(true);
-    await vi.waitFor(() => expect(store.pagesLoaded).toBe(true));
+    await eventually(() => expect(store.pagesLoaded).toBe(true));
     return store;
   }
 
@@ -409,24 +411,24 @@ describe("Knowledge pages store: opening a page asked for from outside the list"
     ];
     store.openFromSearch("page-1", section);
     store.openPageId = "page-1";
-    await vi.waitFor(() => expect(store.sectionTarget).toEqual({ index: 1 }));
+    await eventually(() => expect(store.sectionTarget).toEqual({ index: 1 }));
     expect(harness.count("/api/knowledge-pages")).toBe(reads + 1);
     expect(mocks.showToast).not.toHaveBeenCalled();
     store.closePage();
-    await vi.waitFor(() => expect(store.sectionTarget).toBeNull());
+    await eventually(() => expect(store.sectionTarget).toBeNull());
   });
 
   it("opens at the top, and says so only when a section could not be found", async () => {
     const store = await onPagesTab();
     store.openFromSearch("page-1", { ...section, heading: "Renamed" });
     store.openPageId = "page-1";
-    await vi.waitFor(() => expect(store.sectionTarget).toEqual({ index: null }));
+    await eventually(() => expect(store.sectionTarget).toEqual({ index: null }));
     expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageSectionMoved"));
     mocks.showToast.mockClear();
     // The page's own row, with the page already open.
     const before = store.sectionTarget;
     store.openFromSearch("page-1");
-    await vi.waitFor(() => expect(store.sectionTarget).not.toBe(before));
+    await eventually(() => expect(store.sectionTarget).not.toBe(before));
     expect(store.sectionTarget).toEqual({ index: null });
     expect(mocks.showToast).not.toHaveBeenCalled();
   });
@@ -436,7 +438,7 @@ describe("Knowledge pages store: opening a page asked for from outside the list"
     listed = [];
     store.openFromSearch("page-1", section);
     store.openPageId = "page-1";
-    await vi.waitFor(() => expect(store.openPageId).toBeNull());
+    await eventually(() => expect(store.openPageId).toBeNull());
     expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageGone"), "danger");
     expect(store.sectionTarget).toBeNull();
   });
@@ -451,7 +453,7 @@ describe("Knowledge pages store: opening a page asked for from outside the list"
     store.setListActive(true, "/projects/a");
     store.openFromSearch("page-1", section);
     store.openPageId = "page-1";
-    await vi.waitFor(() => expect(store.openPageId).toBeNull());
+    await eventually(() => expect(store.openPageId).toBeNull());
     expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageGone"), "danger");
   });
 
@@ -460,7 +462,7 @@ describe("Knowledge pages store: opening a page asked for from outside the list"
     // A link: the address sets the page before the list is read.
     store.openPageId = "page-9";
     store.setListActive(true);
-    await vi.waitFor(() => expect(store.openPageId).toBeNull());
+    await eventually(() => expect(store.openPageId).toBeNull());
     expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageNotListed"), "danger");
   });
 
@@ -469,12 +471,12 @@ describe("Knowledge pages store: opening a page asked for from outside the list"
     store.setScopeReady(false);
     store.openPageId = "page-1";
     store.setListActive(true);
-    await vi.waitFor(() => expect(store.pagesLoaded).toBe(true));
+    await eventually(() => expect(store.pagesLoaded).toBe(true));
     expect(mocks.showToast).not.toHaveBeenCalled();
     listed = [];
     store.setListActive(true, "/projects/other");
     store.setScopeReady(true);
-    await vi.waitFor(() => expect(store.openPageId).toBeNull());
+    await eventually(() => expect(store.openPageId).toBeNull());
     expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageNotListed"), "danger");
   });
 
@@ -482,15 +484,15 @@ describe("Knowledge pages store: opening a page asked for from outside the list"
     const store = await onPagesTab();
     const reads = harness.count("/api/knowledge-pages");
     store.showPage("page-1");
-    await vi.waitFor(() => expect(store.versions).toHaveLength(1));
+    await eventually(() => expect(store.versions).toHaveLength(1));
     expect(harness.count("/api/knowledge-pages")).toBe(reads);
 
     store.closePage();
     failList = true;
     store.openFromSearch("page-1", section);
     store.openPageId = "page-1";
-    await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(reads));
-    await vi.waitFor(() => expect(store.pagesError).not.toBe(""));
+    await eventually(() => expect(harness.count("/api/knowledge-pages")).toBeGreaterThan(reads));
+    await eventually(() => expect(store.pagesError).not.toBe(""));
     expect(store.openPageId).toBe("page-1");
     expect(store.sectionTarget).toBeNull();
     expect(mocks.showToast).not.toHaveBeenCalled();
@@ -510,13 +512,13 @@ describe("Knowledge pages store: opening a page asked for from outside the list"
     });
     store.openFromSearch("page-1", section);
     store.openPageId = "page-1";
-    await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBe(before + 1));
+    await eventually(() => expect(harness.count("/api/knowledge-pages")).toBe(before + 1));
     store.reload().catch(() => undefined);
-    await vi.waitFor(() => expect(harness.count("/api/knowledge-pages")).toBe(before + 2));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await eventually(() => expect(harness.count("/api/knowledge-pages")).toBe(before + 2));
+    await letPass(20, "the page would have been closed before its list is read");
     expect(store.openPageId).toBe("page-1");
     answer();
-    await vi.waitFor(() => expect(store.openPageId).toBeNull());
+    await eventually(() => expect(store.openPageId).toBeNull());
     expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageGone"), "danger");
   });
 
@@ -526,7 +528,7 @@ describe("Knowledge pages store: opening a page asked for from outside the list"
     writesDuringEveryRead(() => ({ outcome: "knowledge_pages", items: listed }));
     store.openFromSearch("page-1", section);
     store.openPageId = "page-1";
-    await vi.waitFor(() => expect(store.openPageId).toBeNull());
+    await eventually(() => expect(store.openPageId).toBeNull());
     expect(mocks.showToast).toHaveBeenCalledExactlyOnceWith(t("format.knowledgePageGone"), "danger");
   });
 
@@ -557,9 +559,9 @@ describe("Knowledge pages store: opening a page asked for from outside the list"
   function writesDuringEveryRead(answer: () => unknown): void {
     harness.setResponder(async (request) => {
       if (request.url.pathname !== "/api/knowledge-pages") return responder(request);
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await letPass(1, "the read is under way when the change is announced");
       void refresh({ key: queryKeys.knowledge.pages });
-      await new Promise((resolve) => setTimeout(resolve, 1));
+      await letPass(1, "the read is under way when the change is announced");
       return answer();
     });
   }

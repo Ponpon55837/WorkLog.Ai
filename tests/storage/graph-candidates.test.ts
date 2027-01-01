@@ -1,10 +1,10 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { GraphQuery } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional fixtures only. The golden file was produced by the implementation that loaded every Session with
 // all columns (before the candidate-window change) and regenerated for the keyset walk (graph cursor version 3): a
@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 function seed() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-graph-candidates-"));
+  const root = makeTemporaryDirectory("work-intelligence-graph-candidates-");
   tempDirs.push(root);
   const databasePath = join(root, "graph.sqlite");
   const store = new WorkIntelligenceStore(databasePath);

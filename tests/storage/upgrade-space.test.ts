@@ -2,7 +2,6 @@ import { execFileSync, spawn } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -10,7 +9,6 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -30,6 +28,7 @@ import { backupDatabaseBeforeMigration } from "../../packages/storage/src/backup
 import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { INTERRUPTED_UPGRADE_FROM } from "../helpers/schema-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const MiB = 1024 * 1024;
 const roots: string[] = [];
@@ -40,7 +39,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-function oldFile(root = mkdtempSync(join(tmpdir(), "wi-upgrade-space-"))) {
+function oldFile(root = makeTemporaryDirectory("wi-upgrade-space-")) {
   roots.push(root);
   const databasePath = join(root, "work.sqlite");
   createOldSchemaDatabase(databasePath, join(root, "orchard"));
@@ -179,7 +178,7 @@ async function leaveUncommittedWal(path: string, megabytes: number): Promise<voi
 }
 
 function tryMount(size: string): string | undefined {
-  const directory = mkdtempSync(join(tmpdir(), "wi-full-disk-"));
+  const directory = makeTemporaryDirectory("wi-full-disk-");
   roots.push(directory);
   const sudo = process.getuid?.() === 0 ? [] : ["sudo", "-n"];
   try {

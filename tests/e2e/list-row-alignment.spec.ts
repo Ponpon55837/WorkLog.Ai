@@ -1,14 +1,13 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const NAME = `Fictional one-line project ${process.pid}`;
 let folder = "";
 
 // A project with no work yet has no second line in the list.
 test.beforeAll(async ({ request }) => {
-  folder = mkdtempSync(join(tmpdir(), "one-line-row-"));
+  folder = makeTemporaryDirectory("one-line-row-");
   const added = await request.post("/api/projects", { data: { name: NAME, rootPath: folder } });
   expect(added.ok()).toBe(true);
 });

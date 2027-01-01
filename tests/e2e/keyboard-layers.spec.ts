@@ -1,10 +1,9 @@
 // #706: a key belongs to one layer, the one on top, even when focus has moved into a layer under it.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { filterSelect } from "./helpers/filter-select.js";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Every name carries a run tag: browser projects and in-place retries share one server database.
 const tag = `keys${Date.now().toString(36)}`;
@@ -27,7 +26,7 @@ async function finalize(request: APIRequestContext, title: string): Promise<void
 }
 
 test.beforeAll(async ({ request }) => {
-  root = mkdtempSync(join(tmpdir(), "key-layers-"));
+  root = makeTemporaryDirectory("key-layers-");
   const created = await request.post("/api/projects", { data: { name: `Key layers ${tag}`, rootPath: root } });
   const { id } = (await created.json()) as { id: string };
   expect((await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } })).ok()).toBeTruthy();

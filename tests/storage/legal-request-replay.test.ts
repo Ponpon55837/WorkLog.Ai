@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   linkSessionsInputSchema,
@@ -10,6 +9,7 @@ import {
   updateSessionMetadataInputSchema,
 } from "../../packages/schema/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SEED = 440;
 const GENERATED_OPERATIONS = 160;
@@ -36,7 +36,7 @@ function seededRandom(seed: number): () => number {
 }
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-replay-"));
+  const root = makeTemporaryDirectory("work-intelligence-replay-");
   tempDirs.push(root);
   const projectRoot = join(root, "lighthouse");
   const otherRoot = join(root, "quarry");

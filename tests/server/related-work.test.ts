@@ -1,15 +1,15 @@
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore; root: string }> = [];
 
 async function setup() {
-  const root = mkdtempSync(join(tmpdir(), "wi-attention-api-"));
+  const root = makeTemporaryDirectory("wi-attention-api-");
   const projectRoot = join(root, "fictional");
   mkdirSync(projectRoot);
   const store = new WorkIntelligenceStore(":memory:");

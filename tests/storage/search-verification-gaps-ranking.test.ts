@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * Ranking with verification gaps in the index (#527), against adversarial records. The right answer of every question is
@@ -61,7 +60,7 @@ const GAPS = [
 ];
 
 const stores: WorkIntelligenceStore[] = [];
-const base = mkdtempSync(join(tmpdir(), "wi-gaps-ranking-"));
+const base = makeTemporaryDirectory("wi-gaps-ranking-");
 const names = new Map<string, string>();
 let store: WorkIntelligenceStore;
 let clock = Date.UTC(2026, 0, 1);

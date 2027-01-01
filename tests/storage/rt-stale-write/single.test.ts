@@ -2,8 +2,7 @@
  * Red team of #747, one situation at a time. `it.fails` marks a finding of the report that still stands: it turns red
  * with the fix, and is then an ordinary test.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { updateKnowledgeByPersonInputSchema } from "../../../packages/schema/src/index.js";
@@ -11,11 +10,12 @@ import { WorkIntelligenceStore } from "../../../packages/storage/src/index.js";
 import { importChoosing } from "../../helpers/import-choices.js";
 import { elsewhere, seen, shown } from "../../helpers/stale-write-cases.js";
 import { expectOutcome, recorded, session, type World } from "../../helpers/write-retry-flows.js";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
 
 let world: World;
 
 beforeEach(() => {
-  const directory = mkdtempSync(join(tmpdir(), "rt-stale-write-"));
+  const directory = makeTemporaryDirectory("rt-stale-write-");
   const root = join(directory, "orchard");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(":memory:");

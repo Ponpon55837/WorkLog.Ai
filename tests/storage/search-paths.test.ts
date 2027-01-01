@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { setListSearchScanProbe } from "../../packages/storage/src/list-search-scan.js";
@@ -9,6 +8,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections, indexSearch } from "../helpers/build-projections.js";
 import { expectProjectionsMatchFacts } from "../helpers/projection-truth.js";
 import { COLLIDING_NAMES, COLLIDING_PATHS } from "../helpers/search-path-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /* The path tables where a path is told apart from the others by its text and not by its hash. */
 
@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-search-paths-"));
+  const directory = makeTemporaryDirectory("wi-search-paths-");
   const store = new WorkIntelligenceStore(join(directory, "work-intelligence.sqlite"), {
     backup: { directory: join(directory, "backups") },
   });

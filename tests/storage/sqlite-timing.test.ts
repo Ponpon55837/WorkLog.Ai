@@ -1,11 +1,10 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { tsxLoaderUrl } from "../helpers/old-writer-barrier.js";
 import {
   flushSqliteTiming,
   installSqliteTiming,
@@ -15,6 +14,7 @@ import {
   uninstallSqliteTiming,
 } from "../helpers/sqlite-timing.js";
 import { sqliteTimingReport } from "../helpers/sqlite-timing-report.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // This file inspects the class the timing hook installs, so it takes node:sqlite as Node provides it, without the
 // wrapper the suite's setup file puts around it (tests/helpers/sqlite-no-flush.ts).
@@ -39,7 +39,7 @@ async function nativeImport(): Promise<{ DatabaseSync: typeof DatabaseSync }> {
 }
 
 function createDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-sqlite-timing-"));
+  const directory = makeTemporaryDirectory("wi-sqlite-timing-");
   directories.push(directory);
   return directory;
 }
@@ -65,11 +65,10 @@ async function runChildBehindLock(timingEnabled: boolean): Promise<ChildRun> {
     WI_SQLITE_TIMING_DIR: directory,
   };
   delete environment.WI_STRESS_ROLE;
-  const child = spawn(
-    process.execPath,
-    ["--import", pathToFileURL(require.resolve("tsx/esm")).href, CHILD_SCRIPT, databasePath],
-    { env: environment, stdio: ["ignore", "pipe", "inherit"] },
-  );
+  const child = spawn(process.execPath, ["--import", tsxLoaderUrl(), CHILD_SCRIPT, databasePath], {
+    env: environment,
+    stdio: ["ignore", "pipe", "inherit"],
+  });
   let output = "";
   const ready = new Promise<void>((resolve) => {
     child.stdout.on("data", (chunk: Buffer) => {

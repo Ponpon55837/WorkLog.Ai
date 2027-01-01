@@ -1,12 +1,12 @@
 // Every dialog that edits typed text, and the synthetic records each of them opens on.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { WorkIntelligenceStore } from "../../../packages/storage/dist/index.js";
 import { addPage, closeShop, openShop, send, type Shop } from "../click-a/shop.js";
 import { tt } from "./i18n.js";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
 
 export const DAY = "2026-09-10";
 
@@ -182,7 +182,7 @@ export const EDITORS: Editor[] = [
 /** A shop holding one record for every editor. */
 export async function openEditorShop(request: APIRequestContext): Promise<{ shop: Shop; seeded: Seeded }> {
   const shop = await openShop(request);
-  const folder = mkdtempSync(join(tmpdir(), "editor-drafts-fictional-"));
+  const folder = makeTemporaryDirectory("editor-drafts-fictional-");
   const shed = join(folder, "shed");
   mkdirSync(shed);
   execFileSync("git", ["init", "--quiet", folder]);

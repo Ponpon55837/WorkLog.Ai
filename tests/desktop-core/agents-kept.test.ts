@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -11,6 +10,7 @@ import {
 } from "../../packages/desktop-core/dist/index.js";
 import { createAgentsPage, type AgentsPage } from "../../apps/desktop/src/main/agents.js";
 import { agentsResultMessage } from "../../packages/desktop-core/dist/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const FOREIGN_CODEX = '[mcp_servers.work-intelligence]\ncommand = "someone-else"\n';
 const CODEX_UNIT = "Codex 的 MCP 註冊與 hooks";
@@ -47,7 +47,7 @@ async function agree(page: AgentsPage, remove = false): Promise<string> {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "wi-kept-"));
+  root = makeTemporaryDirectory("wi-kept-");
   home = join(root, "home");
   runtimeRoot = join(root, "runtime");
   codexConfig = join(home, ".codex", "config.toml");

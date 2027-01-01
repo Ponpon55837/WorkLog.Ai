@@ -1,11 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SessionDecisionRecord, WorkSummaryDecisionOrigin } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const TEXT = "Prune the fictional trees in winter.";
 const AUTO = "agent_autonomous";
@@ -20,7 +19,7 @@ afterEach(() => {
 });
 
 function setup(origin?: WorkSummaryDecisionOrigin) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-decision-origin-"));
+  const root = makeTemporaryDirectory("work-intelligence-decision-origin-");
   tempDirs.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);

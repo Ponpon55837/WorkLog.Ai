@@ -1,7 +1,6 @@
 // Two computers that mix the operations of every work line joined in the stack, and what must hold after each of them.
 // The checks read the tables plainly and never call the code they check. Synthetic data only.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
@@ -19,6 +18,7 @@ import { withExportColumnsOf } from "./older-schema-export.js";
 import { closeAfterTest, newDirectory } from "./page-request-world.js";
 import { expectProjectionsMatchFacts } from "./projection-truth.js";
 import { undoMigrationsAfter } from "./schema-migration-fixture.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 export const SLUGS = ["architecture", "hive-notes"] as const;
 export const KEYS = ["k1", "k2", "k3"] as const;
@@ -57,7 +57,7 @@ process.once("exit", () => {
 function newDatabase(computer: "first" | "second", directory: string): string {
   let made = empty.get(computer);
   if (!made) {
-    made = join(mkdtempSync(join(tmpdir(), "stack-empty-")), "w.sqlite");
+    made = join(makeTemporaryDirectory("stack-empty-"), "w.sqlite");
     new WorkIntelligenceStore(made).close();
     empty.set(computer, made);
   }

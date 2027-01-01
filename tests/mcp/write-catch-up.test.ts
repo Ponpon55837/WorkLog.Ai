@@ -3,8 +3,7 @@
  *
  * Another process saves a Session with 100 files; the Agent's next call answers from it, the first time it is sent.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -14,6 +13,7 @@ import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/sto
 import { buildProjections } from "../helpers/build-projections.js";
 import { fillDisk } from "../helpers/unwritable.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -23,7 +23,7 @@ afterEach(async () => {
 type Answer = Record<string, unknown> & { outcome: string };
 
 async function world() {
-  const base = mkdtempSync(join(tmpdir(), "work-intelligence-write-catch-up-"));
+  const base = makeTemporaryDirectory("work-intelligence-write-catch-up-");
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const root = join(base, "orchard");
   mkdirSync(root);

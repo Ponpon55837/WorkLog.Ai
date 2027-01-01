@@ -4,17 +4,21 @@
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import { join } from "node:path";
 import { afterAll } from "vitest";
+import { processesLeft } from "./processes-left.js";
+import { makeTemporaryDirectory, removeTemporaryDirectories } from "./temporary-directory.js";
+import { temporaryDirectoryEnvironment } from "./temporary-environment.js";
 
 export const FORBIDDEN_PORT = 3210;
 /** A port nothing is expected to listen on; stands in for WORK_INTELLIGENCE_PORT when a test sets none. */
@@ -34,7 +38,7 @@ const REAL_APPDATA = process.env.APPDATA;
 // import.meta.dirname, not a URL from import.meta.url, which the web suite's browser-like environment rewrites.
 const CHECKOUT_DATA = join(import.meta.dirname, "..", "..", "data");
 
-const root = realpathSync(mkdtempSync(join(os.tmpdir(), "wi-test-isolation-")));
+const root = makeTemporaryDirectory("wi-test-isolation-");
 const home = join(root, "home");
 const databasePath = join(root, "data", "work-intelligence.sqlite");
 
@@ -83,6 +87,24 @@ export function fingerprint(path: string, recursive = false): string {
     })
     .sort();
   return `dir:${stat.mtimeMs}:${entries.join("|")}`;
+}
+
+/**
+ * The files under `directory` that this process still holds, removed ones too: Windows refuses that removal, so this
+ * is what fails there. A removed `.spill` is left out, which the product holds that way on purpose. Linux only.
+ * @internal test-only
+ */
+export function openFilesUnder(directory: string): string[] {
+  const open: string[] = [];
+  for (const descriptor of readdirSync("/proc/self/fd")) {
+    try {
+      const target = readlinkSync(`/proc/self/fd/${descriptor}`);
+      if (target.startsWith(`${directory}/`) && !target.endsWith(".spill (deleted)")) open.push(target);
+    } catch {
+      // Closed since it was listed.
+    }
+  }
+  return open;
 }
 
 function snapshotRealHome(): Map<string, string> {
@@ -151,6 +173,18 @@ function isStrict(): boolean {
   return flag === undefined ? Boolean(process.env.CI) : flag !== "0";
 }
 
+/**
+ * Puts the temporary directory of the test behind a link, as macOS has it, so a path a test did not resolve fails here
+ * too. Linux only: macOS needs no second one, and a link and a longer path would be untried on Windows.
+ */
+function linkTemporaryDirectory(): void {
+  if (process.platform !== "linux") return;
+  const linked = join(root, "linked");
+  mkdirSync(join(root, "temporary"));
+  symlinkSync(join(root, "temporary"), linked);
+  Object.assign(process.env, temporaryDirectoryEnvironment(linked));
+}
+
 function applyIsolation(): void {
   for (const directory of [
     home,
@@ -173,10 +207,22 @@ function applyIsolation(): void {
     delete process.env[name];
   }
   guardForbiddenPort();
+  linkTemporaryDirectory();
 }
 
 const before = snapshotRealHome();
+const temporaryDirectory = realpathSync.native(os.tmpdir());
 applyIsolation();
+
+// Registered first, so it runs after the file's own cleanup and after the isolation check below.
+afterAll(() => {
+  const open = process.platform === "linux" ? openFilesUnder(temporaryDirectory) : [];
+  if (open.length > 0) {
+    throw new Error(
+      `Still open when the tests of this file ended (close it before its folder goes):\n${open.join("\n")}`,
+    );
+  }
+});
 
 afterAll(() => {
   const violations: string[] = [];
@@ -190,6 +236,7 @@ afterAll(() => {
       violations.push(`${path} changed while the tests ran.`);
     }
   }
+  removeTemporaryDirectories();
   rmSync(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   if (violations.length === 0) {
     return;
@@ -207,5 +254,13 @@ afterAll(() => {
     console.warn(
       `Test isolation: ${CHECKOUT_DATA} changed while the tests ran. Unless a Work Intelligence server or MCP on this checkout was running, a test wrote there.`,
     );
+  }
+});
+
+// Registered last, so it runs before the folders go: a process that still runs holds files in them, and may write there again.
+afterAll(async () => {
+  const left = process.platform === "linux" ? await processesLeft(root) : [];
+  if (left.length > 0) {
+    throw new Error(`Still running when the tests of this file ended (stop it and wait for it):\n${left.join("\n")}`);
   }
 });

@@ -1,6 +1,5 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +10,8 @@ import {
   maintenanceSuccessText,
   reclaimableText,
 } from "../../packages/desktop-core/src/shell/maintenance-i18n.js";
+import { nextTask } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const DATABASE = "/synthetic/data/work-intelligence.sqlite";
 
@@ -53,7 +54,7 @@ afterEach(() => {
 });
 
 function walDatabase(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-maintenance-wal-"));
+  const directory = makeTemporaryDirectory("wi-maintenance-wal-");
   directories.push(directory);
   const file = join(directory, "work.sqlite");
   const database = new DatabaseSync(file);
@@ -318,7 +319,7 @@ describe("maintenance controller: the section", () => {
   it("answers at once, then shows the free space and the last run once the backend has answered", async () => {
     const run = setup();
     expect(run.controller.section()).toMatchObject({ reclaimableBytes: null, suggest: false, last: null });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTask();
     expect(run.controller.section()).toMatchObject({
       reclaimableBytes: 8_000_000,
       databaseBytes: 20_000_000,

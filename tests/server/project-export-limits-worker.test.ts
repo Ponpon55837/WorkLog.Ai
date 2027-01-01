@@ -1,6 +1,5 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { URL } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +10,7 @@ import { MAX_PROJECT_DATA_ROWS } from "../../packages/core/src/index.js";
 import { MAX_PROJECT_DATA_ROWS as IMPORT_ROW_LIMIT } from "../../packages/schema/src/index.js";
 import { ProjectDataTransferError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 
@@ -23,7 +23,7 @@ describe("project export limits in the background child", () => {
   it("carries the reason back to the API, which names the product limit", async () => {
     vi.stubEnv("WI_TEST_PROJECT_ROW_LIMIT", "2");
     vi.stubEnv("NODE_OPTIONS", `--import ${new URL("../helpers/lower-project-row-limit.mjs", import.meta.url).href}`);
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-export-child-"));
+    const root = makeTemporaryDirectory("work-intelligence-export-child-");
     roots.push(root);
     const databasePath = join(root, "source.sqlite");
     const projectRoot = join(root, "project");
@@ -49,7 +49,7 @@ describe("project export limits in the background child", () => {
         error: "資料超過 200,000 筆，匯出的檔案會無法匯入。請改用整份備份。",
       });
 
-      const directory = mkdtempSync(join(root, "export-"));
+      const directory = makeTemporaryDirectory("export-", root);
       const target = join(directory, "export.json");
       await expect(worker.exportProjectData(everyProject(store), target)).rejects.toMatchObject({ limit: "rows" });
       await expect(worker.exportProjectData(everyProject(store), target, 10)).rejects.toMatchObject({

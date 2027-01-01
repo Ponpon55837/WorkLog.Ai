@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -9,11 +8,12 @@ import {
   STANDALONE,
   standaloneDatabasePath,
 } from "../../packages/shared/src/database-location.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const temporaryDirectories: string[] = [];
 
 function temporaryDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-db-location-"));
+  const directory = makeTemporaryDirectory("work-intelligence-db-location-");
   temporaryDirectories.push(directory);
   return directory;
 }

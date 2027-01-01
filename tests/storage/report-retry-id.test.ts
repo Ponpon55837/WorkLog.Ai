@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const undo: Array<() => void> = [];
 
@@ -13,7 +13,7 @@ afterEach(() => {
 
 describe("the retry of a report request", () => {
   it("has an id that is a function of the retried request", () => {
-    const parent = mkdtempSync(join(tmpdir(), "wi-report-retry-"));
+    const parent = makeTemporaryDirectory("wi-report-retry-");
     undo.push(() => rmSync(parent, { recursive: true, force: true }));
     const root = join(parent, "p");
     mkdirSync(root);

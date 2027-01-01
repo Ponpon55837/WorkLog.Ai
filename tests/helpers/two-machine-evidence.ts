@@ -1,6 +1,5 @@
 // Two computers that share one tracked project: each has its own database and checkout, and a transfer moves bundles.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach } from "vitest";
@@ -9,6 +8,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importInputThrough, type ImportPath } from "./import-paths.js";
 import { importChoosing } from "./import-choices.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -21,7 +21,7 @@ export function closeMachines(): void {
 afterEach(closeMachines);
 
 export function machine(projectId?: string) {
-  const parent = mkdtempSync(join(tmpdir(), "wi-two-machine-"));
+  const parent = makeTemporaryDirectory("wi-two-machine-");
   tempDirs.push(parent);
   const root = join(parent, "orchard");
   mkdirSync(root);

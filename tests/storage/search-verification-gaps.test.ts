@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
@@ -9,6 +8,7 @@ import { SEARCH } from "../../packages/storage/src/projector/search.js";
 import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
 import { ftsState, ftsTruth, searchTruth } from "../helpers/search-truth.js";
 import { indexedChunks } from "../helpers/indexed-chunks.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /* What only the verification gaps say is found (#527), from the facts, through every write of them. */
 
@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-search-gaps-"));
+  const directory = makeTemporaryDirectory("wi-search-gaps-");
   directories.push(directory);
   const path = join(directory, "work-intelligence.sqlite");
   const open = () => {

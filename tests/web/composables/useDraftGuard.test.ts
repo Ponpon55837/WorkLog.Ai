@@ -12,6 +12,7 @@ import { useDraftsStore } from "../../../apps/web/src/stores/drafts.js";
 import { hostRenderer } from "../helpers/host-renderer.js";
 import { mountComposable } from "../helpers/mount-composable.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 type Listener = (event: { preventDefault: () => void }) => void;
 
@@ -179,14 +180,14 @@ describe("another page", () => {
 
     for (const path of ["/reports/overview?date=2026-09-12&q=b", "/reports/trend?date=2026-09-11&q=b", "/sessions"]) {
       const leaving = router.push(path);
-      await vi.waitFor(() => expect(asking(), path).toBe(true));
+      await eventually(() => expect(asking(), path).toBe(true));
       useConfirmStore().settle(false);
       await leaving;
       expect(router.currentRoute.value.fullPath, path).toBe("/reports/overview?date=2026-09-11&q=b");
       expect(text.value).toBe("typed");
     }
     const leaving = router.push("/sessions");
-    await vi.waitFor(() => expect(asking()).toBe(true));
+    await eventually(() => expect(asking()).toBe(true));
     useConfirmStore().settle(true);
     await leaving;
     expect(router.currentRoute.value.name).toBe("sessions");

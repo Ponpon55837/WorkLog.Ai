@@ -4,6 +4,7 @@ import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useActivityStore } from "../../../apps/web/src/stores/activity.js";
 import { useTodayStore } from "../../../apps/web/src/stores/today.js";
+import { eventually } from "../../helpers/eventually.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 
@@ -42,7 +43,7 @@ describe("activity store", () => {
     expect(harness.count("/api/insights/activity")).toBe(0);
 
     store.setActive(true);
-    await vi.waitFor(() => expect(store.activityLoaded).toBe(true));
+    await eventually(() => expect(store.activityLoaded).toBe(true));
     const params = harness.calls.at(-1)!.url.searchParams;
     expect(params.get("to")).toBe("2030-06-30");
     expect(params.get("from")).toBe("2029-06-25");
@@ -55,12 +56,12 @@ describe("activity store", () => {
   it("asks for the page's project, and never shows another project's days while it reads", async () => {
     const store = useActivityStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.listedDays).toEqual([{ date: "2030-06-29", count: 5 }]));
+    await eventually(() => expect(store.listedDays).toEqual([{ date: "2030-06-29", count: 5 }]));
 
     store.setActive(true, "p1");
     await nextTick();
     expect([store.activityLoaded, store.listedDays]).toEqual([false, []]);
-    await vi.waitFor(() => expect(store.listedDays).toEqual([{ date: "2030-06-29", count: 3 }]));
+    await eventually(() => expect(store.listedDays).toEqual([{ date: "2030-06-29", count: 3 }]));
     expect(harness.calls.at(-1)!.url.searchParams.get("projectId")).toBe("p1");
 
     // The next day of the same project keeps its numbers up while it reads.
@@ -71,7 +72,7 @@ describe("activity store", () => {
 
     store.setActive(false);
     store.setActive(true);
-    await vi.waitFor(() => expect(store.listedDays).toEqual([{ date: "2030-06-29", count: 5 }]));
+    await eventually(() => expect(store.listedDays).toEqual([{ date: "2030-06-29", count: 5 }]));
   });
 
   it("counts this week's finished Sessions from the timeline's totals", async () => {
@@ -79,7 +80,7 @@ describe("activity store", () => {
     expect(store.weekSessions).toBeUndefined();
 
     store.setWeekActive(true);
-    await vi.waitFor(() => expect(store.weekSessions).toBe(3));
+    await eventually(() => expect(store.weekSessions).toBe(3));
     const params = harness.calls.at(-1)!.url.searchParams;
     expect([params.get("from"), params.get("to"), params.get("limit")]).toEqual(["2030-06-24", "2030-06-30", "1"]);
   });

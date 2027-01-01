@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +9,7 @@ import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const START = Date.parse("2026-09-01T00:00:00.000Z");
 const COUNT_FIELDS = [
@@ -46,7 +46,7 @@ function tick(): void {
 }
 
 function tempRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-import-history-"));
+  const root = makeTemporaryDirectory("work-intelligence-import-history-");
   roots.push(root);
   return root;
 }

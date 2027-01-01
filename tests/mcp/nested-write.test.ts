@@ -3,8 +3,7 @@
  *
  *   the write of one item throws => nothing of that item stays
  */
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -13,6 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { git } from "../helpers/monorepo.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -24,7 +24,7 @@ const PATHS = NAMES.map((name) => `.openspec/handoffs/${name.toLowerCase()}.md`)
 const REFUSED = "synthetic refusal";
 
 async function world() {
-  const base = mkdtempSync(join(tmpdir(), "work-intelligence-nested-write-"));
+  const base = makeTemporaryDirectory("work-intelligence-nested-write-");
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const root = join(base, "orchard");
   mkdirSync(join(root, ".openspec/handoffs"), { recursive: true });

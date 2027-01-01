@@ -1,6 +1,7 @@
-import { chmodSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 /*
  * "This user cannot write the file", made on every platform the suites run on (rule W, docs/architecture.md):
@@ -20,7 +21,7 @@ const NOBODY = 65534;
 
 /** A folder for one case, reachable by the user `withoutWriteAccessTo` runs as. */
 export function lockTestFolder(prefix: string): string {
-  const made = mkdtempSync(join(RUNS_AS_ROOT ? "/tmp" : tmpdir(), prefix));
+  const made = makeTemporaryDirectory(prefix, RUNS_AS_ROOT ? "/tmp" : tmpdir());
   if (RUNS_AS_ROOT) chmodSync(made, 0o777);
   return made;
 }

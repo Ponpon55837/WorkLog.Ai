@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
@@ -12,6 +11,7 @@ import {
   runImmediateTransaction,
 } from "../../packages/storage/src/sqlite-transaction.js";
 import { scopeOf } from "../helpers/git-scope.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 describe("immediate transaction nesting", () => {
   it("runs deferred work after the outer commit and discards it on rollback", () => {
@@ -274,7 +274,7 @@ describe("no Git inside a write transaction", () => {
   });
 
   it("counts a transaction that throws, or never opens, out again", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-write-guard-"));
+    const directory = makeTemporaryDirectory("work-intelligence-write-guard-");
     const holder = new DatabaseSync(join(directory, "guard.db"));
     const waiter = new DatabaseSync(join(directory, "guard.db"), { timeout: 0 });
     try {
@@ -297,7 +297,7 @@ describe("no Git inside a write transaction", () => {
   });
 
   it("throws where a synchronous Git read would be answered as unreadable", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-write-guard-"));
+    const directory = makeTemporaryDirectory("work-intelligence-write-guard-");
     const db = new DatabaseSync(":memory:");
     try {
       execFileSync("git", ["-C", directory, "init", "-q"], {

@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import * as childProcess from "node:child_process";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SystemAgentConnections } from "../../packages/core/src/index.js";
 import { collectStartupHints } from "../../apps/server/src/startup-check.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:child_process", async (importOriginal) => {
   const actual = await importOriginal<typeof import("node:child_process")>();
@@ -83,7 +83,7 @@ describe("collectStartupHints", () => {
   });
 
   it("detects an out-of-date installed skill from real files without any service query", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-startup-"));
+    const root = makeTemporaryDirectory("work-intelligence-startup-");
     temporaryDirectories.push(root);
     const repositoryRoot = join(root, "repo");
     const home = join(root, "home");

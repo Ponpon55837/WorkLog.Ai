@@ -1,9 +1,9 @@
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The copy a deletion or an import is backed up with is made before its write lock and only compared and named under
 // it. `chmodSync` on the staged file is called once per copy, right after VACUUM INTO has read the database: there
@@ -32,7 +32,7 @@ const tempDirs: string[] = [];
 const stores: Store[] = [];
 
 function place() {
-  const root = fs.mkdtempSync(join(tmpdir(), "work-intelligence-outside-lock-"));
+  const root = makeTemporaryDirectory("work-intelligence-outside-lock-");
   tempDirs.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const backupDirectory = join(root, "backups");

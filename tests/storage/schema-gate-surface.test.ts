@@ -1,12 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { buildProjections } from "../helpers/build-projections.js";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { isDatabaseSchemaChangedError } from "../../packages/storage/src/schema-write-gate.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const connections: DatabaseSync[] = [];
@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-gate-surface-"));
+  const directory = makeTemporaryDirectory("work-intelligence-gate-surface-");
   tempDirs.push(directory);
   const databasePath = join(directory, "shared.sqlite");
   const store = new WorkIntelligenceStore(databasePath);

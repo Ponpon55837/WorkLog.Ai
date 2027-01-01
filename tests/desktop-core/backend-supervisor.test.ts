@@ -23,6 +23,7 @@ import {
   startRequest,
   type ChildScript,
 } from "./backend-helpers.js";
+import { eventually } from "../helpers/eventually.js";
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -525,7 +526,7 @@ describe("the ready step", () => {
   it("passes the child's own failure code through and stops it", async () => {
     const harness = makeHarness({ scripts: [{ ready: false }] });
     const started = harness.supervisor.start(startRequest());
-    await vi.waitFor(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
+    await eventually(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
     harness.children[0]?.say({ type: "failed", code: "PORT_OCCUPIED_BY_OTHER", detail: "listen failed (EADDRINUSE)" });
     const result = await started;
 
@@ -540,7 +541,7 @@ describe("the ready step", () => {
   it("reports CHILD_EXITED when the child dies before ready", async () => {
     const harness = makeHarness({ scripts: [{ ready: false }] });
     const started = harness.supervisor.start(startRequest());
-    await vi.waitFor(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
+    await eventually(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
     harness.children[0]?.exit(1);
     const result = await started;
 
@@ -550,7 +551,7 @@ describe("the ready step", () => {
   it("reports the signal when the child was killed before ready", async () => {
     const harness = makeHarness({ scripts: [{ ready: false }] });
     const started = harness.supervisor.start(startRequest());
-    await vi.waitFor(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
+    await eventually(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
     harness.children[0]?.exit(null, "SIGSEGV");
 
     expect(await started).toMatchObject({ code: "CHILD_EXITED", detail: "the backend was ended by SIGSEGV" });
@@ -575,7 +576,7 @@ describe("the ready step", () => {
       let settled = false;
       const started = harness.supervisor.start(startRequest({ allowSchemaMigration: true }));
       void started.then(() => (settled = true));
-      await vi.waitFor(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
+      await eventually(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
       await vi.advanceTimersByTimeAsync(600_000);
       expect(settled).toBe(false);
       expect(harness.children[0]?.kills).toEqual([]);
@@ -599,7 +600,7 @@ describe("the ready step", () => {
     it("ends the wait when the child exits, as when the user quits the App and the child is stopped", async () => {
       const harness = makeHarness({ scripts: [upgrade], timeouts: { readyMs: 1_000 } });
       const started = harness.supervisor.start(startRequest({ allowSchemaMigration: true }));
-      await vi.waitFor(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
+      await eventually(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
       await vi.advanceTimersByTimeAsync(5_000);
       const stopped = harness.supervisor.stop();
       await vi.advanceTimersByTimeAsync(60_000);
@@ -613,7 +614,7 @@ describe("the ready step", () => {
     it("ends the wait on the child's own failure, such as the write lock of another process's upgrade", async () => {
       const harness = makeHarness({ scripts: [upgrade], timeouts: { readyMs: 1_000 } });
       const started = harness.supervisor.start(startRequest({ allowSchemaMigration: true }));
-      await vi.waitFor(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
+      await eventually(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
       await vi.advanceTimersByTimeAsync(30_000);
       harness.children[0]?.say({ type: "failed", code: "REPAIR_REQUIRED", detail: "the database could not be opened" });
 
@@ -630,7 +631,7 @@ describe("the ready step", () => {
       let settled = false;
       const started = harness.supervisor.start(startRequest({ allowSchemaMigration: true }));
       void started.then(() => (settled = true));
-      await vi.waitFor(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
+      await eventually(() => expect(harness.children[0]?.sent.some((message) => message.type === "start")).toBe(true));
       await vi.advanceTimersByTimeAsync(600_000);
       expect(settled).toBe(false);
 

@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -18,7 +17,7 @@ afterEach(() => {
 });
 
 function createStore(): { store: WorkIntelligenceStore; root: string } {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-scope-contract-"));
+  const root = makeTemporaryDirectory("work-intelligence-scope-contract-");
   directories.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);

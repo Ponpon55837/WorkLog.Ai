@@ -1,15 +1,14 @@
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { seedLargeReportPresentation, seedReportPresentation } from "../helpers/report-presentation-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ root: string; store: WorkIntelligenceStore; server: Server }> = [];
 async function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "wi-presentation-api-"));
+  const root = makeTemporaryDirectory("wi-presentation-api-");
   const store = new WorkIntelligenceStore(":memory:");
   const seeded = seedReportPresentation(store, root);
   const server = createServer(createApiHandler(store));
@@ -33,7 +32,7 @@ afterEach(async () => {
 });
 describe("report presentation REST boundary", () => {
   it("serves, updates and exports a report citing more than 200 sources", async () => {
-    const root = mkdtempSync(join(tmpdir(), "wi-presentation-api-large-"));
+    const root = makeTemporaryDirectory("wi-presentation-api-large-");
     const store = new WorkIntelligenceStore(":memory:");
     const { summary, last } = seedLargeReportPresentation(store, root, 201);
     const server = createServer(createApiHandler(store));

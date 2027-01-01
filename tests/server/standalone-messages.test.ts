@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { SystemAgentConnections } from "../../packages/core/src/index.js";
@@ -14,11 +13,12 @@ import {
 import { describeListenError } from "../../apps/server/src/listen-error.js";
 import { collectStartupHints } from "../../apps/server/src/startup-check.js";
 import { runTrackCommand, trackUsage } from "../../apps/server/src/track-cli.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const temporaryDirectories: string[] = [];
 
 function temporaryDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-standalone-messages-"));
+  const directory = makeTemporaryDirectory("work-intelligence-standalone-messages-");
   temporaryDirectories.push(directory);
   return directory;
 }

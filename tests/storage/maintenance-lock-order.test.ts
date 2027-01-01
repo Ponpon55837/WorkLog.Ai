@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it, vi } from "vitest";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Gate L-g1: a maintenance command's schema verdict (`assertSchemaVersionSupported`) is given under the exclusive lock,
 // so no upgrade can land between the verdict and the command's writes. Told by order, not timing: when the verdict
@@ -54,7 +54,7 @@ afterEach(() => {
 });
 
 it("gives a maintenance command's schema verdict under the exclusive lock it writes under", () => {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-maintenance-order-"));
+  const root = makeTemporaryDirectory("work-intelligence-maintenance-order-");
   tempDirs.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   new WorkIntelligenceStore(databasePath).close();

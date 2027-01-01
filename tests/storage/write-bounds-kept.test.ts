@@ -1,8 +1,7 @@
 // Write bounds (#735) where a write keeps an old value in a new row: a title, Git facts, a voided evidence summary or a
 // Knowledge record an import took at the value limit must stay editable, and the copy must not stop an export.
 // Synthetic data only.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -17,6 +16,7 @@ import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { type Fixture, fixture } from "../helpers/repro-fixture.js";
 import { finalizeInput, oracle, textOf, V } from "../helpers/write-bounds.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 afterEach(() => {
@@ -25,7 +25,7 @@ afterEach(() => {
 
 /** The file of the whole database, taken back by both import paths. */
 function roundTrip(f: Fixture): void {
-  const directory = mkdtempSync(join(tmpdir(), "bounds-kept-"));
+  const directory = makeTemporaryDirectory("bounds-kept-");
   directories.push(directory);
   const target = join(directory, "export.json");
   f.store.writeProjectDataExport(everyProject(f.store), target);

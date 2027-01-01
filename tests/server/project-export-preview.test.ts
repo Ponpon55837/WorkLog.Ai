@@ -1,14 +1,14 @@
 // What an export would hold and leave out, over REST, and a choice of no project on every way in.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { runDatabaseCli } from "../../apps/server/src/cli-core.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
-const root = mkdtempSync(join(tmpdir(), "work-intelligence-export-preview-"));
+const root = makeTemporaryDirectory("work-intelligence-export-preview-");
 let store: WorkIntelligenceStore;
 let server: Server;
 let projectIds: [string, string];
@@ -105,7 +105,7 @@ describe("a choice of no project", () => {
   it.each([["--project"], ["--project="], ["--project", ""]])(
     "is refused by the command line: %s %s",
     async (...args) => {
-      const directory = mkdtempSync(join(root, "cli-"));
+      const directory = makeTemporaryDirectory("cli-", root);
       const code = await runDatabaseCli(["export", ...args], {
         invocationDirectory: directory,
         withStore: (task) => task(store),

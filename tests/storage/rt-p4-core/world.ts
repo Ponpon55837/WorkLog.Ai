@@ -1,6 +1,5 @@
 // Red team of 0202424e: fast computers cloned from one migrated database file, each with an author of its own.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   VERSIONED_TABLES,
@@ -10,8 +9,9 @@ import {
 import { newVersionAuthor } from "../../../packages/storage/src/row-versions.js";
 import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
 import { importAsking } from "../../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
 
-export const base = mkdtempSync(join(tmpdir(), "rt-p4-"));
+export const base = makeTemporaryDirectory("rt-p4-");
 const template = join(base, "template.sqlite");
 new WorkIntelligenceStore(template).close();
 export const DIAGRAM = (label: string) => JSON.stringify({ version: 1, nodes: [{ id: "valve", label }], edges: [] });

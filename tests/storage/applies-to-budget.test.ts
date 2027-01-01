@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -15,6 +13,7 @@ import { normalizePath } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { fileKeyTruth } from "../helpers/file-key-truth.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const MAX_PATTERN = 1_000;
 const MAX_STARS = 16;
@@ -139,7 +138,7 @@ function scan(record: HostileCase, budget: AppliesToBudget): { examined: number;
 
 function trackedStore(): { store: WorkIntelligenceStore; root: string; db: DatabaseSync } {
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
-  const root = mkdtempSync(join(tmpdir(), "wi-budget-"));
+  const root = makeTemporaryDirectory("wi-budget-");
   cleanups.push(
     () => rmSync(root, { recursive: true, force: true }),
     () => store.close(),

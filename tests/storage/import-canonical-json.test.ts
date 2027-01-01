@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -16,11 +15,12 @@ import { seedReportPresentation } from "../helpers/report-presentation-fixture.j
 import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659: every JSON column is stored as `canon(v) = JSON.stringify(JSON.parse(v))`, so SQLite and `JSON.parse` read one
 // value. Synthetic data only.
 
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-canonical-json-"));
+const directory = makeTemporaryDirectory("work-intelligence-canonical-json-");
 const stores: WorkIntelligenceStore[] = [];
 let world: ProjectDataExport;
 
@@ -152,7 +152,7 @@ describe.each(IMPORT_PATHS)("an import stores JSON in one spelling (%s)", (path)
 });
 
 it("leaves every JSON value the product writes, through SQL too, in that spelling", () => {
-  const { store, sessionIds } = seedProjectDataWorld(mkdtempSync(join(directory, "sql-")));
+  const { store, sessionIds } = seedProjectDataWorld(makeTemporaryDirectory("sql-", directory));
   stores.push(store);
   const found = store.searchKnowledge({ limit: 100 });
   if (found.outcome !== "knowledge") throw new Error("Expected the Knowledge");
@@ -182,7 +182,7 @@ it("leaves every JSON value the product writes, through SQL too, in that spellin
 });
 
 it("shows a report it saved after masking made its text longer than what a save takes", () => {
-  const root = mkdtempSync(join(directory, "report-"));
+  const root = makeTemporaryDirectory("report-", directory);
   const store = open(join(root, "report.sqlite"));
   const { summary } = seedReportPresentation(store, root);
   const grows = "pg://u:abcdefgh@h ".repeat(400).slice(0, 7_990);

@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseDesktopChildMessage } from "@work-intelligence/schema";
 import { DatabaseInitializationError, type DatabaseInitializationErrorCode } from "@work-intelligence/storage";
@@ -16,6 +15,9 @@ import {
   TEST_HOLD_MIGRATION_ENVIRONMENT,
 } from "../../apps/server/src/desktop-child-test-hold.js";
 import { StartApiError, type ApiListening, type StartedApi } from "../../apps/server/src/start-api.js";
+import { betweenPolls, letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { eventually } from "../helpers/eventually.js";
 
 const RUN_ID = "synthetic-run-id-0123456789abcdef-child";
 const IDENTITY = { realPath: "/synthetic/work.sqlite", fileId: { device: "1", inode: "2" }, lineageId: "b".repeat(64) };
@@ -314,7 +316,7 @@ describe("DesktopChild", () => {
   });
 
   it("gives the store a fence that reads the journal: allowed while the run stands, refused once revoked (M-1)", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-child-fence-"));
+    const directory = makeTemporaryDirectory("wi-child-fence-");
     try {
       const journalPath = join(directory, "operations.json");
       const runId = "synthetic-upgrade-run-0123456789-child";
@@ -344,7 +346,7 @@ describe("DesktopChild", () => {
   // S-c, reproduced: a journal the child cannot read at that moment (here a folder in its place; on Windows a scanner
   // holding the file) used to read as a revocation, "start-up recovery revoked this upgrade".
   it("does not call a journal it cannot read a revocation (S-c)", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-child-fence-"));
+    const directory = makeTemporaryDirectory("wi-child-fence-");
     try {
       const journalPath = join(directory, "operations.json");
       mkdirSync(journalPath);
@@ -590,7 +592,7 @@ describe("DesktopChild", () => {
     await child.handle(START);
 
     handlers.disconnect?.();
-    await vi.waitFor(() => expect(exits).toEqual([0]));
+    await eventually(() => expect(exits).toEqual([0]));
 
     expect(shutdown).toHaveBeenCalledTimes(1);
     expect(sent.map((message) => message.type)).toEqual(["hello", "ready"]);
@@ -677,7 +679,7 @@ describe("DesktopChild stop and failure races", () => {
     interrupt(harness);
     probe.resolve({ free: true });
     await starting;
-    await vi.waitFor(() => expect(harness.exits).toEqual([0]));
+    await eventually(() => expect(harness.exits).toEqual([0]));
 
     expect(harness.startApi).not.toHaveBeenCalled();
     expect(harness.sent.map((message) => message.type)).toEqual(["hello"]);
@@ -773,7 +775,7 @@ describe("DesktopChild stop and failure races", () => {
     process.once("unhandledRejection", unhandled);
 
     harness.handlers.message?.({ type: "preflight", path: "/synthetic/work.sqlite" });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "an unhandled rejection is reported on a later turn");
     process.off("unhandledRejection", unhandled);
 
     expect(unhandled).not.toHaveBeenCalled();
@@ -823,7 +825,7 @@ describe("the test hold before the store is opened", () => {
   });
 
   function releaseFile(): string {
-    const directory = mkdtempSync(join(tmpdir(), "wi-child-hold-"));
+    const directory = makeTemporaryDirectory("wi-child-hold-");
     directories.push(directory);
     return join(directory, "release");
   }
@@ -848,7 +850,7 @@ describe("the test hold before the store is opened", () => {
     let released = false;
     const held = hold?.(() => true).then(() => (released = true));
 
-    await vi.waitFor(() => expect(existsSync(`${release}.held`)).toBe(true));
+    await eventually(() => expect(existsSync(`${release}.held`)).toBe(true));
     expect(readFileSync(`${release}.held`, "utf8")).toBe(String(process.pid));
     expect(released).toBe(false);
     writeFileSync(release, "");
@@ -862,7 +864,7 @@ describe("the test hold before the store is opened", () => {
     let starting = true;
     const held = hold?.(() => starting);
 
-    await vi.waitFor(() => expect(existsSync(`${release}.held`)).toBe(true));
+    await eventually(() => expect(existsSync(`${release}.held`)).toBe(true));
     starting = false;
     await held;
     expect(existsSync(release)).toBe(false);
@@ -874,7 +876,7 @@ describe("the test hold before the store is opened", () => {
     const { child, sent, startApi } = setup({ holdBeforeOpen });
 
     const starting = child.handle(START);
-    await vi.waitFor(() => expect(holdBeforeOpen).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(holdBeforeOpen).toHaveBeenCalledTimes(1));
     expect(startApi).not.toHaveBeenCalled();
     release();
     await starting;
@@ -885,12 +887,12 @@ describe("the test hold before the store is opened", () => {
 
   it("never opens the store when a shutdown arrives during the hold", async () => {
     const holdBeforeOpen = vi.fn(async (stillStarting: () => boolean) => {
-      while (stillStarting()) await new Promise((resolve) => setTimeout(resolve, 2));
+      while (stillStarting()) await betweenPolls(2);
     });
     const { child, sent, startApi, exits } = setup({ holdBeforeOpen });
 
     const starting = child.handle(START);
-    await vi.waitFor(() => expect(holdBeforeOpen).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(holdBeforeOpen).toHaveBeenCalledTimes(1));
     await child.handle({ type: "shutdown" });
     await starting;
 

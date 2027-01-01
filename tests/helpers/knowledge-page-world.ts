@@ -19,6 +19,7 @@ import { pagesHeld, pagesTruth } from "./knowledge-page-truth.js";
 import { all, run } from "./projector-toy.js";
 import { settle, slice } from "./session-paths-world.js";
 import { answerPage, askPage } from "./page-request-rows.js";
+import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 
 const FILES = ["a", "b", "c", "d"];
 const STATUSES = [
@@ -220,7 +221,14 @@ export class PageHistory {
   private addProject(): void {
     const id = `p${(this.serial += 1)}`;
     const at = instant(0);
-    this.insert("projects", { id, name: id, root_path: `/${id}`, status: "tracked", created_at: at, updated_at: at });
+    this.insert("projects", {
+      id,
+      name: id,
+      root_path: canonicalizeProjectRoot(`/${id}`),
+      status: "tracked",
+      created_at: at,
+      updated_at: at,
+    });
   }
 
   private files(): Record<string, string | number> {

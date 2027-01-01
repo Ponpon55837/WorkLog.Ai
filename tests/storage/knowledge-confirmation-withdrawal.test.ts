@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import type { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface Machine {
   store: WorkIntelligenceStore;
@@ -43,7 +43,7 @@ function tick(): string {
 }
 
 function machine(name: string, projectId?: string): Machine {
-  const parent = mkdtempSync(join(tmpdir(), "wi-withdrawal-"));
+  const parent = makeTemporaryDirectory("wi-withdrawal-");
   tempDirs.push(parent);
   const root = join(parent, `${name}-project`);
   mkdirSync(root);

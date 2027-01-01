@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type {
   Completeness,
@@ -11,6 +9,7 @@ import type {
 } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -21,7 +20,7 @@ afterEach(() => {
 });
 
 function setup(name = "Lighthouse") {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-file-history-"));
+  const root = makeTemporaryDirectory("work-intelligence-file-history-");
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
@@ -186,7 +185,7 @@ describe("file history", () => {
     expect(store.getFileHistory({ projectRoot: root, paths: ["src/lamp/lens.ts"], limit: 1, cursor })).toMatchObject({
       outcome: "invalid_cursor",
     });
-    const other = mkdtempSync(join(tmpdir(), "work-intelligence-file-history-other-"));
+    const other = makeTemporaryDirectory("work-intelligence-file-history-other-");
     tempDirs.push(other);
     track(store, "Harbour", other);
     expect(store.getFileHistory({ projectRoot: other, paths: ["src/lamp/beam.ts"], limit: 1, cursor })).toMatchObject({
@@ -286,7 +285,7 @@ describe("file history", () => {
   it("skips projects that are not tracked and never reads another project's Sessions", () => {
     const { store, root, project, finalize } = setup();
     finalize("own", ["src/lamp/beam.ts"]);
-    const otherRoot = mkdtempSync(join(tmpdir(), "work-intelligence-file-history-other-"));
+    const otherRoot = makeTemporaryDirectory("work-intelligence-file-history-other-");
     tempDirs.push(otherRoot);
     track(store, "Harbor", otherRoot);
     store.finalizeSession({
@@ -307,7 +306,7 @@ describe("file history", () => {
       outcome: "skipped",
       projectStatus: "paused",
     });
-    const unregistered = mkdtempSync(join(tmpdir(), "work-intelligence-file-history-none-"));
+    const unregistered = makeTemporaryDirectory("work-intelligence-file-history-none-");
     tempDirs.push(unregistered);
     expect(store.getFileHistory({ projectRoot: unregistered, paths: ["src/lamp/beam.ts"] })).toMatchObject({
       outcome: "skipped",
@@ -389,7 +388,7 @@ describe("a path that names no file", () => {
 
   it("looks below the folder of this project only", () => {
     const world = history();
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-file-history-"));
+    const root = makeTemporaryDirectory("work-intelligence-file-history-");
     tempDirs.push(root);
     track(world.store, "Beacon", root);
     expect(sessionsOf(world.store.getFileHistory({ projectRoot: root, paths: ["src/auth"] }))).toEqual([0]);

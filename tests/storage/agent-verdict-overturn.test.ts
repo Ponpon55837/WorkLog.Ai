@@ -1,12 +1,12 @@
 // An overturn takes back only the state its verdict made (#608).
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { START, fakeClock, tick, verdictWorld } from "../helpers/agent-verdict-world.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 fakeClock();
 
@@ -212,7 +212,7 @@ describe("an overturn takes back only the state its verdict made (#608)", () => 
 describe("a verdict already given in a copy of this data is not given again", () => {
   for (const verdict of ["confirm", "archive"] as const)
     it(`skips the item when a merge brought the ${verdict} it was given in the other copy`, () => {
-      const directory = mkdtempSync(join(tmpdir(), "verdict-copy-"));
+      const directory = makeTemporaryDirectory("verdict-copy-");
       const w = verdictWorld();
       const id = w.recorded("Rule");
       // The second item keeps the request open: a merge closes one with nothing left to judge.

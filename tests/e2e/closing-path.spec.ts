@@ -1,9 +1,8 @@
 // Who closed an open item: on its row, in its reading panel and at the next step it came from.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 test.afterAll(() => {
@@ -25,7 +24,7 @@ async function finalize(request: APIRequestContext, data: Record<string, unknown
 /** A Session with three next steps: one closed by a later Session that passed, one by a later one that failed. */
 async function seed(request: APIRequestContext) {
   const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const projectRoot = mkdtempSync(join(tmpdir(), "closing-fictional-"));
+  const projectRoot = makeTemporaryDirectory("closing-fictional-");
   roots.push(projectRoot);
   const created = await request.post("/api/projects", { data: { name: `Reports ${tag}`, rootPath: projectRoot } });
   const { id: projectId } = (await created.json()) as { id: string };

@@ -15,7 +15,6 @@ import {
   copyFileSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -23,11 +22,11 @@ import {
   truncateSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { contentOf, journalOf, sha, versionOf } from "./facts.mjs";
 import { arm, ERRORS, fault } from "./faults.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.ts";
 
 const [dist, firstSeed, histories, mode] = process.argv.slice(2);
 const load = (file) => import(pathToFileURL(`${dist}/${file}`).href);
@@ -121,7 +120,7 @@ const covered = new Set();
 function history(seed) {
   const rnd = random(seed);
   const pick = (list) => list[Math.floor(rnd() * list.length)];
-  const root = mkdtempSync(join(tmpdir(), "bih-"));
+  const root = makeTemporaryDirectory("bih-");
   const databasePath = join(root, "wi.sqlite");
   const directory = join(root, "backups");
   mkdirSync(directory);

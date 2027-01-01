@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -15,6 +14,7 @@ import {
   readHostObservations,
 } from "../../packages/desktop-core/src/agents/observations.js";
 import { createAgentsPage } from "../../apps/desktop/src/main/agents.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const CURRENT = "a".repeat(64);
 const OLD = "b".repeat(64);
@@ -76,7 +76,7 @@ function cards() {
 }
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "wi-observed-"));
+  root = makeTemporaryDirectory("wi-observed-");
   home = join(root, "home");
   configDirectory = join(root, "config");
   runtimeRoot = join(root, "runtime");

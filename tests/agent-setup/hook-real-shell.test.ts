@@ -1,15 +1,5 @@
 import { spawnSync, type SpawnSyncOptionsWithBufferEncoding } from "node:child_process";
-import {
-  copyFileSync,
-  existsSync,
-  linkSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, linkSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
@@ -17,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { getClaudeHookSpecs, getCodexHookSpecs } from "../../packages/agent-setup/src/hook-specs.js";
 import { renderWindowsShim } from "../../packages/desktop-core/src/runtime/shims.js";
 import { windowsCommandShell, windowsPowerShell } from "../../packages/shared/src/windows-system-tool.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Starts the hook the App writes the way each Agent starts it on Windows. The shim is the App's own; the runtime is this
 // Node.js with a launcher.mjs that records argv and stdin, answers on stdout and exits with the asked code.
@@ -56,7 +47,7 @@ describe.runIf(process.platform === "win32")("the Windows hook command as each A
   let root: string;
 
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "wi-hook-shell-"));
+    root = makeTemporaryDirectory("wi-hook-shell-");
     for (const folder of [SPACED, AWKWARD]) {
       const runtime = join(root, folder, "runtimes", "r1");
       mkdirSync(join(root, folder, "bin"), { recursive: true });
@@ -197,7 +188,7 @@ describe("the Windows Claude Code hook under a POSIX shell", () => {
   let root: string;
 
   beforeAll(() => {
-    root = mkdtempSync(join(tmpdir(), "wi-hook-posix-"));
+    root = makeTemporaryDirectory("wi-hook-posix-");
   });
 
   afterAll(() => rmSync(root, { recursive: true, force: true }));

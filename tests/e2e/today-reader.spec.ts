@@ -1,10 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { tt, ttPattern } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 const projectIds: string[] = [];
@@ -27,7 +26,7 @@ async function post<T>(request: APIRequestContext, path: string, data: unknown):
 }
 
 async function project(request: APIRequestContext, name: string): Promise<{ id: string; root: string }> {
-  const root = mkdtempSync(join(tmpdir(), "today-reader-fictional-"));
+  const root = makeTemporaryDirectory("today-reader-fictional-");
   roots.push(root);
   const { id } = await post<{ id: string }>(request, "/api/projects", { name, rootPath: root });
   expect((await request.patch(`/api/projects/${id}`, { data: { status: "tracked" } })).ok()).toBeTruthy();

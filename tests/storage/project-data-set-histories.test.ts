@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport, ProjectDataImportStrategy } from "../../packages/core/src/index.js";
@@ -10,6 +9,7 @@ import { mulberry32 } from "../helpers/graph-world.js";
 import { everyProject } from "../helpers/every-project.js";
 import { countByTime } from "../helpers/row-versions.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Every Session of a world is one history of its own: an import plans each Session's lists apart, so one file carries
 // the next step of all of them. Fictional data only; the string a masking rule hides is put together at run time.
@@ -90,7 +90,7 @@ function world(seed: number) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2026, 10, 1));
   seeded.random = mulberry32(seed + 1_000);
-  const parent = mkdtempSync(join(tmpdir(), "wi-set-histories-"));
+  const parent = makeTemporaryDirectory("wi-set-histories-");
   directories.push(parent);
   const open = (name: string): Machine => {
     const root = join(parent, name);

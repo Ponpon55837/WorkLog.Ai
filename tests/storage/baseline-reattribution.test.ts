@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
@@ -14,6 +13,7 @@ import { fingerprintPlan, scopeOf } from "../helpers/git-scope.js";
 import { gitSpawn } from "../helpers/git-spawn.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -42,7 +42,7 @@ function write(root: string, path: string, content: string): void {
 }
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-baseline-"));
+  const root = makeTemporaryDirectory("work-intelligence-baseline-");
   tempDirs.push(root);
   git(root, "init", "-q");
   git(root, "config", "commit.gpgsign", "false");

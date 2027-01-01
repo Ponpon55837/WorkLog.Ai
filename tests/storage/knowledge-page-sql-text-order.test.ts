@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +11,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { compareSqlText } from "../../packages/storage/src/sql-text-order.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #696: every comparison of a page position with a Session follows SQLite's order, `(completed_at, id)` in BINARY
 // (UTF-8 bytes). Import does not check the shape of a Session id, so ids that differ in letter case or carry non-ASCII
@@ -51,7 +51,7 @@ function sessionId(prefix: string, index: number): string {
 function importedPage() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2030, 10, 28));
-  const root = mkdtempSync(join(tmpdir(), "wi-sql-text-order-"));
+  const root = makeTemporaryDirectory("wi-sql-text-order-");
   tempDirs.push(root);
   mkdirSync(join(root, "harbor"));
   const projectRoot = canonicalizeProjectRoot(join(root, "harbor"));

@@ -1,6 +1,5 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { setTimeout as delay } from "node:timers/promises";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   GC_STATE_FILE_NAME,
@@ -14,6 +13,7 @@ import {
 } from "../../packages/desktop-core/src/runtime/index.js";
 import { REAL_COLLECTION_DEPS } from "../../packages/desktop-core/src/runtime/runtime-gc.js";
 import { IS_WINDOWS, installFixture, makeRoot } from "./runtime-helpers.js";
+import { letPass } from "../helpers/waits.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const START = Date.parse("2030-01-01T00:00:00Z");
@@ -631,8 +631,8 @@ describe("REAL_COLLECTION_DEPS", () => {
     const ended: string[] = [];
     await Promise.all([
       REAL_COLLECTION_DEPS.sleep(20).then(() => ended.push("asked")),
-      delay(10).then(() => ended.push("shorter")),
-      delay(30).then(() => ended.push("longer")),
+      letPass(10, "shorter than the sleep measured").then(() => ended.push("shorter")),
+      letPass(30, "longer than the sleep measured").then(() => ended.push("longer")),
     ]);
     expect(ended).toEqual(["shorter", "asked", "longer"]);
   });

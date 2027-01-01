@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +8,7 @@ import { namedCommit, standingOf } from "../helpers/git-scope.js";
 import { isWorktreeName } from "../../packages/schema/src/git-facts.js";
 import { resolveCommit } from "../../packages/storage/src/git-facts.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
@@ -30,7 +30,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function tempDirectory(prefix: string): string {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
+  const directory = makeTemporaryDirectory(prefix);
   directories.push(directory);
   return directory;
 }

@@ -1,13 +1,13 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createLogger } from "../../apps/desktop/src/main/log.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 
 function paths() {
-  const root = mkdtempSync(join(tmpdir(), "wi-log-"));
+  const root = makeTemporaryDirectory("wi-log-");
   roots.push(root);
   const logsDirectory = join(root, "logs");
   return { root, logsDirectory, logFile: join(logsDirectory, "desktop-main.log") };

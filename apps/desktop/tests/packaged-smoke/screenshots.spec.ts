@@ -1,8 +1,7 @@
 import { _electron, expect, test, type ElectronApplication, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -18,6 +17,7 @@ import {
 } from "@work-intelligence/desktop-core";
 import { asarFiles, asarPath } from "./asar.js";
 import { packagedExecutable } from "./helpers.js";
+import { makeTemporaryDirectory } from "../../../../tests/helpers/temporary-directory.js";
 
 /** The packaged App is a closed shell (no test hook, inspect fuses off): the page files are read from `app.asar` and shown in a plain Electron window. */
 
@@ -203,7 +203,7 @@ interface Scenario {
 
 /** Writes the page, the stand-in main and preload and the fixture answers for one state; returns the folder's main file. */
 function lay(scenario: Scenario): string {
-  workDirectory = mkdtempSync(join(tmpdir(), "wi-packaged-shot-"));
+  workDirectory = makeTemporaryDirectory("wi-packaged-shot-");
   const wanted = new Set<string>(PAGE_FILES);
   let copied = 0;
   for (const [path, content] of asarFiles(asarPath(packagedExecutable()))) {

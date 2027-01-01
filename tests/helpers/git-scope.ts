@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { locate, type Standing } from "../../packages/storage/src/checkout-location.js";
 import type {
@@ -19,6 +18,7 @@ import {
   type HeadObservation,
   type ObservedCommit,
 } from "../../packages/storage/src/git-witness.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 /** Where a request that names `folder` stands, made the only way one is made: `locate`. */
 export const standingOf = (folder: string): Standing => locate({ canonicalRoot: folder });
@@ -114,7 +114,7 @@ export function witnessText(gitDir: string, root: string, commonDir: string = gi
  * the witness.
  */
 export function fakeScope(): { scope: ConfirmedScope; root: string; gitDir: string; witness: string } {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-fake-scope-")));
+  const root = makeTemporaryDirectory("work-intelligence-fake-scope-");
   mkdirSync(join(root, ".git"));
   writeFileSync(join(root, ".git", "config"), "[core]\n\tbare = false\n");
   const gitDir = join(root, ".git");

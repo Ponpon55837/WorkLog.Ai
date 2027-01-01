@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import { applySchemaMigrations } from "../../packages/storage/src/schema-migrati
 import type { KnowledgeService } from "../../packages/storage/src/knowledge-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 
@@ -25,7 +25,7 @@ function confirmationsBeforeTheFix() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2030, 0, 1));
   const tick = () => vi.setSystemTime(Date.now() + 60_000);
-  const directory = mkdtempSync(join(tmpdir(), "wi-confirmation-repair-"));
+  const directory = makeTemporaryDirectory("wi-confirmation-repair-");
   directories.push(directory);
   const root = join(directory, "project");
   mkdirSync(root);

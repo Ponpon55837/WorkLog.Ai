@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -19,6 +17,7 @@ import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
 import { uncheckedExport } from "../helpers/unchecked-export.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -39,7 +38,7 @@ function openStore(location: string): WorkIntelligenceStore {
 }
 
 function seedWorld(): SeededProjectDataWorld {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-cross-project-"));
+  const root = makeTemporaryDirectory("work-intelligence-cross-project-");
   tempDirs.push(root);
   const world = seedProjectDataWorld(root);
   stores.push(world.store);

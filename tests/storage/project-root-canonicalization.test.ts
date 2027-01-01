@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +7,8 @@ import { listDatabaseBackups } from "../../packages/storage/src/backup.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { projectRootRepairs } from "../../packages/storage/src/project-path-remap.js";
 import { ProjectRepository } from "../../packages/storage/src/project-repository.js";
+import { insertProject as insertRawProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // A root saved before canonicalization: mixed case on Windows, a trailing separator elsewhere.
 const legacyRoot = process.platform === "win32" ? "C:\\Fictional\\Legacy-Project" : "/fictional/legacy-project/";
@@ -22,7 +23,7 @@ const respelledRoots =
 const roots: string[] = [];
 
 function openDatabase(): { databasePath: string; db: DatabaseSync } {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-project-root-"));
+  const root = makeTemporaryDirectory("work-intelligence-project-root-");
   roots.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const db = new DatabaseSync(databasePath);
@@ -31,9 +32,9 @@ function openDatabase(): { databasePath: string; db: DatabaseSync } {
 }
 
 function insertProject(db: DatabaseSync, id: string, rootPath: string): void {
-  db.prepare(
-    "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES (?, ?, ?, 'tracked', '2026-09-24T00:00:00.000Z', '2026-09-24T00:00:00.000Z')",
-  ).run(id, id, rootPath);
+  const at = "2026-09-24T00:00:00.000Z";
+  const project = { id, name: id, root_path: rootPath, status: "tracked", created_at: at, updated_at: at };
+  insertRawProject(db, project, "as-written");
 }
 
 function rootPaths(db: DatabaseSync): Record<string, string> {

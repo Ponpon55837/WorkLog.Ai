@@ -1,17 +1,17 @@
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { isDisplayLanguage, readDisplayLanguage, writeDisplayLanguage } from "../../scripts/entry/display-language.mjs";
 import { execBounded } from "../helpers/bounded-process.js";
 import { commands } from "../helpers/process-limit.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let directory: string;
 let file: string;
 let environment: Record<string, string>;
 
 beforeEach(() => {
-  directory = mkdtempSync(join(tmpdir(), "wi-display-language-"));
+  directory = makeTemporaryDirectory("wi-display-language-");
   file = join(directory, "display-language.json");
   environment = { WORK_INTELLIGENCE_CONFIG_DIR: directory };
 });

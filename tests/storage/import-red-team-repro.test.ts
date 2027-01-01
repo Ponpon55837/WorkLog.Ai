@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
@@ -8,6 +6,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The minimal repro of the red team of #659, whole: each file it found refused, or taken and then failing a read.
 // Synthetic data only.
@@ -61,7 +60,7 @@ const CASES: Record<string, Case> = {
   },
 };
 
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-red-team-repro-"));
+const directory = makeTemporaryDirectory("work-intelligence-red-team-repro-");
 const stores: WorkIntelligenceStore[] = [];
 let file: ProjectDataExport;
 

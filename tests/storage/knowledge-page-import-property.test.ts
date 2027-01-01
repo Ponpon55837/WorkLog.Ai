@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +13,7 @@ import {
 } from "../../packages/storage/src/knowledge-page-progress.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SLUG = "architecture";
 const FILES = ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"];
@@ -73,7 +73,7 @@ interface Row {
 
 function run(seed: number, machineCount: number, steps: number) {
   const rng = random(seed);
-  const root = mkdtempSync(join(tmpdir(), "wi-import-property-"));
+  const root = makeTemporaryDirectory("wi-import-property-");
   tempDirs.push(root);
   mkdirSync(join(root, "apiary"));
   const projectRoot = canonicalizeProjectRoot(join(root, "apiary"));

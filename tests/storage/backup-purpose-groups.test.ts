@@ -1,5 +1,4 @@
-import { mkdtempSync, readFileSync, renameSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { backupDatabase, listDatabaseBackups, restoreDatabase } from "../../pack
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { maintainDatabase } from "../../packages/storage/src/database-maintenance.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * #659: two backups share a kept count only when they were made for the same purpose. Only newer manual backups push a
@@ -25,7 +25,7 @@ interface Place {
 }
 
 function place(): Place {
-  const root = mkdtempSync(join(tmpdir(), "wi-backup-purpose-"));
+  const root = makeTemporaryDirectory("wi-backup-purpose-");
   roots.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   new WorkIntelligenceStore(databasePath).close();

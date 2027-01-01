@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659 M-r1: the backup before an import or a deletion is taken under that write's own lock, after the write gate. An
 // upgrade by another process can then land only before the gate (the write is refused and nothing is backed up) or
@@ -44,7 +44,7 @@ interface Place {
 }
 
 function place(): Place {
-  const root = fs.mkdtempSync(join(tmpdir(), "work-intelligence-pre-write-lock-"));
+  const root = makeTemporaryDirectory("work-intelligence-pre-write-lock-");
   tempDirs.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const backupDirectory = join(root, "backups");

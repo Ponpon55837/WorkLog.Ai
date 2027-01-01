@@ -3,6 +3,7 @@ import { useDecisionReview } from "../../../apps/web/src/composables/useDecision
 import { useConfirmStore } from "../../../apps/web/src/stores/confirm.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const showToast = vi.hoisted(() => vi.fn());
 
@@ -20,7 +21,7 @@ function reviewCalls() {
 }
 
 async function answerConfirm(confirmed: boolean): Promise<void> {
-  await vi.waitFor(() => expect(useConfirmStore().pending).not.toBeNull());
+  await eventually(() => expect(useConfirmStore().pending).not.toBeNull());
   useConfirmStore().settle(confirmed);
 }
 
@@ -62,7 +63,7 @@ describe("useDecisionReview", () => {
     const { review } = useDecisionReview();
 
     const pending = review(decision("d1"), "rejected");
-    expect(await vi.waitFor(() => useConfirmStore().pending?.title)).toBe(
+    expect(await eventually(() => useConfirmStore().pending?.title)).toBe(
       t("knowledge.rejectDecisionsTitle", { count: 1 }),
     );
     await answerConfirm(true);
@@ -88,7 +89,7 @@ describe("useDecisionReview", () => {
     const { reviewMany } = useDecisionReview();
 
     const pending = reviewMany([decision("d1"), decision("d2")], "rejected");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(useConfirmStore().pending?.title).toBe(t("knowledge.rejectDecisionsTitle", { count: 2 })),
     );
     await answerConfirm(false);

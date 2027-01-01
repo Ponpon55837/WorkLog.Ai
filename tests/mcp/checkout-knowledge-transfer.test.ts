@@ -1,7 +1,6 @@
 // #706 A4: one project followed into linked worktrees. Two real stdio MCP servers, one per Agent, on one database.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
@@ -13,6 +12,8 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { fingerprintConnection } from "../helpers/database-fingerprint.js";
 import { git, sameFolder } from "../helpers/monorepo.js";
 import { BarrierSandbox } from "../helpers/old-writer-barrier.js";
+import { clockAdvances } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Any = Record<string, any>;
 const cleanups: Array<() => Promise<void> | void> = [];
@@ -23,7 +24,7 @@ afterEach(async () => {
 
 /** A main checkout with a project registered at its top, and two linked worktrees beside it. */
 async function world({ follow = true } = {}) {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-worktrees-")));
+  const directory = makeTemporaryDirectory("work-intelligence-worktrees-");
   cleanups.push(() => rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const top = join(directory, "orchard");
   mkdirSync(top);
@@ -360,7 +361,7 @@ describe("one project, followed into two linked worktrees", () => {
         verification: { status: "passed" },
       });
       expect(updated).toMatchObject({ outcome: "updated" });
-      await new Promise((resolve) => setTimeout(resolve, 20));
+      await clockAdvances();
       await a.finalize(wtA, "next-a");
       await a.finalize(wtB, "next-b");
       const started = (key: string) =>

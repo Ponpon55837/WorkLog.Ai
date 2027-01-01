@@ -1,10 +1,9 @@
 // #582: finding a Knowledge page by its text, and saying so when the page asked for is not there.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { rmSync } from "node:fs";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
 import { textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Section = { heading: string; content: string };
 
@@ -19,7 +18,7 @@ function runTag(): string {
 }
 
 async function seedProject(request: APIRequestContext, name: string) {
-  const root = mkdtempSync(join(tmpdir(), "page-search-fictional-"));
+  const root = makeTemporaryDirectory("page-search-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", { data: { name, rootPath: root } });
   const { id } = (await created.json()) as { id: string };
@@ -188,35 +187,57 @@ test("the menu says how many pages and sections it left out, and which page has 
   expect(overflowing).toBe(0);
 });
 
-test("a page that changed after the search opens where its section is now, or says why it cannot", async ({
-  page,
-  request,
-}) => {
+/** A tracked project with one page whose Winter section alone holds the word searched for, and the steps of the tests. */
+async function seedHarbour(page: Page, request: APIRequestContext) {
   const tag = runTag();
   const project = await seedProject(request, `Harbour ${tag}`);
   const word = `bilgepump${tag}`;
   const sections = harbourSections(word);
   const pageId = seedPage(project, `Harbour notes ${tag}`, sections);
-  const panel = page.getByTestId("knowledge-page-reader");
-  const rowName = new RegExp(`Harbour notes ${tag} › Winter`);
+  const winter = sections[4]!;
+  const others = sections.filter((section) => section !== winter);
   const save = async (next: Section[]) => {
     const saved = await request.patch(`/api/knowledge-pages/${pageId}`, {
       data: { sections: next.map((section) => ({ ...section, sourceSessionIds: [project.sourceId] })) },
     });
     expect(saved.ok(), await saved.text()).toBeTruthy();
   };
-  const listed = async () => {
+  const pause = async () => {
+    const paused = await request.patch(`/api/projects/${project.id}`, { data: { status: "paused" } });
+    expect(paused.ok()).toBeTruthy();
+  };
+  /** The row of a section, by the place the section has in the page when that is given. */
+  const row = (palette: Locator, heading: string, place?: number) => {
+    const named = palette.getByRole("option", { name: new RegExp(`Harbour notes ${tag} › ${heading}`) });
+    return place === undefined ? named : named.and(page.locator(`#palette-knowledge-page-${pageId}-${place}`));
+  };
+  const listed = async (heading = "Winter") => {
     const palette = await searchFromKeyboard(page, word);
-    await expect(palette.getByRole("option", { name: rowName })).toHaveAttribute("aria-selected", "true");
+    await expect(row(palette, heading)).toHaveAttribute("aria-selected", "true");
     return palette;
   };
-  const winter = sections[4]!;
-  const others = sections.filter((section) => section !== winter);
+  const openDashboard = async () => {
+    await page.goto("/dashboard");
+    await expect(
+      page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }),
+    ).toBeVisible();
+  };
+  return { sections, winter, others, save, pause, row, listed, openDashboard };
+}
 
-  await page.goto("/dashboard");
-  await expect(
-    page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }),
-  ).toBeVisible();
+test("a page that changed after the search opens where its section is now, or says why it cannot", async ({
+  page,
+  request,
+}) => {
+  // No change is announced, so the menu still lists the page as it was found when Enter is pressed.
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      close(): void {}
+    } as unknown as typeof EventSource;
+  });
+  const { sections, winter, others, save, pause, listed, openDashboard } = await seedHarbour(page, request);
+  const panel = page.getByTestId("knowledge-page-reader");
+  await openDashboard();
 
   // Moved: the section is found again by its heading.
   await listed();
@@ -238,7 +259,7 @@ test("a page that changed after the search opens where its section is now, or sa
   await save(sections);
   await page.reload();
   await listed();
-  expect((await request.patch(`/api/projects/${project.id}`, { data: { status: "paused" } })).ok()).toBeTruthy();
+  await pause();
   await page.keyboard.press("Enter");
   const gone = textIn("zh-TW", "format.knowledgePageGone");
   await expect(page.locator(".ui-toast-host").getByText(gone)).toBeVisible();
@@ -246,4 +267,41 @@ test("a page that changed after the search opens where its section is now, or sa
   await expect(page.locator(".ui-empty", { hasText: gone })).toBeVisible();
   await expect(panel).toHaveCount(0);
   await expect(page).not.toHaveURL(/knowledgePage=/);
+});
+
+test("the open menu follows a page that changes, and Enter opens the section it then lists", async ({
+  page,
+  request,
+}) => {
+  const { winter, others, save, pause, row, listed, openDashboard } = await seedHarbour(page, request);
+  const panel = page.getByTestId("knowledge-page-reader");
+  const moved = page.getByText(textIn("zh-TW", "format.knowledgePageSectionMoved"));
+  await openDashboard();
+
+  // Moved.
+  let palette = await listed();
+  await save([winter, ...others]);
+  await expect(row(palette, "Winter", 0)).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("heading", { name: "Winter" })).toBeFocused();
+  await expect(panel.getByRole("heading", { level: 3 }).first()).toHaveText("Winter");
+
+  // Renamed: the row says the new name, so the section opens and there is nothing to explain.
+  palette = await listed();
+  await save([...others, { heading: "Cold season", content: winter.content }]);
+  await expect(row(palette, "Cold season", others.length)).toHaveAttribute("aria-selected", "true");
+  // The page open behind the menu is read again too. The key comes after that: pressed in the middle of it, the App
+  // can judge by the list from before the change and say the section moved. That is a known defect, not covered here.
+  await expect(panel.getByRole("heading", { name: "Cold season" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("heading", { name: "Cold season" })).toBeFocused();
+  await expect(moved).toHaveCount(0);
+
+  // Paused: the row goes and the menu says so; Enter has nothing to open and leaves the menu as it is.
+  palette = await listed("Cold season");
+  await pause();
+  await expect(palette.getByRole("status")).toHaveText(textIn("zh-TW", "palette.noMatchingItems"));
+  await expect(palette.getByRole("option")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(palette).toBeVisible();
 });

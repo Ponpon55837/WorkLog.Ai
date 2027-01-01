@@ -1,19 +1,18 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { KNOWLEDGE_CONVENTION_LIMIT, type KnowledgeRecord } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { contradictDirectly } from "../helpers/doubt-knowledge.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 const longTitle = "Fictional crate stacking rule that keeps going well beyond the sixty character title bound";
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-conventions-"));
+  const root = makeTemporaryDirectory("work-intelligence-conventions-");
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
@@ -92,7 +91,7 @@ describe("project conventions: marking", () => {
     }
     expect(mark(items.at(-1)!)).toMatchObject({ outcome: "rejected", reason: "convention_limit_reached" });
 
-    const otherRoot = mkdtempSync(join(tmpdir(), "work-intelligence-conventions-other-"));
+    const otherRoot = makeTemporaryDirectory("work-intelligence-conventions-other-");
     tempDirs.push(otherRoot);
     const other = store.addProject("Dock", otherRoot);
     store.updateProject(other.id, { status: "tracked" });
