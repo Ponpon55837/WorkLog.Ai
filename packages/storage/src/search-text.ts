@@ -1,4 +1,4 @@
-import { lowercaseSpans, pathExact, pathKey } from "@work-intelligence/core";
+import { foldForSearch, lowercaseSpans, pathExact, pathKey } from "@work-intelligence/core";
 import { COMMIT_PREFIX_SOURCE, isCommitPrefix } from "@work-intelligence/schema";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
 
@@ -193,10 +193,10 @@ export function* splitMarkdownSections(markdown: string): Generator<MarkdownSect
  */
 export function excerptAround(text: string, terms: string[], maxLength = 220, lead?: number): string {
   const collapsed = text.replace(/\s+/g, " ").trim();
-  const lower = collapsed.toLowerCase();
+  const folded = foldForSearch(collapsed);
   let position = -1;
-  for (const term of terms) {
-    const found = lower.indexOf(term);
+  for (const term of terms.map(foldForSearch)) {
+    const found = folded.indexOf(term);
     if (found >= 0 && (position < 0 || found < position)) {
       position = found;
     }

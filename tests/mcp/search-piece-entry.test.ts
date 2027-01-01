@@ -77,6 +77,16 @@ it("cuts a search hit's excerpt around the word, whatever the case of its letter
   expect(hits[0].excerpt).toContain("ΔΡΟΜΟΣ");
 });
 
+it("cuts a search hit's excerpt around the word, whatever the width of its letters", async () => {
+  const c = await entryComputer();
+  await c.finalize("long", { title: "Gate", summary: `${"filler ".repeat(80)}ｖａｌｖｅ２ ${"filler ".repeat(80)}` });
+  buildProjections(c.store);
+  const { hits } = await c.agent("work_search", { projectRoot: c.root, q: "valve2" });
+  expect(hits[0].excerpt).toContain("ｖａｌｖｅ２");
+  const person = await c.person("GET", `/search?${c.project}&q=valve2`);
+  expect(person.hits[0].excerpt).toContain("ｖａｌｖｅ２");
+});
+
 it("finds a changed file by its name in either width", async () => {
   const c = await entryComputer();
   await c.finalize("files", { changedFiles: ["docs/草稿（二）.md", "src/other.ts"] });
