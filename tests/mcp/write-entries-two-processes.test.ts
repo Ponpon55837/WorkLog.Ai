@@ -41,7 +41,8 @@ const plain = (value: unknown): string =>
     .replace(/[0-9a-f]{64}/gu, "hash");
 
 function stored(path: string): string[] {
-  const db = new DatabaseSync(path, { readOnly: true });
+  // A client's close does not wait past a few seconds for its server, and the last one to end locks out readers.
+  const db = new DatabaseSync(path, { readOnly: true, timeout: 5_000 });
   try {
     const tables = db
       .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name")
