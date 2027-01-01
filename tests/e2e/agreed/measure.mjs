@@ -126,6 +126,9 @@ const PRODUCT = {
   manage: { path: "/projects", open: "海灣書店" },
 };
 
+/** Not a hang bound: a narrow screen may show no heading in its reader, and each of those waits runs out. */
+const headingShowsWithinMs = 8_000;
+
 /** `urls` names the server each screen is read from. */
 export async function measureProduct(browser, urls, { shot, view = VIEW } = {}) {
   const context = await browser.newContext(view);
@@ -145,7 +148,7 @@ export async function measureProduct(browser, urls, { shot, view = VIEW } = {}) 
       .locator(".workbench__reader:visible, .ui-side-panel--in-page")
       .locator("h1:visible, h2:visible")
       .first()
-      .waitFor({ timeout: 20_000 })
+      .waitFor({ timeout: headingShowsWithinMs })
       .catch(() => missed.push(`${screen}: 閱讀區沒有標題`));
     await page.waitForLoadState("networkidle");
     await page.locator(".ui-skeleton").first().waitFor({ state: "detached", timeout: 20_000 });
