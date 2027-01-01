@@ -110,16 +110,17 @@ describe("a report whose records cannot be read whole", () => {
 
   it("calls no work done whose last verification, or an earlier one, nobody can read", () => {
     const { add, ask, read, damage } = week();
-    const [last, earlier, retried, whole] = [
+    const [last, waiting, earlier, retried, whole] = [
       add("Last", 8, "passed"),
+      add("Open", 8, "passed", { items: ["Paint."] }),
       add("Earlier", 8, "failed"),
       add("Retried", 9, "passed"),
       add("Whole", 9, "passed"),
     ];
-    damage("verification_json", last);
-    damage("verification_json", earlier);
-    const { works } = read(ask(), [[last], [earlier, retried], [whole]]);
+    for (const id of [last, waiting, earlier]) damage("verification_json", id);
+    const { works } = read(ask(), [[last], [waiting], [earlier, retried], [whole]]);
     expect(works.map(({ state, verification }) => [state, verification])).toEqual([
+      ["unknown", undefined],
       ["unknown", undefined],
       ["unknown", "passed"],
       ["done", "passed"],

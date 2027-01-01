@@ -1,5 +1,4 @@
-// Two wrong results of a bad text that `damaged-cell-known.jsonl` has no entry for. As there, a result that is another
-// now is red, and the test of a fault that was mended goes.
+// What an Agent's context and the history of a Session say beside a cell nobody can read.
 import { expect, it } from "vitest";
 import { carry, editSession, entryComputer, tick, workSummary, type EntryComputer } from "../helpers/entry-computer.js";
 
@@ -20,16 +19,15 @@ function damage(c: EntryComputer, sessionId: string, column: string): void {
   db.prepare("UPDATE sessions SET vv = ? WHERE id = ?").run(vv!, sessionId);
 }
 
-it("counts a verification nobody can read as one that is missing", async () => {
+it("counts a verification nobody can read apart from those that are missing", async () => {
   const { c, sessionId } = await oneSession();
-  const missing = async () =>
-    (await c.agent("work_get_context", { projectRoot: c.root })).metadataFollowUps?.verificationMissing ?? 0;
-  expect(await missing()).toBe(0);
+  const followUps = async () => (await c.agent("work_get_context", { projectRoot: c.root })).metadataFollowUps ?? {};
+  expect(await followUps()).not.toHaveProperty("verificationUnreadable");
   damage(c, sessionId, "verification_json");
-  expect(await missing()).toBe(1);
+  expect(await followUps()).toMatchObject({ verificationMissing: 0, verificationUnreadable: 1 });
 });
 
-it("keeps no text of an unreadable summary that a newer copy replaces", async () => {
+it("keeps the text of an unreadable summary that a newer copy replaces", async () => {
   const importNewer = async (isDamaged: boolean) => {
     const { c, sessionId } = await oneSession();
     const other = await entryComputer({ tracked: false });
@@ -44,5 +42,5 @@ it("keeps no text of an unreadable summary that a newer copy replaces", async ()
     return { outcomes: session.workSummary?.outcomes, isKept };
   };
   expect(await importNewer(false)).toEqual({ outcomes: ["Pruned twice"], isKept: true });
-  expect(await importNewer(true)).toEqual({ outcomes: ["Pruned twice"], isKept: false });
+  expect(await importNewer(true)).toEqual({ outcomes: ["Pruned twice"], isKept: true });
 });
