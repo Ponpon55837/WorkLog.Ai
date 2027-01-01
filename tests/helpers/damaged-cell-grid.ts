@@ -160,8 +160,27 @@ function saidWrongly({ answer, own, row }: Outcome, whole: Outcome, empty: Outco
   ];
 }
 
+/** Up to where a page is checked; nobody judged a Session by a text nobody can read, so only a save of another text moves it. */
+const PLACE = [
+  "sections_json",
+  "covered_through_completed_at",
+  "covered_through_session_id",
+  "checked_through_session_id",
+  "reviewed_through_revision",
+] as const;
+
+/** Whether a page whose sections still cannot be read counts as checked up to another Session. */
+function isMovedUnread({ before, left, row }: Outcome, column: Column): boolean {
+  if (column !== "knowledge_pages.sections_json") return false;
+  const [was, is] = [before, left].map((rows) =>
+    [...rows.get("knowledge_pages")!.values()].find(({ id }) => id === row),
+  );
+  return was !== undefined && is?.sections_json === was.sections_json && PLACE.some((name) => is[name] !== was[name]);
+}
+
 /** What a call left otherwise than it does beside a good text, and whether the bad one is still to be found. */
-function leftWrongly({ answer, before, left, isLost, replaced }: Outcome, whole: Outcome, column: Column): string[] {
+function leftWrongly(outcome: Outcome, whole: Outcome, column: Column): string[] {
+  const { answer, before, left, isLost, replaced } = outcome;
   const own = withoutKept(left, replaced);
   // The Sessions of a request nobody can read are not known to be covered: they are asked about again, and it is said.
   const isAskedAgain = (change: string) =>
@@ -181,6 +200,7 @@ function leftWrongly({ answer, before, left, isLost, replaced }: Outcome, whole:
   );
   return [
     ...(moved.length > 0 ? [`leaves another ${moved.join(", ")}`] : []),
+    ...(isMovedUnread(outcome, column) ? ["moves the place of a page nobody can read"] : []),
     ...(isLost || (replaced !== undefined && own.kept === 0) ? ["loses the bad text"] : []),
     ...(own.kept > 1 ? [`keeps the bad text ${own.kept} times`] : []),
   ];
