@@ -123,6 +123,15 @@ function lacks(object: Json, isSum = false): number {
   }, 0);
 }
 
+const lacksMore = (said: unknown, whole: unknown): boolean =>
+  isObject(said) && isObject(whole) && lacks(said) > lacks(whole);
+
+/** How many groups, of an object or of its lists, say of themselves that they are not complete. */
+const behind = (object: Json): number =>
+  [object, ...Object.values(object).flatMap((value) => (Array.isArray(value) ? value.filter(isObject) : []))].filter(
+    ({ state }) => state === "pending" || state === "partial",
+  ).length;
+
 /** The sentences of a text that say something cannot be read. */
 const sentences = (value: unknown) =>
   (JSON.stringify(value) ?? "")
@@ -188,11 +197,13 @@ function isTold(place: Place, names: readonly string[], row: string | undefined)
   const objects = around.map(([object]) => object);
   if (isCutShort(place) || isLeftOut(place, isNamed)) return true;
   // An entry asks for the next page beside the answer, and a list nobody can read has none.
-  if (path === ".next" && said === undefined) return isMoreMarked(objects[0], around[0]?.[1], isNamed);
+  if (path === ".next" && said === undefined)
+    return isMoreMarked(objects[0], around[0]?.[1], isNamed) || lacksMore(objects[0]?.first, around[0]?.[1].first);
   // How many hits a word has, and how much a context leaves out, are of records it marks where it shows them.
-  // So are the places of a page in its whole list.
-  if (/\.(?:termHits|omitted)\[\]\.(?:count|duplicates)$|^\.pageInfo\./u.test(path))
-    return isMoreMarked(around[0]?.[0], around[0]?.[1], isNamed);
+  // So are the places of a page in its whole list, of which the answer may also say how much it lacks.
+  const isPlace = path.startsWith(".pageInfo.");
+  if (isPlace || /\.(?:termHits|omitted)\[\]\.(?:count|duplicates)$/u.test(path))
+    return (isPlace && lacksMore(...(around[0] ?? [{}, {}]))) || isMoreMarked(objects[0], around[0]?.[1], isNamed);
   if (/^\.(?:notes|replaced)\b/u.test(path)) return saysKept(objects[0] ?? {}) > saysKept(around[0]?.[1] ?? {});
   const ofRow = row === undefined ? -1 : objects.map(isOfRow).lastIndexOf(true);
 
@@ -218,7 +229,7 @@ function isTold(place: Place, names: readonly string[], row: string | undefined)
     isSaid ||
     isPlaceNamed ||
     objects.some(isNamed) ||
-    around.some(([here, there]) => lacks(here) > lacks(there)) ||
+    around.some(([here, there]) => lacksMore(here, there) || behind(here) > behind(there)) ||
     (typeof said === "number" && marked(object) > marked(other)) ||
     (whole === "complete" && (said === "pending" || said === "partial"))
   );

@@ -1612,13 +1612,17 @@ export class SessionRecordService {
     if (!existing) return undefined;
     const logged = readUpdateLogEntry(existing.entry, existing.kept_copies === 1);
     const session = this.dependencies.getSessionById(input.sessionId);
-    if (existing.session_id !== input.sessionId || logged?.fingerprint !== fingerprint || !session) {
+    const isSameSession = existing.session_id === input.sessionId;
+    if (!isSameSession || logged.fingerprint !== fingerprint || !session) {
       return {
         outcome: "session_edits_idempotency_conflict",
         sessionId: input.sessionId,
         idempotencyKey: input.idempotencyKey,
-        // A row with no print is of a summary update of an earlier version, which no save can repeat.
-        ...keyConflict("conflict", REASON_ZH.editsKeyTaken),
+        // With copies, a row without a print is of a summary update of an earlier version, which no save can repeat.
+        ...keyConflict(
+          isSameSession && logged.fingerprint === undefined && existing.kept_copies !== 1 ? "unconfirmed" : "conflict",
+          REASON_ZH.editsKeyTaken,
+        ),
       };
     }
     return {

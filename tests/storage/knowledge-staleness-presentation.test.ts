@@ -73,6 +73,25 @@ function flagsOf(item: KnowledgeRecord) {
 const wide = (key: string): string[] => Array.from({ length: 24 }, (_, index) => `vendor/${key}/file-${index}.ts`);
 
 describe("Knowledge staleness flags with direct and area labels", () => {
+  it("does not call a change one of the area where nobody can read which paths the references name", () => {
+    const { store, record, finalize, read } = setup();
+    const id = record("hive", ["src/hive/**"], "Smoke the hive.");
+    const references = (text: string) =>
+      store.databaseHandle.prepare("UPDATE knowledge SET references_json = ? WHERE id = ?").run(text, id);
+    finalize("touch", ["src/hive/one.ts"]);
+    const label = () => {
+      const { sessionCount, directSessions, areaSessions } = read(id).possiblyStale!;
+      return [sessionCount, directSessions, areaSessions];
+    };
+    references('["src/hive/one.ts"]');
+    expect(label()).toEqual([1, 1, 0]);
+    references("[]");
+    expect(label()).toEqual([1, 0, 1]);
+    references('["src/hive/one.ts"');
+    expect(read(id).unreadable).toEqual(["references"]);
+    expect(label()).toEqual([1, undefined, undefined]);
+  });
+
   it("flags a later Session that changed a mentioned path, and labels it direct", () => {
     const { record, finalize, read } = setup();
     const id = record("hive", ["src/hive/**"], "Smoke the hive. See src/hive/one.ts.");

@@ -8,7 +8,6 @@ import { hydrateRow } from "./project-data-spill.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { CELLS } from "./stored-cells.js";
-import { withoutWord } from "./stored-json.js";
 import { storedCaseSql } from "./stored-cell-sql.js";
 
 /**
@@ -141,7 +140,7 @@ const REPLACED_SQL = `SELECT p.id, p.title, p.walk_seq, ${PROJECT_NAME_SQL("p")}
 const RECORDED_AT_SQL = `SELECT k.id, k.created_at
   FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`;
 
-/** A snapshot that is not there, or that nobody can read, decides nothing. */
+/** A row whose changed fields nobody can read is a decision where its snapshot says so. */
 const KEPT_SQL = `SELECT a.id AS auditId, a.knowledge_id AS id,
     ${storedCaseSql("a.after_json", CELLS.knowledge_audit.after_json, {
       value: `a.after_json -> '${KEPT_BRANCHES_FIELD}'`,
@@ -149,7 +148,11 @@ const KEPT_SQL = `SELECT a.id AS auditId, a.knowledge_id AS id,
       unreadable: "NULL",
     })} AS kept
   FROM ${byIdList("idx_knowledge_audit_knowledge_occurred", "a")} ON a.knowledge_id = ids.value
-  WHERE a.changed_fields_json = ?`;
+  WHERE a.changed_fields_json = ? OR (kept IS NOT NULL AND ${storedCaseSql(
+    "a.changed_fields_json",
+    CELLS.knowledge_audit.changed_fields_json,
+    { value: "0", absent: "0", unreadable: "1" },
+  )})`;
 
 /**
  * The items of `ids` on a circle of `previous`, the one item each replaced: what an item on a circle replaced is on the
@@ -193,14 +196,17 @@ export function leftActive(rows: Iterable<ProjectDataRow>): ProjectDataRow[] {
   return [...behind].filter(isActive).map((id) => byId.get(id)!);
 }
 
-function keptBranches(json: string | null): string[] {
+function keptBranches(json: string | null): string[] | undefined {
   const value: unknown = json === null ? undefined : JSON.parse(json);
-  return Array.isArray(value) ? value.filter((id) => typeof id === "string") : [];
+  return Array.isArray(value) ? value.filter((id) => typeof id === "string") : undefined;
 }
 
 interface Decision {
   auditId: string;
-  kept: string[];
+  /** The item it is about. */
+  about: string;
+  /** Undefined where nobody can read which: it then settles no fork, and an import asks before any branch goes. */
+  kept: string[] | undefined;
 }
 
 function keptDecisions(db: DatabaseSync, ids: readonly string[]): Map<string, Decision[]> {
@@ -211,7 +217,7 @@ function keptDecisions(db: DatabaseSync, ids: readonly string[]): Map<string, De
     id: string;
     kept: string | null;
   }>) {
-    const decision = { auditId, kept: keptBranches(kept) };
+    const decision = { auditId, about: id, kept: keptBranches(kept) };
     const list = decisions.get(id);
     if (list) list.push(decision);
     else decisions.set(id, [decision]);
@@ -356,6 +362,7 @@ class KnowledgeFamilies {
     for (const node of this.order) {
       node.decided = node.parent?.decided;
       for (const { kept } of decisions.get(node.row.id) ?? []) {
+        if (!kept) continue;
         const places = kept.flatMap((id) => this.nodes.get(id)?.place ?? []).sort((left, right) => left - right);
         node.decided = { places, ...(node.decided ? { above: node.decided } : {}) };
       }
@@ -469,13 +476,18 @@ interface ImportForks {
 /** A history row of a file, when it is a "keep them all" decision. */
 function fileDecision(row: ProjectDataRow): Decision | undefined {
   const full = hydrateRow(row);
-  if (full.changed_fields_json !== KEPT_BRANCHES_CHANGE) return undefined;
-  const after: Record<string, unknown> | undefined = withoutWord(
-    decode(CELLS.knowledge_audit.after_json, String(full.after_json)),
-    "again",
-  );
-  if (!after) return undefined;
-  return { auditId: String(full.id), kept: keptBranches(JSON.stringify(after[KEPT_BRANCHES_FIELD] ?? null)) };
+  const { after_json: after, changed_fields_json: changed } = CELLS.knowledge_audit;
+  const snapshot = decode(after, String(full.after_json));
+  const kept = snapshot.kind === "value" ? snapshot.value[KEPT_BRANCHES_FIELD] : undefined;
+  const isDecision =
+    full.changed_fields_json === KEPT_BRANCHES_CHANGE ||
+    (kept !== undefined && decode(changed, String(full.changed_fields_json)).kind === "unreadable");
+  if (!isDecision) return undefined;
+  return {
+    auditId: String(full.id),
+    about: String(full.knowledge_id),
+    kept: keptBranches(JSON.stringify(kept ?? null)),
+  };
 }
 
 type StoredChain = ChainRow & StoredStatus;
@@ -553,9 +565,9 @@ function opposedGroups(
     [carried, local, "there"],
   ] as const) {
     const shared = new Set(others.map(({ auditId }) => auditId));
-    for (const { auditId, kept } of decisions) {
+    for (const { auditId, about, kept } of decisions) {
       if (shared.has(auditId)) continue;
-      for (const id of kept) {
+      for (const id of kept ?? nodes.get(about)?.children.map(({ row }) => row.id) ?? []) {
         const node = nodes.get(id);
         if (node && node[name].tree && !node.merged.tree) opposed.add(node.root!);
       }

@@ -223,6 +223,12 @@ onBeforeUnmount(() => setActive(false));
           <UiFlash v-if="preview.editedReports > 0">{{
             t("projectExport.editedReports", { count: preview.editedReports, action: t("projects.exportAllData") })
           }}</UiFlash>
+          <UiFlash v-if="preview.unreadableReports" tone="attention">{{
+            t("projectExport.unreadableReports", {
+              count: preview.unreadableReports,
+              action: t("projects.exportAllData"),
+            })
+          }}</UiFlash>
         </template>
       </div>
     </template>

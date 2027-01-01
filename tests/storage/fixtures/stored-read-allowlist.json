@@ -204,7 +204,7 @@
     },
     "packages/storage/src/knowledge-forks.ts": {
       "fileDecision": {
-        "count": 1,
+        "count": 2,
         "reason": "audit after values and kept branches of a forked Knowledge record"
       },
       "keptBranches": {
@@ -1162,7 +1162,7 @@
     },
     "packages/storage/src/knowledge-forks.ts": {
       "KEPT_SQL": {
-        "count": 2,
+        "count": 3,
         "reason": "guarded read of the audit after value that a kept branch compares"
       }
     },
@@ -1207,9 +1207,9 @@
       }
     },
     "packages/storage/src/project-data-export-preview.ts": {
-      "editedReports": {
+      "CITES_CHOSEN_SQL": {
         "count": 2,
-        "reason": "guarded counts of edited reports before an export"
+        "reason": "whether a report of all projects cites a Session of the chosen ones; the unreadable list is counted apart"
       }
     },
     "packages/storage/src/project-data-overwritten.ts": {

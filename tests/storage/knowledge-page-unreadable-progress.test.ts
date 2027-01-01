@@ -223,6 +223,32 @@ describe("a page whose sections nobody can read", () => {
     expect(listed()).toEqual([]);
   });
 
+  it.each(["knowledge_pages", "knowledge_page_versions"])(
+    "says that it was saved since without naming headings nobody can tell apart (%s)",
+    (table) => {
+      const { reviewToken } = a.read();
+      const save = (key: string, token: string) =>
+        a.store.saveKnowledgePage({
+          projectRoot: a.root,
+          slug: SLUG,
+          idempotencyKey: key,
+          reviewToken: token,
+          upsertSections: [{ heading: "More", content: `As ${key} says.`, sourceSessionIds: [a.source] }],
+        });
+      expect(save("one", reviewToken)).toMatchObject({ outcome: "knowledge_page_saved" });
+      const conflict = { outcome: "version_conflict", baseVersion: 1, currentVersion: 2 };
+      expect(save("two", reviewToken)).toEqual({
+        ...conflict,
+        reason: expect.any(String),
+        changedHeadings: ["More"],
+      });
+      a.store.databaseHandle
+        .prepare(`UPDATE ${table} SET sections_json = ?${table === "knowledge_pages" ? "" : " WHERE version = 1"}`)
+        .run(DAMAGED);
+      expect(save("two", reviewToken)).toEqual({ ...conflict, reason: expect.any(String) });
+    },
+  );
+
   it("lets the user withdraw a request, which says nothing of the page", () => {
     a.request();
     write(DAMAGED);

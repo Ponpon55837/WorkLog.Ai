@@ -245,8 +245,8 @@ type ReportProjectMetricsRow = {
 const FILES_SQL = storedCountSql("s.changed_files_json", WHOLE_CHANGED_FILES);
 /** 1 for a Session `s` without a raw handoff snapshot. */
 export const NO_HANDOFF_SQL = `NOT EXISTS (SELECT 1 FROM ${throughIndex("idx_snapshots_session_captured", "rs")} WHERE rs.session_id = s.id)`;
-/** 1 for a Session `s` whose changed files nobody can read. */
-export const FILES_UNREADABLE_SQL = storedCaseSql("s.changed_files_json", CELLS.sessions.changed_files_json, {
+/** 1 for a Session `s` whose changed files nobody can read, all or one of them (`readChangedFiles`). */
+export const FILES_UNREADABLE_SQL = storedCaseSql("s.changed_files_json", WHOLE_CHANGED_FILES, {
   value: "0",
   absent: "0",
   unreadable: "1",

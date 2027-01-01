@@ -12,7 +12,7 @@ import { countRows, JSON_IDS, rowsOfProjects } from "./project-data-export-rows.
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { CELLS } from "./stored-cells.js";
 import { holdsOverridesSql } from "./report-manual-text.js";
-import { storedEntriesSql } from "./stored-cell-sql.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 
 function contentCounts(db: DatabaseSync, projectIds: readonly string[]): ProjectDataContentCounts {
   return {
@@ -41,29 +41,42 @@ function linksLeftOut(db: DatabaseSync, projectIds: readonly string[]): ProjectD
     .all(ids, ids, ids, ids) as unknown as ProjectDataLeftOutLinks[];
 }
 
+/** SQL: whether the report of all projects cites a Session of the chosen ones; NULL where nobody can read its list. */
+const CITES_CHOSEN_SQL = storedCaseSql(
+  "report.source_session_ids_json",
+  CELLS.report_summaries.source_session_ids_json,
+  {
+    value: `EXISTS (
+      SELECT 1 FROM json_each(report.source_session_ids_json) cited
+      CROSS JOIN ${throughIndex("idx_sessions_id_project", "source")} ON source.id = cited.value
+      WHERE source.project_id IN ${JSON_IDS})`,
+    absent: "0",
+    unreadable: "NULL",
+  },
+);
+
 /**
  * Reports a person has rewritten a part of: their own words, which writing the report anew does not bring back.
  *
  *   { r : the newest layout of r has an override, and (project(r) in S, or r is of all projects and cites a Session of S) }
+ *
+ * `unreadable` counts those of which a stored value nobody can read leaves open whether they are one.
  */
-function editedReports(db: DatabaseSync, projectIds: readonly string[]): number {
+function editedReports(db: DatabaseSync, projectIds: readonly string[]): { edited: number; unreadable: number } {
   const ids = JSON.stringify(projectIds);
-  const { count } = db
+  const isEdited = holdsOverridesSql("layout.state_json", "NULL");
+  return db
     .prepare(
-      `SELECT COUNT(*) AS count
-       FROM report_presentations layout
-       CROSS JOIN ${throughIndex("sqlite_autoindex_report_summaries_1", "report")} ON report.id = layout.summary_id
-       WHERE layout.revision = (SELECT MAX(revision) FROM report_presentations WHERE summary_id = layout.summary_id)
-         AND ${holdsOverridesSql("layout.state_json")}
-         AND (report.project_id IN ${JSON_IDS}
-           OR (report.project_id IS NULL AND EXISTS (
-             SELECT 1
-             FROM json_each(${storedEntriesSql("report.source_session_ids_json", CELLS.report_summaries.source_session_ids_json)}) cited
-             CROSS JOIN ${throughIndex("idx_sessions_id_project", "source")} ON source.id = cited.value
-             WHERE source.project_id IN ${JSON_IDS})))`,
+      `SELECT IFNULL(SUM(is_edited), 0) AS edited, COUNT(*) - COUNT(is_edited) AS unreadable
+       FROM (
+         SELECT (${isEdited})
+           AND CASE WHEN report.project_id IS NULL THEN ${CITES_CHOSEN_SQL} ELSE report.project_id IN ${JSON_IDS} END AS is_edited
+         FROM report_presentations layout
+         CROSS JOIN ${throughIndex("sqlite_autoindex_report_summaries_1", "report")} ON report.id = layout.summary_id
+         WHERE layout.revision = (SELECT MAX(revision) FROM report_presentations WHERE summary_id = layout.summary_id)
+           AND (${isEdited}) IS NOT 0)`,
     )
-    .get(ids, ids) as { count: number };
-  return count;
+    .get(ids, ids) as { edited: number; unreadable: number };
 }
 
 /** How much each project has to export, in one statement. */
@@ -86,11 +99,13 @@ export function projectDataProjectCounts(db: DatabaseSync): ProjectDataProjectCo
 export function previewProjectDataExport(db: DatabaseSync, asked: ProjectDataExportScope): ProjectDataExportPreview {
   return runReadTransaction(db, () => {
     const projectIds = exportedProjects(db, asked);
+    const { edited, unreadable } = editedReports(db, projectIds);
     return {
       projectIds,
       counts: contentCounts(db, projectIds),
       linksLeftOut: linksLeftOut(db, projectIds),
-      editedReports: editedReports(db, projectIds),
+      editedReports: edited,
+      ...(unreadable > 0 ? { unreadableReports: unreadable } : {}),
     };
   });
 }

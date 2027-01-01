@@ -1488,6 +1488,7 @@
     "linksLeftOut": "有 {count} 個工作關聯連到沒有勾選的「{name}」，這次不會帶。分開匯出成兩個檔也補不回來，之後一起匯出就會有。",
     "addLinked": "一起勾選「{name}」",
     "editedReports": "有 {count} 份報告是你手動改過的，重新產生時不會有你改的內容。要保留請用「{action}」。",
+    "unreadableReports": "有 {count} 份報告的內容讀不出來，無法確認是不是你手動改過、這次不會帶的報告。要保留請用「{action}」。",
     "unreadableCells": "剛才匯出的檔案有 {count} 處內容已經損壞，讀不出來。檔案照原文帶著（憑證一樣會遮蔽），不會當成空白。",
     "chooseFirst": "請先勾選要匯出的專案。",
     "export": "匯出 {count} 個專案",

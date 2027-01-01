@@ -132,7 +132,7 @@ export const CELLS = {
     changed_file_changes_json: listCell(objectCell({ path: textCell() }, { previousPath: textCell() })),
     verification_json: nullableCell(verification),
     /** The entry of the call that wrote the row (`readFinalizeCell`). */
-    request_fingerprint: nullableCell(plainRecord),
+    request_fingerprint: nullableCell(objectCell({}, { fingerprint: textCell() })),
     vv: versions,
   },
   work_events: { details_json: anyCell() },

@@ -330,13 +330,14 @@ function directPaths(
 ): Set<string> | undefined {
   const budget = createAppliesToBudget();
   const plain = patterns.filter((pattern) => !isAppliesToGlob(pattern));
-  const mentions = mentionSetOf(text, plain, [context], budget);
+  const { references } = text;
+  const mentions = references && mentionSetOf({ ...text, references }, plain, [context], budget);
   const paths = [...new Set(changed)];
   const flags = mentions && directFlags(mentions, paths, true, budget);
   return flags && new Set(paths.filter((_, index) => flags[index]));
 }
 
-/** The later Sessions that changed a path the Knowledge names; undefined when there was too much text to compare. */
+/** The later Sessions that changed a path the Knowledge names; undefined with too much text to compare, or one nobody can read. */
 function directSessions(
   subject: Subject,
   text: KnowledgeTextRow,

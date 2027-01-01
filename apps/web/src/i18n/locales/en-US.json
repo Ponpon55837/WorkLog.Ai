@@ -1488,6 +1488,7 @@
     "linksLeftOut": "{count} work link leads to “{name}”, which is not chosen, and will be left out. Exporting the two projects to separate files does not bring it back; exporting both projects together later does.|{count} work links lead to “{name}”, which is not chosen, and will be left out. Exporting the two projects to separate files does not bring them back; exporting both projects together later does.",
     "addLinked": "Also choose “{name}”",
     "editedReports": "{count} report was changed by hand; generating it again will not have your changes. To keep them, use “{action}”.|{count} reports were changed by hand; generating them again will not have your changes. To keep them, use “{action}”.",
+    "unreadableReports": "{count} report cannot be read, so it is unknown whether it has changes made by hand that this export leaves out. To keep it, use “{action}”.|{count} reports cannot be read, so it is unknown whether they have changes made by hand that this export leaves out. To keep them, use “{action}”.",
     "unreadableCells": "The file you just exported has {count} damaged value that cannot be read. It carries its text as it is, with credentials masked as usual, and does not show it as empty.|The file you just exported has {count} damaged values that cannot be read. It carries their text as it is, with credentials masked as usual, and does not show them as empty.",
     "chooseFirst": "Choose the projects to export first.",
     "export": "Export {count} project|Export {count} projects",

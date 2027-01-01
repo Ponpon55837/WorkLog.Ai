@@ -6670,6 +6670,8 @@ export interface ProjectDataExportPreview {
   linksLeftOut: ProjectDataLeftOutLinks[];
   /** Reports whose words were changed by hand; only a full backup keeps those. */
   editedReports: number;
+  /** Reports of which a stored value nobody can read leaves open whether they are such a one; none ⇒ left out. */
+  unreadableReports?: number;
 }
 
 /** What an export wrote. */

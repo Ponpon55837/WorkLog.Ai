@@ -185,24 +185,36 @@ const outcomeOf = ({ body }: Answer): string =>
 /** How often an answer says that it lacks something, or that a text it wrote over may be the user's: nothing shows whose. */
 const TELLS =
   /unreadable\w*"(?!:(?:0|false|null))|cannot be read|"state":"(?:pending|partial)"|"reason":"skipped"|"partial":true|Truncated":true|"text_replaced"/giu;
+/** What ends at the limit of a page says so beside a good text too. */
+const AT_LIMIT = /"state":"partial","reason":"page_limit"/gu;
 const tells = (said: string): number =>
-  (said.match(TELLS)?.length ?? 0) + fieldsReplaced(Object(JSON.parse(said)) as Readonly<Record<string, unknown>>);
+  (said.replace(AT_LIMIT, "").match(TELLS)?.length ?? 0) +
+  fieldsReplaced(Object(JSON.parse(said)) as Readonly<Record<string, unknown>>);
 const tellsMore = (said: string, whole: string) => tells(said) > tells(whole);
 
 /** What is wrong in an answer beside a bad text. A derived table with one is made again, and the answer says it is behind. */
-function saidWrongly({ answer, own, row }: Outcome, whole: Outcome, empty: Outcome, column: Column): string[] {
+function saidWrongly(
+  { answer, own, row }: Outcome,
+  whole: Outcome,
+  empty: Outcome,
+  column: Column,
+  isLimited: boolean,
+): string[] {
   const said = saidBy(answer);
   if (said === saidBy(whole.answer)) return [];
   const isTold = tellsMore(said, saidBy(whole.answer));
   const named = idsIn(answer.body);
   // What only the bad text leads to is out of reach; an answer that says so misses no more than beside an empty one.
   const reachable = isTold && DERIVED.test(column) ? new Set() : idsIn((isTold ? empty : whole).answer.body);
-  const missed = [...idsIn(whole.answer.body)].filter((id) => reachable.has(id) && !named.has(id) && !own.has(id));
+  const atFirst = idsIn(whole.answer.body);
+  const missed = [...atFirst].filter((id) => reachable.has(id) && !named.has(id) && !own.has(id));
+  // On a page that ends at its limit, the record comes in place of the last one.
+  const isIn = typeof row === "string" && named.has(row) && !atFirst.has(row) && isLimited;
   const wholeBody: unknown = JSON.parse(saidBy(whole.answer));
   const saidBody: unknown = JSON.parse(said);
   const isAsIfEmpty = said === saidBy(empty.answer) && !isTold && !isOnlyRight(wholeBody, saidBody, column);
   return [
-    ...(missed.length > 0 ? [`misses ${missed.length} other records`] : []),
+    ...(missed.length > Number(isIn) ? [`misses ${missed.length} other records`] : []),
     ...(isAsIfEmpty ? ["answers as if it was empty"] : []),
     ...(said.includes(MARK) && !isTold ? ["gives the bad text as a value"] : []),
     ...unsaid(wholeBody, saidBody, column, row).map((place) => `says nothing at ${place}`),
@@ -317,7 +329,7 @@ class Subject {
     if (isDeclined(outcome.answer) || isNone(column, damage) || NOT_KNOWN.has(column)) return "";
     const whole = await this.on("respelled", column, row);
     return [
-      ...saidWrongly(outcome, whole, await this.on("empty", column, row), column),
+      ...saidWrongly(outcome, whole, await this.on("empty", column, row), column, /\blimit=/u.test(this.name)),
       ...leftWrongly(outcome, whole, column),
     ].join("; ");
   }
