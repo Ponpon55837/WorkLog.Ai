@@ -39,3 +39,19 @@ export function storedCellSql(
     ELSE ${other} END)`;
   return { certain: answer(1, 0), unreadable: answer(0, 1) };
 }
+
+/** SQL: the stored list of `column` for a `json_each`, empty unless it is certainly a list of what the cell takes. */
+export const storedEntriesSql = (column: string, cell: Cell<unknown>): string =>
+  `CASE WHEN ${storedCellSql(column, cell, { entries: true }).certain} THEN ${column} ELSE '[]' END`;
+
+/** SQL: the stored source list of `column` names one of the IDs bound as a JSON array. */
+export const citesSessionsSql = (column: string, cell: Cell<unknown>): string => `EXISTS (
+  SELECT 1 FROM json_each(${storedEntriesSql(column, cell)}) AS cited
+  WHERE cited.value IN (SELECT value FROM json_each(?))
+)`;
+
+/** SQL: how many entries the stored list of `column` holds; NULL where nobody can read it. */
+export function storedCountSql(column: string, cell: Cell<unknown>): string {
+  const { certain, unreadable } = storedCellSql(column, cell, { entries: true });
+  return `CASE WHEN ${certain} THEN json_array_length(${column}) WHEN ${unreadable} THEN NULL ELSE 0 END`;
+}

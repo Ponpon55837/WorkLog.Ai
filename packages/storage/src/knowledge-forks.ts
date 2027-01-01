@@ -7,6 +7,9 @@ import { prepared } from "./prepared-statements.js";
 import { hydrateRow } from "./project-data-spill.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
+import { storedCellSql } from "./stored-cell-sql.js";
 
 /**
  * What the replacements of one Knowledge item p say about it, all of it computed from `supersedes_id` and the audit:
@@ -140,7 +143,7 @@ const RECORDED_AT_SQL = `SELECT k.id, k.created_at
 
 /** A snapshot that is not JSON decides nothing. */
 const KEPT_SQL = `SELECT a.id AS auditId, a.knowledge_id AS id,
-    CASE WHEN json_valid(a.after_json) THEN a.after_json -> '${KEPT_BRANCHES_FIELD}' END AS kept
+    CASE WHEN ${storedCellSql("a.after_json", CELLS.knowledge_audit.after_json).certain} THEN a.after_json -> '${KEPT_BRANCHES_FIELD}' END AS kept
   FROM ${byIdList("idx_knowledge_audit_knowledge_occurred", "a")} ON a.knowledge_id = ids.value
   WHERE a.changed_fields_json = ?`;
 
@@ -463,7 +466,11 @@ interface ImportForks {
 function fileDecision(row: ProjectDataRow): Decision | undefined {
   const full = hydrateRow(row);
   if (full.changed_fields_json !== KEPT_BRANCHES_CHANGE) return undefined;
-  const after = JSON.parse(String(full.after_json)) as Record<string, unknown>;
+  const after: Record<string, unknown> | undefined = readable(
+    CELLS.knowledge_audit.after_json,
+    String(full.after_json),
+  );
+  if (!after) return undefined;
   return { auditId: String(full.id), kept: keptBranches(JSON.stringify(after[KEPT_BRANCHES_FIELD] ?? null)) };
 }
 

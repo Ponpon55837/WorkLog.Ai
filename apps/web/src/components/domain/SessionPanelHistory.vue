@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { ref } from "vue";
-import type { SessionDetail, VerificationSummary } from "@work-intelligence/core";
+import type { SessionDetail, VerificationUpdateRecord } from "@work-intelligence/core";
 import { formatDate, formatRelative } from "../../utils/format";
-import { sessionVerificationVisual } from "../../utils/status";
+import { sessionVerificationVisual, unreadableStatus } from "../../utils/status";
 import UiDisclosure from "../ui/UiDisclosure.vue";
 import VirtualList from "../VirtualList.vue";
 import EventCorrection from "./EventCorrection.vue";
@@ -15,8 +15,10 @@ defineProps<{ detail: SessionDetail }>();
 /** The events and Verification updates whose change is on show. */
 const openChanges = ref(new Set<string>());
 
-function verificationLabel(verification: VerificationSummary | undefined): string {
-  return sessionVerificationVisual({ verification }).label;
+function verificationLabel(entry: VerificationUpdateRecord, side: "previous" | "resulting"): string {
+  return entry.unreadable?.includes(side)
+    ? unreadableStatus.label
+    : sessionVerificationVisual({ verification: entry[side] }).label;
 }
 
 function voidHistoryLabel(entry: { targetType: string; action: string }): string {
@@ -73,8 +75,8 @@ function voidHistoryLabel(entry: { targetType: string; action: string }): string
             <code>{{ entry.source === "web" ? "Web UI" : "Agent" }}</code>
             <div>
               <span
-                >{{ verificationLabel(entry.previous) }} → {{ verificationLabel(entry.resulting)
-                }}<template v-if="entry.resulting.summary">{{
+                >{{ verificationLabel(entry, "previous") }} → {{ verificationLabel(entry, "resulting")
+                }}<template v-if="entry.resulting?.summary">{{
                   t("session.summarySuffix", { summary: entry.resulting.summary })
                 }}</template></span
               >

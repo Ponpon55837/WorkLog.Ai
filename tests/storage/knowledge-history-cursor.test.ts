@@ -282,7 +282,7 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
     },
   );
 
-  it.each(DAMAGED)("leaves out only what stood before when that reads as %s", (stored) => {
+  it.each(DAMAGED)("leaves out only what stood before when that reads as %s, and says so", (stored) => {
     const { f, root } = seeded(3, 0);
     damage(f, 1, "before_json", stored);
     const changed = f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, view: "changes" });
@@ -290,19 +290,27 @@ describe("Knowledge history cursors (knowledge.auditHistory, knowledge.feedbackH
     for (const item of [first(f, root, 200).history.items[1]!, changed.changes.items[1]!]) {
       expect(item).toMatchObject({ id: "au-00001", after: { title: "Fictional rule" } });
       expect(item).not.toHaveProperty("before");
-      expect(item).not.toHaveProperty("unreadable");
+      expect(item.unreadable).toEqual(stored === "null" ? undefined : ["before"]);
     }
   });
 
-  it.each(["not json", "null", "{}", '"title"'])("names no field when the stored names read as %s", (stored) => {
-    const { f, root } = seeded(3, 0);
-    damage(f, 1, "changed_fields_json", stored);
-    const changed = f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, view: "changes" });
-    if (changed.outcome !== "knowledge_changes") throw new Error("Expected the changes");
-    expect(first(f, root, 200).history.items[1]).toMatchObject({
-      changedFields: [],
-      after: { title: "Fictional rule" },
-    });
-    expect(changed.changes.items[1]).toMatchObject({ id: "au-00001", changedFields: [] });
-  });
+  it.each(["not json", "null", "{}", '"title"'])(
+    "names no field when the stored names read as %s, and says that they cannot be read",
+    (stored) => {
+      const { f, root } = seeded(3, 0);
+      damage(f, 1, "changed_fields_json", stored);
+      const changed = f.store.getKnowledgeHistory({ projectRoot: root, knowledgeId: ID, view: "changes" });
+      if (changed.outcome !== "knowledge_changes") throw new Error("Expected the changes");
+      expect(first(f, root, 200).history.items[1]).toMatchObject({
+        changedFields: [],
+        after: { title: "Fictional rule" },
+        unreadable: ["changedFields"],
+      });
+      expect(changed.changes.items[1]).toMatchObject({
+        id: "au-00001",
+        changedFields: [],
+        unreadable: ["changedFields"],
+      });
+    },
+  );
 });

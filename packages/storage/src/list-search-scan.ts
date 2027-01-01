@@ -1,6 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import { foldForSearch } from "@work-intelligence/core";
-import { parseChangedFiles as parseTextList } from "./stored-json.js";
+import { readChangedFiles } from "./stored-json.js";
 
 /** Each cap is above the largest row the write limits allow in UTF-8, so only a hand-written row is skipped. */
 export const KNOWLEDGE_SEARCH_ROW_BYTES = 256 * 1024;
@@ -127,7 +127,7 @@ function listHolds(list: string, index: number, read: ReadRecord, word: string):
     if (!(read.folded[index] ??= foldForSearch(list)).includes(word)) return false;
     if (!LIST_MARK.test(word) && (read.plain[index] ??= PLAIN_LIST.test(list))) return true;
   }
-  return (read.values[index] ??= parseTextList(list).map(foldForSearch)).some((value) => value.includes(word));
+  return (read.values[index] ??= readChangedFiles(list).files.map(foldForSearch)).some((value) => value.includes(word));
 }
 
 /** The texts come before the lists, so a word in a text leaves the lists unread. Plain loops: this runs per record. */
@@ -150,7 +150,7 @@ function columnsHold(columns: readonly unknown[], texts: number, read: ReadRecor
 function recordHolds(words: unknown, texts: unknown, ...columns: unknown[]): number {
   if (askedWords !== words) {
     askedWords = words;
-    askedTerms = parseTextList(String(words));
+    askedTerms = JSON.parse(String(words)) as string[];
   }
   const read: ReadRecord = { folded: [], plain: [], values: [] };
   let held = 0;

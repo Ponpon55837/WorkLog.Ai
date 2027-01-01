@@ -80,6 +80,9 @@ function visual(tone: Tone, icon: IconComponent | undefined, label: MessageKey):
 export type RequestStatus = ReportSynthesisRequest["status"] | MetadataBackfillRequest["status"];
 export type MetadataGapKind = "changed_files" | "verification_missing" | "verification_not_run";
 
+/** What is stored cannot be read, which is not the same as nothing stored. */
+export const unreadableStatus = visual("attention", PhWarningCircle, "status.unreadable");
+
 export const databaseInspectionStatus: Record<DatabaseInspectionState, StatusVisual> = {
   ok: visual("success", PhCheckCircle, "status.healthy"),
   missing: visual("attention", PhWarningCircle, "status.missing"),
@@ -539,7 +542,9 @@ export function hasVerificationGaps(session: { verification?: { status: string; 
 /** Partial verification is a display judgement on passed plus gaps; it is never stored as a status. */
 export function sessionVerificationVisual(session: {
   verification?: { status: ReportVerificationStatus; gaps?: readonly string[] };
+  unreadable?: readonly string[];
 }): StatusVisual {
+  if (session.unreadable?.includes("verification")) return unreadableStatus;
   return hasVerificationGaps(session) ? partiallyVerifiedStatus : verificationStatus[verificationOf(session)];
 }
 

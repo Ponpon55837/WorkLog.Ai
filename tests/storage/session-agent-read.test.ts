@@ -243,7 +243,7 @@ describe("Agent Session projection", () => {
     ]);
     expect(result.session.voided?.reason).toBe("Fictional fixture source");
     expect(result.session.verification?.status).toBe("failed");
-    expect(result.verificationHistory?.[0]?.resulting.status).toBe("failed");
+    expect(result.verificationHistory?.[0]?.resulting?.status).toBe("failed");
     expect(result.decisions?.[0]?.reviewStatus).toBe("rejected");
     expect(result.evidence?.[0]?.voided).toBeDefined();
     expect(result.diagrams?.[0]?.voided).toBeDefined();

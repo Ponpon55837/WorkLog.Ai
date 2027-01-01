@@ -5,6 +5,7 @@ import {
   SENSITIVE_DATA_KINDS,
   VERIFICATION_STATUSES,
   type ExecutionStatus,
+  type KnowledgeCandidateBacklogCounts,
   type PartlyWrittenField,
   type PolicyStatus,
   type RedactionSummary,
@@ -277,6 +278,23 @@ export function valueUnreadableReceipt(
   receipt.put("say", SEND_WHOLE[field]);
   putServer(receipt, around.server);
   return receipt.value;
+}
+
+/** What a project still has waiting for Knowledge candidates, and how many requests nobody can read the Sessions of. */
+export const BACKLOG = {
+  uncoveredSessions: COUNT,
+  highValueSessions: COUNT,
+  unreadableRequests: COUNT,
+} as const satisfies Shape;
+
+export function putBacklog<Path extends "remaining" | "next.remaining">(
+  receipt: { put(path: `${Path}.${keyof typeof BACKLOG}`, value: number): void },
+  path: Path,
+  backlog: KnowledgeCandidateBacklogCounts,
+): void {
+  receipt.put(`${path}.uncoveredSessions`, count(backlog.uncoveredSessions));
+  receipt.put(`${path}.highValueSessions`, count(backlog.highValueSessions));
+  if (backlog.unreadableRequests) receipt.put(`${path}.unreadableRequests`, count(backlog.unreadableRequests));
 }
 
 /** An answer that is only a code: the description says what each means and what to do. */

@@ -305,6 +305,9 @@ function knowledgeAuditFields(entry: KnowledgeAuditRecord): string {
     supersedesId: t("knowledge.supersededKnowledge"),
     convention: t("knowledge.convention"),
   };
+  if (entry.unreadable && entry.unreadable !== true && entry.unreadable.includes("changedFields")) {
+    return t("unreadable.changedFields");
+  }
   const fields = entry.changedFields.map((field) => ownEntry(labels, field, field));
   return fields.length ? fields.join(t("common.listSeparator")) : t("knowledge.statusSnapshot");
 }

@@ -2,6 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { prepared } from "./prepared-statements.js";
 import { refuseOversizedRow } from "./stored-value-limits.js";
+import { eventDetails } from "./stored-json.js";
+import { CELLS } from "./stored-cells.js";
+import { storedCellSql } from "./stored-cell-sql.js";
 
 /*
  * What the server says of a Session, kept apart from what an Agent says (#706 A3 r3, M-3).
@@ -67,8 +70,13 @@ function isServerFact(event: object): event is ServerFact {
   return made.has(event);
 }
 
+/** The stored details of the event `e`. */
+export const DETAILS = storedCellSql("e.details_json", CELLS.work_events.details_json);
+/** The `field` those details name. */
+export const DETAIL_FIELD_SQL = `CASE WHEN ${DETAILS.certain} THEN json_extract(e.details_json, '$.field') END`;
+
 /** Whether the event `e` is history: it tells a value that was replaced, and no Agent of this database said it. */
-export const HISTORY_EVENT_SQL = `(e.origin IS NOT NULL AND CASE WHEN json_valid(e.details_json)
+export const HISTORY_EVENT_SQL = `(e.origin IS NOT NULL AND CASE WHEN ${DETAILS.certain}
   THEN json_type(e.details_json, '$.previous') IS NOT NULL ELSE 0 END)`;
 
 /** `source` in the details of the closing event the server writes into a Session it imports from a handoff file. */
@@ -78,7 +86,7 @@ export const HANDOFF_IMPORT_SOURCE = "handoff-import";
  * Whether the event `e` is a note the server wrote. Every fact names its `field`, so an `unverified` one that does is
  * read as a fact here: this only leaves it out of what Agents said and trusts nothing it holds.
  */
-export const SERVER_NOTE_SQL = `(e.origin IS 'server' OR CASE WHEN json_valid(e.details_json)
+export const SERVER_NOTE_SQL = `(e.origin IS 'server' OR CASE WHEN ${DETAILS.certain}
   THEN (e.origin IS NOT NULL AND json_type(e.details_json, '$.field') IS NOT NULL)
     OR json_extract(e.details_json, '$.source') IS '${HANDOFF_IMPORT_SOURCE}'
   ELSE 0 END)`;
@@ -146,42 +154,36 @@ export function readServerFact(
   db: DatabaseSync,
   sessionId: string,
   field: string,
-): Record<string, unknown> | undefined {
+): Readonly<Record<string, unknown>> | undefined {
   const row = db
     .prepare(
-      `SELECT details_json FROM work_events
-       WHERE session_id = ? AND origin = 'server' AND json_valid(details_json) AND json_extract(details_json, '$.field') = ?
-       ORDER BY occurred_at ASC LIMIT 1`,
+      `SELECT e.details_json FROM work_events AS e
+       WHERE e.session_id = ? AND e.origin = 'server'
+         AND ${DETAIL_FIELD_SQL} = ?
+       ORDER BY e.occurred_at ASC LIMIT 1`,
     )
     .get(sessionId, field) as { details_json: string } | undefined;
-  if (!row) return undefined;
-  try {
-    const details = JSON.parse(row.details_json) as unknown;
-    return details !== null && typeof details === "object" && !Array.isArray(details)
-      ? (details as Record<string, unknown>)
-      : undefined;
-  } catch {
-    return undefined;
-  }
+  return eventDetails(row?.details_json);
 }
 
 /** Removes the events of K_local, `unverified` ones too (older, imported); an Agent's of the same field stays. */
 export function deleteLocalFacts(db: DatabaseSync, sessionId: string): void {
   db.prepare(
-    `DELETE FROM work_events
-     WHERE session_id = ? AND origin IS NOT NULL AND json_valid(details_json)
-       AND json_extract(details_json, '$.field') IN (SELECT value FROM json_each(?))`,
+    `DELETE FROM work_events AS e
+     WHERE e.session_id = ? AND e.origin IS NOT NULL
+       AND ${DETAIL_FIELD_SQL} IN (SELECT value FROM json_each(?))`,
   ).run(sessionId, JSON.stringify([...LOCAL_FACT_KEYS.keys()]));
 }
 
 /**
  * Removes the events a start record completed in place replaces: all but its history and the facts of the fields kept.
  * An event an Agent sent carries no origin and is replaced whatever it says; one nobody can place (`unverified`: older,
- * imported) is a record and stays like the server's own.
+ * imported) is a record and stays like the server's own. So does one whose details nobody can read.
  */
 export function deleteReplacedEvents(db: DatabaseSync, sessionId: string, keptFields: readonly string[]): void {
   db.prepare(
     `DELETE FROM work_events AS e WHERE e.session_id = ? AND NOT ${HISTORY_EVENT_SQL}
-     AND NOT (e.origin IS NOT NULL AND COALESCE(json_valid(e.details_json) AND json_extract(e.details_json, '$.field') IN (SELECT value FROM json_each(?)), 0))`,
+     AND NOT (e.origin IS NOT NULL AND CASE WHEN ${DETAILS.certain}
+       THEN IFNULL(json_extract(e.details_json, '$.field') IN (SELECT value FROM json_each(?)), 0) ELSE ${DETAILS.unreadable} END)`,
   ).run(sessionId, JSON.stringify(keptFields));
 }

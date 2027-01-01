@@ -38,6 +38,7 @@ const verificationCounts = computed(() => ({
   inProgress: report.inProgress.total,
   notRun: report.totals.verification.not_run,
   notSupplied: report.totals.verification.not_supplied,
+  unreadable: report.totals.unreadableSessions?.verification,
 }));
 
 /** The work count is the number the page leads with; the other two are folded away. */

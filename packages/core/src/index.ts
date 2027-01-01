@@ -2,6 +2,7 @@ import { requestStatuses } from "./request-statuses.js";
 import type { WorkReportProblem } from "./report-works.js";
 import type { AttentionCursorRefusal, PutAwayRecord } from "./attention.js";
 import type { ReportSectionKey } from "./report-presentation.js";
+import type { Unreadable } from "./stored-cell.js";
 import type { KnowledgePageSize, KnowledgePageSplitSuggestion } from "./knowledge-page-limits.js";
 import type { CalendarRangeIssue } from "./calendar-range.js";
 import type { Completeness, CountedPage, Page, PendingCompleteness, ScanCompleteness } from "./query-contract.js";
@@ -329,10 +330,11 @@ export interface DeleteSessionResult {
   fileRewritten: boolean;
 }
 
-export interface ProjectDeletionAuditRecord {
+export interface ProjectDeletionAuditRecord extends Unreadable<"deletedCounts"> {
   deletedAt: string;
   projectId: string;
-  deletedCounts: ProjectDeletionCounts;
+  /** Left out where nobody can read what was stored. */
+  deletedCounts?: ProjectDeletionCounts;
 }
 
 export interface VerificationSummary {
@@ -394,12 +396,13 @@ export const DECISION_FOLLOW_UP_STATES = ["open", "unknown", "done", "not_needed
 export type DecisionFollowUpState = (typeof DECISION_FOLLOW_UP_STATES)[number];
 
 /**
- * Why nobody knows what became of a part: `unsaid` = no save said what is left; `missing` = its item is not here;
+ * Why nobody knows what became of a part: `unsaid` = no save said what is left; `unreadable` = what a save said is
+ * damaged; `missing` = its item is not here;
  * `voided` = the Session that closed it, or one a cleanup review closed it on, was voided or deleted; `dropped` = its own
  * Session took it off `nextSteps`; `replaced` = a later Session closed it as not needed, without saying whether it was
  * done.
  */
-export type DecisionUnknownReason = "unsaid" | "missing" | "voided" | "dropped" | "replaced";
+export type DecisionUnknownReason = "unsaid" | "unreadable" | "missing" | "voided" | "dropped" | "replaced";
 
 /** One part a decision left: an outstanding item of its Session, or what nobody spoke for. */
 export interface DecisionFollowUpPart {
@@ -848,7 +851,11 @@ export type ReviewSessionDecisionResult =
   | { outcome: "not_found"; decisionId: string }
   | (Refused & { outcome: "skipped"; decisionId?: string; projectStatus: PolicyStatus; reason?: string });
 
-export interface WorkSessionRecord {
+/** The fields of a Session stored in one JSON cell each. */
+export type SessionCellField =
+  "workSummary" | "changedFiles" | "changedFilesProvenance" | "changedFileChanges" | "verification";
+
+export interface WorkSessionRecord extends Unreadable<SessionCellField> {
   id: string;
   projectId: string;
   projectName?: string;
@@ -862,8 +869,6 @@ export interface WorkSessionRecord {
    * against. It changes on every write of the Session and never returns to an earlier value.
    */
   writeRevision?: string;
-  /** The fields stored with a value nobody can read, left out of this record. Not empty: not known. */
-  unreadable?: Array<"workSummary">;
   redactionCount?: number;
   agentClient?: string;
   /** Model id as reported by the Agent when it chose to; never guessed. */
@@ -911,7 +916,7 @@ export interface VoidState {
   reason: string;
 }
 
-export interface WorkEventRecord {
+export interface WorkEventRecord extends Unreadable<"details"> {
   id: string;
   sessionId: string;
   type: WorkEventType;
@@ -931,7 +936,7 @@ export interface RawSnapshotRecord {
 }
 
 /** Ids only, never content; `errorCode` is a machine-readable code, never an error message. */
-export interface AgentReadAuditItem {
+export interface AgentReadAuditItem extends Unreadable<"sessionIds" | "knowledgeIds"> {
   id: string;
   at: string;
   tool: string;
@@ -1206,11 +1211,12 @@ export type LinkSessionsResult =
 
 export type VerificationUpdateSource = "web" | "agent";
 
-export interface VerificationUpdateRecord {
+export interface VerificationUpdateRecord extends Unreadable<"previous" | "resulting"> {
   id: string;
   source: VerificationUpdateSource;
   previous?: VerificationSummary;
-  resulting: VerificationSummary;
+  /** Left out only where nobody can read it. */
+  resulting?: VerificationSummary;
   createdAt: string;
 }
 
@@ -1385,7 +1391,10 @@ export interface ReplayConflictResult {
 export type AttachEvidenceResult =
   AttachedEvidenceResult | EvidenceVoidedResult | EvidenceNotFoundResult | ReplayConflictResult | EvidenceSkippedResult;
 
-export interface KnowledgeRecord {
+/** The fields of a Knowledge record stored in one JSON cell each. */
+export type KnowledgeCellField = "tags" | "references" | "appliesTo" | "review" | "conventionWithdrawal";
+
+export interface KnowledgeRecord extends Unreadable<KnowledgeCellField> {
   id: string;
   projectId: string;
   projectName?: string;
@@ -1591,8 +1600,8 @@ export type KnowledgeAuditRecord = {
 } & (
   | { unreadable: true; before?: never; after?: never }
   | {
-      unreadable?: never;
-      /** Missing on a creation, and on any other change whose earlier snapshot cannot be read. */
+      unreadable?: Array<"before" | "changedFields">;
+      /** Missing on a creation, and where `unreadable` names it. */
       before?: KnowledgeRecord;
       after: KnowledgeSnapshot;
     }
@@ -2079,7 +2088,12 @@ export type KnowledgeChange = {
   changedFields: string[];
 } & (
   | { unreadable: true; before?: never; after?: never }
-  | { unreadable?: never; before?: Partial<KnowledgeRecord>; after: Partial<KnowledgeRecord> }
+  | {
+      /** With `changedFields`, which fields changed is not known, and neither snapshot names one. */
+      unreadable?: Array<"before" | "changedFields">;
+      before?: Partial<KnowledgeRecord>;
+      after: Partial<KnowledgeRecord>;
+    }
 );
 
 /** The changes, newest first, paged by the cursor of the audit history. */
@@ -2414,6 +2428,13 @@ export interface ReportKnowledgeCounts {
   revised: number;
 }
 
+/** Sessions a report's totals count, but not this part of them, because nobody can read it. */
+export interface UnreadableReportSessions {
+  changedFiles?: number;
+  /** In no count of `verification`. */
+  verification?: number;
+}
+
 export interface WorkReport {
   outcome: "report";
   period: WorkReportPeriod;
@@ -2438,6 +2459,8 @@ export interface WorkReport {
     verification: Record<ReportVerificationStatus, number>;
     /** Sessions counted under passed that list verification gaps. */
     passedWithGaps: number;
+    /** Left out where everything was read. */
+    unreadableSessions?: UnreadableReportSessions;
   };
   comparison: ReportComparison;
   /** Includes up to five "hotspot" risks: files that at least two of the period's Sessions changed. */
@@ -2566,7 +2589,7 @@ export interface ReportExport {
 
 export type ReportExportResult = ReportExport | SkippedReportResult | CalendarRangeIssue;
 
-export interface ReportSynthesisRequest {
+export interface ReportSynthesisRequest extends Unreadable<"sourceSessionIds"> {
   id: string;
   idempotencyKey: string;
   scopeType: ReportSynthesisScopeType;
@@ -2598,7 +2621,7 @@ export interface ReportSummaryBlock {
   sourceSessionIds: string[];
 }
 
-export interface ReportSummary {
+export interface ReportSummary extends Unreadable<ReportSectionKey | "sourceSessionIds"> {
   id: string;
   requestId: string;
   period: WorkReportPeriod;
@@ -2844,9 +2867,10 @@ export type ReportSourcesQueryResult =
 
 export interface ReportSynthesisContextCoverage {
   requestSnapshotAt: string;
-  requestedSessions: number;
-  eligibleSessions: number;
-  unavailableSessions: number;
+  /** This and the next two are left out where the request's source list cannot be read. */
+  requestedSessions?: number;
+  eligibleSessions?: number;
+  unavailableSessions?: number;
   currentPeriodAsOf: string;
   currentPeriodSessions: number;
 }
@@ -2858,6 +2882,8 @@ export interface ReportSynthesisContextCoverage {
 export interface ReportSynthesisContextResult {
   outcome: "report_context";
   request: ReportSynthesisRequest;
+  /** As `KnowledgeCandidateContext.notice`. */
+  notice?: string;
   report?: ReportBlock;
   coverage?: ReportSynthesisContextCoverage;
   sessions: Array<WorkSessionRecord & Pick<ReportSourcePreview, "continuation">>;
@@ -2886,7 +2912,10 @@ export interface ReportSynthesisContextQuery {
 }
 
 /** What frames a context page's sources: the request and, on the first page, the block and the coverage. */
-export type ReportSynthesisContextFrame = Pick<ReportSynthesisContextResult, "request" | "report" | "coverage">;
+export type ReportSynthesisContextFrame = Pick<
+  ReportSynthesisContextResult,
+  "request" | "notice" | "report" | "coverage"
+>;
 
 export type ReportSynthesisContextQueryResult =
   | ReportSynthesisContextResult
@@ -3460,7 +3489,7 @@ export interface MetadataBackfillApplyInput {
   updates: UpdateSessionMetadataInput[];
 }
 
-export interface MetadataBackfillRequest {
+export interface MetadataBackfillRequest extends Unreadable<"sourceSessionIds"> {
   id: string;
   idempotencyKey: string;
   scopeType: MetadataBackfillScopeType;
@@ -3574,6 +3603,8 @@ export interface MetadataBackfillRequestContextResult {
   request: MetadataBackfillRequest;
   items: MetadataBackfillItem[];
   completeness: Completeness;
+  /** As `KnowledgeCandidateContext.notice`. */
+  notice?: string;
   /** On the first page of a completed request, as `MetadataBackfillRequestCreatedResult`. */
   notCollected?: number;
 }
@@ -3871,11 +3902,14 @@ export type SaveSessionEditsResult =
 export type PartlyWrittenField =
   "workSummary" | "changedFiles" | "changedFilesProvenance" | "changedFileChanges" | "sections";
 
-/** A write of a part of a stored value nobody can read. Nothing was written: the rest would have been lost. */
-export interface StoredValueUnreadableResult {
+/** The lists of Knowledge that accepting a candidate or replacing an item copies where the call names none. */
+export type CopiedListField = "tags" | "references" | "appliesTo";
+
+/** A write that needs what a stored value nobody can read says. Nothing was written: it would have been lost. */
+export interface StoredValueUnreadableResult<Field extends string = PartlyWrittenField> {
   outcome: "stored_value_unreadable";
   /** The value to send whole. */
-  field: PartlyWrittenField;
+  field: Field;
   reason: string;
 }
 
@@ -4061,7 +4095,7 @@ export const KNOWLEDGE_CANDIDATE_REQUEST_STATUSES = requestStatuses("knowledge_c
 export type KnowledgeCandidateRequestStatus = (typeof KNOWLEDGE_CANDIDATE_REQUEST_STATUSES)[number];
 export type KnowledgeCandidateStatus = "proposed" | "accepted" | "rejected";
 
-export interface KnowledgeCandidateRequest {
+export interface KnowledgeCandidateRequest extends Unreadable<"sourceSessionIds"> {
   id: string;
   projectId: string;
   projectName?: string;
@@ -4077,6 +4111,8 @@ export interface KnowledgeCandidateRequest {
 export interface KnowledgeCandidateBacklogCounts {
   uncoveredSessions: number;
   highValueSessions: number;
+  /** Requests whose source list cannot be read, only where there are some: what they covered is counted as uncovered. */
+  unreadableRequests?: number;
 }
 
 export interface KnowledgeCandidateBacklog extends KnowledgeCandidateBacklogCounts {
@@ -4094,7 +4130,7 @@ export interface KnowledgeCandidateInput {
   rationale: string;
 }
 
-export interface KnowledgeCandidate {
+export interface KnowledgeCandidate extends Unreadable<"tags" | "references" | "appliesTo" | "overlaps"> {
   id: string;
   requestId: string;
   projectId: string;
@@ -4120,7 +4156,7 @@ export interface KnowledgeCandidate {
 }
 
 /** A source Session in the candidate context, in the share of the answer it was given. */
-export interface KnowledgeCandidateSourceSession {
+export interface KnowledgeCandidateSourceSession extends Unreadable<"workSummary"> {
   id: string;
   title: string;
   completedAt: string;
@@ -4171,6 +4207,8 @@ export interface KnowledgeCandidateContext {
   unlistedSessionCount?: number;
   /** Sources voided or deleted since the request. */
   unavailableSessionCount?: number;
+  /** Where the request's source list cannot be read: that the empty list is no answer, and what to do. */
+  notice?: string;
   omittedWorkSummarySections: Array<"scope" | "verification">;
   sessionReadWith: "work_get_session";
   existingKnowledge: ExistingKnowledge;
@@ -4235,7 +4273,7 @@ export type SubmitKnowledgeCandidatesResult =
       /** Partial when the overlap check stopped at its work budget (window `candidates.overlap`); `overlaps` is then not exhaustive. */
       completeness: Completeness;
       redactions?: RedactionSummary;
-      next?: { requestId: string; sourceSessions: number; remaining: KnowledgeCandidateBacklogCounts };
+      next?: { requestId: string; sourceSessions?: number; remaining: KnowledgeCandidateBacklogCounts };
     }
   | { outcome: "not_found"; requestId: string; reason: string }
   | { outcome: "request_not_open"; request: KnowledgeCandidateRequest; reason: string }
@@ -4308,15 +4346,13 @@ export interface KnowledgePageReviewSection {
   reasons?: KnowledgePageReviewReason[];
 }
 
-export interface KnowledgePageRecord {
+export interface KnowledgePageRecord extends Unreadable<"sections"> {
   id: string;
   projectId: string;
   slug: string;
   title: string;
   question: string;
   sections: KnowledgePageSection[];
-  /** The page is stored with sections nobody can read; `sections` is then empty, which is not what the page says. */
-  unreadable?: Array<"sections">;
   version: number;
   status: KnowledgePageStatus;
   /** Sessions finished after the review cursor, plus the late ones. */
@@ -4361,7 +4397,7 @@ export interface KnowledgePageNotListed {
   notes: string[];
 }
 
-export interface KnowledgePageVersionRecord {
+export interface KnowledgePageVersionRecord extends Unreadable<"sections"> {
   id: string;
   pageId: string;
   version: number;
@@ -4871,6 +4907,8 @@ export type WaitingKnowledgeResult =
       candidates: WaitingList;
       /** Active Knowledge that may be out of date. Absent while the server has not caught up with every record. */
       stale?: WaitingList;
+      /** Why `stale` and `total` are absent: records still to come, or passed over because nobody can read them. */
+      completeness?: PendingCompleteness;
     }
   | ProjectIdSkippedResult;
 
@@ -4914,6 +4952,7 @@ export type DecideKnowledgeCandidateResult =
   | { outcome: "already_decided"; candidate: KnowledgeCandidate }
   /** Not accepted: the source Session is void or in another project, so nothing was written and the candidate stays proposed. */
   | { outcome: "skipped_source_voided"; candidate: KnowledgeCandidate; reason: string }
+  | StoredValueUnreadableResult<CopiedListField>
   | ReplayConflictResult
   | KnowledgeCandidateSkippedResult;
 
@@ -5214,7 +5253,7 @@ export interface OutstandingCleanupItem {
   stale: boolean;
 }
 
-export interface OutstandingCleanupSession extends RecordedVerification {
+export interface OutstandingCleanupSession extends RecordedVerification, Unreadable<"workSummary" | "verification"> {
   id: string;
   title: string;
   titleTruncated?: boolean;
@@ -5508,7 +5547,7 @@ export interface SubmitAgentReviewVerdictsInput {
   complete?: boolean;
 }
 
-export interface AgentReviewSessionContext {
+export interface AgentReviewSessionContext extends Unreadable<"workSummary"> {
   id: string;
   title: string;
   titleTruncated?: boolean;
@@ -5540,7 +5579,7 @@ export interface AgentReviewKnowledgeDoubt {
   sourceVoided?: { sessionId?: string; sessionTitle?: string; at: string } & Pick<KnowledgeReview, "replaced">;
 }
 
-export interface AgentReviewContextItem {
+export interface AgentReviewContextItem extends Unreadable<KnowledgeCellField | "overlaps"> {
   itemKind: AgentReviewItemKind;
   id: string;
   state: AgentReviewItemState;
@@ -5680,7 +5719,13 @@ export const AGENT_REVIEW_RESULT_OUTCOMES = [
   "knowledge_rejected",
   "not_read",
 ] as const;
-export const AGENT_REVIEW_KNOWLEDGE_OUTCOMES = ["not_found", "rejected", "skipped", "idempotency_conflict"] as const;
+export const AGENT_REVIEW_KNOWLEDGE_OUTCOMES = [
+  "not_found",
+  "rejected",
+  "skipped",
+  "idempotency_conflict",
+  "stored_value_unreadable",
+] as const;
 
 export interface AgentReviewVerdictResult {
   itemKind: AgentReviewItemKind;
@@ -5716,11 +5761,13 @@ export type SubmitAgentReviewVerdictsResult =
   | {
       outcome: "agent_review_verdicts_submitted";
       request: AgentReviewRequest;
+      /** Of a repeat whose stored results cannot be read: `results` is then empty, which is not what was decided. */
+      unreadable?: Array<"results">;
       results: AgentReviewVerdictResult[];
       duplicate: boolean;
       redactions?: RedactionSummary;
       warnings?: string[];
-      completion?: {
+      completion?: Unreadable<"knowledgePages"> & {
         /** The first 12 of the pages the review touched. */
         knowledgePages: AgentReviewKnowledgePage[];
         /** Of all of them; null when it is not known: an earlier version kept the list alone, or `pending`. */
@@ -6724,7 +6771,13 @@ export interface ImportDifferenceRow extends Omit<ImportDifferenceGroup, "count"
   localChangedAt: string | null;
   fileChangedAt: string | null;
   /** Whole values as text, a list as one item per line; `null` when that copy has none. */
-  fields: Array<{ field: ImportDifferenceField; local: string | null; file: string | null }>;
+  fields: Array<{
+    field: ImportDifferenceField;
+    local: string | null;
+    file: string | null;
+    /** The copies nobody can read, whose text is then what is stored. */
+    unreadable?: ImportSide[];
+  }>;
   /** What tells this record from another of its name; on every row but a `session_links` one. */
   mark?: ImportRecordMark;
   /** Present on a `session_links` row. */

@@ -1,12 +1,16 @@
-import type {
-  ImportDifferenceField,
-  ImportDifferenceRow,
-  ProjectDataRow,
-  VersionedTable,
+import { isDeepStrictEqual } from "node:util";
+import {
+  decode,
+  type Cell,
+  type ImportDifferenceField,
+  type ImportDifferenceRow,
+  type ImportSide,
+  type ProjectDataRow,
+  type VersionedTable,
 } from "@work-intelligence/core";
 import { comparedColumns } from "./project-data-row-verdict.js";
-import { parseWorkSummarySections } from "./session-record-codecs.js";
-import { parseJson, parseVerification } from "./stored-json.js";
+import { CELLS, cellOf } from "./stored-cells.js";
+import { readable, readSections, readVerification } from "./stored-json.js";
 
 /** What a difference of a kind of record is shown as: the columns a field stands for, and how they read as text. */
 interface FieldReader {
@@ -14,6 +18,8 @@ interface FieldReader {
   columns: readonly string[];
   read: (row: ProjectDataRow) => string | null;
 }
+
+const IMPORT_SIDES = ["local", "file"] as const satisfies readonly ImportSide[];
 
 const textOf = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
 const linesOf = (lines: ReadonlyArray<string | null | undefined>): string | null =>
@@ -26,14 +32,15 @@ const text = (field: ImportDifferenceField, column: string): FieldReader => ({
 });
 
 /** One line per entry, whatever an older version stored in it. */
-const list = (field: ImportDifferenceField, column: string): FieldReader => ({
+const list = (field: ImportDifferenceField, column: string, cell: Cell<unknown[]>): FieldReader => ({
   field,
   columns: [column],
-  read: (row) => {
-    const entries = parseJson<unknown>(textOf(row[column]), []);
-    if (!Array.isArray(entries)) return textOf(row[column]);
-    return linesOf(entries.map((entry) => (typeof entry === "string" ? entry : JSON.stringify(entry))));
-  },
+  read: (row) =>
+    linesOf(
+      (readable(cell, textOf(row[column])) ?? []).map((entry) =>
+        typeof entry === "string" ? entry : JSON.stringify(entry),
+      ),
+    ),
 });
 
 /** A code the page has words for on the first line, then what was written with it. */
@@ -57,15 +64,15 @@ const summaryPart = (
 ): FieldReader => ({
   field,
   columns: ["work_summary_json"],
-  read: (row) => textOf(row[marked]) ?? linesOf(parseWorkSummarySections(textOf(row.work_summary_json))?.[part] ?? []),
+  read: (row) => textOf(row[marked]) ?? linesOf(readSections(textOf(row.work_summary_json))?.[part] ?? []),
 });
 
 const VERIFICATION: FieldReader = {
   field: "verification",
   columns: ["verification_json", "work_summary_json"],
   read: (row) => {
-    const stored = parseVerification(textOf(row.verification_json));
-    const said = parseWorkSummarySections(textOf(row.work_summary_json))?.verification ?? [];
+    const stored = readVerification(textOf(row.verification_json));
+    const said = readSections(textOf(row.work_summary_json))?.verification ?? [];
     return linesOf([stored?.status, stored?.summary, ...(stored?.gaps ?? []), ...said]);
   },
 };
@@ -73,7 +80,7 @@ const VERIFICATION: FieldReader = {
 const SCOPE: FieldReader = {
   field: "other",
   columns: ["work_summary_json"],
-  read: (row) => linesOf(parseWorkSummarySections(textOf(row.work_summary_json))?.scope ?? []),
+  read: (row) => linesOf(readSections(textOf(row.work_summary_json))?.scope ?? []),
 };
 
 const KNOWLEDGE_TEXT: readonly FieldReader[] = [
@@ -81,9 +88,9 @@ const KNOWLEDGE_TEXT: readonly FieldReader[] = [
   text("body", "body"),
   text("kind", "kind"),
   text("status", "status"),
-  list("tags", "tags_json"),
-  list("applies_to", "applies_to_json"),
-  list("references", "references_json"),
+  list("tags", "tags_json", CELLS.knowledge.tags_json),
+  list("applies_to", "applies_to_json", CELLS.knowledge.applies_to_json),
+  list("references", "references_json", CELLS.knowledge.references_json),
 ];
 
 const READERS: Readonly<Record<VersionedTable, readonly FieldReader[]>> = {
@@ -97,7 +104,7 @@ const READERS: Readonly<Record<VersionedTable, readonly FieldReader[]>> = {
     summaryPart("open_items", "nextSteps", "items"),
     text("status", "execution_status"),
     VERIFICATION,
-    list("changed_files", "changed_files_json"),
+    list("changed_files", "changed_files_json", CELLS.sessions.changed_files_json),
     text("branch", "git_branch"),
     text("commit", "commit_sha"),
     text("started_at", "started_at"),
@@ -156,19 +163,45 @@ function otherColumns(table: VersionedTable): readonly FieldReader[] {
   return readers;
 }
 
-/** The fields the two copies differ in, each once. */
-function fieldsReadBy(readers: readonly FieldReader[], local: ProjectDataRow, file: ProjectDataRow) {
-  const fields = new Map<ImportDifferenceField, { local: string | null; file: string | null }>();
-  for (const { field, read } of readers) {
+/** The stored texts of `columns` nobody can read, by column. A diagram's source is JSON in one of its kinds only. */
+function unreadableTexts(table: VersionedTable, columns: readonly string[], row: ProjectDataRow): Map<string, string> {
+  return new Map(
+    columns.flatMap((column) => {
+      const cell = column === "source" && row.kind !== "architecture" ? undefined : cellOf(table, column);
+      const stored = cell && decode(cell, textOf(row[column]));
+      return stored?.kind === "unreadable" ? [[column, stored.text] as const] : [];
+    }),
+  );
+}
+
+/** The fields the two copies differ in, each once. A text nobody can read is shown as it is stored, with one field. */
+function fieldsReadBy(
+  table: VersionedTable,
+  readers: readonly FieldReader[],
+  local: ProjectDataRow,
+  file: ProjectDataRow,
+): ImportDifferenceRow["fields"] {
+  const fields = new Map<ImportDifferenceField, ImportDifferenceRow["fields"][number]>();
+  const shown = new Set<string>();
+  for (const { field, columns, read } of readers) {
     const copies = { local: read(local), file: read(file) };
-    if (copies.local === copies.file) continue;
+    const unread = { local: unreadableTexts(table, columns, local), file: unreadableTexts(table, columns, file) };
+    if (copies.local === copies.file && isDeepStrictEqual(unread.local, unread.file)) continue;
     const before = fields.get(field);
+    const textFor = (side: ImportSide) => {
+      const stored = [...unread[side]].flatMap(([column, text]) => (shown.has(column) ? [] : [text]));
+      return linesOf([before?.[side], copies[side], ...stored]);
+    };
+    const unreadable = IMPORT_SIDES.filter((side) => unread[side].size > 0 || before?.unreadable?.includes(side));
     fields.set(field, {
-      local: linesOf([before?.local, copies.local]),
-      file: linesOf([before?.file, copies.file]),
+      field,
+      local: textFor("local"),
+      file: textFor("file"),
+      ...(unreadable.length > 0 ? { unreadable } : {}),
     });
+    for (const column of [...unread.local.keys(), ...unread.file.keys()]) shown.add(column);
   }
-  return [...fields].map(([field, copies]) => ({ field, ...copies }));
+  return [...fields.values()];
 }
 
 /** What a person is shown of a difference; the columns with no words of their own only where nothing else differs. */
@@ -177,8 +210,8 @@ export function differingFields(
   local: ProjectDataRow,
   file: ProjectDataRow,
 ): ImportDifferenceRow["fields"] {
-  const named = fieldsReadBy(READERS[table], local, file);
-  return named.length > 0 ? named : fieldsReadBy(otherColumns(table), local, file);
+  const named = fieldsReadBy(table, READERS[table], local, file);
+  return named.length > 0 ? named : fieldsReadBy(table, otherColumns(table), local, file);
 }
 
 const NAME_COLUMNS: Readonly<Record<VersionedTable, string>> = {

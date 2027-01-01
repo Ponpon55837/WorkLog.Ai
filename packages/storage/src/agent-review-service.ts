@@ -18,6 +18,11 @@ import {
   type ScanCompleteness,
   isWorkableStatus,
   withShownProjectName,
+  type CellValue,
+  type CopiedListField,
+  type StoredValueUnreadableResult,
+  type Unreadable,
+  decode,
 } from "@work-intelligence/core";
 import { REVIEW_CONTEXT_PAGE_LIMIT } from "@work-intelligence/schema";
 import type {
@@ -83,7 +88,7 @@ import {
   OVERLAP_WINDOW_ID,
   findKnowledgeCandidateOverlaps,
   overlapScansOf,
-  parseStoredOverlaps,
+  storedOverlapsOf,
   resolveStoredOverlaps,
 } from "./knowledge-candidate-overlap.js";
 import { closedRequestReason, currentRequest, OPEN_STATUSES, openStatusSql } from "./request-statuses.js";
@@ -138,6 +143,9 @@ import { refusal, type Refusal } from "./policy-helper.js";
 import { forFolder, forProject, UNDER_LOCK, writeFor, type OneProject } from "./observation-stamp.js";
 import { writeWhenCurrent } from "./projector/read-gate.js";
 import { settledStatus } from "./request-settlement.js";
+import { CELLS } from "./stored-cells.js";
+import { copiedLists } from "./unreadable-cells.js";
+import { readFields } from "./stored-fields.js";
 
 /** A tracked project with its counts, or, without a name, a part of the count of its Knowledge in doubt. */
 interface PendingCountRow {
@@ -287,6 +295,7 @@ type Decided =
 type KnowledgeFailureOutcome = (typeof AGENT_REVIEW_KNOWLEDGE_OUTCOMES)[number];
 
 type KnowledgeWriteFailure =
+  | StoredValueUnreadableResult<CopiedListField>
   | Exclude<RecordKnowledgeResult, { outcome: "knowledge_recorded" }>
   | Exclude<UpdateKnowledgeResult, { outcome: "knowledge_updated" }>;
 
@@ -425,26 +434,10 @@ function liveCountsOf(projectRef: string): { decisions: string; candidates: stri
   };
 }
 
-function isStoredPage(page: unknown): page is AgentReviewKnowledgePage {
-  const { slug, title, reasons } = (page ?? {}) as Partial<Record<keyof AgentReviewKnowledgePage, unknown>>;
-  return typeof slug === "string" && typeof title === "string" && Array.isArray(reasons);
-}
-
 /** A version before 1.8.0 stored the list alone: how many pages it was cut from is not known. */
-function parseStoredPages(json: string | null): TouchedPages | undefined {
-  if (json === null) return undefined;
-  try {
-    const parsed: unknown = JSON.parse(json);
-    const { total, items } = (Array.isArray(parsed) ? { total: null, items: parsed } : parsed) as {
-      total: unknown;
-      items: unknown[];
-    };
-    if (!items.every(isStoredPage)) return undefined;
-    if (total !== null && !(Number.isSafeInteger(total) && (total as number) >= items.length)) return undefined;
-    return { items: items.slice(0, MAX_COMPLETION_PAGES), total: total as number | null, state: COMPLETE };
-  } catch {
-    return undefined;
-  }
+function storedPages(stored: CellValue<typeof CELLS.agent_review_requests.completion_pages_json>): TouchedPages {
+  const { total, items } = Array.isArray(stored) ? { total: null, items: stored } : stored;
+  return { items: items.slice(0, MAX_COMPLETION_PAGES) as AgentReviewKnowledgePage[], total, state: COMPLETE };
 }
 
 /** What an answer says beside the list: why it is not all of them. */
@@ -585,25 +578,6 @@ function sourceOf(item: ItemRow, rows: SourceRows): { pending: boolean; fingerpr
 
 function itemKey(kind: AgentReviewItemKind, id: string): string {
   return `${kind}:${id}`;
-}
-
-function parseSection(value: string | null, section: "outcomes" | "decisions"): string[] {
-  try {
-    const parsed: unknown = JSON.parse(value ?? "{}");
-    const items = (parsed as Partial<Record<typeof section, unknown>>)[section];
-    return Array.isArray(items) ? items.filter((entry): entry is string => typeof entry === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function parseList(value: string): string[] {
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter((entry): entry is string => typeof entry === "string") : [];
-  } catch {
-    return [];
-  }
 }
 
 function normalizeVerdicts(verdicts: readonly AgentReviewVerdict[]): NormalizedVerdict[] {
@@ -1389,7 +1363,7 @@ export class AgentReviewService {
       this.db,
       openCandidates.map((index) => ({
         projectId: request.projectId,
-        overlaps: parseStoredOverlaps(rows.candidates.get(itemRows[index]!.item_id)!.overlaps_json) ?? [],
+        overlaps: storedOverlapsOf(rows.candidates.get(itemRows[index]!.item_id)!.overlaps_json),
       })),
     );
     // Stored overlaps are not recomputed; the probe counts today's records in the submission's scope, so records that
@@ -1444,7 +1418,7 @@ export class AgentReviewService {
             [scan],
           );
         } else {
-          const candidate = rows.candidates.get(item.item_id)!;
+          const candidate = toCandidate(rows.candidates.get(item.item_id)!);
           const rationale = bounded(candidate.rationale, RATIONALE_LIMIT);
           const { hints, scan } = candidateByIndex.get(index)!;
           result = entry(
@@ -1456,10 +1430,11 @@ export class AgentReviewService {
               body: candidate.body,
               rationale: rationale.text,
               ...(rationale.truncated ? { rationaleTruncated: true } : {}),
-              tags: parseList(candidate.tags_json),
-              references: parseList(candidate.references_json),
-              appliesTo: parseList(candidate.applies_to_json),
+              tags: candidate.tags,
+              references: candidate.references,
+              appliesTo: candidate.appliesTo,
               overlaps: hints,
+              ...(candidate.unreadable ? { unreadable: candidate.unreadable } : {}),
             },
             [scan],
           );
@@ -1518,6 +1493,7 @@ export class AgentReviewService {
       },
       ...(shown.length > 0 ? { laterSessions: shown } : {}),
       ...(omitted > 0 ? { laterSessionsOmitted: omitted } : {}),
+      ...(record.unreadable ? { unreadable: record.unreadable } : {}),
     };
   }
 
@@ -1527,7 +1503,8 @@ export class AgentReviewService {
   ): AgentReviewSessionContext | undefined {
     if (!session) return undefined;
     const title = clipToJsonWidth(session.title, SESSION_TITLE_WIDTH);
-    const outcomes = parseSection(session.work_summary_json, "outcomes");
+    const { values, marks } = readFields("sessions", session, ["workSummary"]);
+    const outcomes = values.workSummary?.outcomes ?? [];
     const shownOutcomes = outcomes
       .slice(0, SESSION_OUTCOMES_SHOWN)
       .map((value) => bounded(value, SESSION_OUTCOME_LIMIT));
@@ -1535,7 +1512,7 @@ export class AgentReviewService {
       .slice(0, SIBLING_DECISIONS_SHOWN)
       .map((row) => bounded(row.text, SIBLING_DECISION_LIMIT));
     // With neither stored, the excerpt would read as a Session without content; its summary says what it was.
-    const blank = outcomes.length === 0 && parseSection(session.work_summary_json, "decisions").length === 0;
+    const blank = outcomes.length === 0 && !values.workSummary?.decisions?.length;
     const summary = blank ? truncateAtCodeUnitLimit(session.summary_start, SESSION_SUMMARY_LIMIT) : undefined;
     return {
       id: session.id,
@@ -1552,6 +1529,7 @@ export class AgentReviewService {
         ? { otherDecisionsTruncated: true }
         : {}),
       ...(summary ? { summary: summary.text, ...(summary.truncated ? { summaryTruncated: true } : {}) } : {}),
+      ...marks,
     };
   }
 
@@ -1716,6 +1694,8 @@ export class AgentReviewService {
     let redactions: RedactionSummary | undefined;
     if (verdict.verdict === "accept") {
       const edits = verdict.edits ?? {};
+      const lists = copiedLists(toCandidate(row), edits);
+      if ("outcome" in lists) return knowledgeRejected(lists);
       const accepted = {
         projectRoot: rootPath,
         idempotencyKey: `agent-review-${request.id}-${row.id}`,
@@ -1723,9 +1703,7 @@ export class AgentReviewService {
         title: edits.title?.trim() || row.title,
         body: edits.body?.trim() || row.body,
         ...(row.session_id ? { sessionId: row.session_id } : {}),
-        tags: edits.tags ?? parseList(row.tags_json),
-        references: edits.references ?? parseList(row.references_json),
-        appliesTo: edits.appliesTo ?? parseList(row.applies_to_json),
+        ...lists,
       };
       const recorded = this.dependencies.recordKnowledge(accepted, { actor: "agent", sourceIsLive: true });
       if (recorded.outcome !== "knowledge_recorded") return knowledgeRejected(recorded);
@@ -1781,6 +1759,8 @@ export class AgentReviewService {
     }
     const draft = verdict.knowledge;
     if (!draft) return { outcome: "skipped_stale" };
+    const lists = copiedLists(old, draft);
+    if ("outcome" in lists) return knowledgeRejected(lists);
     const recorded = this.dependencies.recordKnowledge(
       {
         projectRoot: rootPath,
@@ -1788,9 +1768,7 @@ export class AgentReviewService {
         kind: draft.kind ?? old.kind,
         title: draft.title,
         body: draft.body,
-        tags: draft.tags ?? old.tags,
-        references: draft.references ?? old.references,
-        appliesTo: draft.appliesTo ?? old.appliesTo,
+        ...lists,
         supersedesId: old.id,
       },
       { actor: "agent", verdictId: item.id },
@@ -1812,7 +1790,11 @@ export class AgentReviewService {
       .get(requestId, idempotencyKey) as SubmissionRow | undefined;
     if (!previous) return undefined;
     if (previous.payload_hash !== hash) return { outcome: "rejected", reason: "idempotency_conflict", requestId };
-    return this.submitted(requestId, JSON.parse(previous.results_json) as AgentReviewVerdictResult[], true);
+    const results = decode(CELLS.agent_review_submissions.results_json, previous.results_json);
+    return {
+      ...this.submitted(requestId, results.kind === "value" ? (results.value as AgentReviewVerdictResult[]) : [], true),
+      ...(results.kind === "unreadable" ? { unreadable: ["results"] } : {}),
+    };
   }
 
   /** The answer of a submission from the request as the transaction that stored or found it leaves it. */
@@ -1830,21 +1812,25 @@ export class AgentReviewService {
   }
 
   private completionOf(row: RequestRow): Completion {
-    const touched = this.touchedPages(row);
+    const { unreadable, ...touched } = this.touchedPages(row);
     const completeness = completenessOf(touched);
     return {
       knowledgePages: touched.items,
       total: touched.total,
+      ...(unreadable ? { unreadable } : {}),
       ...(completeness.state === "complete" ? {} : { completeness }),
     };
   }
 
   /**
    * A request has no stored list when it was completed before schema 40, or while the state of the pages was behind: it
-   * is then computed.
+   * is then computed, as it is for a list nobody can read, which the answer says.
    */
-  private touchedPages(row: RequestRow): TouchedPages {
-    return parseStoredPages(row.completion_pages_json) ?? this.completionPages(row.id, row.project_id);
+  private touchedPages(row: RequestRow): TouchedPages & Unreadable<"knowledgePages"> {
+    const stored = decode(CELLS.agent_review_requests.completion_pages_json, row.completion_pages_json);
+    if (stored.kind === "value") return storedPages(stored.value);
+    const computed = this.completionPages(row.id, row.project_id);
+    return stored.kind === "unreadable" ? { ...computed, unreadable: ["knowledgePages"] } : computed;
   }
 
   /** The titles are masked page by page; the list is one document of its own. Only a list that misses no page is kept. */

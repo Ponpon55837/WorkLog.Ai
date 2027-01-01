@@ -138,7 +138,7 @@ import { missingProjectName } from "./missing-parents.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { rebound } from "./prepared-statements.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
-import { parseStoredObject } from "./stored-json.js";
+import { eventDetails, readable, readVerification } from "./stored-json.js";
 import { deleteLocalFacts, LOCAL_FACT_KEYS, EVIDENCE_SUMMARY_FIELD } from "./server-facts.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import {
@@ -190,6 +190,7 @@ import {
   type RequestEffect,
 } from "./request-merge.js";
 import { DELETION_RECORD_VERSION, LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
+import { CELLS } from "./stored-cells.js";
 
 export { ProjectDataTransferError, type ProjectDataTransferErrorCode };
 
@@ -1547,12 +1548,8 @@ function correctionsInFile(events: readonly ProjectDataRow[]): Set<string> {
   for (const event of events) {
     const text = String(hydrateRow(event).details_json ?? "");
     if (!text.includes(EVIDENCE_SUMMARY_FIELD)) continue;
-    try {
-      const details = JSON.parse(text) as { field?: unknown; evidenceId?: unknown; next?: unknown } | null;
-      if (details?.field === EVIDENCE_SUMMARY_FIELD) corrections.add(correctionKey(details.evidenceId, details.next));
-    } catch {
-      // Unreadable details name no correction.
-    }
+    const details = eventDetails(text);
+    if (details?.field === EVIDENCE_SUMMARY_FIELD) corrections.add(correctionKey(details.evidenceId, details.next));
   }
   return corrections;
 }
@@ -2002,7 +1999,10 @@ const withdrawalAnswer = ({
 }: ProjectDataRow): KnowledgeConventionAnswer | undefined =>
   (json ?? null) === null
     ? undefined
-    : conventionAnswer(parseStoredObject<KnowledgeConventionWithdrawal>(String(json)) ?? {});
+    : conventionAnswer(
+        (readable(CELLS.knowledge.convention_withdrawal_json, String(json)) ??
+          {}) as Partial<KnowledgeConventionWithdrawal>,
+      );
 
 /** Whether nobody answered here for the mark of a rule: it never had one, or lost it with something else. */
 const opensToMark = (row: ProjectDataRow): boolean =>
@@ -3419,24 +3419,14 @@ const IMPORTED_REVISION_ASSIGNMENT = receiptRevisionAssignment("? IS NULL AND ?"
   confirmed: "?",
 });
 
-/** Whether the stored verification of a Session row says it is still in progress; unreadable JSON does not. */
+/** Whether the stored verification of a Session row says it is still in progress; one nobody can read does not. */
 function isInProgressRow(row: ProjectDataRow): boolean {
-  try {
-    const verification = JSON.parse(String(row.verification_json ?? "null")) as { status?: unknown } | null;
-    return verification?.status === "in_progress";
-  } catch {
-    return false;
-  }
+  return readVerification(row.verification_json as string | null)?.status === "in_progress";
 }
 
 /** A work event of K_local (`LOCAL_FACT_KEYS`): a file carries no origin, so the field alone tells it. */
 function isLocalFactEvent(row: ProjectDataRow): boolean {
-  try {
-    const details = JSON.parse(String(row.details_json ?? "null")) as { field?: unknown } | null;
-    return LOCAL_FACT_KEYS.has(details?.field);
-  } catch {
-    return false;
-  }
+  return LOCAL_FACT_KEYS.has(eventDetails(row.details_json as string | null)?.field);
 }
 
 function updateRow(table: ProjectDataTable, row: ProjectDataRow, statement: InsertStatement): void {

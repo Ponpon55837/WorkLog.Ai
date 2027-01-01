@@ -2,6 +2,7 @@ import type { OutstandingItem } from "./index.js";
 import { INSTANT_LAYOUT } from "./instant.js";
 import { KEYSET_CURSOR_SHAPES, cursorLength, type KeysetCursorShape } from "./keyset-cursor.js";
 import { clipToJsonWidth } from "./json-width.js";
+import type { Unreadable } from "./stored-cell.js";
 import type { Completeness, PendingCompleteness } from "./query-contract.js";
 
 /**
@@ -332,15 +333,18 @@ export function maxMinShares(demands: readonly number[], room: number): number[]
  * request's own context reads them, page by page.
  */
 export type CountedSources<Request extends { sourceSessionIds: string[] }> = Omit<Request, "sourceSessionIds"> & {
-  sourceSessionCount: number;
+  /** Left out where the list cannot be read, which `unreadable` of the request says. */
+  sourceSessionCount?: number;
 };
 
 /** `CountedSources` of one request. */
-export function countedSources<Request extends { sourceSessionIds: string[] }>(
+export function countedSources<Request extends { sourceSessionIds: string[] } & Unreadable<string>>(
   request: Request,
 ): CountedSources<Request> {
   const { sourceSessionIds, ...rest } = request;
-  return { ...rest, sourceSessionCount: sourceSessionIds.length };
+  return request.unreadable?.includes("sourceSessionIds")
+    ? rest
+    : { ...rest, sourceSessionCount: sourceSessionIds.length };
 }
 
 /**

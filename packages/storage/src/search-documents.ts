@@ -8,6 +8,8 @@ import type { RecallField } from "@work-intelligence/core";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { rebound, type PrepareOnce } from "./prepared-statements.js";
 import { hasWord, normalizePath, normalizeReference, splitMarkdownSections, type PathContext } from "./search-text.js";
+import { CELLS } from "./stored-cells.js";
+import { isTexts, readChangedFiles, readable, readVerification } from "./stored-json.js";
 
 export type DocType = "session" | "knowledge";
 export type ChunkField = Exclude<RecallField, "path">;
@@ -86,49 +88,22 @@ function orderedRowsSql(source: TimeOrderedIndexSource, column: string): string 
 const EVENT_ORDER = orderedSource("work_events");
 const SNAPSHOT_ORDER = orderedSource("raw_snapshots");
 
-function parseStringArray(value: string | null | undefined): string[] {
-  if (!value) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
-function parseSections(value: string | null): Array<[string, string[]]> {
-  if (!value) {
-    return [];
-  }
-  try {
-    const parsed: unknown = JSON.parse(value);
-    if (!parsed || typeof parsed !== "object") {
-      return [];
-    }
-    return Object.entries(parsed as Record<string, unknown>).map(([key, items]) => [
-      key,
-      Array.isArray(items) ? items.filter((item): item is string => typeof item === "string") : [],
-    ]);
-  } catch {
-    return [];
-  }
-}
-
 function wholeText([value]: Array<string | null>): Piece[] {
   return value ? [{ content: value }] : [];
 }
 
+/** The sections in the order they are stored, which is that of their chunks. */
 function workSummarySections([value]: Array<string | null>): Piece[] {
-  return parseSections(value ?? null).flatMap(([heading, items]) =>
-    items.length > 0 ? [{ heading, content: items.join("\n") }] : [],
+  const sections: object = readable(CELLS.sessions.work_summary_json, value) ?? {};
+  return Object.entries(sections).flatMap(([heading, items]: [string, unknown]) =>
+    isTexts(items) && items.length > 0 ? [{ heading, content: items.join("\n") }] : [],
   );
 }
 
-/** The stored verification's `gaps`, read as a work summary section is; nothing else of it is searched (#527). */
-function verificationGaps(values: Array<string | null>): Piece[] {
-  return workSummarySections(values).flatMap(({ heading, content }) => (heading === "gaps" ? [{ content }] : []));
+/** The stored verification's `gaps`; nothing else of it is searched (#527). */
+function verificationGaps([value]: Array<string | null>): Piece[] {
+  const gaps = readVerification(value)?.gaps ?? [];
+  return gaps.length > 0 ? [{ content: gaps.join("\n") }] : [];
 }
 
 /** A Session listing more than `CHANGED_FILES_NORMAL` files shares that many files' weight among them. */
@@ -136,12 +111,15 @@ function changedFilesWeight(files: string[]): number {
   return Math.min(1, CHANGED_FILES_NORMAL / Math.max(files.length, 1));
 }
 
-function stringList(separator: string): IndexedColumn["pieces"] {
-  return ([value]) => {
-    const items = parseStringArray(value);
+const textList =
+  (read: (stored: string | null | undefined) => readonly string[], separator: string): IndexedColumn["pieces"] =>
+  ([value]) => {
+    const items = read(value);
     return items.length > 0 ? [{ content: items.join(separator) }] : [];
   };
-}
+const listedFiles = (stored: string | null | undefined) => readChangedFiles(stored).files;
+const tagsOf = (stored: string | null | undefined) => readable(CELLS.knowledge.tags_json, stored) ?? [];
+const referencesOf = (stored: string | null | undefined) => readable(CELLS.knowledge.references_json, stored) ?? [];
 
 function joinedRows(values: Array<string | null>): Piece[] {
   return values.length > 0 ? [{ content: values.join("\n") }] : [];
@@ -170,7 +148,13 @@ export const SEARCH_INDEXED_COLUMNS: Record<DocType, readonly IndexedColumn[]> =
       weight: 1,
       pieces: verificationGaps,
     },
-    { table: "sessions", column: "changed_files_json", field: "changedFiles", weight: 1, pieces: stringList("\n") },
+    {
+      table: "sessions",
+      column: "changed_files_json",
+      field: "changedFiles",
+      weight: 1,
+      pieces: textList(listedFiles, "\n"),
+    },
     { table: "sessions", column: "git_branch", field: "branch", weight: 1, pieces: wholeText },
     { table: "work_events", column: "summary", field: "event", weight: 1, pieces: joinedRows },
     { table: "raw_snapshots", column: "content", field: "raw", weight: 0.3, pieces: markdownSections },
@@ -178,8 +162,14 @@ export const SEARCH_INDEXED_COLUMNS: Record<DocType, readonly IndexedColumn[]> =
   knowledge: [
     { table: "knowledge", column: "title", field: "title", weight: 3, pieces: wholeText },
     { table: "knowledge", column: "body", field: "body", weight: 1.5, pieces: wholeText },
-    { table: "knowledge", column: "tags_json", field: "tags", weight: 2, pieces: stringList(" ") },
-    { table: "knowledge", column: "references_json", field: "references", weight: 1, pieces: stringList("\n") },
+    { table: "knowledge", column: "tags_json", field: "tags", weight: 2, pieces: textList(tagsOf, " ") },
+    {
+      table: "knowledge",
+      column: "references_json",
+      field: "references",
+      weight: 1,
+      pieces: textList(referencesOf, "\n"),
+    },
   ],
 };
 
@@ -341,7 +331,7 @@ function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocum
       ? rowsOf[table].map((stored) => stored[column] ?? null)
       : [row[column] ?? null],
   );
-  const changedFiles = parseStringArray(row.changed_files_json);
+  const changedFiles = listedFiles(row.changed_files_json);
   const contexts = contextsOf(row);
   return {
     projectId: row.project_id,
@@ -361,7 +351,7 @@ function knowledgeDocument(reads: SearchFactReads, knowledgeId: string): SearchD
   }
   const chunks = documentChunks("knowledge", ({ column }) => [row[column] ?? null]);
   const contexts = contextsOf(row);
-  const paths = parseStringArray(row.references_json)
+  const paths = referencesOf(row.references_json)
     .flatMap((reference) => normalizeReference(reference, contexts))
     .filter((reference) => reference.kind === "path")
     .map((reference) => reference.value);

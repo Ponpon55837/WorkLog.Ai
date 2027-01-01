@@ -31,7 +31,6 @@ import {
   AGENT_ANSWER_CHARACTERS,
   KEYSET_CURSOR_SHAPES,
   OUTSTANDING_CLEANUP_VERDICT_STATUSES,
-  VERIFICATION_STATUSES,
   answerFrameLength,
   itemWeight,
   serializedLength,
@@ -77,7 +76,8 @@ import { newerFirst } from "./query/session-order.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { storedSource, withSource, type Sourced } from "./session-source.js";
 import { recordedVerification } from "./session-verification.js";
-import { parseVerification } from "./stored-json.js";
+import { readFields } from "./stored-fields.js";
+import { verificationOf } from "./stored-json.js";
 import { existingColumns } from "./stored-times.js";
 import { refusal } from "./policy-helper.js";
 import { admission, forFolder, UNDER_LOCK, writeAdmitted, writeFor } from "./observation-stamp.js";
@@ -270,16 +270,6 @@ function contextItem(row: SnapshotWithSourceRow): OutstandingCleanupItem {
     examined: Boolean(row.examined_submission_id),
     stale: snapshotIsStale(row, source),
   };
-}
-
-function parseObject(value: string | null): Record<string, unknown> {
-  if (!value) return {};
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
 }
 
 function bounded(value: string, limit: number): { text: string; truncated: boolean } {
@@ -687,13 +677,9 @@ export class OutstandingCleanupService {
   private laterSession(row: SessionRow): OutstandingCleanupSession {
     const title = bounded(row.title, 160);
     const summary = bounded(row.summary, 400);
-    const workSummary = parseObject(row.work_summary_json);
-    const outcomes = Array.isArray(workSummary.outcomes)
-      ? workSummary.outcomes.filter((value): value is string => typeof value === "string")
-      : [];
+    const { values, marks } = readFields("sessions", row, ["workSummary", "verification"]);
+    const outcomes = values.workSummary?.outcomes ?? [];
     const shownOutcomes = outcomes.slice(0, 3).map((value) => bounded(value, 240));
-    const verification = parseVerification(row.verification_json);
-    const known = VERIFICATION_STATUSES.some((status) => status === verification?.status);
     const links = this.pullRequests([row.id]).get(row.id) ?? { values: [], total: 0 };
     return {
       id: row.id,
@@ -705,7 +691,8 @@ export class OutstandingCleanupService {
       outcomes: shownOutcomes.map((value) => value.text),
       outcomesOmitted: Math.max(0, outcomes.length - shownOutcomes.length),
       outcomesTruncated: shownOutcomes.some((value) => value.truncated),
-      ...recordedVerification(known ? verification : undefined),
+      ...recordedVerification(values.verification && verificationOf(values.verification)),
+      ...marks,
       ...(row.git_branch ? { branch: sliceWholeCharacters(row.git_branch, 0, 120) } : {}),
       ...(row.git_branch && row.git_branch.length > 120 ? { branchTruncated: true } : {}),
       ...(row.commit_sha ? { commitSha: row.commit_sha.slice(0, 80) } : {}),

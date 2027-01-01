@@ -36,6 +36,7 @@ const verificationCounts = computed(() => ({
   inProgress: report.inProgress.total,
   notRun: report.totals.verification.not_run,
   notSupplied: report.totals.verification.not_supplied,
+  unreadable: report.totals.unreadableSessions?.verification,
 }));
 const spanningGroups = computed(() => {
   const project = (item: ReportSpanningSession) => (item.projectName ? `${item.projectName} · ` : "");

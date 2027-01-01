@@ -3048,5 +3048,22 @@
     "couldNotLoad": "無法載入使用者決定。",
     "previous": "上一個使用者決定（K）",
     "next": "下一個使用者決定（J）"
+  },
+  "unreadable": {
+    "parts": "存著的資料有一部分已經損壞，讀不出來：{names}。這不代表原本沒有內容。",
+    "conventionWithdrawal": "慣例收回的原因",
+    "review": "需要複查的原因",
+    "sourceSessionIds": "來源清單",
+    "reportEdits": "你對這份報告的調整",
+    "reportWorks": "依工作整理的內容",
+    "reportText": "報告內文",
+    "requestSources": "{project}：這份請求存著的 Session 清單已經損壞，讀不出來，算不出有幾筆。可以停止這份請求，再重新建立一份。",
+    "requestCreated": "已建立 {name} 的整理請求，但存著的 Session 清單讀不出來，算不出有幾筆。",
+    "sourceCount": "這份請求存著的 Session 清單已經損壞，讀不出來，算不出有幾筆。",
+    "copy": "這一份存著的資料已經損壞，讀不出來；下面是原文。",
+    "changedFields": "讀不出改了哪些欄位",
+    "deletedCounts": "這次刪除了多少筆的紀錄讀不出來。這不代表沒有刪除。",
+    "decisionLeft": "存檔時留下的交代已經損壞，讀不出來",
+    "reportFiles": "另有 {count} 個 Session 的檔案清單讀不出來，未計入"
   }
 }

@@ -186,7 +186,7 @@ defineExpose({ reveal });
               formatRelative(entry.occurredAt)
             }}</time>
           </div>
-          <p v-if="entry.unreadable" class="history__unreadable" data-testid="knowledge-change-unreadable">
+          <p v-if="entry.unreadable === true" class="history__unreadable" data-testid="knowledge-change-unreadable">
             {{ t("knowledge.changeUnreadable") }}
           </p>
           <div v-else class="history__snapshots">

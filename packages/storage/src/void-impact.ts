@@ -11,8 +11,6 @@ import {
   type VoidImpactReport,
   type WorkSessionRecord,
 } from "@work-intelligence/core";
-import { importedReportBlocksSchema } from "@work-intelligence/schema";
-import { citesSessionsSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
 import { countProposedFrom } from "./knowledge-candidate-pages.js";
 import { REPLACED_SQL } from "./knowledge-feedback.js";
@@ -23,8 +21,10 @@ import { REPORT_GROUP_COLUMNS, reportGroupUnreplaced, type ReportGroup } from ".
 import { redactText } from "./secret-redaction.js";
 import type { SessionAdmission } from "./session-record-service.js";
 import { REPORT_BLOCK_COLUMNS } from "./stored-json-shapes.js";
-import { parseJson, parseStoredObject } from "./stored-json.js";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
+import { citesSessionsSql } from "./stored-cell-sql.js";
 
 export interface VoidImpactDependencies {
   writeAdmission: (sessionId: string) => SessionAdmission;
@@ -46,7 +46,7 @@ const VOID_IMPACT_LIST_LIMIT = 50;
 
 // NOT INDEXED on purpose: in file order the cold read is several times faster than through the project index.
 const PROJECT_REPORTS_SQL = `SELECT r.id, r.project_id, r.period, r.range_from, r.range_to, r.calendar_key, r.created_at, r.title,
-    ${citesSessionsSql("r.source_session_ids_json")} AS cites
+    ${citesSessionsSql("r.source_session_ids_json", CELLS.report_summaries.source_session_ids_json)} AS cites
   FROM report_summaries r NOT INDEXED
   WHERE r.project_id = ? OR r.project_id IS NULL`;
 
@@ -126,7 +126,7 @@ function knowledgeFrom(db: DatabaseSync, sessionId: string): SourcedKnowledge {
     listed.map(({ id }) => id),
   );
   const items = listed.map(({ id, title, replaced: stored }) => {
-    const replaced = parseStoredObject<NonNullable<KnowledgeReview["replaced"]>>(stored);
+    const replaced = stored && (JSON.parse(stored) as NonNullable<KnowledgeReview["replaced"]>);
     return { id, title, ...(marks.has(id) ? { forked: true as const } : {}), ...(replaced ? { replaced } : {}) };
   });
   const { total } = db.prepare(`SELECT COUNT(*) AS total ${from}`).get(sessionId) as { total: number };
@@ -212,14 +212,12 @@ interface StoredReport {
 }
 
 function storedIds(json: string): string[] | undefined {
-  const ids = parseJson<unknown>(json, undefined);
-  const readable =
-    Array.isArray(ids) && ids.length <= REPORT_SOURCE_SESSION_LIMIT && ids.every((id) => typeof id === "string");
-  return readable ? ids : undefined;
+  const ids = readable(CELLS.report_summaries.source_session_ids_json, json);
+  return ids && ids.length <= REPORT_SOURCE_SESSION_LIMIT ? ids : undefined;
 }
 
-/** A section that is not JSON is shown as an empty one. */
+/** A section nobody can read is named as such in the report, which is shown. */
 function citesOnly(section: string | null, sources: ReadonlySet<string>): boolean {
-  const blocks = importedReportBlocksSchema.safeParse(parseJson<unknown>(section, [])).data;
-  return blocks?.every((block) => block.sourceSessionIds.every((id) => sources.has(id))) ?? false;
+  const blocks = readable(CELLS.report_summaries.highlights_json, section) ?? [];
+  return blocks.every((block) => block.sourceSessionIds.every((id) => sources.has(id)));
 }

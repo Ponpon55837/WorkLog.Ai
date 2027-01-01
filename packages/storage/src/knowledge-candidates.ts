@@ -57,7 +57,7 @@ import { DataRevisionCache } from "./data-revision-cache.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { readCandidatePage } from "./knowledge-candidate-pages.js";
 import {
-  type BacklogCounts,
+  countUnreadableRequests,
   CONTEXT_BACKLOG_MIN_DAYS_SINCE_REQUEST,
   CONTEXT_BACKLOG_MIN_HIGH_VALUE,
   loadUncoveredBacklogSessions,
@@ -68,9 +68,9 @@ import {
 import {
   findKnowledgeCandidateOverlaps,
   overlapScanOf,
-  parseStoredOverlaps,
   resolveStoredOverlaps,
   storedOverlapsJson,
+  storedOverlapsOf,
 } from "./knowledge-candidate-overlap.js";
 import { prepared } from "./prepared-statements.js";
 import {
@@ -99,6 +99,9 @@ import {
   type OneProject,
 } from "./observation-stamp.js";
 import { selectList } from "./session-record-codecs.js";
+import { copiedLists } from "./unreadable-cells.js";
+import { readFields } from "./stored-fields.js";
+import { unreadableSourcesNotice } from "./request-lists.js";
 
 const MAX_SOURCE_SESSIONS = 10;
 const EXISTING_KNOWLEDGE_LIMITS = { active: 300, archived: 100, rejected: 50, proposed: 30 } as const;
@@ -246,20 +249,12 @@ const CANDIDATE_COLUMNS = [
 
 export const candidateColumns = selectList(CANDIDATE_COLUMNS);
 
-function parseList(value: string | null): string[] {
-  try {
-    const parsed: unknown = JSON.parse(value ?? "[]");
-    return Array.isArray(parsed) ? parsed.filter((item): item is string => typeof item === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
 function cleanList(values: readonly string[] | undefined): string[] {
   return [...new Set((values ?? []).map((value) => value.trim()).filter(Boolean))];
 }
 
 function toRequest(row: RequestRow): KnowledgeCandidateRequest {
+  const { values, marks } = readFields("knowledge_candidate_requests", row, ["sourceSessionIds"]);
   return {
     id: row.id,
     projectId: row.project_id,
@@ -269,13 +264,15 @@ function toRequest(row: RequestRow): KnowledgeCandidateRequest {
     ...(row.started_at ? { startedAt: row.started_at } : {}),
     ...(row.completed_at ? { completedAt: row.completed_at } : {}),
     ...(row.failure_reason ? { failureReason: row.failure_reason } : {}),
-    sourceSessionIds: parseList(row.source_session_ids_json),
+    sourceSessionIds: values.sourceSessionIds ?? [],
     candidateCount: row.candidate_count,
+    ...marks,
   };
 }
 
 function toNextRequest(request: KnowledgeCandidateRequest, remaining: KnowledgeCandidateBacklogCounts): NextRequest {
-  return { requestId: request.id, sourceSessions: request.sourceSessionIds.length, remaining };
+  const { sourceSessionCount: sourceSessions } = countedSources(request);
+  return { requestId: request.id, ...(sourceSessions === undefined ? {} : { sourceSessions }), remaining };
 }
 
 function nextField(next: NextRequest | undefined): { next: NextRequest } | Record<string, never> {
@@ -283,6 +280,7 @@ function nextField(next: NextRequest | undefined): { next: NextRequest } | Recor
 }
 
 export function toCandidate(row: CandidateRow): KnowledgeCandidate {
+  const { values, marks } = readFields("knowledge_candidates", row, ["tags", "references", "appliesTo", "overlaps"]);
   return {
     id: row.id,
     requestId: row.request_id,
@@ -293,9 +291,9 @@ export function toCandidate(row: CandidateRow): KnowledgeCandidate {
     kind: row.kind,
     title: row.title,
     body: row.body,
-    tags: parseList(row.tags_json),
-    references: parseList(row.references_json),
-    appliesTo: parseList(row.applies_to_json),
+    tags: values.tags ?? [],
+    references: values.references ?? [],
+    appliesTo: values.appliesTo ?? [],
     rationale: row.rationale,
     status: row.status,
     ...(row.knowledge_id ? { knowledgeId: row.knowledge_id } : {}),
@@ -305,6 +303,7 @@ export function toCandidate(row: CandidateRow): KnowledgeCandidate {
     ...(row.status !== "proposed" ? { reviewedBy: row.reviewed_by ?? "user" } : {}),
     ...(row.review_reason ? { reviewReason: row.review_reason } : {}),
     ...(row.review_request_id ? { reviewRequestId: row.review_request_id } : {}),
+    ...marks,
   };
 }
 
@@ -392,41 +391,22 @@ function toContextRequest(request: KnowledgeCandidateRequest): KnowledgeCandidat
   };
 }
 
-/** The stored sections, each read on its own (one that is no list has no item); undefined when the JSON is unreadable. */
-function contextSections(json: string | null): Record<KnowledgeCandidateSection, unknown[]> | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(json ?? "{}");
-  } catch {
-    return undefined;
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
-  const list = (section: KnowledgeCandidateSection): unknown[] => {
-    const stored = (parsed as Partial<Record<KnowledgeCandidateSection, unknown>>)[section];
-    return Array.isArray(stored) ? stored : [];
-  };
-  return { decisions: list("decisions"), outcomes: list("outcomes"), nextSteps: list("nextSteps") };
-}
-
 /** A source Session with every item it stores: what it asks of the answer. */
 function toSourceSession(row: SourceSessionRow, hasHandoff: boolean): KnowledgeCandidateSourceSession {
-  const stored = contextSections(row.work_summary_json);
-  const texts = (section: KnowledgeCandidateSection) =>
-    (stored?.[section] ?? []).filter((item): item is string => typeof item === "string");
-  const workSummary = { decisions: texts("decisions"), outcomes: texts("outcomes"), nextSteps: texts("nextSteps") };
+  const { values, marks } = readFields("sessions", row, ["workSummary"]);
+  const workSummary = {
+    decisions: values.workSummary?.decisions ?? [],
+    outcomes: values.workSummary?.outcomes ?? [],
+    nextSteps: values.workSummary?.nextSteps ?? [],
+  };
   const sections = {
-    decisions: stored?.decisions.length ?? 0,
-    outcomes: stored?.outcomes.length ?? 0,
-    nextSteps: stored?.nextSteps.length ?? 0,
+    decisions: workSummary.decisions.length,
+    outcomes: workSummary.outcomes.length,
+    nextSteps: workSummary.nextSteps.length,
   };
   const title = clipToJsonWidth(row.title, AGENT_LABEL_WIDTH);
-  const empty = CONTEXT_SECTIONS.every((section) => workSummary[section].length === 0);
+  const empty = CONTEXT_SECTIONS.every((section) => sections[section] === 0);
   const summary = empty ? truncateAtCodeUnitLimit(row.summary, SUMMARY_PREVIEW_LIMIT) : undefined;
-  const cut =
-    stored === undefined ||
-    title.truncated ||
-    summary?.truncated === true ||
-    CONTEXT_SECTIONS.some((section) => workSummary[section].length < sections[section]);
   return {
     id: row.id,
     title: title.text,
@@ -435,7 +415,8 @@ function toSourceSession(row: SourceSessionRow, hasHandoff: boolean): KnowledgeC
     sections,
     hasHandoff,
     ...(summary ? { summary: summary.text } : { workSummary }),
-    ...(cut ? { truncated: true } : {}),
+    ...(title.truncated || summary?.truncated ? { truncated: true } : {}),
+    ...marks,
   };
 }
 
@@ -663,7 +644,7 @@ export function sourceBlocksKnowledge(
 const SOURCE_VOIDED_REASON = REASON_ZH.candidateSourceVoided;
 
 export class KnowledgeCandidateService {
-  private readonly backlogSnapshots: DataRevisionCache<BacklogCounts>;
+  private readonly backlogSnapshots: DataRevisionCache<KnowledgeCandidateBacklogCounts>;
   private readonly requestInfos: DataRevisionCache<RequestInfo>;
   private readonly listedBacklogs: DataRevisionCache<KnowledgeCandidateBacklog[]>;
 
@@ -753,6 +734,7 @@ export class KnowledgeCandidateService {
       sessions: listed,
       ...(unlisted > 0 ? { unlistedSessionCount: unlisted } : {}),
       ...(unavailable > 0 ? { unavailableSessionCount: unavailable } : {}),
+      ...unreadableSourcesNotice(claimed.request),
       omittedWorkSummarySections: ["scope", "verification"],
       sessionReadWith: "work_get_session",
       ...titles,
@@ -784,7 +766,10 @@ export class KnowledgeCandidateService {
     }
     if (!isWorkableStatus("knowledge_candidate_requests", request.status))
       return this.closedAnswer(request, input.candidates);
-    const sources = new Set(request.sourceSessionIds);
+    const sources = this.sourcesAmong(
+      request,
+      input.candidates.map(({ sourceSessionId }) => sourceSessionId),
+    );
     const outside = input.candidates.flatMap(({ sourceSessionId }, index) =>
       sources.has(sourceSessionId) ? [] : [{ sourceSessionId, index }],
     );
@@ -914,9 +899,10 @@ export class KnowledgeCandidateService {
       unended.filter(({ status }) => isWorkableStatus("knowledge_candidate_requests", status) === workable),
     );
     const backlog = this.listedBacklogs.get(projectId ?? "", () =>
-      summarizeBacklogByProject(loadUncoveredBacklogSessions(this.db, projectId)).filter(
-        (counts) => counts.highValueSessions > 0,
-      ),
+      summarizeBacklogByProject(
+        loadUncoveredBacklogSessions(this.db, projectId),
+        countUnreadableRequests(this.db, projectId),
+      ).filter((counts) => counts.highValueSessions > 0),
     );
     return { ...listed, total: page.total!, openRequests, elsewhereRequests, backlog };
   }
@@ -963,7 +949,7 @@ export class KnowledgeCandidateService {
       return undefined;
     }
     // The hint is advisory: a failure of its signals must never fail the read-only context.
-    let counts: BacklogCounts;
+    let counts: KnowledgeCandidateBacklogCounts;
     try {
       counts = this.backlogCounts(projectId);
     } catch {
@@ -992,6 +978,8 @@ export class KnowledgeCandidateService {
       return { outcome: "skipped_source_voided", candidate, reason: SOURCE_VOIDED_REASON };
     }
     const edits = input.edits ?? {};
+    const lists = copiedLists(candidate, edits);
+    if ("outcome" in lists) return lists;
     const recorded = this.dependencies.recordKnowledge(
       {
         projectRoot: decision.project.rootPath,
@@ -1000,9 +988,7 @@ export class KnowledgeCandidateService {
         title: edits.title?.trim() || candidate.title,
         body: edits.body?.trim() || candidate.body,
         ...(candidate.sessionId ? { sessionId: candidate.sessionId } : {}),
-        tags: edits.tags ?? candidate.tags,
-        references: edits.references ?? candidate.references,
-        appliesTo: edits.appliesTo ?? candidate.appliesTo,
+        ...lists,
       },
       { actor: "user", decision, sourceIsLive: true },
     );
@@ -1028,6 +1014,15 @@ export class KnowledgeCandidateService {
       candidate: this.getCandidate(candidate.id)!,
       knowledge: recorded.knowledge,
     };
+  }
+
+  /** The sources of a request among `ids`: where nobody can read its list, every Session of its project may be one. */
+  private sourcesAmong(request: KnowledgeCandidateRequest, ids: readonly string[]): ReadonlySet<string> {
+    if (!request.unreadable) return new Set(request.sourceSessionIds);
+    const ofProject = this.db.prepare(
+      `SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ? AND s.project_id = ?`,
+    );
+    return new Set(ids.filter((id) => ofProject.get(id, request.projectId)));
   }
 
   /** What a submission to a closed request gets: the first answer when it is the same submission, else a refusal. */
@@ -1067,10 +1062,10 @@ export class KnowledgeCandidateService {
       at += 1;
     }
     const left = sanitized.flatMap(({ value }, index) => (keptAt.has(index) ? [] : [value.sourceSessionId]));
-    const sources = new Set(request.sourceSessionIds);
+    const sources = this.sourcesAmong(request, left);
     const live = liveSourceIds(this.db, request.projectId, left);
     if (left.some((id) => !sources.has(id) || live.has(id))) return undefined;
-    const legacy = rows.filter((row) => parseStoredOverlaps(row.overlaps_json) === undefined).map(toCandidate);
+    const legacy = rows.filter((row) => row.overlaps_json === null).map(toCandidate);
     const scope = {
       projectId: request.projectId,
       requestId: request.id,
@@ -1113,7 +1108,10 @@ export class KnowledgeCandidateService {
          VALUES (?, ?, 'pending', ?, ?)`,
       )
       .run(id, projectId, nowIso(), JSON.stringify(sourceSessionIds));
-    return { request: this.getRequest(id)!, remaining: summarizeBacklog(uncovered, new Set(sourceSessionIds)) };
+    return {
+      request: this.getRequest(id)!,
+      remaining: summarizeBacklog(uncovered, this.unreadableRequestsOf(projectId), new Set(sourceSessionIds)),
+    };
   }
 
   private openNextRequest(projectId: string): NextRequest | undefined {
@@ -1124,7 +1122,7 @@ export class KnowledgeCandidateService {
 
   private existingNextRequest(projectId: string): NextRequest | undefined {
     const open = this.openRequestOf(projectId);
-    return open && toNextRequest(toRequest(open), summarizeBacklog(loadUncoveredBacklogSessions(this.db, projectId)));
+    return open && toNextRequest(toRequest(open), this.countBacklog(projectId));
   }
 
   private openRequestOf(projectId: string): RequestRow | undefined {
@@ -1147,7 +1145,7 @@ export class KnowledgeCandidateService {
   }
 
   private withStoredOverlaps(rows: readonly CandidateRow[]): KnowledgeCandidate[] {
-    const parsed = rows.map((row) => parseStoredOverlaps(row.overlaps_json) ?? []);
+    const parsed = rows.map((row) => storedOverlapsOf(row.overlaps_json));
     const resolved = resolveStoredOverlaps(
       this.db,
       rows.map((row, index) => ({ projectId: row.project_id, overlaps: parsed[index]! })),
@@ -1169,10 +1167,16 @@ export class KnowledgeCandidateService {
     });
   }
 
-  private backlogCounts(projectId: string): BacklogCounts {
-    return this.backlogSnapshots.get(projectId, () =>
-      summarizeBacklog(loadUncoveredBacklogSessions(this.db, projectId)),
-    );
+  private backlogCounts(projectId: string): KnowledgeCandidateBacklogCounts {
+    return this.backlogSnapshots.get(projectId, () => this.countBacklog(projectId));
+  }
+
+  private countBacklog(projectId: string): KnowledgeCandidateBacklogCounts {
+    return summarizeBacklog(loadUncoveredBacklogSessions(this.db, projectId), this.unreadableRequestsOf(projectId));
+  }
+
+  private unreadableRequestsOf(projectId: string): number | undefined {
+    return countUnreadableRequests(this.db, projectId).get(projectId);
   }
 
   /** The request a context call names, and the project its claim is for: the folder's, or the request's own. */

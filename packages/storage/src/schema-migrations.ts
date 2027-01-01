@@ -94,6 +94,11 @@ interface SchemaMigration {
   after?: (db: DatabaseSync, context: SchemaMigrationContext) => SchemaMigrationReport | void;
 }
 
+/** What migration 17 reads of an audit row `a`; nothing of a cell that does not read as its column's kind. */
+const CHANGED_FIELDS_17 = `CASE WHEN json_valid(a.changed_fields_json) THEN
+  CASE json_type(a.changed_fields_json) WHEN 'array' THEN a.changed_fields_json ELSE '[]' END ELSE '[]' END`;
+const after17 = (path: string) => `CASE WHEN json_valid(a.after_json) THEN json_extract(a.after_json, '${path}') END`;
+
 // Migration 31 is a historical snapshot. New project-data tables need triggers in their own migration.
 const MIGRATION_31_PROJECT_DATA_TABLES = [
   "projects",
@@ -1573,24 +1578,24 @@ const MIGRATIONS: SchemaMigration[] = [
       SELECT a.id, a.knowledge_id, a.project_id, s.id, 'applied', a.occurred_at
       FROM knowledge_audit a
       JOIN sessions s
-        ON s.id = json_extract(a.after_json, '$.lastConfirmedSessionId') AND s.project_id = a.project_id
-      WHERE EXISTS (SELECT 1 FROM json_each(a.changed_fields_json) WHERE value = 'lastConfirmedAt')
-        AND json_extract(a.after_json, '$.lastConfirmedAt') = a.occurred_at;
+        ON s.id = ${after17("$.lastConfirmedSessionId")} AND s.project_id = a.project_id
+      WHERE EXISTS (SELECT 1 FROM json_each(${CHANGED_FIELDS_17}) WHERE value = 'lastConfirmedAt')
+        AND ${after17("$.lastConfirmedAt")} = a.occurred_at;
       INSERT OR IGNORE INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at)
       SELECT a.id, a.knowledge_id, a.project_id, NULL, 'manual_confirm', a.occurred_at
       FROM knowledge_audit a
-      WHERE EXISTS (SELECT 1 FROM json_each(a.changed_fields_json) WHERE value = 'lastConfirmedAt')
-        AND json_extract(a.after_json, '$.lastConfirmedAt') = a.occurred_at
-        AND json_extract(a.after_json, '$.lastConfirmedSessionId') IS NULL;
+      WHERE EXISTS (SELECT 1 FROM json_each(${CHANGED_FIELDS_17}) WHERE value = 'lastConfirmedAt')
+        AND ${after17("$.lastConfirmedAt")} = a.occurred_at
+        AND ${after17("$.lastConfirmedSessionId")} IS NULL;
       INSERT OR IGNORE INTO knowledge_feedback (id, knowledge_id, project_id, session_id, kind, occurred_at)
       SELECT a.id, a.knowledge_id, a.project_id, s.id, 'contradicted', a.occurred_at
       FROM knowledge_audit a
       JOIN sessions s
-        ON s.id = json_extract(a.after_json, '$.review.sessionId') AND s.project_id = a.project_id
-      WHERE EXISTS (SELECT 1 FROM json_each(a.changed_fields_json) WHERE value = 'review')
-        AND NOT EXISTS (SELECT 1 FROM json_each(a.changed_fields_json) WHERE value = 'lastConfirmedAt')
-        AND json_extract(a.after_json, '$.review.reason') = 'contradicted'
-        AND json_extract(a.after_json, '$.review.at') = a.occurred_at;
+        ON s.id = ${after17("$.review.sessionId")} AND s.project_id = a.project_id
+      WHERE EXISTS (SELECT 1 FROM json_each(${CHANGED_FIELDS_17}) WHERE value = 'review')
+        AND NOT EXISTS (SELECT 1 FROM json_each(${CHANGED_FIELDS_17}) WHERE value = 'lastConfirmedAt')
+        AND ${after17("$.review.reason")} = 'contradicted'
+        AND ${after17("$.review.at")} = a.occurred_at;
     `,
   },
   {
@@ -3589,11 +3594,16 @@ function versionedTableSql(db: DatabaseSync, table: VersionedTable): string {
 /**
  * A database that imported Sessions does not say which: a row without the print of its call is one of them, or was made
  * here before calls were printed. Both take their address and keep their key beside it, so a call under that key asks
- * once rather than writes into another computer's work. No Session came from elsewhere where no import added one.
+ * once rather than writes into another computer's work. No Session came from elsewhere where no import added one; an
+ * import whose counts nobody can read may have.
  */
 function addressImportedSessions(db: DatabaseSync): void {
   const imported = db
-    .prepare("SELECT 1 FROM project_data_import_audits WHERE json_extract(additions_json, '$.sessions') > 0 LIMIT 1")
+    .prepare(
+      `SELECT 1 FROM project_data_import_audits
+       WHERE CASE WHEN json_valid(additions_json) THEN json_type(additions_json) <> 'object'
+                    OR json_extract(additions_json, '$.sessions') > 0 ELSE 1 END LIMIT 1`,
+    )
     .get();
   if (!imported) return;
   // Nothing derived reads a key, and the stamps of a row say when its content changed.

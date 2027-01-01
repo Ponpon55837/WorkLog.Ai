@@ -43,6 +43,8 @@ import {
   type KnowledgeAnswerRow,
   type KnowledgeDoubtRow,
 } from "./knowledge-feedback.js";
+import { CELLS } from "./stored-cells.js";
+import { storedCountSql } from "./stored-cell-sql.js";
 
 /** The window of a text search's per-record size cap, which a page by cursor names when it skipped a record. */
 const KNOWLEDGE_SEARCH_CAP = {
@@ -87,7 +89,7 @@ type CompactKnowledgeRow = KnowledgeDoubtRow & {
   status: KnowledgeStatus;
   title: string;
   updated_at: string;
-  applies_to_count: number;
+  applies_to_count: number | null;
   supersedes_id: string | null;
 };
 
@@ -124,7 +126,7 @@ const SEARCHED_BYTES = [...SEARCHED_TEXTS, ...SEARCHED_LISTS]
 
 const RECORD_COLUMNS = `${knowledgeColumns("k")}, tracked_project.name AS project_name`;
 const COMPACT_COLUMNS = `k.id, k.project_id, tracked_project.name AS project_name, k.kind, k.status, k.title, k.updated_at, k.supersedes_id,
-  CASE WHEN json_valid(k.applies_to_json) THEN json_array_length(k.applies_to_json) ELSE 0 END AS applies_to_count,
+  ${storedCountSql("k.applies_to_json", CELLS.knowledge.applies_to_json)} AS applies_to_count,
   ${KNOWLEDGE_DOUBT_SQL("k")}`;
 
 /**
@@ -150,7 +152,8 @@ function toCompactKnowledgeItem(row: CompactKnowledgeRow): CompactKnowledgeItem 
     status: row.status,
     title: row.title,
     updatedAt: row.updated_at,
-    ...(row.applies_to_count > 0 ? { appliesToCount: row.applies_to_count } : {}),
+    ...(row.applies_to_count ? { appliesToCount: row.applies_to_count } : {}),
+    ...(row.applies_to_count === null ? { unreadable: ["appliesTo" as const] } : {}),
     ...staleFlags(knowledgeDoubtOf(row)),
   };
 }

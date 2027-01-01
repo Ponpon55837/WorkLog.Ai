@@ -45,14 +45,19 @@ import { REASON_ZH } from "./result-reason-text.js";
 import { asMarkedAt, failStalledRequests, markActive, readContext, BACKFILL_REQUESTS } from "./stalled-requests.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
-import { parseJson } from "./stored-json.js";
 import { InvalidChangedPathError } from "./session-record-codecs.js";
 import { storedSource } from "./session-source.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { readBackfillPreviewPage } from "./metadata-backfill-preview.js";
 import { firstPageTotal, keysetFilterOf, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
-import { readAgentRequestPage, readRequestPage, type RequestListScope } from "./request-lists.js";
+import {
+  readAgentRequestPage,
+  readRequestPage,
+  type RequestListScope,
+  storedSourceCount,
+  unreadableSourcesNotice,
+} from "./request-lists.js";
 import {
   perTrackedProject,
   PROJECT_COLUMN_SQL,
@@ -62,6 +67,9 @@ import {
 import { projectAsAsked, refusal, type Refusal } from "./policy-helper.js";
 import { EVERY_PROJECT, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
 import type { MetadataObservation } from "./session-record-service.js";
+import { readFields } from "./stored-fields.js";
+import { CELLS } from "./stored-cells.js";
+import { storedCellSql } from "./stored-cell-sql.js";
 
 interface MetadataBackfillStoreReader {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -92,7 +100,7 @@ type MetadataBackfillRequestRow = {
 
 /** The Agent's read of a request (`REQUEST_LISTS` counted columns): the count of its source Sessions. */
 type CountedMetadataBackfillRequestRow = Omit<MetadataBackfillRequestRow, "source_session_ids_json"> & {
-  source_session_count: number;
+  source_session_count: number | null;
 };
 
 type MetadataBackfillRow = SessionRow & {
@@ -139,6 +147,8 @@ function failureOf(
   }
 }
 
+const VERIFICATION = CELLS.sessions.verification_json;
+
 /**
  * The live Sessions of the tracked projects (alias `s`), each tracked project id driving a seek of its live-Session
  * index; `given` binds one project's id first (`perTrackedProject`). Cost: the live Sessions of those projects.
@@ -152,39 +162,27 @@ function changedFilesMetadataMissingSql(alias: string): string {
   return `NOT (${changedFilesConfirmedSql(`${alias}.changed_files_json`, `${alias}.changed_files_confirmed`)})`;
 }
 
-function verificationValueFalsySql(alias: string): string {
-  const json = `${alias}.verification_json`;
-  return (
-    `CASE WHEN ${json} IS NULL OR NOT json_valid(${json}) THEN 1 ` +
-    `WHEN json_type(${json}) IN ('null', 'false') THEN 1 ` +
-    `WHEN json_type(${json}) IN ('integer', 'real') AND json_extract(${json}, '$') = 0 THEN 1 ` +
-    `WHEN json_type(${json}) = 'text' AND json_extract(${json}, '$') = '' THEN 1 ELSE 0 END`
-  );
+/** No verification: none is stored, or nobody can read it. */
+function verificationAbsentSql(alias: string): string {
+  return `NOT ${storedCellSql(`${alias}.verification_json`, VERIFICATION).certain}`;
 }
 
-function verificationStatusNotSuppliedSql(alias: string): string {
+/** Nobody can read a status: none is stored, or the cell it is stored in cannot be read. */
+function verificationMissingSql(alias: string): string {
   const json = `${alias}.verification_json`;
-  const falsy = verificationValueFalsySql(alias);
-  return (
-    `CASE WHEN ${falsy} = 1 THEN 1 ` +
-    `WHEN json_type(${json}, '$.status') IS NULL OR json_type(${json}, '$.status') = 'null' ` +
-    `THEN 1 ELSE 0 END`
-  );
+  return `CASE WHEN ${storedCellSql(json, VERIFICATION).certain} THEN json_type(${json}, '$.status') IS NOT 'text' ELSE 1 END`;
 }
 
 function verificationStatusNotRunSql(alias: string): string {
   const json = `${alias}.verification_json`;
-  return (
-    `CASE WHEN json_valid(${json}) AND json_type(${json}, '$.status') = 'text' ` +
-    `AND json_extract(${json}, '$.status') = 'not_run' THEN 1 ELSE 0 END`
-  );
+  return `CASE WHEN ${storedCellSql(json, VERIFICATION).certain} THEN json_extract(${json}, '$.status') IS 'not_run' ELSE 0 END`;
 }
 
 function metadataBackfillCandidateSql(alias: string): string {
   const changedFilesMissing = changedFilesMetadataMissingSql(alias);
-  const verificationFalsy = verificationValueFalsySql(alias);
+  const verificationAbsent = verificationAbsentSql(alias);
   const verificationNotRun = verificationStatusNotRunSql(alias);
-  return `(${changedFilesMissing} = 1 OR ${verificationFalsy} = 1 OR ${verificationNotRun} = 1)`;
+  return `(${changedFilesMissing} = 1 OR ${verificationAbsent} OR ${verificationNotRun} = 1)`;
 }
 
 /**
@@ -231,16 +229,14 @@ const BACKFILL_CONTEXT_BY_POSITION: KeysetSpec<ContextRow> = {
 };
 
 function toMetadataBackfillRequest(row: MetadataBackfillRequestRow): MetadataBackfillRequest {
-  return {
-    ...metadataBackfillRequestFields(row),
-    sourceSessionIds: parseJson<string[]>(row.source_session_ids_json, []),
-  };
+  const { values, marks } = readFields("metadata_backfill_requests", row, ["sourceSessionIds"]);
+  return { ...metadataBackfillRequestFields(row), sourceSessionIds: values.sourceSessionIds ?? [], ...marks };
 }
 
 function toCountedMetadataBackfillRequest(
   row: CountedMetadataBackfillRequestRow,
 ): CountedSources<MetadataBackfillRequest> {
-  return { ...metadataBackfillRequestFields(row), sourceSessionCount: row.source_session_count };
+  return { ...metadataBackfillRequestFields(row), ...storedSourceCount(row) };
 }
 
 /** The partitions and checks of a request list: the project and status seek, the scope type checked. */
@@ -936,7 +932,7 @@ export class MetadataBackfillService {
         ...(answer
           ? {
               budget: {
-                capacity: answer.capacity - answer.frame({ request }),
+                capacity: answer.capacity - answer.frame({ request, ...unreadableSourcesNotice(request) }),
                 weigh: (gap: ContextRow) => answer.weigh(this.toAgentBackfillItem(gap)),
               },
             }
@@ -959,12 +955,15 @@ export class MetadataBackfillService {
     return {
       outcome: "metadata_backfill_context",
       request,
+      ...unreadableSourcesNotice(request),
       items: page.items.map((gap) => this.toAgentBackfillItem(gap)),
       completeness: page.completeness,
     };
   }
 
-  private hasGap({ sourceSessionIds }: MetadataBackfillRequest): boolean {
+  /** A list nobody can read may hold one. */
+  private hasGap({ sourceSessionIds, unreadable }: MetadataBackfillRequest): boolean {
+    if (unreadable) return true;
     return this.db.prepare(SOURCE_GAP_SQL).get(JSON.stringify(sourceSessionIds)) !== undefined;
   }
 
@@ -985,7 +984,7 @@ export class MetadataBackfillService {
 
   /** What a completed request says beside its own gaps: only then could its end be taken for the end of every gap. */
   private leftOutOf(request: MetadataBackfillRequest): { notCollected?: number } {
-    return request.status === "completed" ? { notCollected: this.notCollected(request) } : {};
+    return request.status === "completed" && !request.unreadable ? { notCollected: this.notCollected(request) } : {};
   }
 
   /** The request after a batch, completed when nothing is left, and every gap it still has, page after page. */
@@ -1011,10 +1010,10 @@ export class MetadataBackfillService {
   private scanMetadataBackfillFollowUps(projectId: string | undefined): MetadataBackfillScan {
     const parameters = projectId ? [projectId] : [];
     const changedFilesMissing = changedFilesMetadataMissingSql("s");
-    const verificationFalsy = verificationValueFalsySql("s");
-    const verificationMissing = verificationStatusNotSuppliedSql("s");
+    const verificationAbsent = verificationAbsentSql("s");
+    const verificationMissing = verificationMissingSql("s");
     const verificationNotRun = verificationStatusNotRunSql("s");
-    const needsBackfill = `(${changedFilesMissing} = 1 OR ${verificationFalsy} = 1 OR ${verificationNotRun} = 1)`;
+    const needsBackfill = `(${changedFilesMissing} = 1 OR ${verificationAbsent} OR ${verificationNotRun} = 1)`;
     const row = this.db
       .prepare(
         "SELECT " +

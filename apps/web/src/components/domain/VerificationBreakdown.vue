@@ -2,7 +2,7 @@
 import { computed } from "vue";
 import { RouterLink, type RouteLocationRaw } from "vue-router";
 import UiMeter from "../ui/UiMeter.vue";
-import { partiallyVerifiedStatus, verificationStatus } from "../../utils/status";
+import { partiallyVerifiedStatus, unreadableStatus, verificationStatus } from "../../utils/status";
 import { t } from "../../i18n";
 
 /** Deliberately no single pass-rate: missing verification (未回報) must never be folded into pass or fail. */
@@ -14,6 +14,8 @@ const props = defineProps<{
     inProgress: number;
     notRun: number;
     notSupplied: number;
+    /** Results nobody can read, which are none of the others. */
+    unreadable?: number;
   };
   /** The list of the Sessions `passedWithGaps` counts (`partiallyVerifiedSessions`). */
   partialList?: RouteLocationRaw;
@@ -62,6 +64,9 @@ const segments = computed(() => [
           label: verificationStatus.not_supplied.label,
         },
       ]),
+  ...(props.counts.unreadable
+    ? [{ value: props.counts.unreadable, tone: unreadableStatus.tone, label: unreadableStatus.label }]
+    : []),
 ]);
 const meterLabel = computed(() =>
   [

@@ -20,6 +20,7 @@ interface Params {
   projectScope: { name: string };
   trackedScope: { projects: number };
   oversizedNote: { sessions: number; limit: number };
+  unreadableNote: { sessions: number };
   summary: SummaryParams & { scope: string; sessions: number; events: number; changedFiles: number; note: string };
   emptySummary: SummaryParams;
   inProgressNote: { sessions: number };
@@ -113,6 +114,11 @@ export const REPORT_SUMMARY_TEXT: { [K in keyof Params]: Record<DisplayLanguage,
     "zh-TW": ({ sessions, limit }) => `（另有 ${sessions} 個 Session 列出超過 ${limit} 個檔案，未計入）`,
     "en-US": ({ sessions, limit }) =>
       ` (${counted(sessions, "more Session lists", "more Sessions list")} over ${limit} files and ${sessions === 1 ? "is" : "are"} not counted)`,
+  },
+  unreadableNote: {
+    "zh-TW": ({ sessions }) => `（另有 ${sessions} 個 Session 的檔案清單讀不懂，未計入）`,
+    "en-US": ({ sessions }) =>
+      ` (the file list of ${counted(sessions, "more Session", "more Sessions")} cannot be read and is not counted)`,
   },
   summary: {
     "zh-TW": ({ from, to, scope, sessions, events, changedFiles, note }) =>

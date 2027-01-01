@@ -1,11 +1,13 @@
 import type { DatabaseSync } from "node:sqlite";
-import { storedListSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
 import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { CONTINUES_FAILED_LINK_SQL, INBOUND_LINK_COUNT_SQL } from "./query/link-candidates.js";
 import { verificationStateSql } from "./query/session-index-sql.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { uncoveringStatusSql } from "./request-statuses.js";
+import { CELLS } from "./stored-cells.js";
+import { type KnowledgeCandidateBacklog, type KnowledgeCandidateBacklogCounts } from "@work-intelligence/core";
+import { storedCellSql, storedEntriesSql } from "./stored-cell-sql.js";
 
 /** @internal test-only */
 export const BACKLOG_SCORE_WEIGHTS = {
@@ -41,11 +43,6 @@ export interface BacklogSession {
   score: number;
 }
 
-export interface BacklogCounts {
-  uncoveredSessions: number;
-  highValueSessions: number;
-}
-
 type BacklogRow = {
   id: string;
   project_id: string;
@@ -58,11 +55,13 @@ type BacklogRow = {
 };
 
 const WEIGHTS = BACKLOG_SCORE_WEIGHTS;
-const SOURCES = storedListSql("r.source_session_ids_json");
+const SOURCE_CELL = CELLS.knowledge_candidate_requests.source_session_ids_json;
+const SOURCES = storedEntriesSql("r.source_session_ids_json", SOURCE_CELL);
+const SUMMARY = storedCellSql("s.work_summary_json", CELLS.sessions.work_summary_json);
 
 // Decisions that predate session_decisions were never subject to review, so they count as confirmed.
-const LEGACY_DECISION_COUNT = `CASE WHEN json_valid(s.work_summary_json) AND json_type(s.work_summary_json, '$.decisions') = 'array'
-  THEN json_array_length(s.work_summary_json, '$.decisions') ELSE 0 END`;
+const LEGACY_DECISION_COUNT = `CASE WHEN ${SUMMARY.certain}
+  THEN IFNULL(json_array_length(s.work_summary_json, '$.decisions'), 0) ELSE 0 END`;
 
 function compareBacklogSessions(left: BacklogSession, right: BacklogSession): number {
   return (
@@ -153,6 +152,20 @@ export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: strin
   }));
 }
 
+/** Per project, its requests that cover Sessions nobody can name: their source list cannot be read. O(requests). */
+export function countUnreadableRequests(db: DatabaseSync, projectId?: string): ReadonlyMap<string, number> {
+  const rows = db
+    .prepare(
+      `SELECT r.project_id AS projectId, COUNT(*) AS count
+       FROM ${projectId ? throughIndex("idx_knowledge_candidate_requests_project", "r") : "knowledge_candidate_requests r NOT INDEXED"}
+       WHERE ${projectId ? "r.project_id = ? AND" : ""} r.status NOT IN ${uncoveringStatusSql("knowledge_candidate_requests")}
+         AND ${storedCellSql("r.source_session_ids_json", SOURCE_CELL, { entries: true }).unreadable} = 1
+       GROUP BY r.project_id`,
+    )
+    .all(...(projectId ? [projectId] : [])) as Array<{ projectId: string; count: number }>;
+  return new Map(rows.map((row) => [row.projectId, row.count]));
+}
+
 /** @internal test-only */
 export function selectTopBacklogSessions(sessions: readonly BacklogSession[], limit: number): BacklogSession[] {
   const top: BacklogSession[] = [];
@@ -190,8 +203,9 @@ export function selectRequestSessions(
 
 export function summarizeBacklog(
   sessions: readonly BacklogSession[],
+  unreadableRequests: number | undefined,
   excluded: ReadonlySet<string> = new Set(),
-): BacklogCounts {
+): KnowledgeCandidateBacklogCounts {
   let uncoveredSessions = 0;
   let highValueSessions = 0;
   for (const session of sessions) {
@@ -199,17 +213,21 @@ export function summarizeBacklog(
     uncoveredSessions += 1;
     if (session.score >= HIGH_VALUE_MIN_SCORE) highValueSessions += 1;
   }
-  return { uncoveredSessions, highValueSessions };
+  return { uncoveredSessions, highValueSessions, ...(unreadableRequests ? { unreadableRequests } : {}) };
 }
 
 export function summarizeBacklogByProject(
   sessions: readonly BacklogSession[],
-): Array<BacklogCounts & { projectId: string }> {
+  unreadable: ReadonlyMap<string, number>,
+): KnowledgeCandidateBacklog[] {
   const byProject = new Map<string, BacklogSession[]>();
   for (const session of sessions) {
     const group = byProject.get(session.projectId);
     if (group) group.push(session);
     else byProject.set(session.projectId, [session]);
   }
-  return [...byProject].map(([projectId, group]) => ({ projectId, ...summarizeBacklog(group) }));
+  return [...byProject].map(([projectId, group]) => ({
+    projectId,
+    ...summarizeBacklog(group, unreadable.get(projectId)),
+  }));
 }

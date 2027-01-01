@@ -132,7 +132,7 @@ describe("an Agent's report answers", () => {
     const f = fixture();
     const seed = seedPeriod(f, total, { beside: 20 });
     const pages = synthesisPages(f);
-    const { eligibleSessions, unavailableSessions } = pages[0]!.coverage!;
+    const { eligibleSessions = 0, unavailableSessions = 0 } = pages[0]!.coverage!;
     expect(pages.flatMap(({ sessions }) => sessions)).toHaveLength(eligibleSessions);
     expect([eligibleSessions > 0, unavailableSessions > 0]).toEqual([total > 0, total > 0]);
     expect({

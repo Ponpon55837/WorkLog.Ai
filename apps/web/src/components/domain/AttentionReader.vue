@@ -25,7 +25,7 @@ import { useAttentionDetailStore } from "../../stores/attention-detail";
 import {
   attentionKindKeys,
   attentionTitle,
-  attentionReasonKey,
+  attentionReasonText,
   attentionRoute,
   knowledgeDoubt,
   outstandingSince,
@@ -98,7 +98,7 @@ const reason = computed(() => {
   if (props.item.kind === "outstanding")
     return (props.item.count ?? 1) > 1 ? "" : outstandingSince(props.item, openItem.value);
   const doubt = knowledge.value ? knowledgeDoubt(knowledge.value) : "";
-  return doubt || t(attentionReasonKey(props.item, props.item.reason), { count: props.item.count ?? 1 });
+  return doubt || attentionReasonText(props.item);
 });
 const canReview = computed(
   () =>

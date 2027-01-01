@@ -37,12 +37,14 @@ import { combineRedactionSummaries, redactText, type AgentStore } from "@work-in
 import { ID_RULE, isIdMiss } from "./agent-form.js";
 import { GIT_OMITTED_CODES, positionsOf } from "./finalize-receipt.js";
 import {
+  BACKLOG,
   NOT_FOUND,
   REDACTIONS,
   SERVER,
   SKIPPED,
   answerBounds,
   notFoundReceipt,
+  putBacklog,
   putRedactions,
   putServer,
   putUnresumable,
@@ -64,6 +66,7 @@ import {
   groupBy,
   groupsOf,
   oneOf,
+  subsetOf,
   within,
   type Leaf,
   type Shape,
@@ -558,7 +561,8 @@ const CANDIDATE_SHAPES = {
       requestId: ID,
       requestIdOmitted: TOO_WIDE,
       sourceSessions: COUNT,
-      remaining: { uncoveredSessions: COUNT, highValueSessions: COUNT },
+      unreadable: subsetOf("sourceSessionIds"),
+      remaining: BACKLOG,
     },
     server: SERVER,
   },
@@ -662,9 +666,9 @@ export function toKnowledgeCandidatesReceipt(
     const requestId = within(next.requestId, ID);
     receipt.put("next.requestId", requestId);
     if (!requestId) receipt.put("next.requestIdOmitted", "too_wide");
-    receipt.put("next.sourceSessions", count(next.sourceSessions));
-    receipt.put("next.remaining.uncoveredSessions", count(next.remaining.uncoveredSessions));
-    receipt.put("next.remaining.highValueSessions", count(next.remaining.highValueSessions));
+    if (next.sourceSessions === undefined) receipt.put("next.unreadable", ["sourceSessionIds"]);
+    else receipt.put("next.sourceSessions", count(next.sourceSessions));
+    putBacklog(receipt, "next.remaining", next.remaining);
   }
   putServer(receipt, around.server);
   return receipt.value;

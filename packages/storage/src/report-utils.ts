@@ -20,8 +20,8 @@ export interface ReportTimelineRow {
 /** A Session of a period as a report page counts it; the flags are 0 or 1. */
 export interface ReportPeriodSession extends ReportTimelineRow {
   id: string;
-  /** The state its verification is shown in (`SESSION_VERIFICATION_SQL`). */
-  status: SessionVerificationFilter;
+  /** The state its verification is shown in (`SESSION_VERIFICATION_SQL`), or that nobody can read it. */
+  status: SessionVerificationFilter | "unreadable";
   noFiles: number;
   noHandoff: number;
 }

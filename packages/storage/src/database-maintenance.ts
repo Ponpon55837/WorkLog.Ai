@@ -5,7 +5,7 @@ import { nowIso } from "@work-intelligence/shared";
 import { inEachLanguage, LanguageError, type LanguageText } from "@work-intelligence/shared/language-error";
 import type { BackupRetentionOptions } from "./backup.js";
 import { backupDatabaseBeforeMaintenance } from "./backup.js";
-import type { StoredTimeFinding } from "@work-intelligence/core";
+import type { StoredTimeFinding, Unreadable } from "@work-intelligence/core";
 import { COMMAND_STOP, COMMAND_STOP_WITH } from "./database-error-text.js";
 import { DatabaseInitializationError, openDatabaseConnection } from "./database-connection.js";
 import {
@@ -20,6 +20,8 @@ import { SEARCH } from "./projector/search.js";
 import { readStoredTimePreflight, storedTimesPending } from "./schema-migrations.js";
 import { assertUtf8, storedReading, UnsupportedTextEncodingError } from "./stored-times.js";
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
+import { CELLS } from "./stored-cells.js";
+import { decode } from "@work-intelligence/core";
 
 export type DatabaseMaintenanceErrorCode =
   | "DATABASE_MISSING"
@@ -72,10 +74,10 @@ export interface StoredTimeReadingWarning {
   completedAt: string;
 }
 
-export interface StoredTimeRepairResult {
+export interface StoredTimeRepairResult extends Unreadable<"rewritten"> {
   /** True when the upgrade ran with the readings and completed. */
   upgraded: boolean;
-  /** Values rewritten per column by the upgrade (its report); absent when it did not run. */
+  /** Values rewritten per column by the upgrade (its report); absent when it did not run or nobody can read it. */
   rewritten?: Readonly<Record<string, number>>;
   /** What the upgrade would still stop on: everything when no reading was given, else what the readings leave. */
   remaining: StoredTimeFinding[];
@@ -381,9 +383,12 @@ export function repairStoredTimes(options: {
     });
     const row = database.prepare("SELECT report FROM schema_migrations WHERE version = 57").get() as
       { report: string | null } | undefined;
+    const report = decode(CELLS.schema_migrations.report, row?.report);
     return {
       upgraded: true,
-      rewritten: row?.report ? (JSON.parse(row.report) as { rewritten: Record<string, number> }).rewritten : {},
+      ...(report.kind === "unreadable"
+        ? { unreadable: ["rewritten" as const] }
+        : { rewritten: (report.kind === "value" && report.value.rewritten) || {} }),
       remaining: [],
       warnings: readingWarnings(database, touched),
     };

@@ -7,6 +7,8 @@ import {
   type ProjectDataImportHistory,
   type ProjectDataImportHistoryItem,
 } from "@work-intelligence/core";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
 
 interface ImportAuditRow {
   source_digest: string;
@@ -18,14 +20,6 @@ interface ImportAuditRow {
 }
 
 const HISTORY_LIMIT = 10;
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return undefined;
-  }
-}
 
 function isCount(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
@@ -59,11 +53,12 @@ function takenOf(value: unknown): ImportTakenCounts | null {
 
 function historyItem(row: ImportAuditRow, previous: ImportAuditRow | undefined): ProjectDataImportHistoryItem {
   const base = { importedAt: row.imported_at, sameSourceAsPrevious: previous?.source_digest === row.source_digest };
-  const additions = countsOf(parseJson(row.additions_json));
-  const skipped = countsOf(parseJson(row.skipped_json));
-  const conflicts = countsOf(parseJson(row.conflicts_json));
-  const details = parseJson(row.remapped_paths_json);
-  if (!additions || !skipped || !conflicts || typeof details !== "object" || details === null) {
+  const cells = CELLS.project_data_import_audits;
+  const additions = countsOf(readable(cells.additions_json, row.additions_json));
+  const skipped = countsOf(readable(cells.skipped_json, row.skipped_json));
+  const conflicts = countsOf(readable(cells.conflicts_json, row.conflicts_json));
+  const details = readable(cells.remapped_paths_json, row.remapped_paths_json);
+  if (!additions || !skipped || !conflicts || !details) {
     return { ...base, unreadable: true };
   }
   // The first format was an array of path counts, which recorded none of the fields below.

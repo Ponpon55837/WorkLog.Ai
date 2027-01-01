@@ -6,6 +6,7 @@ import type { VoidTarget } from "../../composables/useRecordVoid";
 import { formatDate, formatReadableSummary } from "../../utils/format";
 import { hasVerificationGaps, sessionVerificationVisual } from "../../utils/status";
 import { markedName } from "../../utils/record-mark";
+import { unreadableNote } from "../../utils/unreadable";
 import UiButton from "../ui/UiButton.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiLabel from "../ui/UiLabel.vue";
@@ -18,6 +19,8 @@ const emit = defineEmits<{ restoreRecord: [target: VoidTarget]; deleteRecord: [t
 const session = computed(() => props.detail.session);
 const redactionCount = computed(() => session.value.redactionCount ?? 0);
 const verification = computed(() => sessionVerificationVisual(session.value));
+/** The five-part summary says so in its own place. */
+const unreadable = computed(() => unreadableNote(session.value.unreadable?.filter((part) => part !== "workSummary")));
 const gaps = computed(() => session.value.verification?.gaps ?? []);
 const sessionTarget = computed<VoidTarget>(() => ({
   type: "session",
@@ -57,6 +60,10 @@ const sessionTarget = computed<VoidTarget>(() => ({
   <p class="reader-lead session-panel__summary">{{ formatReadableSummary(session.summary) }}</p>
   <p v-if="redactionCount > 0" class="reader-caution" role="status">
     <PhWarning :size="18" aria-hidden="true" />{{ t("session.sensitiveValuesRedacted", { redactionCount }) }}
+  </p>
+
+  <p v-if="unreadable" class="reader-caution" role="status" data-testid="session-unreadable">
+    <PhWarning :size="18" aria-hidden="true" />{{ unreadable }}
   </p>
 
   <WorkSummarySections

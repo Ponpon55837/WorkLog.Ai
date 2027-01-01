@@ -41,7 +41,7 @@ import { skippedByRoot } from "./policy-helper.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import { PROJECT_NUMBER_SQL, byIdList, idListJson } from "./query/single-candidate.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
-import { parseWorkSummarySections } from "./session-record-codecs.js";
+import { readSections } from "./stored-json.js";
 import { pathCandidates, pathMatch, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { forkMarks } from "./knowledge-forks.js";
@@ -60,6 +60,8 @@ import { markedVerification } from "./session-verification.js";
 import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { normalizePath, type PathContext } from "./search-text.js";
+import { CELLS } from "./stored-cells.js";
+import { storedCellSql } from "./stored-cell-sql.js";
 
 export interface FileHistoryServiceDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -555,7 +557,7 @@ export class FileHistoryService {
             `SELECT sp.status, COUNT(*) AS sessions,
                SUM(sp.broad) AS broad,
                MIN(sp.completed_at) AS first, MAX(sp.completed_at) AS last,
-               SUM(CASE WHEN json_valid(s.work_summary_json)
+               SUM(CASE WHEN ${storedCellSql("s.work_summary_json", CELLS.sessions.work_summary_json).certain}
                    THEN json_array_length(s.work_summary_json, '$.decisions') > 0 ELSE 0 END) AS decisions,
                SUM((SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_project_status", "i")}
                  WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id = s.id)) AS pending
@@ -658,7 +660,7 @@ export class FileHistoryService {
     scope: KeysetScope,
   ): FileHistorySessionDigest {
     const title = text.title;
-    const decisions = (parseWorkSummarySections(text.work_summary_json)?.decisions ?? [])
+    const decisions = (readSections(text.work_summary_json)?.decisions ?? [])
       .map((value) => value.trim())
       .filter(Boolean);
     const { items, count } = pending.get(text.id) ?? { items: [], count: 0 };

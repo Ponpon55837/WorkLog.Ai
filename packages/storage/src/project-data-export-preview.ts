@@ -10,6 +10,9 @@ import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { exportedProjects } from "./project-data-export.js";
 import { countRows, JSON_IDS, rowsOfProjects } from "./project-data-export-rows.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
+import { CELLS } from "./stored-cells.js";
+import { holdsOverridesSql } from "./report-manual-text.js";
+import { storedEntriesSql } from "./stored-cell-sql.js";
 
 function contentCounts(db: DatabaseSync, projectIds: readonly string[]): ProjectDataContentCounts {
   return {
@@ -51,12 +54,11 @@ function editedReports(db: DatabaseSync, projectIds: readonly string[]): number 
        FROM report_presentations layout
        CROSS JOIN ${throughIndex("sqlite_autoindex_report_summaries_1", "report")} ON report.id = layout.summary_id
        WHERE layout.revision = (SELECT MAX(revision) FROM report_presentations WHERE summary_id = layout.summary_id)
-         AND CASE WHEN json_valid(layout.state_json) THEN json_array_length(layout.state_json, '$.overrides') END > 0
+         AND ${holdsOverridesSql("layout.state_json")}
          AND (report.project_id IN ${JSON_IDS}
            OR (report.project_id IS NULL AND EXISTS (
              SELECT 1
-             FROM json_each(CASE WHEN json_valid(report.source_session_ids_json)
-                                 THEN report.source_session_ids_json ELSE '[]' END) cited
+             FROM json_each(${storedEntriesSql("report.source_session_ids_json", CELLS.report_summaries.source_session_ids_json)}) cited
              CROSS JOIN ${throughIndex("idx_sessions_id_project", "source")} ON source.id = cited.value
              WHERE source.project_id IN ${JSON_IDS})))`,
     )

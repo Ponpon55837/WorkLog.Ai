@@ -25,7 +25,7 @@ const countSentence = computed(() => {
 });
 const removedNote = computed(() => {
   // Before 1.8.0 a status other than passed or failed could not hold gaps, so those records lost them with it.
-  const { status, gaps } = props.entry.resulting;
+  const { status, gaps } = props.entry.resulting ?? {};
   const statusChanged = props.entry.previous?.status !== status;
   return statusChanged && gaps === undefined && status !== "passed" && status !== "failed"
     ? t("session.gapsClearedByStatusNote")

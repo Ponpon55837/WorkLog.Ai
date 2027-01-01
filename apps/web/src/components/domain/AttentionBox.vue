@@ -23,7 +23,7 @@ import { useProjectsStore } from "../../stores/projects";
 import {
   attentionGroupReasonKey,
   attentionGroupRoute,
-  attentionReasonKey,
+  attentionReasonText,
   attentionKindKeys,
   attentionTitle,
   isWaitingForAgent,
@@ -194,7 +194,7 @@ function itemSub(item: AttentionItem, only?: OutstandingItem): string {
       ? t("attention.waitingForAgent")
       : item.kind === "outstanding"
         ? outstandingSince(item, only)
-        : t(attentionReasonKey(item, item.reason), { count: item.count ?? 1 }),
+        : attentionReasonText(item),
   ];
   if (item.preference?.snoozedUntil)
     parts.push(t("attention.until", { date: formatDate(item.preference.snoozedUntil) }));

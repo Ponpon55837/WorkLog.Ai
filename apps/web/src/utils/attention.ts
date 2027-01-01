@@ -49,6 +49,13 @@ export function attentionReasonKey(
     : attentionReasonKeys[reason];
 }
 
+/** That reason with its count, or that nobody can count what the request asks for. */
+export function attentionReasonText(item: AttentionItem): string {
+  return item.unreadable
+    ? t("unreadable.sourceCount")
+    : t(attentionReasonKey(item, item.reason), { count: item.count ?? 1 });
+}
+
 /** What a pointer other than a project's open items is called. */
 export function attentionTitle(item: Pick<AttentionItem, "kind" | "title">): string {
   const title = item.kind === "knowledge_page" ? knowledgePageTitle(item.title) : item.title;

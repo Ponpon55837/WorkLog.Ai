@@ -5,8 +5,9 @@ import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { byIdList, idListJson, SESSION_EVENTS_FROM } from "./query/single-candidate.js";
 import { NOTED_TEXT_FIELDS, textNote } from "./replaced-text.js";
 import { redactJsonText, redactStoredText, redactStoredValue, type CopiedBlocks } from "./secret-redaction.js";
-import { HISTORY_EVENT_SQL, insertServerFacts, serverFact, type ServerFact } from "./server-facts.js";
-import { parseStoredObject } from "./stored-json.js";
+import { DETAIL_FIELD_SQL, HISTORY_EVENT_SQL, insertServerFacts, serverFact, type ServerFact } from "./server-facts.js";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { keptCopy } from "./stored-value-limits.js";
 import { isUnreadableSummary } from "./summary-lists.js";
@@ -119,7 +120,7 @@ const differs = ({ was, is }: Replaced, columns: readonly string[]) =>
 
 /** The row with each section of its work summary as a column; an empty one holds no text, so it is NULL. */
 function withSections(row: ProjectDataRow): ProjectDataRow {
-  const summary = parseStoredObject<Details>(row.work_summary_json as string | null) ?? {};
+  const summary: Details = readable(CELLS.sessions.work_summary_json, row.work_summary_json as string | null) ?? {};
   const sections = SECTION_COLUMNS.map((column) => {
     const items = summary[column.slice(SECTION.length)];
     return [column, Array.isArray(items) && items.length > 0 ? JSON.stringify(items) : null];
@@ -186,7 +187,7 @@ function heldInNotes(db: DatabaseSync, sessionIds: Iterable<string>): Set<string
     .prepare(
       `SELECT e.session_id AS sessionId, json_extract(e.details_json, '$.field', '$.previous', '$.next', '$.claimed', '$.observed') AS told
        FROM ${byIdList("idx_events_session_occurred", "e")} ON e.session_id = ids.value
-       WHERE ${HISTORY_EVENT_SQL} AND json_extract(e.details_json, '$.field') IN (SELECT value FROM json_each(?))`,
+       WHERE ${HISTORY_EVENT_SQL} AND ${DETAIL_FIELD_SQL} IN (SELECT value FROM json_each(?))`,
     )
     .iterate(idListJson(sessionIds), NOTED_FIELDS) as Iterable<{ sessionId: string; told: string }>;
   for (const { sessionId, told } of notes) {
@@ -220,10 +221,10 @@ export function hideInTextHistory(db: DatabaseSync, ids: readonly string[]): voi
       `SELECT id, details, CASE field WHEN 'title' THEN title WHEN 'summary' THEN summary
               ELSE (SELECT json_group_array(value) FROM json_each(work_summary_json, '$' || substr(field, ${SECTION.length})))
               END AS shown, field
-       FROM (SELECT e.id, e.details_json AS details, json_extract(e.details_json, '$.field') AS field,
+       FROM (SELECT e.id, e.details_json AS details, ${DETAIL_FIELD_SQL} AS field,
                     s.title, s.summary, s.work_summary_json
              FROM ${SESSION_EVENTS_FROM} WHERE ${HISTORY_EVENT_SQL}
-               AND (json_extract(e.details_json, '$.field') IN ('title', 'summary')
+               AND (${DETAIL_FIELD_SQL} IN ('title', 'summary')
                     OR s.id NOT IN (SELECT value FROM json_each(?))))
        WHERE field IN (SELECT value FROM json_each(?))`,
     )

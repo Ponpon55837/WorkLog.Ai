@@ -19,6 +19,8 @@ import { subjectOf, type Subject } from "./projector/knowledge-waiting.js";
 import type { ReadScope } from "./read-scope.js";
 import { CHANGED_FILES_NORMAL } from "./search-repository.js";
 import { normalizePath, type PathContext } from "./search-text.js";
+import { CELLS } from "./stored-cells.js";
+import { storedCountSql } from "./stored-cell-sql.js";
 
 export interface AppliesToBreadthScan {
   breadth?: KnowledgeWriteBreadth;
@@ -43,9 +45,7 @@ const CHARACTERS_SEARCHED_PER_UNIT = 16;
 
 /** A stored value that is not valid JSON, not an array, or above the load bound counts as no files, so it never throws. */
 const FOCUSED_SESSION_SQL = `(CASE WHEN octet_length(changed_files_json) <= ${MAX_STORED_CHANGED_FILES_JSON_BYTES}
-                                   AND json_valid(changed_files_json)
-                              THEN (CASE WHEN json_type(changed_files_json) = 'array'
-                                         THEN json_array_length(changed_files_json) ELSE 0 END)
+                              THEN IFNULL(${storedCountSql("changed_files_json", CELLS.sessions.changed_files_json)}, 0)
                               ELSE 0 END) BETWEEN 1 AND ${CHANGED_FILES_NORMAL}`;
 
 /** How many windows a connection keeps: a process shows one or two projects at a time. */

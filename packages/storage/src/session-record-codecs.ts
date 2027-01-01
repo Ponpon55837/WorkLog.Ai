@@ -13,7 +13,9 @@ import type {
   KnowledgeRecord,
   KnowledgeConventionWithdrawal,
   KnowledgeStatus,
+  KnowledgeCellField,
   RawSnapshotRecord,
+  SessionCellField,
   SessionDiagramKind,
   VerificationFollowUp,
   VerificationSummary,
@@ -35,16 +37,8 @@ import { isFullOid } from "@work-intelligence/schema";
 import { leftSaid, type LeftSaid } from "./decision-left.js";
 import { wellFormed } from "./outstanding-item-membership.js";
 import { LOCAL_FACT_KEYS } from "./server-facts.js";
-import {
-  parseChangedFiles,
-  parseJson,
-  parseStoredObject,
-  parseVerification,
-  parseWorkSummarySections,
-  storedValue,
-} from "./stored-json.js";
-import { isUnreadableSummary } from "./summary-lists.js";
-import { CELLS } from "./stored-cells.js";
+import { joinMarks, readFields } from "./stored-fields.js";
+import { readChangedFiles, sectionsOf, verificationOf } from "./stored-json.js";
 import type { SessionRow } from "./session-repository.js";
 import { LONG_SEGMENT_WARNING_DAYS } from "./work-timestamps.js";
 import {
@@ -660,13 +654,14 @@ export function sessionCheckout(value: string | null | undefined): SessionChecko
   return (value ?? undefined) as SessionCheckout | undefined;
 }
 
-/** The work summary of a Session, or that nobody can read what is stored as one. */
-function storedSummary(json: string | null): Pick<WorkSessionRecord, "workSummary" | "unreadable"> {
-  const workSummary = parseWorkSummarySections(json);
-  return { workSummary, ...(!workSummary && isUnreadableSummary(json) ? { unreadable: ["workSummary"] } : {}) };
-}
-
 export function toSession(row: SessionRow): WorkSessionRecord {
+  const { values, marks } = readFields("sessions", row, [
+    "workSummary",
+    "changedFilesProvenance",
+    "changedFileChanges",
+    "verification",
+  ]);
+  const changed = readChangedFiles(row.changed_files_json);
   return {
     id: row.id,
     projectId: row.project_id,
@@ -675,7 +670,7 @@ export function toSession(row: SessionRow): WorkSessionRecord {
     idempotencyKey: row.idempotency_key,
     title: row.title,
     summary: row.summary,
-    ...storedSummary(row.work_summary_json),
+    workSummary: values.workSummary && sectionsOf(values.workSummary),
     redactionCount: row.redaction_count ?? 0,
     status: row.status,
     executionStatus: row.execution_status ?? "completed",
@@ -686,21 +681,14 @@ export function toSession(row: SessionRow): WorkSessionRecord {
     commitSha: row.commit_sha ?? undefined,
     gitBranch: row.git_branch ?? undefined,
     ...(row.checkout ? { checkout: sessionCheckout(row.checkout) } : {}),
-    changedFiles: parseChangedFiles(row.changed_files_json),
-    changedFilesProvenance: storedValue(
-      CELLS.sessions.changed_files_provenance_json,
-      row.changed_files_provenance_json,
-      [],
-    ) as ChangedFileProvenance[],
-    changedFileChanges: storedValue(
-      CELLS.sessions.changed_file_changes_json,
-      row.changed_file_changes_json,
-      [],
-    ) as ChangedFileChange[],
-    verification: parseVerification(row.verification_json),
+    changedFiles: changed.files,
+    changedFilesProvenance: (values.changedFilesProvenance ?? []) as ChangedFileProvenance[],
+    changedFileChanges: (values.changedFileChanges ?? []) as ChangedFileChange[],
+    verification: values.verification && verificationOf(values.verification),
     ...(row.agent_client ? { agentClient: row.agent_client } : {}),
     ...(row.agent_model ? { agentModel: row.agent_model } : {}),
     ...(row.voided_at ? { voided: { at: row.voided_at, reason: row.void_reason ?? "" } } : {}),
+    ...joinMarks<SessionCellField>(marks, changed.unreadable ? { unreadable: ["changedFiles"] } : {}),
   };
 }
 
@@ -730,13 +718,15 @@ function namingReplacer(details: Record<string, unknown> | undefined): Record<st
 }
 
 export function toEvent(row: EventRow): WorkEventRecord {
+  const { values, marks } = readFields("work_events", row, ["details"]);
   return {
     id: row.id,
     sessionId: row.session_id,
     type: row.type,
     summary: row.summary,
-    details: namingReplacer(shownDetails(parseJson<Record<string, unknown> | undefined>(row.details_json, undefined))),
+    details: namingReplacer(shownDetails((values.details ?? undefined) as Record<string, unknown> | undefined)),
     occurredAt: row.occurred_at,
+    ...marks,
   };
 }
 
@@ -815,13 +805,14 @@ const VERIFICATION_UPDATE_COLUMNS = [
 export const verificationUpdateColumns = selectList(VERIFICATION_UPDATE_COLUMNS);
 
 export function toVerificationUpdate(row: VerificationUpdateRow): VerificationUpdateRecord {
-  const previous = parseVerification(row.previous_json);
+  const { values, marks } = readFields("session_verification_updates", row, ["previous", "resulting"]);
   return {
     id: row.id,
     source: row.source,
-    ...(previous ? { previous } : {}),
-    resulting: parseVerification(row.resulting_json) ?? { status: "not_run" },
+    ...(values.previous ? { previous: verificationOf(values.previous) } : {}),
+    ...(values.resulting ? { resulting: verificationOf(values.resulting) } : {}),
     createdAt: row.created_at,
+    ...marks,
   };
 }
 
@@ -911,7 +902,8 @@ export function requireVoidReason(voided: boolean, reason: string | undefined): 
 
 export function toKnowledge(row: KnowledgeRow): KnowledgeRecord {
   const confirmed = lastConfirmationOf(row);
-  const conventionWithdrawal = parseStoredObject<KnowledgeConventionWithdrawal>(row.convention_withdrawal_json);
+  const { values, marks } = readFields("knowledge", row, ["tags", "references", "appliesTo", "conventionWithdrawal"]);
+  const { unreadable, ...doubt } = knowledgeDoubtOf(row);
   return {
     id: row.id,
     projectId: row.project_id,
@@ -921,18 +913,21 @@ export function toKnowledge(row: KnowledgeRow): KnowledgeRecord {
     kind: row.kind,
     title: row.title,
     body: row.body,
-    tags: parseJson<string[]>(row.tags_json, []),
-    references: parseJson<string[]>(row.references_json, []),
+    tags: values.tags ?? [],
+    references: values.references ?? [],
     status: row.status,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
-    appliesTo: parseJson<string[]>(row.applies_to_json ?? null, []),
+    appliesTo: values.appliesTo ?? [],
     ...(confirmed.at ? { lastConfirmedAt: confirmed.at } : {}),
     ...(confirmed.sessionId ? { lastConfirmedSessionId: confirmed.sessionId } : {}),
     ...(row.supersedes_id ? { supersedesId: row.supersedes_id } : {}),
-    ...knowledgeDoubtOf(row),
+    ...doubt,
     ...(row.convention_confirmed_at ? { conventionConfirmedAt: row.convention_confirmed_at } : {}),
-    ...(conventionWithdrawal ? { conventionWithdrawal } : {}),
+    ...(values.conventionWithdrawal
+      ? { conventionWithdrawal: values.conventionWithdrawal as KnowledgeConventionWithdrawal }
+      : {}),
+    ...joinMarks<KnowledgeCellField>(marks, { unreadable }),
   };
 }
 
@@ -949,28 +944,24 @@ export function cleanList(values: readonly string[] | undefined): string[] {
   return [...new Set((values ?? []).map((value) => value.trim().replace(/\\/g, "/")).filter(Boolean))];
 }
 
-/** The names of the fields a change wrote; a stored value that is no list names none. */
-export function parseChangedFields(json: string): string[] {
-  const fields = parseJson<unknown>(json, []);
-  return Array.isArray(fields) ? (fields as string[]) : [];
-}
-
 export function toKnowledgeAudit(row: KnowledgeAuditRow): KnowledgeAuditRecord {
+  const { values, marks } = readFields("knowledge_audit", row, ["changedFields", "before"]);
+  const after = readFields("knowledge_audit", row, ["after"]).values.after as KnowledgeRecord | undefined;
+  const before = values.before as KnowledgeRecord | undefined;
   const change = {
     id: row.id,
     knowledgeId: row.knowledge_id,
     projectId: row.project_id,
     action: row.action,
-    changedFields: parseChangedFields(row.changed_fields_json),
+    changedFields: values.changedFields ?? [],
     occurredAt: row.occurred_at,
   };
-  const after = parseStoredObject<KnowledgeRecord>(row.after_json);
   if (!after) return { ...change, unreadable: true };
-  const before = parseStoredObject<KnowledgeRecord>(row.before_json);
   return {
     ...change,
     ...(before ? { before: withKnowledgeDefaults(before) } : {}),
     after: withKnowledgeDefaults(after),
+    ...marks,
   };
 }
 
@@ -1037,5 +1028,3 @@ export function getWorkSummaryFollowUp(session: WorkSessionRecord): WorkSummaryF
       "Work summary sections were not supplied. Provide outcomes (confirmed results), scope (important changed areas), decisions (explicit choices only), verification (actual results and unverified coverage), and nextSteps (objective current open state/limitations only; no future recommendations) as concise arrays. Use [] when a section has no supported facts.",
   };
 }
-
-export { parseChangedFiles, parseJson, parseVerification, parseWorkSummarySections };

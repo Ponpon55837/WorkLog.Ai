@@ -44,7 +44,7 @@ function reportEvidenceIn(item: ReportEvidence, session: WorkSessionRecord, lang
 
 /**
  * The data risks of a period by its counts, in the order the report gives them, naming the Sessions it lists. Each test
- * holds for the stored values its count does, damaged ones too (`SESSION_VERIFICATION_SQL`, `NO_FILES_SQL`).
+ * holds for the stored values its count does, damaged ones too (`PERIOD_STATUS_SQL`, `NO_FILES_SQL`).
  */
 export function reportRiskFacts(
   counts: Readonly<Record<ReportRiskCode, number>>,
@@ -52,7 +52,8 @@ export function reportRiskFacts(
   hasSnapshot: (sessionId: string) => boolean,
 ): ReportRiskFact[] {
   const status = (session: WorkSessionRecord) =>
-    VERIFICATION_STATUSES.find((known) => known === session.verification?.status) ?? "not_supplied";
+    VERIFICATION_STATUSES.find((known) => known === session.verification?.status) ??
+    (session.unreadable?.includes("verification") ? undefined : "not_supplied");
   const of = (code: ReportRiskCode, holds: (session: WorkSessionRecord) => boolean): ReportRiskFact => ({
     code,
     count: counts[code],
@@ -64,7 +65,7 @@ export function reportRiskFacts(
     of("failed", (session) => status(session) === "failed"),
     of("gaps", (session) => status(session) === "passed" && listsGaps(session.verification)),
     of("no_handoff", (session) => !hasSnapshot(session.id)),
-    of("no_files", (session) => session.changedFiles.length === 0),
+    of("no_files", (session) => session.changedFiles.length === 0 && !session.unreadable?.includes("changedFiles")),
   ].filter((risk) => risk.count > 0);
 }
 

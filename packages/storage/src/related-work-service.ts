@@ -23,7 +23,7 @@ import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./query/single-candida
 import { pathKeys, type PathContext } from "./search-text.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
-import { parseChangedFiles } from "./stored-json.js";
+import { readChangedFiles } from "./stored-json.js";
 
 const ITEM_LIMIT = 5;
 /** A Session listing more files than this neither has related work nor is any. */
@@ -150,7 +150,7 @@ export class RelatedWorkService {
         .get(session.project_id) as { name: string; root_path: string } | undefined);
     if (!project) return "source_unavailable";
     if (!session.changed_files_confirmed) return "files_unconfirmed";
-    const listed = parseChangedFiles(session.changed_files_json);
+    const listed = readChangedFiles(session.changed_files_json).files;
     if (listed.length > FILE_LIMIT) return "too_many_files";
     const context = { name: project.name, rootPath: project.root_path };
     const files = fileReader(context)(listed);
@@ -203,7 +203,7 @@ export class RelatedWorkService {
     for (const row of rows) {
       const last = best[ITEM_LIMIT - 1];
       if (last && last.shared.length > bounds.get(row.walk_seq)!) break;
-      const listed = parseChangedFiles(row.changed_files_json);
+      const listed = readChangedFiles(row.changed_files_json).files;
       const candidate = filesOf(listed);
       const shared = [...files].filter((file) => candidate.has(file)).sort();
       if (shared.length === 0 || listed.length > FILE_LIMIT) continue;

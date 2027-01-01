@@ -1,8 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgePageAuthor } from "@work-intelligence/core";
-import type { StoredKnowledgePageSection } from "./knowledge-page-row.js";
 import { prepared } from "./prepared-statements.js";
-import { parseJson } from "./stored-json.js";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
 
 interface Version {
   readonly author: KnowledgePageAuthor;
@@ -11,13 +11,8 @@ interface Version {
 
 /** The sections of a version; undefined where they cannot be read. */
 function textsOf({ sections_json }: Version): Set<string> | undefined {
-  const sections = parseJson<Array<Partial<StoredKnowledgePageSection> | null> | undefined>(sections_json, undefined);
-  const readable =
-    Array.isArray(sections) &&
-    sections.every((section) => typeof section?.heading === "string" && typeof section.content === "string");
-  return readable
-    ? new Set(sections.map((section) => JSON.stringify([section?.heading, section?.content])))
-    : undefined;
+  const sections = readable(CELLS.knowledge_page_versions.sections_json, sections_json);
+  return sections && new Set(sections.map(({ heading, content }) => JSON.stringify([heading, content])));
 }
 
 /**

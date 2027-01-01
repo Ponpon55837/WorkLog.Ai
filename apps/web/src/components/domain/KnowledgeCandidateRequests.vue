@@ -108,16 +108,18 @@ function onRequest(projectId: string): void {
             <StatusLabel :status="candidateRequestVisual[request.status]" />
             <span>
               {{
-                remaining > 0
-                  ? t("knowledge.candidateBacklogOpen", {
-                      project: nameOf(request),
-                      length: request.sourceSessionIds.length,
-                      n: remaining,
-                    })
-                  : t("knowledge.candidateRequestWaiting", {
-                      project: nameOf(request),
-                      length: request.sourceSessionIds.length,
-                    })
+                request.unreadable
+                  ? t("unreadable.requestSources", { project: nameOf(request) })
+                  : remaining > 0
+                    ? t("knowledge.candidateBacklogOpen", {
+                        project: nameOf(request),
+                        length: request.sourceSessionIds.length,
+                        n: remaining,
+                      })
+                    : t("knowledge.candidateRequestWaiting", {
+                        project: nameOf(request),
+                        length: request.sourceSessionIds.length,
+                      })
               }}
               <template v-if="request.status === 'failed'">{{ t("knowledge.interruptedLastTimeCanBe") }}</template>
             </span>
@@ -145,10 +147,12 @@ function onRequest(projectId: string): void {
           <li v-for="request in elsewhereCandidateRequests" :key="request.id">
             <StatusLabel :status="candidateRequestVisual[request.status]" />
             <span>{{
-              t("knowledge.candidateRequestElsewhere", {
-                project: nameOf(request),
-                length: request.sourceSessionIds.length,
-              })
+              request.unreadable
+                ? t("unreadable.requestSources", { project: nameOf(request) })
+                : t("knowledge.candidateRequestElsewhere", {
+                    project: nameOf(request),
+                    length: request.sourceSessionIds.length,
+                  })
             }}</span>
           </li>
         </ul>

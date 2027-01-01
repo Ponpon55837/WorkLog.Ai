@@ -18,7 +18,7 @@ import {
 } from "../../packages/storage/src/query/validity.js";
 import { sourceBlocksKnowledge } from "../../packages/storage/src/knowledge-candidates.js";
 import { recordedVerification } from "../../packages/storage/src/session-verification.js";
-import { parseVerification } from "../../packages/storage/src/stored-json.js";
+import { readVerification } from "../../packages/storage/src/stored-json.js";
 
 const STATES = [null, "", "2026-10-01T00:00:00.000Z", 0] as const;
 
@@ -87,7 +87,7 @@ describe("a Session something rests on", () => {
         [...stored, undefined].map((row) => ({
           stands: Number(sessionStands(row)),
           state:
-            sourceStateOf(row && { ...row, ...recordedVerification(parseVerification(row.verification_json)) }) ?? null,
+            sourceStateOf(row && { ...row, ...recordedVerification(readVerification(row.verification_json)) }) ?? null,
         })),
       );
       expect(rows.at(-1)).toEqual({ stands: 0, state: "voided" });

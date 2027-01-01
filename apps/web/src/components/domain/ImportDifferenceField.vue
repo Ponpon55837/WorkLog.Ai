@@ -50,6 +50,7 @@ function firstOf(text: string): string {
       }}</UiButton>
     </h4>
     <ImportCopyPair v-slot="{ copy }" :side="side">
+      <p v-if="entry.unreadable?.includes(copy)" class="difference-field__empty">{{ t("unreadable.copy") }}</p>
       <p v-if="!copies[copy]" class="difference-field__empty">{{ t("importDifferences.empty") }}</p>
       <!-- Focusable, so that a long copy scrolls by keyboard. -->
       <p v-else class="difference-field__text" tabindex="0" :aria-label="t(`importDifferences.${copy}`)" role="group">

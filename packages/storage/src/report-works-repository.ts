@@ -2,6 +2,8 @@ import type { DatabaseSync } from "node:sqlite";
 import type { SessionVerificationFilter } from "@work-intelligence/core";
 import { byIdList, idListJson, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { CELLS } from "./stored-cells.js";
+import { storedCellSql } from "./stored-cell-sql.js";
 
 export interface ReportWorkRow {
   id: string;
@@ -33,7 +35,7 @@ export function readReportWorkRows(db: DatabaseSync, ids: Iterable<string>): Rep
     .prepare(
       `SELECT s.id, s.project_id, ${TRACKED_PROJECT_SQL("s")} AS tracked, s.voided_at IS NOT NULL AS voided,
          s.walk_seq, s.content_seq, s.completed_at, ${SESSION_VERIFICATION_SQL("s")} AS verification,
-         CASE WHEN json_valid(s.verification_json) THEN IFNULL(json_array_length(s.verification_json, '$.gaps'), 0) > 0
+         CASE WHEN ${storedCellSql("s.verification_json", CELLS.sessions.verification_json).certain} THEN IFNULL(json_array_length(s.verification_json, '$.gaps'), 0) > 0
            ELSE 0 END AS gaps
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
     )

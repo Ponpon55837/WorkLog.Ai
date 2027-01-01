@@ -8,10 +8,11 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import {
-  decode,
+  type CopiedListField,
   type KeptUnlisted,
   type PartlyWrittenField,
   type StoredValueUnreadableResult,
+  type Unreadable,
   type UnreadableMark,
 } from "@work-intelligence/core";
 import type { LanguageText } from "@work-intelligence/shared/language-error";
@@ -20,22 +21,20 @@ import type { TextSource } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { redactJsonText } from "./secret-redaction.js";
 import { insertEvent, serverFact } from "./server-facts.js";
-import { CELLS } from "./stored-cells.js";
+import { columnsOf, unreadableTexts } from "./stored-fields.js";
 import { keptCopy } from "./stored-value-limits.js";
 
 type SessionField = Exclude<PartlyWrittenField, "sections"> | "verification";
 
-const SESSION_CELLS = {
-  workSummary: ["work_summary_json", { "zh-TW": "工作摘要", "en-US": "work summary" }],
-  changedFiles: ["changed_files_json", { "zh-TW": "檔案清單", "en-US": "file list" }],
-  changedFilesProvenance: ["changed_files_provenance_json", { "zh-TW": "檔案來源", "en-US": "file sources" }],
-  changedFileChanges: ["changed_file_changes_json", { "zh-TW": "檔案狀態", "en-US": "file statuses" }],
-  verification: ["verification_json", { "zh-TW": "驗證", "en-US": "verification" }],
-} as const satisfies Record<SessionField, readonly [keyof typeof CELLS.sessions, LanguageText]>;
+const FIELD_NAMES = {
+  workSummary: { "zh-TW": "工作摘要", "en-US": "work summary" },
+  changedFiles: { "zh-TW": "檔案清單", "en-US": "file list" },
+  changedFilesProvenance: { "zh-TW": "檔案來源", "en-US": "file sources" },
+  changedFileChanges: { "zh-TW": "檔案狀態", "en-US": "file statuses" },
+  verification: { "zh-TW": "驗證", "en-US": "verification" },
+} as const satisfies Record<SessionField, LanguageText>;
 
-export const SESSION_CELL_FIELDS = Object.keys(SESSION_CELLS) as readonly SessionField[];
-
-type SessionCells = Readonly<Record<(typeof SESSION_CELLS)[SessionField][0], string | null>>;
+export const SESSION_CELL_FIELDS = Object.keys(FIELD_NAMES) as readonly SessionField[];
 
 const REASONS = {
   workSummary: REASON_ZH.workSummaryUnreadable,
@@ -52,25 +51,30 @@ export const storedValueUnreadable = (field: PartlyWrittenField): StoredValueUnr
   reason: REASONS[field],
 });
 
+const COPIED_LISTS = ["tags", "references", "appliesTo"] as const satisfies readonly CopiedListField[];
+
+/**
+ * The lists that a new Knowledge record takes from `stored` where `given` names none, as accepting a candidate or
+ * replacing an item does. One that nobody can read is refused: the new record would say it was empty.
+ */
+export function copiedLists(
+  stored: Readonly<Record<CopiedListField, string[]>> & Unreadable<string>,
+  given: { readonly [Field in CopiedListField]?: string[] },
+): Record<CopiedListField, string[]> | StoredValueUnreadableResult<CopiedListField> {
+  const field = COPIED_LISTS.find((list) => !given[list] && stored.unreadable?.includes(list));
+  if (field) return { outcome: "stored_value_unreadable", field, reason: REASON_ZH.copiedListUnreadable };
+  return {
+    tags: given.tags ?? stored.tags,
+    references: given.references ?? stored.references,
+    appliesTo: given.appliesTo ?? stored.appliesTo,
+  };
+}
+
 export const unreadableMark = (text: string): UnreadableMark => ({ unreadable: redactJsonText(text).value });
 
 /** What a write tells of the rows it left off the lists of a summary, where nobody could read it. */
 export const keptUnlisted = (listUnread: boolean, items: number, decisions: number): KeptUnlisted =>
   listUnread && items + decisions > 0 ? { keptUnlisted: { items, decisions } } : {};
-
-/** Which of `fields` of a stored Session nobody can read, each with its text. */
-export function unreadableIn<Field extends SessionField>(
-  row: SessionCells,
-  fields: readonly Field[],
-): ReadonlyMap<Field, string> {
-  return new Map(
-    fields.flatMap((field) => {
-      const [column] = SESSION_CELLS[field];
-      const read = decode<unknown>(CELLS.sessions[column], row[column]);
-      return read.kind === "unreadable" ? [[field, read.text] as const] : [];
-    }),
-  );
-}
 
 /**
  * Inside a write of the whole of `fields`, before it: keeps the text of each one nobody can read as an event, and
@@ -83,15 +87,16 @@ export function keepUnreadable(
   source: TextSource,
   at: string,
 ): ReadonlyMap<SessionField, UnreadableMark> {
-  const columns = Object.values(SESSION_CELLS).map(([column]) => column);
-  const row = prepared(db, `SELECT ${columns.join(", ")} FROM sessions WHERE id = ?`).get(sessionId) as
-    SessionCells | undefined;
+  const columns = columnsOf("sessions", SESSION_CELL_FIELDS);
+  const row = prepared(db, `SELECT ${columns} FROM sessions WHERE id = ?`).get(sessionId) as
+    Record<string, string | null> | undefined;
   const marks = new Map(
-    [...(row ? unreadableIn(row, fields) : [])].map(([field, text]) => [field, unreadableMark(text)] as const),
+    [...(row ? unreadableTexts("sessions", row, fields) : [])].map(
+      ([field, text]) => [field, unreadableMark(text)] as const,
+    ),
   );
   for (const [field, previous] of marks) {
-    const [, name] = SESSION_CELLS[field];
-    keepText(db, sessionId, name, { field, previous, source }, at);
+    keepText(db, sessionId, FIELD_NAMES[field], { field, previous, source }, at);
   }
   return marks;
 }

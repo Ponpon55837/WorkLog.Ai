@@ -22,6 +22,7 @@ import {
   type KnowledgeSourceState,
   type ProjectDataRow,
   type ProjectDataValue,
+  type Unreadable,
 } from "@work-intelligence/core";
 import { readInstant } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
@@ -30,7 +31,9 @@ import { CONVENTION_MARK_SQL } from "./query/knowledge-index-sql.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { LIVE_FEEDBACK_SQL, SESSION_STANDS_SQL, SOURCE_STATE_SQL, sessionStands } from "./query/validity.js";
 import { CELLS } from "./stored-cells.js";
-import { parseStoredObject } from "./stored-json.js";
+import { readFields } from "./stored-fields.js";
+import { readable } from "./stored-json.js";
+import { storedCellSql, storedEntriesSql } from "./stored-cell-sql.js";
 
 const DERIVED_KNOWLEDGE_COLUMNS = ["last_confirmed_at", "last_confirmed_session_id", "review_json"] as const;
 
@@ -162,7 +165,7 @@ function onceAs(value: string, alias: string): string {
 /** No person saw `standing`, searched from the newest confirmation. */
 function unseenSql(knowledge: string): string {
   return `(SELECT 1 FROM ${throughIndex("idx_knowledge_feedback_person", "person")}
-    CROSS JOIN json_each(person.seen_json) AS looked
+    CROSS JOIN json_each(${storedEntriesSql("person.seen_json", CELLS.knowledge_feedback.seen_json)}) AS looked
     WHERE person.knowledge_id = ${knowledge}.id AND person.session_id IS NULL AND person.reversed_at IS NULL
       AND looked.value = standing.session_id
     ORDER BY person.occurred_at DESC LIMIT 1) IS NULL`;
@@ -285,6 +288,10 @@ export function KNOWLEDGE_DOUBT_SQL(knowledge: string): string {
     ) AS source_state`;
 }
 
+/** `SOURCE_STATE_SQL` writes the text in the same statement, so it always parses. */
+const sourceStateOf = (row: KnowledgeDoubtRow): StoredSourceState | undefined =>
+  row.source_state ? (JSON.parse(row.source_state) as StoredSourceState) : undefined;
+
 function sourceReviewOf(source: StoredSourceState | undefined): KnowledgeReview | undefined {
   if (source?.unsupported !== 1) return undefined;
   return { reason: "source_voided", sessionId: source.sessionId, at: source.at };
@@ -296,20 +303,21 @@ function sourceReviewOf(source: StoredSourceState | undefined): KnowledgeReview 
  */
 export function reviewJsonOf(row: KnowledgeDoubtRow): string | null {
   if (row.review_json) return row.review_json;
-  const review = sourceReviewOf(parseStoredObject<StoredSourceState>(row.source_state));
+  const review = sourceReviewOf(sourceStateOf(row));
   return review ? JSON.stringify(review) : null;
 }
 
 /** The review and the state of the source as an answer gives them, with at most `KNOWLEDGE_REVIEW_SESSIONS_MAX` Sessions. */
-export function knowledgeDoubtOf(row: KnowledgeDoubtRow): {
+export function knowledgeDoubtOf(row: KnowledgeDoubtRow): Unreadable<"review"> & {
   review?: KnowledgeReview;
   sourceState?: KnowledgeSourceState;
 } {
-  const source = parseStoredObject<StoredSourceState>(row.source_state);
-  const review = parseStoredObject<KnowledgeReview>(row.review_json) ?? sourceReviewOf(source);
+  const source = sourceStateOf(row);
+  const { values, marks } = readFields("knowledge", row, ["review"]);
+  const review = (values.review as KnowledgeReview | undefined) ?? sourceReviewOf(source);
   if (review?.reason === "source_voided" && source?.replaced) review.replaced = source.replaced;
   if (review?.sessionIds) review.sessionIds = review.sessionIds.slice(0, KNOWLEDGE_REVIEW_SESSIONS_MAX);
-  return { ...(review ? { review } : {}), ...(source ? { sourceState: source.state } : {}) };
+  return { ...(review ? { review } : {}), ...(source ? { sourceState: source.state } : {}), ...marks };
 }
 
 export function LAST_CONFIRMATION_SQL(knowledge: string): string {
@@ -394,7 +402,7 @@ export function conventionsInDoubt(db: DatabaseSync, knowledgeIds: readonly stri
 /** Whether the mark of a convention was taken away by a doubt and is not set again. */
 export const CONVENTION_LOST_SQL = (knowledge: string) =>
   `(COALESCE(${knowledge}.convention_confirmed_at, '') = ''
-    AND CASE WHEN json_valid(${knowledge}.convention_withdrawal_json)
+    AND CASE WHEN ${storedCellSql(`${knowledge}.convention_withdrawal_json`, CELLS.knowledge.convention_withdrawal_json).certain}
              THEN json_extract(${knowledge}.convention_withdrawal_json, '$.reason') = 'needs_review' ELSE 0 END)`;
 
 /** The Knowledge that the Session contradicts, whose convention mark a doubt took away: voiding brings none back. */
@@ -517,7 +525,8 @@ export function forgetSeenSession(db: DatabaseSync, projectId: string, sessionId
        (SELECT json_group_array(value) FROM json_each(knowledge_feedback.seen_json) WHERE value <> @sessionId)
      WHERE id IN (SELECT f.id FROM ${throughIndex("idx_knowledge_feedback_project_occurred_walk", "f")}
                   WHERE f.project_id = @projectId AND f.seen_json IS NOT NULL
-                    AND EXISTS (SELECT 1 FROM json_each(f.seen_json) WHERE value = @sessionId))`,
+                    AND EXISTS (SELECT 1 FROM json_each(${storedEntriesSql("f.seen_json", CELLS.knowledge_feedback.seen_json)})
+                                WHERE value = @sessionId))`,
   ).run({ projectId, sessionId });
 }
 
@@ -599,22 +608,15 @@ const instant = (text: ProjectDataValue | undefined): string | undefined => {
   return read?.kind === "instant" ? read.value : undefined;
 };
 
-const parsed = (text: ProjectDataValue | undefined): Record<string, unknown> | undefined => {
-  if (typeof text !== "string") return undefined;
-  try {
-    const value: unknown = JSON.parse(text);
-    return typeof value === "object" && value !== null ? (value as Record<string, unknown>) : undefined;
-  } catch {
-    return undefined;
-  }
-};
+const storedText = (value: ProjectDataValue | undefined): string | undefined =>
+  typeof value === "string" ? value : undefined;
 
 const textOf = (value: unknown): string | undefined => (typeof value === "string" ? value : undefined);
 
 /** What an audit row says was reported at its own time, compared as instants. */
 function auditedFacts(row: ProjectDataRow): Fact[] {
   const at = instant(row.occurred_at);
-  const after = parsed(row.after_json);
+  const after = readable(CELLS.knowledge_audit.after_json, storedText(row.after_json));
   const changed = typeof row.changed_fields_json === "string" ? row.changed_fields_json : "";
   if (at === undefined || !after) return [];
   const facts: Fact[] = [];
@@ -657,7 +659,9 @@ function joinByNaturalKey(reports: readonly ProjectDataRow[]) {
 
 /** The reports the item's own columns speak of: its last confirmation and its open contradiction. */
 function reportsOfColumns(item: ProjectDataRow) {
-  const doubt = item.review_json ? (parsed(item.review_json) ?? {}) : undefined;
+  const doubt = item.review_json
+    ? (readable(CELLS.knowledge.review_json, storedText(item.review_json)) ?? {})
+    : undefined;
   const confirmedBy = textOf(item.last_confirmed_session_id) ?? null;
   return [
     ...(item.last_confirmed_at

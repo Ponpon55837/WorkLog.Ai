@@ -1,4 +1,5 @@
 import type { ProjectIdSkippedResult, WorkReportPeriod } from "./index.js";
+import type { Unreadable } from "./stored-cell.js";
 import type { Page } from "./query-contract.js";
 
 export const ATTENTION_KINDS = [
@@ -47,7 +48,7 @@ export interface AttentionQuery {
 /** How many, never 0. `pending`: some or none, which cannot be counted while what tells is being built. */
 export type UndeterminedCount = number | "pending";
 
-export interface AttentionItem {
+export interface AttentionItem extends Unreadable<"sourceSessionIds"> {
   id: string;
   kind: AttentionKind;
   sourceId: string;
@@ -57,6 +58,7 @@ export interface AttentionItem {
   /** Of a decision, the Session it was made in. */
   sessionId?: string;
   reason: AttentionReason;
+  /** Left out where nobody can read the list it counts, which `unreadable` then names. */
   count?: number;
   updatedAt: string;
   sourceRevision: string;

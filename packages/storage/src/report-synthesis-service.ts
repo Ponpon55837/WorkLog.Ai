@@ -15,6 +15,7 @@ import {
   type CalendarRangeIssue,
   type ClosedCalendarRange,
   isWorkableStatus,
+  type ReportSynthesisContextCoverage,
 } from "@work-intelligence/core";
 import type {
   CancelReportSynthesisRequestResult,
@@ -81,7 +82,6 @@ import { anyContinuation, continuationsAmong } from "./query/link-candidates.js"
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { refuseOversizedRow } from "./stored-value-limits.js";
 import { redactFields } from "./secret-redaction.js";
-import { parseJson } from "./stored-json.js";
 import { reportBlockShapes } from "./stored-json-shapes.js";
 import { SESSION_NOT_IN_PROGRESS_SQL, type SessionRepository } from "./session-repository.js";
 import {
@@ -91,7 +91,13 @@ import {
   SESSION_TITLE_SQL,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
-import { readAgentRequestPage, readRequestPage, type RequestListScope } from "./request-lists.js";
+import {
+  readAgentRequestPage,
+  readRequestPage,
+  type RequestListScope,
+  storedSourceCount,
+  unreadableSourcesNotice,
+} from "./request-lists.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import { firstPageTotal, keysetFilterOf, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
 import { byRowid, throughIndex } from "./database-schema.js";
@@ -114,6 +120,7 @@ import {
   writeFor,
   type WriteScope,
 } from "./observation-stamp.js";
+import { readFields } from "./stored-fields.js";
 
 type ReportReaderOptions = {
   period: ReportPeriod;
@@ -164,7 +171,7 @@ type ReportSourceScope = { projectId?: string; requestedAt: string };
 type ReportSynthesisRequestKeyFields = Omit<ReportSynthesisRequestRow, "calendar_json" | "source_session_ids_json">;
 
 /** The Agent's read of a request (`REQUEST_LISTS` counted columns): the count of its source Sessions, no calendar. */
-type CountedReportSynthesisRequestRow = ReportSynthesisRequestKeyFields & { source_session_count: number };
+type CountedReportSynthesisRequestRow = ReportSynthesisRequestKeyFields & { source_session_count: number | null };
 
 type ReportSummaryRow = {
   id: string;
@@ -399,19 +406,18 @@ function reportSynthesisRequestFields(
 }
 
 function toReportSynthesisRequest(row: ReportSynthesisRequestRow): ReportSynthesisRequest {
-  return {
-    ...reportSynthesisRequestFields(row),
-    sourceSessionIds: parseJson<string[]>(row.source_session_ids_json, []),
-  };
+  const { values, marks } = readFields("report_synthesis_requests", row, ["sourceSessionIds"]);
+  return { ...reportSynthesisRequestFields(row), sourceSessionIds: values.sourceSessionIds ?? [], ...marks };
 }
 
 function toCountedReportSynthesisRequest(
   row: CountedReportSynthesisRequestRow,
 ): CountedSources<ReportSynthesisRequest> {
-  return { ...reportSynthesisRequestFields(row), sourceSessionCount: row.source_session_count };
+  return { ...reportSynthesisRequestFields(row), ...storedSourceCount(row) };
 }
 
 function toReportSummary(row: ReportSummaryRow, isCurrent: boolean): ReportSummary {
+  const { values, marks } = readFields("report_summaries", row, [...REPORT_SECTION_KEYS, "sourceSessionIds"]);
   return {
     id: row.id,
     requestId: row.request_id,
@@ -421,14 +427,14 @@ function toReportSummary(row: ReportSummaryRow, isCurrent: boolean): ReportSumma
     ...(row.project_name ? { projectName: row.project_name } : {}),
     title: row.title,
     executiveSummary: row.executive_summary,
-    themes: parseJson<ReportSummaryBlock[]>(row.themes_json, []),
-    highlights: parseJson<ReportSummaryBlock[]>(row.highlights_json, []),
-    verification: parseJson<ReportSummaryBlock[]>(row.verification_json, []),
-    comparison: parseJson<ReportSummaryBlock[]>(row.comparison_json, []),
-    risks: parseJson<ReportSummaryBlock[]>(row.risks_json, []),
-    decisions: parseJson<ReportSummaryBlock[]>(row.decisions_json, []),
-    nextSteps: parseJson<ReportSummaryBlock[]>(row.next_steps_json, []),
-    sourceSessionIds: parseJson<string[]>(row.source_session_ids_json, []),
+    themes: values.themes ?? [],
+    highlights: values.highlights ?? [],
+    verification: values.verification ?? [],
+    comparison: values.comparison ?? [],
+    risks: values.risks ?? [],
+    decisions: values.decisions ?? [],
+    nextSteps: values.nextSteps ?? [],
+    sourceSessionIds: values.sourceSessionIds ?? [],
     generatedByAgent: row.generated_by_agent,
     ...(row.generated_by_model ? { generatedByModel: row.generated_by_model } : {}),
     promptVersion: row.prompt_version,
@@ -436,6 +442,7 @@ function toReportSummary(row: ReportSummaryRow, isCurrent: boolean): ReportSumma
     ...(row.time_zone ? { timeZone: row.time_zone } : {}),
     ...(row.calendar_key ? { calendarKey: row.calendar_key } : {}),
     isCurrent,
+    ...marks,
   };
 }
 
@@ -1275,15 +1282,21 @@ export class ReportSynthesisService {
     cited: ReadonlySet<string>,
     request: ReportSynthesisRequest,
   ): ReportSummaryBlocksInvalidResult["invalidSources"] {
-    const requested = new Set(request.sourceSessionIds);
+    // Where nobody can read the list, each Session of the request's scope may be on it.
+    const requested = request.unreadable ? cited : new Set(request.sourceSessionIds);
     const rows = this.db
       .prepare(
-        `SELECT ids.value AS id, s.id IS NOT NULL AND ${TRACKED_PROJECT_SQL("s")} AS available,
+        `SELECT ids.value AS id, s.id IS NOT NULL AND ${TRACKED_PROJECT_SQL("s")}
+             AND (?3 IS NULL OR s.project_id = ?3) AS available,
            s.voided_at IS NOT NULL AS voided, ${SESSION_NOT_IN_PROGRESS_SQL} AS finished,
            s.completed_at <= ?2 OR s.updated_at <= ?2 AS before
          FROM json_each(?1) ids LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
       )
-      .all(idListJson([...cited].filter((id) => requested.has(id))), request.requestedAt) as Array<{
+      .all(
+        idListJson([...cited].filter((id) => requested.has(id))),
+        request.requestedAt,
+        request.unreadable ? (request.projectId ?? null) : null,
+      ) as Array<{
       id: string;
       available: number | null;
       voided: number;
@@ -1402,7 +1415,8 @@ export class ReportSynthesisService {
     if (request.status === "pending") return undefined;
 
     const scope = { projectId: request.projectId, requestedAt: request.requestedAt };
-    if (options.cursor !== undefined) return this.sourcePage({ request }, scope, options);
+    if (options.cursor !== undefined)
+      return this.sourcePage({ request, ...unreadableSourcesNotice(request) }, scope, options);
     const first = this.firstPageFrame(request, calendar, scope);
     return "outcome" in first ? first : this.sourcePage(first.frame, scope, options, first.evidenceRows);
   }
@@ -1481,21 +1495,29 @@ export class ReportSynthesisService {
       evidence: _evidence,
       ...report
     } = reportResult;
-    const requestedSessions = new Set(request.sourceSessionIds).size;
-    const eligibleSessions = this.store.countReportSources(request.sourceSessionIds, scope);
     const frame = {
       request,
+      ...unreadableSourcesNotice(request),
       report,
       coverage: {
         requestSnapshotAt: request.requestedAt,
-        requestedSessions,
-        eligibleSessions,
-        unavailableSessions: requestedSessions - eligibleSessions,
+        ...this.sourceCoverage(request, scope),
         currentPeriodAsOf: nowIso(),
         currentPeriodSessions: reportResult.totals.sessions,
       },
     };
     return { frame, evidenceRows };
+  }
+
+  /** How many sources the request saved and how many still count; nothing where nobody can read its list. */
+  private sourceCoverage(
+    request: ReportSynthesisRequest,
+    scope: ReportSourceScope,
+  ): Pick<ReportSynthesisContextCoverage, "requestedSessions" | "eligibleSessions" | "unavailableSessions"> {
+    if (request.unreadable) return {};
+    const requestedSessions = new Set(request.sourceSessionIds).size;
+    const eligibleSessions = this.store.countReportSources(request.sourceSessionIds, scope);
+    return { requestedSessions, eligibleSessions, unavailableSessions: requestedSessions - eligibleSessions };
   }
 
   /** One page of the request's sources from the cursor, with their evidence and handoffs, inside its frame. */

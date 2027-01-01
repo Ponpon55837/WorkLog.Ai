@@ -58,7 +58,10 @@ function countEntries(
           <template #meta
             ><code>{{ item.projectId }}</code></template
           >
-          <dl class="project-deletion-audit__counts">
+          <p v-if="!item.deletedCounts" class="manage-note" data-testid="deletion-unreadable">
+            {{ t("unreadable.deletedCounts") }}
+          </p>
+          <dl v-else class="project-deletion-audit__counts">
             <div
               v-for="entry in countEntries(item.deletedCounts)"
               :key="entry.key"

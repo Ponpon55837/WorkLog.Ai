@@ -8,7 +8,7 @@ import {
 import { NEWEST_REQUEST_SQL, PENDING_REQUESTS_SQL, REQUEST_COUNT_SQL } from "./knowledge-page-requests.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { CELLS } from "./stored-cells.js";
-import { storedValue } from "./stored-json.js";
+import { readable } from "./stored-json.js";
 
 export type PageRow = {
   id: string;
@@ -112,7 +112,7 @@ export function compareCursor(left: CompletedSessionCursor, right: CompletedSess
  * nobody can read has no sections here; a writer or a comparison asks `hasUnreadableSections` first.
  */
 export function parseStoredSections(json: string | null): StoredKnowledgePageSection[] {
-  const stored = storedValue(CELLS.knowledge_pages.sections_json, json, []) as StoredKnowledgePageSection[];
+  const stored = (readable(CELLS.knowledge_pages.sections_json, json) ?? []) as StoredKnowledgePageSection[];
   return stored.map(({ heading, content, sourceSessionIds, ...rest }) => ({
     heading,
     content,

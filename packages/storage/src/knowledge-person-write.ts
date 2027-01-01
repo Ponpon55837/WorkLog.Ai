@@ -14,6 +14,7 @@ import {
 import { prepared } from "./prepared-statements.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { withKnowledgeDefaults } from "./session-record-codecs.js";
+import { readFields } from "./stored-fields.js";
 
 /** What the audit row of an operation says it stored. */
 export interface StoredOperation {
@@ -71,10 +72,10 @@ export function sentBefore(
     "SELECT knowledge_id, after_json, changed_fields_json FROM knowledge_audit WHERE id = ?",
   ).get(operationId) as { knowledge_id: string; after_json: string; changed_fields_json: string } | undefined;
   if (!row) return undefined;
-  const stored: StoredOperation = {
-    after: withKnowledgeDefaults(JSON.parse(row.after_json) as KnowledgeSnapshot),
-    changedFields: JSON.parse(row.changed_fields_json) as string[],
-  };
-  if (row.knowledge_id === knowledgeId && asked(stored)) return stored;
+  const { after, changedFields } = readFields("knowledge_audit", row, ["after", "changedFields"]).values;
+  if (after && changedFields && row.knowledge_id === knowledgeId) {
+    const stored: StoredOperation = { after: withKnowledgeDefaults(after as KnowledgeSnapshot), changedFields };
+    if (asked(stored)) return stored;
+  }
   return { outcome: "idempotency_conflict", reason: REASON_ZH.knowledgeKeyOfAnotherWrite };
 }

@@ -9,6 +9,8 @@ import { throughIndex } from "../database-schema.js";
 import { CLEANUP_SOURCE_STATE_SQL } from "./cleanup-evidence.js";
 import { CLOSER_GONE_SQL, CLOSERS_JOIN_SQL, currentEventSql, ofCloser } from "./closing-event.js";
 import { SOURCE_STATE_SQL } from "./validity.js";
+import { CELLS } from "../stored-cells.js";
+import { storedCellSql } from "../stored-cell-sql.js";
 
 /**
  * How far a part of a decision is from done, in the order in which the largest part answers for the decision. `closed`
@@ -21,7 +23,17 @@ const RULE = 5;
 
 const STATE_OF_LEVEL: readonly DecisionFollowUpState[] = ["done", "done", "not_needed", "unknown", "open", "rule"];
 
-/** A decision nobody spoke for is one part nobody spoke for. */
+const LEFT = CELLS.session_decisions.left_json;
+
+/** Whether what a decision left is certainly an object with its list of items. */
+const readsLeftSql = (json: string) =>
+  `(CASE WHEN ${storedCellSql(json, LEFT).certain} THEN json_type(${json}, '$.items') IS 'array' ELSE 0 END)`;
+
+/** Whether anything is stored of what a decision left. */
+const saysLeftSql = (json: string) =>
+  `(${storedCellSql(json, LEFT).certain} OR ${storedCellSql(json, LEFT).unreadable})`;
+
+/** A decision nobody spoke for is one part nobody spoke for; so is one of which nobody can read what it left. */
 const NEVER_SAID = `'{"items":[null]}'`;
 
 /**
@@ -29,7 +41,9 @@ const NEVER_SAID = `'{"items":[null]}'`;
  * who wrote that: a Session (`a`) or a cleanup verdict (`v`). Two computers that close an item in one instant leave two,
  * and the least sure of them answers.
  */
-const partsOf = (d: string) => `json_each(COALESCE(${d}.left_json, ${NEVER_SAID}), '$.items') part
+const partsOf = (
+  d: string,
+) => `json_each(CASE WHEN ${readsLeftSql(`${d}.left_json`)} THEN ${d}.left_json ELSE ${NEVER_SAID} END, '$.items') part
   LEFT JOIN ${throughIndex("sqlite_autoindex_outstanding_items_1", "i")}
     ON i.id = part.value AND i.source_session_id = ${d}.session_id
   LEFT JOIN ${throughIndex("idx_outstanding_item_events_item", "e")}
@@ -56,6 +70,7 @@ const levelOf = (d: string) => `CASE
 
 /** Why a part at `LEVEL.unknown` is there. */
 const reasonOf = (d: string) => `CASE
+  WHEN ${saysLeftSql(`${d}.left_json`)} AND NOT ${readsLeftSql(`${d}.left_json`)} THEN 'unreadable'
   WHEN part.value IS NULL THEN 'unsaid'
   WHEN i.id IS NULL THEN 'missing'
   WHEN ${CLOSER_GONE_SQL} THEN 'voided'
@@ -65,7 +80,7 @@ const reasonOf = (d: string) => `CASE
 /** The level of the decision whose parts' largest is `largest`. */
 const answerOf = (d: string, largest: string) =>
   `CASE WHEN ${largest} > ${LEVEL.closed} THEN ${largest}
-    WHEN json_extract(${d}.left_json, '$.rule') THEN ${RULE} ELSE COALESCE(${largest}, ${LEVEL.said}) END`;
+    WHEN ${readsLeftSql(`${d}.left_json`)} AND json_extract(${d}.left_json, '$.rule') THEN ${RULE} ELSE COALESCE(${largest}, ${LEVEL.said}) END`;
 
 /**
  * The level of the user's decision `d` now: `max` over what it left, and of nothing left `LEVEL.said`. It is read from

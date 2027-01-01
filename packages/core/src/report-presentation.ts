@@ -1,4 +1,5 @@
 import type { ReportSummary, ReportSummaryBlock } from "./index.js";
+import type { Unreadable } from "./stored-cell.js";
 import type { CountedPage } from "./query-contract.js";
 import type { ReportWorks } from "./report-works.js";
 
@@ -30,7 +31,7 @@ export interface ReportSourceNotice {
   sessionId: string;
   reason: ReportSourceReason;
 }
-export interface ReportPresentation {
+export interface ReportPresentation extends Unreadable<"state" | "works"> {
   outcome: "report_presentation";
   summaryId: string;
   revision: number;

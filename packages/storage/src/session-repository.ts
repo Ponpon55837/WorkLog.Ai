@@ -23,7 +23,6 @@ import { SESSION_SEARCH_ROW_BYTES, runListSearchScan, widestOverBoundWarning } f
 import { searchedPageFields, type SearchCount } from "./list-search-page.js";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
-import { parseJson } from "./session-record-codecs.js";
 import { instantClauses, intersectInstants, rangeFilterValue } from "./query/calendar-range.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import {
@@ -71,6 +70,7 @@ import type { SpanningRead } from "./query/spanning-sessions.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { storedCallerNames } from "./secret-redaction.js";
+import { readVerification } from "./stored-json.js";
 
 type RequestSourceRow = SessionRow & { position: number };
 
@@ -1086,7 +1086,7 @@ export class SessionRepository {
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`,
     ).get(sessionId) as { request_fingerprint: string | null; verification_json: string | null } | undefined;
     if (!row) return undefined;
-    const verification = parseJson<{ status?: unknown } | undefined>(row.verification_json, undefined);
+    const verification = readVerification(row.verification_json);
     const { fingerprint } = readFinalizeCell(row.request_fingerprint);
     return { fingerprint, ...(verification ? { verification } : {}) };
   }

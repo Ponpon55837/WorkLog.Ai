@@ -17,6 +17,8 @@ function unknownNote(part: DecisionFollowUpPart | undefined): string {
   switch (part?.reason) {
     case "unsaid":
       return t("followUp.why.unsaid");
+    case "unreadable":
+      return t("unreadable.decisionLeft");
     case "missing":
       return t("followUp.why.missing");
     case "dropped":

@@ -40,6 +40,7 @@ import {
   type CalendarRangeIssue,
   type ClosedCalendarRange,
   type ReportCalendarParts,
+  type UnreadableReportSessions,
 } from "@work-intelligence/core";
 import { windowScan } from "./query/scan-window.js";
 import {
@@ -77,6 +78,9 @@ import {
   type SpanningRead,
 } from "./query/spanning-sessions.js";
 import { refusal } from "./policy-helper.js";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
+import { storedCellSql, storedCountSql } from "./stored-cell-sql.js";
 
 /** A report's period: its days and the period before, and the calendar both are read from. */
 interface ReportPeriods {
@@ -95,7 +99,7 @@ export interface StoredReportCalendar {
   instants: readonly number[];
 }
 
-/** A request's stored calendar, or undefined for a request from before stored calendars. */
+/** A request's stored calendar; undefined for a request from before stored calendars, and where nobody can read it. */
 export function storedCalendar(row: {
   id: string;
   time_zone: string | null;
@@ -104,13 +108,14 @@ export function storedCalendar(row: {
   range_to: string;
   calendar_json: string | null;
 }): StoredReportCalendar | undefined {
-  if (row.calendar_json === null) return undefined;
+  const instants = readable(CELLS.report_synthesis_requests.calendar_json, row.calendar_json);
+  if (!instants) return undefined;
   if (row.time_zone === null) throw new Error(`Report synthesis request ${row.id} has a calendar without its zone.`);
   return {
     timeZone: row.time_zone,
     period: row.period,
     range: { from: row.range_from, to: row.range_to },
-    instants: JSON.parse(row.calendar_json) as number[],
+    instants,
   };
 }
 
@@ -202,6 +207,7 @@ interface ReportPeriodMetrics {
   changedFilesOversizedSessions: number;
   verification: Record<ReportVerificationStatus, number>;
   passedWithGaps: number;
+  unreadableSessions: Required<UnreadableReportSessions>;
   projects: Array<{ projectId: string; projectName: string; sessionCount: number; eventCount: number }>;
   /** 0 when only the totals are read: the Sessions that name no changed file. */
   noFiles: number;
@@ -226,22 +232,30 @@ type ReportProjectMetricsRow = {
   in_progress: number;
   not_run: number;
   not_supplied: number;
+  unreadable_files: number;
+  unreadable_verification: number;
   no_files: number;
   no_handoff: number;
   /** JSON per Session: [completed_at, events], and with `sessions` the rest of a `ReportPeriodSession`. */
   timeline: string;
 };
 
+const CHANGED_FILES = storedCellSql("s.changed_files_json", CELLS.sessions.changed_files_json);
 /** 1 for a Session `s` without a raw handoff snapshot. */
 export const NO_HANDOFF_SQL = `NOT EXISTS (SELECT 1 FROM ${throughIndex("idx_snapshots_session_captured", "rs")} WHERE rs.session_id = s.id)`;
 /**
- * 1 for a Session `s` whose `changed_files_json` names no file, as `parseChangedFiles` reads it: only the text entries of
- * an array are files. A first entry of text, the usual one, answers without the walk of the others.
+ * 1 for a Session `s` whose `changed_files_json` names no file, as `readChangedFiles` reads it: only the text entries of
+ * an array are files. A first entry of text, the usual one, answers without the walk of the others. A list nobody can
+ * read neither names a file nor names none.
  */
-export const NO_FILES_SQL = `CASE WHEN NOT json_valid(s.changed_files_json) THEN 1
+export const NO_FILES_SQL = `CASE WHEN ${CHANGED_FILES.unreadable} THEN 0 WHEN NOT ${CHANGED_FILES.certain} THEN 1
                   WHEN json_type(s.changed_files_json, '$[0]') = 'text' THEN 0
-                  ELSE json_type(s.changed_files_json) <> 'array'
-                    OR NOT EXISTS (SELECT 1 FROM json_each(s.changed_files_json) WHERE type = 'text') END`;
+                  ELSE NOT EXISTS (SELECT 1 FROM json_each(s.changed_files_json) WHERE type = 'text') END`;
+/** 1 for a Session `s` that names a changed file. */
+export const HAS_FILES_SQL = `(${CHANGED_FILES.certain} AND NOT (${NO_FILES_SQL}))`;
+/** The state a period counts a Session `s` under: a verification nobody can read is none of the states. */
+const PERIOD_STATUS_SQL = `CASE WHEN ${storedCellSql("s.verification_json", CELLS.sessions.verification_json).unreadable}
+                    THEN 'unreadable' ELSE ${SESSION_VERIFICATION_SQL("s")} END`;
 /** What a period's read adds to its totals: nothing, the data risks and each Session, or each Session by its id. */
 const PERIOD_DETAIL_SQL = `SUM(no_files) AS no_files, SUM(no_handoff) AS no_handoff,
                 json_group_array(json_array(completed_at, events)) AS timeline`;
@@ -272,6 +286,14 @@ export function digestSpanningSession(session: WorkSessionRecord): ReportSpannin
     completedAt: session.completedAt,
     updatedAt: session.updatedAt,
   };
+}
+
+/** What the totals leave out because nobody can read it; nothing where everything was read. */
+function unreadableTotals(
+  sessions: Required<UnreadableReportSessions>,
+): Pick<WorkReport["totals"], "unreadableSessions"> {
+  const left = Object.entries(sessions).filter(([, count]) => count > 0);
+  return left.length > 0 ? { unreadableSessions: Object.fromEntries(left) } : {};
 }
 
 /** How many Sessions of the period each data risk holds for. */
@@ -316,9 +338,11 @@ function periodSummary(
     projectName === undefined
       ? REPORT_SUMMARY_TEXT.trackedScope[language]({ projects: metrics.projects.length })
       : REPORT_SUMMARY_TEXT.projectScope[language]({ name: projectName });
-  const note = oversized
-    ? REPORT_SUMMARY_TEXT.oversizedNote[language]({ sessions: oversized, limit: CHANGED_FILES_NORMAL })
-    : "";
+  const unreadable = metrics.unreadableSessions.changedFiles;
+  const note =
+    (oversized
+      ? REPORT_SUMMARY_TEXT.oversizedNote[language]({ sessions: oversized, limit: CHANGED_FILES_NORMAL })
+      : "") + (unreadable ? REPORT_SUMMARY_TEXT.unreadableNote[language]({ sessions: unreadable }) : "");
   return (
     REPORT_SUMMARY_TEXT.summary[language]({ from, to, scope, sessions, events, changedFiles, note }) + inProgressNote
   );
@@ -575,6 +599,7 @@ export class ReportReadService {
         changedFilesOversizedSessions: currentMetrics.changedFilesOversizedSessions,
         verification: currentMetrics.verification,
         passedWithGaps: currentMetrics.passedWithGaps,
+        ...unreadableTotals(currentMetrics.unreadableSessions),
       },
       comparison,
       risks,
@@ -608,17 +633,17 @@ export class ReportReadService {
       .prepare(
         `SELECT project_id, ${PROJECT_NAME_SQL("period")} AS project_name, COUNT(*) AS sessions, SUM(events) AS events,
                 SUM(CASE WHEN files <= ${CHANGED_FILES_NORMAL} THEN files ELSE 0 END) AS changed_files,
-                SUM(files > ${CHANGED_FILES_NORMAL}) AS oversized,
+                TOTAL(files > ${CHANGED_FILES_NORMAL}) AS oversized,
                 SUM(status IN ('passed', 'partial')) AS passed, SUM(status = 'partial') AS passed_with_gaps, SUM(status = 'failed') AS failed,
                 SUM(status = 'in_progress') AS in_progress, SUM(status = 'not_run') AS not_run, SUM(status = 'not_supplied') AS not_supplied,
+                SUM(files IS NULL) AS unreadable_files, SUM(status = 'unreadable') AS unreadable_verification,
                 ${PERIOD_READ_SQL[read]}
          FROM (
            SELECT s.project_id, s.completed_at,
                   (SELECT COUNT(*) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = s.id)
                     AS events,
-                  json_array_length(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END)
-                    AS files,
-                  ${read === "sessions" ? "s.id, " : ""}${read !== "totals" ? `${NO_FILES_SQL} AS no_files, ${NO_HANDOFF_SQL} AS no_handoff,` : ""} ${SESSION_VERIFICATION_SQL("s")} AS status
+                  ${storedCountSql("s.changed_files_json", CELLS.sessions.changed_files_json)} AS files,
+                  ${read === "sessions" ? "s.id, " : ""}${read !== "totals" ? `${NO_FILES_SQL} AS no_files, ${NO_HANDOFF_SQL} AS no_handoff,` : ""} ${PERIOD_STATUS_SQL} AS status
            FROM ${sessions}
            WHERE ${sessionFilter} LIMIT -1
          ) period
@@ -633,6 +658,7 @@ export class ReportReadService {
       changedFilesOversizedSessions: 0,
       verification: { passed: 0, failed: 0, in_progress: 0, not_run: 0, not_supplied: 0 },
       passedWithGaps: 0,
+      unreadableSessions: { changedFiles: 0, verification: 0 },
       noFiles: 0,
       noHandoff: 0,
       projects: [],
@@ -650,6 +676,8 @@ export class ReportReadService {
       metrics.verification.not_run += row.not_run;
       metrics.verification.not_supplied += row.not_supplied;
       metrics.passedWithGaps += row.passed_with_gaps;
+      metrics.unreadableSessions.changedFiles += row.unreadable_files;
+      metrics.unreadableSessions.verification += row.unreadable_verification;
       metrics.projects.push({
         projectId: row.project_id,
         projectName: row.project_name,

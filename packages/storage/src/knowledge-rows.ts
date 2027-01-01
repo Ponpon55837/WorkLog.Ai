@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { decode } from "@work-intelligence/core";
 import type {
   KnowledgeAuditAction,
   KnowledgeConventionActor,
@@ -10,22 +9,16 @@ import type {
 } from "@work-intelligence/core";
 import { prepared } from "./prepared-statements.js";
 import { knowledgeColumns, type KnowledgeRow } from "./session-record-codecs.js";
-import { CELLS } from "./stored-cells.js";
+import { columnsOf, unreadableTexts } from "./stored-fields.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
 import { keptCopy } from "./stored-value-limits.js";
 import { unreadableMark } from "./unreadable-cells.js";
 
-const KNOWLEDGE_CELLS = {
-  tags: "tags_json",
-  references: "references_json",
-  appliesTo: "applies_to_json",
-  conventionWithdrawal: "convention_withdrawal_json",
-} as const satisfies Partial<Record<keyof KnowledgeRecord, keyof typeof CELLS.knowledge>>;
-
-type KnowledgeCells = Readonly<Partial<Record<(typeof KNOWLEDGE_CELLS)[keyof typeof KNOWLEDGE_CELLS], string | null>>>;
+const KNOWLEDGE_CELL_FIELDS = ["tags", "references", "appliesTo", "conventionWithdrawal"] as const;
+type KnowledgeCells = Parameters<typeof unreadableTexts<"knowledge", (typeof KNOWLEDGE_CELL_FIELDS)[number]>>[1];
 
 /** The fields of a stored record nobody can read, each with its text. */
-export type UnreadableKnowledge = Readonly<Partial<Record<keyof typeof KNOWLEDGE_CELLS, UnreadableMark>>>;
+export type UnreadableKnowledge = Readonly<Partial<Record<(typeof KNOWLEDGE_CELL_FIELDS)[number], UnreadableMark>>>;
 
 export interface KnowledgeAuditInput {
   /** The Agent verdict behind the change (`agent-verdicts.ts`); a new ID otherwise. */
@@ -42,10 +35,11 @@ export interface KnowledgeAuditInput {
   conventionPutBack?: KnowledgeConventionPutBack;
 }
 
-/** A record as an audit row keeps it: without what each read works out from its source and its other reports. */
+/** A record as an audit row keeps it: without what each read works out from its source, its other reports and its cells. */
 export function storedSnapshot(knowledge: KnowledgeRecord): KnowledgeRecord {
   const stored = { ...knowledge };
   delete stored.sourceState;
+  delete stored.unreadable;
   if (stored.review?.reason === "source_voided") delete stored.review;
   if (stored.review?.sessionIds) {
     stored.review = { ...stored.review };
@@ -55,17 +49,13 @@ export function storedSnapshot(knowledge: KnowledgeRecord): KnowledgeRecord {
 }
 
 export function unreadableKnowledge(row: KnowledgeCells): UnreadableKnowledge {
-  return Object.fromEntries(
-    Object.entries(KNOWLEDGE_CELLS).flatMap(([field, column]) => {
-      const read = decode<unknown>(CELLS.knowledge[column], row[column]);
-      return read.kind === "unreadable" ? [[field, unreadableMark(read.text)] as const] : [];
-    }),
-  );
+  const texts = unreadableTexts("knowledge", row, KNOWLEDGE_CELL_FIELDS);
+  return Object.fromEntries([...texts].map(([field, text]) => [field, unreadableMark(text)]));
 }
 
 /** Asked after the change is stored. A field nobody can read is kept as its text, never as an empty one. */
 export function insertKnowledgeAuditRow(db: DatabaseSync, input: KnowledgeAuditInput): string {
-  const row = prepared(db, `SELECT ${Object.values(KNOWLEDGE_CELLS).join(", ")} FROM knowledge WHERE id = ?`).get(
+  const row = prepared(db, `SELECT ${columnsOf("knowledge", KNOWLEDGE_CELL_FIELDS)} FROM knowledge WHERE id = ?`).get(
     input.knowledge.id,
   ) as KnowledgeCells | undefined;
   const unreadable = row ? unreadableKnowledge(row) : {};

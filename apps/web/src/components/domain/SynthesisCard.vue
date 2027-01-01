@@ -105,9 +105,15 @@ const showBanner = computed(
 );
 /** The period's own text stands in for a synthesis there is none of, never for a linked one that is not there. */
 const showRaw = computed(() => (summary.value ? version.value === "raw" : !linkedSummaryId.value));
+/** How many Sessions the synthesis names; undefined where its list cannot be read. */
+const sourcesUsed = computed(() =>
+  summary.value && !summary.value.unreadable?.includes("sourceSessionIds")
+    ? summary.value.sourceSessionIds.length
+    : undefined,
+);
 /** A synthesis written from fewer Sessions than the period has now. */
 const partialCoverage = computed(() =>
-  Boolean(report.value && summary.value && summary.value.sourceSessionIds.length < report.value.totals.sessions),
+  Boolean(report.value && sourcesUsed.value !== undefined && sourcesUsed.value < report.value.totals.sessions),
 );
 const versionsListed = computed(() =>
   listCount({ listed: history.value.length, total: historyTotal.value, complete: !historyHasMore.value }),
@@ -116,10 +122,10 @@ const title = computed(
   () => summary.value?.title ?? t("reports.completedTitle", { count: report.value?.totals.sessions ?? 0 }),
 );
 const coverage = computed(() =>
-  summary.value && report.value
+  summary.value && report.value && sourcesUsed.value !== undefined
     ? t("reports.sourceCoverageDetail", {
         date: formatDate(summary.value.createdAt),
-        used: summary.value.sourceSessionIds.length,
+        used: sourcesUsed.value,
         total: report.value.totals.sessions,
       })
     : "",
@@ -300,11 +306,13 @@ function versionMeta(version: ReportSummary): string {
                   {{ t("reports.reSynthesizeThisReport") }}
                 </UiButton>
               </div>
-              <p v-if="report" class="synthesis__note" data-testid="report-source-coverage">
+              <p v-if="coverage" class="synthesis__note" data-testid="report-source-coverage">
                 {{ t("reports.sourceCoverage") }}：{{ coverage }}
               </p>
               <p class="synthesis__note">
-                {{ t("reports.sourceSessions", { length: summary.sourceSessionIds.length }) }} ·
+                <template v-if="sourcesUsed !== undefined"
+                  >{{ t("reports.sourceSessions", { length: summary.sourceSessionIds.length }) }} ·</template
+                >
                 {{ summary.generatedByAgent
                 }}<template v-if="summary.generatedByModel"> · {{ summary.generatedByModel }}</template>
               </p>

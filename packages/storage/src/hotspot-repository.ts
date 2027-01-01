@@ -54,6 +54,9 @@ import {
 } from "./session-path-rows.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { normalizePath } from "./search-text.js";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
+import { storedCellSql } from "./stored-cell-sql.js";
 
 export interface HotspotOptions {
   projectId?: string;
@@ -533,7 +536,7 @@ export class HotspotRepository {
     const json = "s.changed_file_changes_json";
     const changes =
       groupBy === "file"
-        ? `CASE WHEN octet_length(${json}) <= ${CHANGES_BYTES} AND json_valid(${json}) THEN ${json} END`
+        ? `CASE WHEN octet_length(${json}) <= ${CHANGES_BYTES} AND ${storedCellSql(json, CELLS.sessions.changed_file_changes_json).certain} THEN ${json} END`
         : "NULL";
     const read = outcomes ? `, ${SESSION_VERIFICATION_SQL("s")} AS verification, ${changes} AS changes_json` : "";
     const rows = this.db
@@ -544,8 +547,8 @@ export class HotspotRepository {
       .all(idListJson(walkSeqs)) as unknown as Array<Omit<Fact, "changes"> & { changes_json: unknown }>;
     return new Map(
       rows.map(({ changes_json, ...fact }) => {
-        const listed: unknown = typeof changes_json === "string" ? JSON.parse(changes_json) : [];
-        return [fact.walk_seq, { ...fact, changes: Array.isArray(listed) ? listed : [] }];
+        const text = typeof changes_json === "string" ? changes_json : null;
+        return [fact.walk_seq, { ...fact, changes: readable(CELLS.sessions.changed_file_changes_json, text) ?? [] }];
       }),
     );
   }

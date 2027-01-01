@@ -41,7 +41,7 @@ async function requestCandidates(project: ProjectRecord, refreshProjectRoot?: st
       showToast(
         result.duplicate
           ? t("knowledge.alreadyHasARequestWaiting", { name: useProjectsStore().displayName(project.id, project.name) })
-          : t("knowledge.createdASynthesisRequestFor", {
+          : t(result.request.unreadable ? "unreadable.requestCreated" : "knowledge.createdASynthesisRequestFor", {
               name: useProjectsStore().displayName(project.id, project.name),
               length: result.request.sourceSessionIds.length,
             }),

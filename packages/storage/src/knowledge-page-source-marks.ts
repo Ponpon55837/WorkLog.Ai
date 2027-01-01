@@ -11,7 +11,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { KnowledgePageReviewReason } from "@work-intelligence/core";
 import { CELLS } from "./stored-cells.js";
-import { storedValue } from "./stored-json.js";
+import { readable } from "./stored-json.js";
 
 /** One per stored section, in the same order; `knowledge_pages.source_marks_json`. */
 export interface SectionMark {
@@ -25,7 +25,7 @@ export interface SourceVoidEvent {
 }
 
 export function parseMarks(json: string | null | undefined): SectionMark[] {
-  return storedValue(CELLS.knowledge_pages.source_marks_json, json, []);
+  return readable(CELLS.knowledge_pages.source_marks_json, json) ?? [];
 }
 
 /** A section without a mark knows nothing of its sources. */

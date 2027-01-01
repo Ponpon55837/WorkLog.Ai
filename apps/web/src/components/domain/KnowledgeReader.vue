@@ -39,6 +39,7 @@ import { useSessionRelations, type RelationNode } from "../../composables/useSes
 import { useKnowledgeStore } from "../../stores/knowledge";
 import { ownEntry } from "../../utils/own-entry";
 import { knowledgeFacts } from "../../utils/record-facts";
+import { unreadableNote } from "../../utils/unreadable";
 import UiFlash from "../ui/UiFlash.vue";
 import UiIconButton from "../ui/UiIconButton.vue";
 import StatusLabel from "./StatusLabel.vue";
@@ -98,6 +99,7 @@ const reading = computed(() => !opened.value && !knowledgeHistoryError.value && 
 const doubted = computed(() => Boolean(props.item.review || props.item.possiblyStale));
 const laterChanges = computed(() => (opened.value ? laterChangeNotes(opened.value) : []));
 const breadthNote = computed(() => broadAppliesToNote(props.item));
+const unreadable = computed(() => unreadableNote(props.item.unreadable));
 const sourceNote = computed(() => sourceStateNote(props.item));
 const trustBar = computed(() =>
   props.item.evidence ? trustCells(props.item.evidence.confirmed, props.item.evidence.contradicted) : [],
@@ -302,6 +304,10 @@ function onMenu(value: KnowledgeAction | "history"): void {
           >{{ t("knowledge.conventionReconfirm") }}</UiButton
         >
       </p>
+    </div>
+    <div v-if="unreadable" class="reader-caution" data-testid="knowledge-unreadable">
+      <PhWarning :size="18" aria-hidden="true" />
+      <p>{{ unreadable }}</p>
     </div>
     <div v-if="sourceNote" class="reader-caution" data-testid="knowledge-source-state">
       <PhWarning :size="18" aria-hidden="true" />

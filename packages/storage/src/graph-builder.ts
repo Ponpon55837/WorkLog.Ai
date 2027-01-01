@@ -48,7 +48,7 @@ import {
 import { PAGE_ANCHORS, withPageAnchors, type PageAnchors } from "./query/page-anchors.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { SESSION_VERIFICATION_SQL, SOURCE_STATE_SQL } from "./query/validity.js";
-import { parseJson } from "./session-record-codecs.js";
+import { tagsCountOf } from "./query/graph-files.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 
@@ -305,7 +305,7 @@ function knowledgeNode(row: Omit<KnowledgeRow, "anchor">): GraphNode {
     label: row.title,
     projectId: row.project_id,
     ...(row.session_id ? { sessionId: row.session_id } : {}),
-    metadata: { kind: row.kind, status: row.status, tagsCount: parseJson<string[]>(row.tags_json, []).length },
+    metadata: { kind: row.kind, status: row.status, ...tagsCountOf(row.tags_json) },
   };
 }
 

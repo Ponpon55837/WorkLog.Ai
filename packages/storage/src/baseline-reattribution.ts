@@ -7,6 +7,7 @@ import {
 } from "./baseline-fingerprint.js";
 import { readServerFact, serverFact, type ServerFact } from "./server-facts.js";
 import { changedFileIdentity } from "./session-record-codecs.js";
+import { readChangedFiles } from "./stored-json.js";
 
 type BaselineSlots = "index" | "worktree" | "both";
 
@@ -111,6 +112,7 @@ function changeStatus(start: BaselineFingerprintPath, current: BaselineFingerpri
   return "modified";
 }
 
+/** The paths of the Sessions of that time; undefined where one's list cannot be read, which may name any. */
 function concurrentSessionPaths(
   db: DatabaseSync,
   projectId: string,
@@ -118,7 +120,7 @@ function concurrentSessionPaths(
   windowStart: string,
   windowEnd: string,
   checkout: string | null,
-): Set<string> {
+): Set<string> | undefined {
   const rows = db
     .prepare(
       `SELECT changed_files_json FROM sessions
@@ -131,14 +133,9 @@ function concurrentSessionPaths(
   }>;
   const paths = new Set<string>();
   for (const row of rows) {
-    try {
-      const files: unknown = JSON.parse(row.changed_files_json);
-      if (Array.isArray(files)) {
-        for (const file of files) if (typeof file === "string") paths.add(changedFileIdentity(file));
-      }
-    } catch {
-      continue;
-    }
+    const { files, unreadable } = readChangedFiles(row.changed_files_json);
+    if (unreadable) return undefined;
+    for (const file of files) paths.add(changedFileIdentity(file));
   }
   return paths;
 }
@@ -191,7 +188,7 @@ export function resolveBaselineReattribution(
     args.checkout ?? null,
   );
   for (const candidate of candidates) {
-    if (concurrent.has(candidate.identity)) {
+    if (!concurrent || concurrent.has(candidate.identity)) {
       vetoed.push(candidate.path);
       continue;
     }

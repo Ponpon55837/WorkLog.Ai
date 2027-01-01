@@ -263,9 +263,21 @@ describe("what waits in 工作知識", () => {
       outcome: "waiting_knowledge",
       decisions: { listed: 8, putAway: [] },
       candidates: { listed: 4, putAway: [] },
+      completeness: { state: "pending", projection: "session_paths", reason: "newer_version" },
     });
     tellAgain();
     expect(store.getWaitingKnowledge()).toMatchObject({ total: 20 });
+  });
+
+  it("says the total is not known while one item's paths cannot be read", () => {
+    seed();
+    store.databaseHandle
+      .prepare("UPDATE knowledge SET applies_to_json = '[5' WHERE id = (SELECT MIN(id) FROM knowledge)")
+      .run();
+    buildProjections(store);
+    const answer = store.getWaitingKnowledge();
+    expect(answer).toMatchObject({ completeness: { state: "pending", reason: "skipped" } });
+    expect(answer).not.toHaveProperty("total");
   });
 
   it("compares what is put away once per write, and still sees a snooze end without one", () => {

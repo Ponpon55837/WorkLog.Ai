@@ -241,7 +241,7 @@ export const CELLS = {
   project_deletion_audit: { deleted_counts_json: counts },
   session_deletion_audit: { deleted_counts_json: counts },
   knowledge_page_deletion_audit: { deleted_counts_json: counts },
-  schema_migrations: { report: plainRecord },
+  schema_migrations: { report: objectCell({}, { rewritten: counts }) },
   projection_state: { owed_segments: listCell(integerCell) },
   session_paths: { stored_as: texts },
   knowledge_waiting: { patterns_json: texts },

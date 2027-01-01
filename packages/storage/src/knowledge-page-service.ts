@@ -101,7 +101,7 @@ import { countPageVersions, readPreviousVersionId, readVersionSummaries } from "
 import { prepared } from "./prepared-statements.js";
 import { combineRedactionSummaries, redactText } from "./secret-redaction.js";
 import { redactStored } from "./stored-json-shapes.js";
-import { parseChangedFiles, parseWorkSummarySections } from "./session-record-codecs.js";
+import { readChangedFiles, readSections } from "./stored-json.js";
 import { hasTerm, parseQueryWords, tokenize } from "./search-text.js";
 import {
   arrivalFilter,
@@ -481,7 +481,7 @@ function previewWorkSummary(sections: WorkSummarySections | undefined): {
 
 /** What a preview shows of the Session's own words: a token holds the digest of these (`previewsDigest`). */
 function previewText(row: ContextSessionRow): Omit<KnowledgePageContextSession, "checkout" | "reasons"> {
-  const preview = previewWorkSummary(parseWorkSummarySections(row.work_summary_json));
+  const preview = previewWorkSummary(readSections(row.work_summary_json));
   return {
     id: row.id,
     title: row.title,
@@ -1347,6 +1347,7 @@ function toVersion(row: VersionRow): KnowledgePageVersionRecord {
     sections: parseStoredSections(row.sections_json),
     author: row.author,
     createdAt: row.created_at,
+    ...(hasUnreadableSections(row.sections_json) ? { unreadable: ["sections"] } : {}),
   };
 }
 
@@ -3782,7 +3783,7 @@ export class KnowledgePageService {
       changed_files_json: string;
     }>;
     const filesById = new Map(
-      files.map((session) => [session.id, new Set(parseChangedFiles(session.changed_files_json))]),
+      files.map((session) => [session.id, new Set(readChangedFiles(session.changed_files_json).files)]),
     );
     const sectionsByFile = new Map<string, Map<number, string[]>>();
     for (const [citedId, indexes] of sectionsByCited) {

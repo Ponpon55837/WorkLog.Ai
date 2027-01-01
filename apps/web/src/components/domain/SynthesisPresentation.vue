@@ -8,6 +8,7 @@ import {
   PhPushPinSimple,
   PhPushPinSimpleSlash,
   PhEyeSlash,
+  PhWarning,
 } from "@phosphor-icons/vue";
 import {
   blockSourceNoticesOf,
@@ -29,6 +30,7 @@ import { errorMessage, formatDate } from "../../utils/format";
 import { listCount } from "../../utils/list-count";
 import { noticesByReason, sourceReasonKeys } from "../../utils/report-sources";
 import { synthesisParts } from "../../utils/report-works";
+import { unreadableNote } from "../../utils/unreadable";
 import type { MessageKey } from "../../i18n";
 import UiActionMenu from "../ui/UiActionMenu.vue";
 import UiButton from "../ui/UiButton.vue";
@@ -66,6 +68,10 @@ const revisions = ref<HTMLElement | null>(null);
 const newRevisions = useFirstNewRow(
   () => history.value.map((item) => String(item.revision)),
   (revision) => revisions.value?.querySelector<HTMLElement>(`[data-revision="${revision}"]`)?.focus(),
+);
+/** The stored parts of the report and of its arrangement that cannot be read. */
+const unreadable = computed(() =>
+  unreadableNote([...(props.summary.unreadable ?? []), ...(data.value?.unreadable ?? [])]),
 );
 const keys: Record<ReportSectionKey, MessageKey> = {
   themes: "reports.theme",
@@ -224,6 +230,9 @@ onBeforeUnmount(() => presentation.setSummary(""));
       <UiSkeleton v-if="loading && !data" variant="text" :count="3" :label="t('presentation.loading')" />
       <p v-else-if="!data && !error">{{ t("presentation.unknown") }}</p>
       <div v-if="data">
+        <p v-if="unreadable" class="reader-caution" data-testid="report-unreadable">
+          <PhWarning :size="18" aria-hidden="true" />{{ unreadable }}
+        </p>
         <p
           :id="`executive-${summary.id}`"
           class="synthesis-presentation__executive"

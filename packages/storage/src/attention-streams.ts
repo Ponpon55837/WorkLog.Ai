@@ -9,11 +9,12 @@
  * one per project, whatever the number of rows stored.
  */
 import { ATTENTION_KINDS, type AttentionKind, type AttentionReason } from "@work-intelligence/core";
-import { storedListSql } from "./cites-sessions.js";
 import { byRowid, throughIndex, type KeyedTable, type NamedReadIndex } from "./database-schema.js";
 import { MISSING_DETAILS_SQL, OPEN_DECISION_SQL } from "./query/attention-index-sql.js";
 import { answeredReportRequestSql } from "./report-versions.js";
 import { byIdList, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
+import { CELLS } from "./stored-cells.js";
+import { storedEntriesSql } from "./stored-cell-sql.js";
 
 /** [priority, time, kind, walk_seq, position] */
 export type WalkKey = readonly [priority: number, at: string, kind: number, seq: number, position: number];
@@ -99,6 +100,7 @@ function requestStream(
   priority: number,
 ): AttentionStream {
   const synthesis = kind === "synthesis";
+  const table = synthesis ? "report_synthesis_requests" : "metadata_backfill_requests";
   // A report request is shown unless a later one answers it; a backfill request unless it is not the latest of its scope.
   const answered = synthesis
     ? answeredReportRequestSql("t")
@@ -111,7 +113,7 @@ function requestStream(
     reason,
     priority,
     shape: "queue",
-    table: synthesis ? "report_synthesis_requests" : "metadata_backfill_requests",
+    table,
     project: BY_ID,
     index: synthesis ? "idx_report_synthesis_requests_list" : "idx_metadata_backfill_requests_scope",
     at: "requested_at",
@@ -119,7 +121,7 @@ function requestStream(
     where: (row) => `${row}status = '${reason}'`,
     unscoped: true,
     holds: `NOT ${answered}
-      AND NOT EXISTS (SELECT 1 FROM json_each(${storedListSql("t.source_session_ids_json")}) j
+      AND NOT EXISTS (SELECT 1 FROM json_each(${storedEntriesSql("t.source_session_ids_json", CELLS[table].source_session_ids_json)}) j
         WHERE (SELECT s.voided_at IS NULL AND ${TRACKED_PROJECT_SQL("s")}
             AND (t.project_id IS NULL OR s.project_id = t.project_id)
           FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = j.value) IS NOT 1)`,

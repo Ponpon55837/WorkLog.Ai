@@ -39,7 +39,7 @@ import { baselineOf, parseMarks, type SectionMark } from "./knowledge-page-sourc
 import { currentDataRevision } from "./session-receipt.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { parseStoredSections, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
-import { parseJson } from "./stored-json.js";
+import { readVerification } from "./stored-json.js";
 
 /** The first schema version whose files leave a page's position stopped before what is still pending. */
 const STOPPED_POSITION_SCHEMA_VERSION = 72;
@@ -110,7 +110,7 @@ const pointOf = (completedAt: unknown, id: unknown): PagePoint | undefined => {
 };
 
 function isInProgress(verification: unknown): boolean {
-  return parseJson<{ status?: unknown } | null>(text(verification), null)?.status === "in_progress";
+  return readVerification(text(verification))?.status === "in_progress";
 }
 
 function sessionFacts(row: ProjectDataRow): SessionFacts {

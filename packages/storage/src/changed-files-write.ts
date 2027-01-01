@@ -26,7 +26,8 @@ import {
 import type { SessionRow } from "./session-repository.js";
 import type { TextSource } from "./replaced-text.js";
 import { redactStoredChangedFilesProvenance } from "./stored-json-shapes.js";
-import { keepUnreadable, unreadableIn } from "./unreadable-cells.js";
+import { unreadableTexts } from "./stored-fields.js";
+import { keepUnreadable } from "./unreadable-cells.js";
 
 type ChangedFilesInput = Pick<
   UpdateSessionMetadataInput,
@@ -69,7 +70,11 @@ export function unreadableChangedFiles(
 ): Exclude<PartlyWrittenField, "workSummary" | "sections"> | undefined {
   if (!mergesFiles(input)) return undefined;
   const merged = ["changedFiles", "changedFilesProvenance", "changedFileChanges"] as const;
-  const [first] = unreadableIn(held, input.changedFileChanges === undefined ? merged.slice(0, 2) : merged).keys();
+  const [first] = unreadableTexts(
+    "sessions",
+    held,
+    input.changedFileChanges === undefined ? merged.slice(0, 2) : merged,
+  ).keys();
   return first;
 }
 
@@ -105,7 +110,7 @@ function replacingLists(current: WorkSessionRecord, sent: SentChangedFiles, held
     carried?.changedFiles ?? listed,
     input.changedFilesProvenance === undefined ? current.changedFilesProvenance : [],
   );
-  const unreadable = unreadableIn(held, ["changedFilesProvenance", "changedFileChanges"]);
+  const unreadable = unreadableTexts("sessions", held, ["changedFilesProvenance", "changedFileChanges"]);
   const leaves = (field: "changedFilesProvenance" | "changedFileChanges") =>
     input[field] === undefined && unreadable.has(field);
   return {

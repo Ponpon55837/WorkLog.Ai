@@ -467,6 +467,11 @@ The repair also updates the database, and this is not a place to update one: it 
     "zh-TW": () => "升級改寫的時間（欄位與筆數）：",
     "en-US": () => "Times rewritten by the upgrade (column and row count):",
   },
+  rewrittenUnreadable: {
+    "zh-TW": () => "升級改寫了哪些時間的紀錄讀不出來，不知道改了幾筆；這不代表沒有改。",
+    "en-US": () =>
+      "The record of which times the upgrade rewrote cannot be read, so how many is unknown. That does not mean there were none.",
+  },
   upgraded: {
     "zh-TW": () => "升級完成；重新啟動 Work Intelligence 即可使用。",
     "en-US": () => "Upgrade complete; restart Work Intelligence to use it.",

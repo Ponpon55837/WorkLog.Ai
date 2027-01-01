@@ -18,7 +18,7 @@ import { staysReadable } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict, verdictFirst } from "./session-decision-service.js";
-import { parseWorkSummarySections } from "./stored-json.js";
+import { readSections } from "./stored-json.js";
 import { isUnreadableSummary, listedWords } from "./summary-lists.js";
 import { versionColumns, versionRank } from "./version-rank.js";
 
@@ -188,7 +188,7 @@ function standsAlike(theirs: PlacedRow, ours: PlacedRow | undefined): boolean {
 /** The listed decisions of a Session row's summary; undefined where it holds none of its sections. */
 function decisionsOf(session: ProjectDataRow): string[] | undefined {
   const json = session.work_summary_json;
-  const sections = parseWorkSummarySections(typeof json === "string" ? json : null);
+  const sections = readSections(typeof json === "string" ? json : null);
   return sections && listItems(sections.decisions);
 }
 

@@ -6,6 +6,8 @@ import { throughIndex } from "./database-schema.js";
 import { ownStatusSql } from "./knowledge-own-status.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { recordKeyOf } from "./record-key.js";
+import { CELLS } from "./stored-cells.js";
+import { storedCellSql, storedEntriesSql } from "./stored-cell-sql.js";
 
 /**
  * One Agent verdict is one `agent_review_request_items` row, and the Knowledge audit row (and confirmation report) its
@@ -24,9 +26,11 @@ interface Change {
   to_status: string | null;
 }
 
-/** A snapshot that is not JSON holds no version and no status: its write is not on the path back. */
+const AUDIT = CELLS.knowledge_audit;
+
+/** A snapshot nobody can read holds no version and no status: its write is not on the path back. */
 const snapshotValueSql = (snapshot: string, field: "updatedAt" | "status") =>
-  `CASE WHEN json_valid(${snapshot}) THEN json_extract(${snapshot}, '$.${field}') END`;
+  `CASE WHEN ${storedCellSql(snapshot, AUDIT.before_json).certain} THEN json_extract(${snapshot}, '$.${field}') END`;
 
 /**
  * The status changes behind the row a Knowledge record has now, newest first. Each audit row names the row version it
@@ -95,8 +99,8 @@ export function markWithdrawnBy(db: DatabaseSync, archive: { id: string }): With
       `SELECT json_extract(before_json, '$.conventionConfirmedAt') AS confirmedAt,
               json_extract(before_json, '$.title') AS title, json_extract(before_json, '$.body') AS body
        FROM knowledge_audit
-       WHERE id = ? AND json_valid(before_json) AND json_valid(changed_fields_json)
-         AND EXISTS (SELECT 1 FROM json_each(changed_fields_json) WHERE value = 'convention')`,
+       WHERE id = ? AND ${storedCellSql("before_json", AUDIT.before_json).certain} = 1
+         AND EXISTS (SELECT 1 FROM json_each(${storedEntriesSql("changed_fields_json", AUDIT.changed_fields_json)}) WHERE value = 'convention')`,
     )
     .get(archive.id) as WithdrawnMark | undefined;
 }
@@ -156,9 +160,8 @@ export function takenOver(db: DatabaseSync, knowledgeId: string): boolean {
            AND (a.action IN ('archived', 'restored')
                 OR (a.action = 'updated'
                     AND EXISTS (SELECT 1 FROM json_each(
-                                  CASE WHEN NOT json_valid(a.changed_fields_json) THEN '["body"]'
-                                       WHEN json_type(a.changed_fields_json) <> 'array' THEN '["body"]'
-                                       ELSE a.changed_fields_json END)
+                                  CASE WHEN ${storedCellSql("a.changed_fields_json", AUDIT.changed_fields_json).certain}
+                                       THEN a.changed_fields_json ELSE '["body"]' END)
                                 WHERE value IN ('title', 'body'))))
          LIMIT 1`,
       )

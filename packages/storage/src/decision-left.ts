@@ -5,6 +5,7 @@ import { prepared } from "./prepared-statements.js";
 import type { TextSource } from "./replaced-text.js";
 import { CELLS } from "./stored-cells.js";
 import { keepUnreadableLeft } from "./unreadable-cells.js";
+import { storedCellSql } from "./stored-cell-sql.js";
 
 /** What a write says is left of a decision: the places in its `nextSteps` of what is still to do. */
 export interface LeftSaid {
@@ -98,7 +99,7 @@ export function storeDecisionsLeft(
       db,
       `UPDATE session_decisions SET left_json = json_insert(left_json, '$.items[#]', NULL)
        WHERE session_id = ? AND position NOT IN (SELECT value FROM json_each(?))
-         AND CASE WHEN json_valid(left_json) THEN json_type(left_json, '$.items') = 'array'
+         AND CASE WHEN ${storedCellSql("left_json", CELLS.session_decisions.left_json).certain} THEN json_type(left_json, '$.items') = 'array'
            AND COALESCE(json_type(left_json, '$.rule'), 'true') = 'true'
            AND NOT EXISTS (SELECT 1 FROM json_each(left_json, '$.items') part WHERE part.type <> 'text') END`,
     ).run(sessionId, JSON.stringify(said.map(({ position }) => position)));

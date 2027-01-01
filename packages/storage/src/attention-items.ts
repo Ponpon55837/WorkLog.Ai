@@ -8,7 +8,6 @@ import { sliceWholeCharacters } from "@work-intelligence/shared";
 import type { ReminderFacts } from "./attention-facts.js";
 import { readingKind, type AttentionSources } from "./attention-sources.js";
 import type { AttentionRow } from "./attention-streams.js";
-import { storedListSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
 import type { InDoubtKnowledge, KnowledgeDoubtReader } from "./knowledge-doubt.js";
 import type { UndecidedFork } from "./knowledge-forks.js";
@@ -16,13 +15,17 @@ import type { PageReminders } from "./knowledge-page-reminders.js";
 import type { StalenessOnce } from "./knowledge-staleness.js";
 import { MISSING_DETAILS_SQL } from "./query/attention-index-sql.js";
 import { byIdList, idListJson, idProjectListJson } from "./query/single-candidate.js";
+import { storedCountSql } from "./stored-cell-sql.js";
+import { CELLS } from "./stored-cells.js";
 
 const TITLE_LENGTH = 500;
 const FORK_NAMED_LIMIT = 3;
 
 /** What a kind adds to the parts every item has. */
 type Shown = Pick<AttentionItem, "title"> &
-  Partial<Pick<AttentionItem, "count" | "forked" | "sourceVoided">> & { target?: Partial<AttentionItem["target"]> };
+  Partial<Pick<AttentionItem, "count" | "unreadable" | "forked" | "sourceVoided">> & {
+    target?: Partial<AttentionItem["target"]>;
+  };
 type BySource<T> = ReadonlyMap<string, T>;
 /** At most how many records of a reminder can matter to the choice made about it. */
 type RecordLimit = (row: AttentionRow) => number;
@@ -64,15 +67,23 @@ class PointedRecords implements KindReader {
       return new Map(found.map(({ id, title }) => [id, { title, count: 1 }]));
     }
     const synthesis = this.kind === "synthesis";
+    const table = synthesis ? "report_synthesis_requests" : "metadata_backfill_requests";
     const found = this.db
       .prepare(
-        `SELECT r.id, json_array_length(${storedListSql("r.source_session_ids_json")}) AS count
+        `SELECT r.id, ${storedCountSql("r.source_session_ids_json", CELLS[table].source_session_ids_json)} AS count
            ${synthesis ? ', r.period, r.range_from AS "from", r.range_to AS "to"' : ""}
-         FROM ${byIdList(synthesis ? "sqlite_autoindex_report_synthesis_requests_1" : "sqlite_autoindex_metadata_backfill_requests_1", "r")}
+         FROM ${byIdList(`sqlite_autoindex_${table}_1`, "r")}
            ON r.id = ids.value`,
       )
-      .all(ids) as Array<{ id: string; count: number } & Pick<AttentionItem["target"], "period" | "from" | "to">>;
-    return new Map(found.map(({ id, count, ...target }) => [id, { title: "", count, target }]));
+      .all(ids) as Array<
+      { id: string; count: number | null } & Pick<AttentionItem["target"], "period" | "from" | "to">
+    >;
+    return new Map(
+      found.map(({ id, count, ...target }) => [
+        id,
+        { title: "", ...(count === null ? { unreadable: ["sourceSessionIds" as const] } : { count }), target },
+      ]),
+    );
   }
 
   public facts(rows: readonly AttentionRow[]): BySource<ReminderFacts> {
@@ -354,6 +365,7 @@ export class AttentionItems {
         ...(sessionId === undefined ? {} : { sessionId }),
         reason,
         ...(found.count ? { count: found.count } : {}),
+        ...(found.unreadable ? { unreadable: found.unreadable } : {}),
         ...(found.forked ? { forked: true } : {}),
         ...(found.sourceVoided ? { sourceVoided: true } : {}),
         updatedAt: row.key[1],

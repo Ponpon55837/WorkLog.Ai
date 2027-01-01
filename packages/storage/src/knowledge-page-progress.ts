@@ -19,7 +19,9 @@ import { byIdList, idListJson } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { LINKED_TO_LISTED_SQL, linkedSessionRows } from "./query/link-candidates.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
-import { parseChangedFiles, parseJson } from "./stored-json.js";
+import { readable, readChangedFiles } from "./stored-json.js";
+import { CELLS } from "./stored-cells.js";
+import { storedEntriesSql } from "./stored-cell-sql.js";
 
 /** A Session row without this is one a read can list. */
 export const NOT_IN_PROGRESS = sessionNotInProgressSql("");
@@ -67,7 +69,7 @@ export interface SessionFileColumns {
 /** F(s): undefined is unknown, which differs from a confirmed empty list. */
 export function sessionFiles(row: Omit<SessionFileColumns, "id">): ReadonlySet<string> | undefined {
   return isChangedFilesMetadataConfirmed(row.changed_files_json, row.changed_files_confirmed)
-    ? new Set(parseChangedFiles(row.changed_files_json))
+    ? new Set(readChangedFiles(row.changed_files_json).files)
     : undefined;
 }
 
@@ -205,10 +207,11 @@ export function movedBasis(
 }
 
 export function parseBasis(json: string | null): ReviewBasis | undefined {
-  const value = parseJson<Partial<ReviewBasis> | null>(json, null);
-  if (!value || !Array.isArray(value.cited) || !Array.isArray(value.files) || !Array.isArray(value.linked)) {
-    return undefined;
-  }
+  const value: (Pick<ReviewBasis, "cited" | "files" | "linked"> & Record<string, unknown>) | undefined = readable(
+    CELLS.knowledge_pages.review_basis_json,
+    json,
+  );
+  if (!value) return undefined;
   return {
     lack: value.lack === true,
     cited: value.cited,
@@ -321,7 +324,7 @@ export const idsOf = (sessions: readonly { id: string }[]): string[] => sessions
 export function shrinkReviewBases(db: DatabaseSync, projectId: string, sessionId: string): void {
   const doomed = citedFileColumns(db, projectId, [sessionId])[0];
   if (!doomed) return;
-  const doomedFiles = parseChangedFiles(doomed.changed_files_json);
+  const doomedFiles = readChangedFiles(doomed.changed_files_json).files;
   const update = db.prepare("UPDATE knowledge_pages SET review_basis_json = ? WHERE id = ?");
   for (const page of db
     .prepare("SELECT id, review_basis_json FROM knowledge_pages WHERE project_id = ? AND review_basis_json IS NOT NULL")
@@ -333,7 +336,7 @@ export function shrinkReviewBases(db: DatabaseSync, projectId: string, sessionId
     if (!mentions && !doomedFiles.some((file) => paths.has(file))) continue;
     const others = basis.cited.filter((id) => id !== sessionId);
     const kept = new Set(
-      citedFileColumns(db, projectId, others).flatMap((row) => parseChangedFiles(row.changed_files_json)),
+      citedFileColumns(db, projectId, others).flatMap((row) => readChangedFiles(row.changed_files_json).files),
     );
     update.run(
       serializeBasis({
@@ -452,7 +455,7 @@ export function arrivalFilter(
            OR ${LINKED_TO_LISTED_SQL}
            OR NOT (${changedFilesConfirmedSql("s.changed_files_json", "s.changed_files_confirmed")})
            OR EXISTS (
-             SELECT 1 FROM json_each(CASE WHEN json_valid(s.changed_files_json) THEN s.changed_files_json ELSE '[]' END) f
+             SELECT 1 FROM json_each(${storedEntriesSql("s.changed_files_json", CELLS.sessions.changed_files_json)}) f
              WHERE f.value IN (SELECT value FROM json_each(?))
            )
          )`;

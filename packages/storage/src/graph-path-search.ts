@@ -19,7 +19,7 @@ import { projectionReadState, type ProjectionReadState } from "./projector/read-
 import { preparedOnce, type PrepareOnce } from "./prepared-statements.js";
 import { CHANGED_PATHS } from "./projector/session-paths.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
-import { parseJson } from "./session-record-codecs.js";
+import { tagsCountOf } from "./query/graph-files.js";
 import {
   changedFileEdge,
   FileEntries,
@@ -508,7 +508,7 @@ export class GraphPathSearch {
       label: row.title,
       projectId: row.project_id,
       sessionId: row.session_id ?? undefined,
-      metadata: { kind: row.kind, status: row.status, tagsCount: parseJson<string[]>(row.tags_json, []).length },
+      metadata: { kind: row.kind, status: row.status, ...tagsCountOf(row.tags_json) },
     };
   }
 

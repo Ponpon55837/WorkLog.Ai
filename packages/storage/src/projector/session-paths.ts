@@ -25,6 +25,8 @@ import {
   pathKey,
   type SessionVerificationFilter,
   type VerificationStatus,
+  decode,
+  type Cell,
 } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
 import { knowledgeOfSession } from "../knowledge-feedback.js";
@@ -46,9 +48,11 @@ import {
   type ProjectionDefinition,
   type ProjectionRead,
   type ProjectionRow,
+  skipReasonOf,
   type SkipReason,
 } from "./projector.js";
 import { KeptCountError, signedRows } from "./row-difference.js";
+import { CELLS } from "../stored-cells.js";
 
 export { pathHash, type PathHash };
 
@@ -109,15 +113,11 @@ interface SessionRow {
   readonly verification: SessionVerificationFilter | null;
 }
 
-function readList(text: unknown, skips: Set<SkipReason>): unknown[] {
-  let value: unknown;
-  try {
-    value = typeof text === "string" ? JSON.parse(text) : undefined;
-  } catch {
-    value = undefined;
-  }
-  if (Array.isArray(value)) return value;
-  skips.add(value === null ? "json_null" : "invalid_json");
+function readList<T>(cell: Cell<T[]>, text: unknown, skips: Set<SkipReason>): T[] {
+  const stored = typeof text === "string" ? text : null;
+  const read = decode(cell, stored);
+  if (read.kind === "value") return read.value as T[];
+  skips.add(skipReasonOf(stored));
   return [];
 }
 
@@ -154,7 +154,7 @@ export function renameEnds(item: unknown): { to: string; from?: string; renamed:
 function pathsOf(files: unknown, changes: unknown, skips: Set<SkipReason>) {
   const changed = new Map<string, string[]>();
   let fileCount = 0;
-  for (const item of readList(files, skips)) {
+  for (const item of readList(CELLS.sessions.changed_files_json, files, skips)) {
     if (typeof item !== "string") {
       skips.add("invalid_path");
       continue;
@@ -167,7 +167,7 @@ function pathsOf(files: unknown, changes: unknown, skips: Set<SkipReason>) {
   }
   const all = new Set(changed.keys());
   const oldEnds = new Set<string>();
-  for (const item of readList(changes, skips)) {
+  for (const item of readList(CELLS.sessions.changed_file_changes_json, changes, skips)) {
     const ends = renameEnds(item);
     if (!ends) {
       skips.add("invalid_path");

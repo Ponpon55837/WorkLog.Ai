@@ -11,6 +11,11 @@ export interface UnreadableMark {
   readonly unreadable: string;
 }
 
+/** The fields of a record stored with a value nobody can read. What the record shows in place of one is not what it says. */
+export interface Unreadable<Field extends string> {
+  unreadable?: Field[];
+}
+
 /** The types `json_type` of SQLite tells apart, with its two booleans as one. */
 export type StoredJsonType = "null" | "boolean" | "integer" | "real" | "text" | "array" | "object";
 

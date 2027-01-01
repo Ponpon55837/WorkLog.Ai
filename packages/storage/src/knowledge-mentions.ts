@@ -6,7 +6,8 @@ import type { DatabaseSync } from "node:sqlite";
 import { chargeAppliesTo, chargeNormalizePath, type AppliesToBudget } from "./applies-to-match.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
-import { parseJson } from "./session-record-codecs.js";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
 
 export interface KnowledgeText {
   title: string;
@@ -153,12 +154,11 @@ export function* knowledgeTextRows(db: DatabaseSync, ids: readonly string[]): Ge
     )
     .iterate(idListJson(ids)) as Iterable<{ id: string; title: string; body: string; references_json: string }>;
   for (const row of rows) {
-    const references = parseJson<unknown[]>(row.references_json, []);
     yield {
       id: row.id,
       title: row.title,
       body: row.body,
-      references: Array.isArray(references) ? references.filter((item) => typeof item === "string") : [],
+      references: readable(CELLS.knowledge.references_json, row.references_json) ?? [],
     };
   }
 }

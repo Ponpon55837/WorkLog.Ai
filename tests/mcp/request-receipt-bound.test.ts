@@ -282,6 +282,7 @@ const WITH_REQUEST: Array<{ operation: Operation; result: Any; receipt: Any }> =
 
 /** What a table counts and no one receipt holds at once: an omitted id's mark, and the marks of a cut text. */
 const ID_MARK = `,"idOmitted":"too_wide"`.length;
+const UNREADABLE_SOURCES = `,"unreadable":["sourceSessionIds"]`.length;
 const TEXT_MARKS = `,"projectNameTruncated":true,"failureReasonTruncated":true`.length;
 
 const SUMMARY_TEXT = { title: IMPORTED, executiveSummary: IMPORTED, themes: [{ title: IMPORTED, detail: IMPORTED }] };
@@ -310,21 +311,21 @@ describe("static bounds", () => {
   it("lists the bound of every outcome, each within one Agent answer", () => {
     console.info(`Request receipt bounds (characters): ${JSON.stringify(REQUEST_RECEIPT_BOUNDS)}`);
     expect(REQUEST_RECEIPT_BOUNDS).toEqual({
-      work_request_report_synthesis: { report_synthesis_request: 1060, idempotency_conflict: 176, skipped: 253 },
+      work_request_report_synthesis: { report_synthesis_request: 1094, idempotency_conflict: 176, skipped: 253 },
       work_retry_report_synthesis: {
-        report_synthesis_request_retried: 1193,
+        report_synthesis_request_retried: 1227,
         report_synthesis_retry_rejected: 209,
         not_found: 233,
         skipped: 253,
       },
       work_cancel_report_synthesis: {
-        report_synthesis_request_cancelled: 1070,
+        report_synthesis_request_cancelled: 1104,
         report_synthesis_cancel_rejected: 210,
         not_found: 233,
         skipped: 253,
       },
       work_save_report_summary: {
-        report_summary_saved: 859,
+        report_summary_saved: 893,
         report_summary_sources_incomplete: 5081,
         report_summary_blocks_invalid: 9464,
         report_summary_request_not_ready: 210,
@@ -347,18 +348,18 @@ describe("static bounds", () => {
         skipped: 253,
       },
       work_request_knowledge_candidates: {
-        knowledge_candidate_request: 1069,
+        knowledge_candidate_request: 1132,
         knowledge_candidates_not_needed: 187,
         skipped: 253,
       },
       work_request_metadata_backfill: {
-        metadata_backfill_request: 1_017,
+        metadata_backfill_request: 1_051,
         metadata_backfill_not_needed: 210,
         idempotency_conflict: 176,
         skipped: 253,
       },
       work_cancel_metadata_backfill: {
-        metadata_backfill_request_cancelled: 1004,
+        metadata_backfill_request_cancelled: 1038,
         metadata_backfill_cancel_rejected: 211,
         not_found: 233,
         skipped: 253,
@@ -386,8 +387,13 @@ describe("a receipt with a request", () => {
       expect(written).toEqual({ ...receipt, server: SERVER });
       const bound = (REQUEST_RECEIPT_BOUNDS[operation] as Record<string, number>)[result.outcome]!;
       const previous = result.previousRequestId ? `,"previousRequestIdOmitted":"too_wide"`.length : 0;
-      expect(bound - lengthOf(written)).toBeLessThanOrEqual(ID_MARK + TEXT_MARKS + previous + "awaiting_review".length);
-      expect(bound - lengthOf(written)).toBeGreaterThanOrEqual(ID_MARK + TEXT_MARKS + previous);
+      // Said only in place of a count, and of a list this answer can read.
+      const unread =
+        ("sourceSessionCount" in receipt.request ? UNREADABLE_SOURCES : 0) +
+        (operation === "work_request_knowledge_candidates" ? `,"unreadableRequests":9999999`.length : 0);
+      const marks = ID_MARK + TEXT_MARKS + previous + unread;
+      expect(bound - lengthOf(written)).toBeLessThanOrEqual(marks + "awaiting_review".length);
+      expect(bound - lengthOf(written)).toBeGreaterThanOrEqual(marks);
     });
 
     it(`${operation}, ${result.outcome}: marks a wide id and a cut text, and names no unknown code`, () => {
@@ -531,7 +537,14 @@ describe("work_save_report_summary", () => {
       redactions: EVERY_KIND,
       server: SERVER,
     });
-    expect(REQUEST_RECEIPT_BOUNDS.work_save_report_summary.report_summary_saved - lengthOf(written)).toBe(ID_MARK);
+    expect(REQUEST_RECEIPT_BOUNDS.work_save_report_summary.report_summary_saved - lengthOf(written)).toBe(
+      ID_MARK + UNREADABLE_SOURCES,
+    );
+    const unread = made("work_save_report_summary", {
+      ...result,
+      summary: { ...summary, sourceSessionIds: [], unreadable: ["sourceSessionIds"] },
+    });
+    expect(unread.summary).toEqual({ id: WIDEST_ID, unreadable: ["sourceSessionIds"] });
     const wideId = made("work_save_report_summary", { ...result, summary: { ...summary, id: WIDE_ID } });
     expect(wideId.summary).toEqual({ idOmitted: "too_wide", sourceSessionCount: MOST });
   });

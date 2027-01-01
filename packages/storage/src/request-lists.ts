@@ -4,9 +4,10 @@ import {
   METADATA_BACKFILL_REQUEST_STATUSES,
   REPORT_SYNTHESIS_STATUSES,
   type AnswerBudget,
+  type CountedSources,
+  type Unreadable,
 } from "@work-intelligence/core";
 import { BACKFILL_REQUESTS_PAGE_LIMIT, SYNTHESIS_REQUESTS_PAGE_LIMIT } from "@work-intelligence/schema";
-import { storedListSql } from "./cites-sessions.js";
 import { throughIndex } from "./database-schema.js";
 import type { CursorFilterValue } from "./query/cursor-codec.js";
 import {
@@ -26,7 +27,24 @@ import {
 } from "./query/single-candidate.js";
 import { prepared } from "./prepared-statements.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
+import { storedCountSql } from "./stored-cell-sql.js";
+import { CELLS } from "./stored-cells.js";
 import { asMarkedAt, BACKFILL_REQUESTS, SYNTHESIS_REQUESTS, type AsMarked } from "./stalled-requests.js";
+
+const UNREADABLE_SOURCES_NOTICE =
+  "The saved list of this request's source Sessions cannot be read, so none of them is listed. This does not mean the request has no sources. Tell the user, who can cancel this request and make a new one.";
+
+/** What `source_session_count` of a counted row says: NULL where nobody can read the list. */
+export const storedSourceCount = (row: {
+  readonly source_session_count: number | null;
+}): Pick<CountedSources<{ sourceSessionIds: string[] }>, "sourceSessionCount"> & Unreadable<"sourceSessionIds"> =>
+  row.source_session_count === null
+    ? { unreadable: ["sourceSessionIds"] }
+    : { sourceSessionCount: row.source_session_count };
+
+/** What the context of a request says where nobody can read its list, for the Agent to pass on. */
+export const unreadableSourcesNotice = (request: Unreadable<"sourceSessionIds">): { notice?: string } =>
+  request.unreadable ? { notice: UNREADABLE_SOURCES_NOTICE } : {};
 
 /** The key of a request row: when it was requested and its `walk_seq` (migration 65). */
 export interface RequestKeyRow {
@@ -79,7 +97,7 @@ const REQUEST_LISTS = {
       r.source_session_ids_json, r.walk_seq`,
     counted: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.period, r.range_from, r.range_to, r.time_zone,
       r.calendar_key, r.status, r.requested_at, r.started_at, r.completed_at, r.failure_reason,
-      json_array_length(${storedListSql("r.source_session_ids_json")}) AS source_session_count, r.walk_seq`,
+      ${storedCountSql("r.source_session_ids_json", CELLS.report_synthesis_requests.source_session_ids_json)} AS source_session_count, r.walk_seq`,
     statuses: REPORT_SYNTHESIS_STATUSES,
     list: "idx_report_synthesis_requests_list",
     key: "sqlite_autoindex_report_synthesis_requests_1",
@@ -90,7 +108,7 @@ const REQUEST_LISTS = {
     columns: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.status, r.requested_at, r.started_at,
       r.completed_at, r.failure_reason, r.source_session_ids_json, r.walk_seq`,
     counted: `r.id, r.idempotency_key, r.scope_type, r.project_id, r.status, r.requested_at, r.started_at,
-      r.completed_at, r.failure_reason, json_array_length(${storedListSql("r.source_session_ids_json")}) AS source_session_count,
+      r.completed_at, r.failure_reason, ${storedCountSql("r.source_session_ids_json", CELLS.metadata_backfill_requests.source_session_ids_json)} AS source_session_count,
       r.walk_seq`,
     statuses: METADATA_BACKFILL_REQUEST_STATUSES,
     list: "idx_metadata_backfill_requests_scope",

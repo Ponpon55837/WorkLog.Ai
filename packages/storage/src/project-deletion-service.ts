@@ -2,7 +2,6 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { DeleteProjectResult, ProjectDeletionAuditRecord, ProjectDeletionCounts } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import { citesSessionsSql } from "./cites-sessions.js";
 import { type BackupRetentionOptions, keptBesideDatabase } from "./backup.js";
 import { recordDeletionsWith } from "./deletion-record.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
@@ -12,6 +11,9 @@ import { applyDeletions, type ProjectionDefinition } from "./projector/projector
 import { databaseUnavailableReason } from "./sqlite-errors.js";
 import { isDatabaseSchemaChangedError } from "./schema-write-gate.js";
 import { SearchRepository } from "./search-repository.js";
+import { CELLS } from "./stored-cells.js";
+import { citesSessionsSql } from "./stored-cell-sql.js";
+import { readable } from "./stored-json.js";
 
 export type ProjectDeletionErrorCode =
   "project_not_found" | "project_name_mismatch" | "project_backup_failed" | "project_delete_failed";
@@ -98,29 +100,22 @@ const projectDeletionCountKeys = [
   "searchPaths",
 ] as const satisfies ReadonlyArray<keyof ProjectDeletionCounts>;
 
-function parseProjectDeletionCounts(value: string): ProjectDeletionCounts {
-  const parsed: unknown = JSON.parse(value);
-  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new Error("Invalid project deletion audit counts.");
-  }
-
-  const source = parsed as Record<string, unknown>;
+/** The stored counts of a deletion; nothing where the text, or one count it must hold, cannot be read. */
+function readDeletionCounts(text: string): ProjectDeletionCounts | undefined {
+  const stored = readable(CELLS.project_deletion_audit.deleted_counts_json, text);
+  if (!stored) return undefined;
   const counts = {} as ProjectDeletionCounts;
   for (const key of projectDeletionCountKeys) {
-    const count = source[key];
-    if (COUNTS_ADDED_LATER.has(key) && count === undefined) {
-      counts[key] = 0;
-      continue;
-    }
-    if (typeof count !== "number" || !Number.isSafeInteger(count) || count < 0) {
-      throw new Error("Invalid project deletion audit counts.");
-    }
+    const count = stored[key] ?? (COUNTS_ADDED_LATER.has(key) ? 0 : -1);
+    if (!Number.isSafeInteger(count) || count < 0) return undefined;
     counts[key] = count;
   }
   return counts;
 }
 
-const sourceSessionMatch = citesSessionsSql("source_session_ids_json");
+/** The one shape of every stored list of source Sessions. */
+const SOURCES = CELLS.report_summaries.source_session_ids_json;
+const sourceSessionMatch = citesSessionsSql("source_session_ids_json", SOURCES);
 
 function countRows(db: DatabaseSync, sql: string, ...parameters: Array<string | number>): number {
   return (db.prepare(sql).get(...parameters) as CountRow).count;
@@ -191,7 +186,7 @@ function countProjectReportSummaries(
     db,
     `SELECT COUNT(*) AS count FROM report_summaries
      WHERE project_id = ?
-       OR ${citesSessionsSql("report_summaries.source_session_ids_json")}
+       OR ${citesSessionsSql("report_summaries.source_session_ids_json", SOURCES)}
        OR request_id IN (SELECT value FROM json_each(?))`,
     projectId,
     JSON.stringify(sessionIds),
@@ -267,7 +262,7 @@ function makeDeletionCounts(
     reportSummaries: countProjectReportSummaries(db, projectId, sessionIds, reportRequestIds),
     reportPresentations: countRows(
       db,
-      `SELECT COUNT(*) AS count FROM report_presentations rp JOIN report_summaries s ON s.id=rp.summary_id WHERE s.project_id=? OR s.request_id IN (SELECT value FROM json_each(?)) OR ${citesSessionsSql("s.source_session_ids_json")}`,
+      `SELECT COUNT(*) AS count FROM report_presentations rp JOIN report_summaries s ON s.id=rp.summary_id WHERE s.project_id=? OR s.request_id IN (SELECT value FROM json_each(?)) OR ${citesSessionsSql("s.source_session_ids_json", SOURCES)}`,
       projectId,
       JSON.stringify(reportRequestIds),
       JSON.stringify(sessionIds),
@@ -408,11 +403,14 @@ export class ProjectDeletionService {
          ORDER BY deleted_at DESC, id DESC`,
       )
       .all() as ProjectDeletionAuditRow[];
-    return rows.map((row) => ({
-      deletedAt: row.deleted_at,
-      projectId: row.project_id,
-      deletedCounts: parseProjectDeletionCounts(row.deleted_counts_json),
-    }));
+    return rows.map((row) => {
+      const deletedCounts = readDeletionCounts(row.deleted_counts_json);
+      return {
+        deletedAt: row.deleted_at,
+        projectId: row.project_id,
+        ...(deletedCounts ? { deletedCounts } : { unreadable: ["deletedCounts" as const] }),
+      };
+    });
   }
 
   public deleteProject(projectId: string, confirmationName: string): DeleteProjectResult {
@@ -500,7 +498,7 @@ export class ProjectDeletionService {
             `SELECT id FROM report_summaries
              WHERE project_id = ?
                OR request_id IN (SELECT value FROM json_each(?))
-               OR ${citesSessionsSql("report_summaries.source_session_ids_json")}`,
+               OR ${citesSessionsSql("report_summaries.source_session_ids_json", SOURCES)}`,
             projectId,
             JSON.stringify(reportRequestIds),
             JSON.stringify(sessionIds),

@@ -16,6 +16,8 @@ import {
   tokenizeAppliesToGlobCompact,
 } from "@work-intelligence/core";
 import { normalizePath, type PathContext } from "./search-text.js";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
 
 export interface AppliesToBudget {
   limit: number;
@@ -517,16 +519,10 @@ export function storedAppliesTo(
   if (stored === null) return [];
   grantAppliesTo(budget, APPLIES_TO_GRANT_FACTOR * (JSON_UNITS_PER_CHAR * stored.length + 1));
   if (!charge(budget, JSON_UNITS_PER_CHAR * stored.length + 1)) return [];
-  let list: unknown;
-  try {
-    list = JSON.parse(stored);
-  } catch {
-    return [];
-  }
-  if (!Array.isArray(list)) return [];
+  const list = readable(CELLS.knowledge.applies_to_json, stored);
+  if (!list) return [];
   const context = contexts.reduce((total, item) => total + item.name.length + item.rootPath.length, 0);
   for (const raw of list) {
-    if (typeof raw !== "string") continue;
     const read = (NORMALIZE_UNITS_PER_CHAR + COMPILE_UNITS_PER_CHAR) * raw.length + NORMALIZE_UNITS_PER_CHAR * context;
     const compared = paths.count * (PAIR_UNITS + raw.length) + paths.characters;
     grantAppliesTo(budget, APPLIES_TO_GRANT_FACTOR * (read + compared));

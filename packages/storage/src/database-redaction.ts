@@ -31,6 +31,8 @@ import { hiddenBlocks, type HiddenBlock } from "./session-text-writes.js";
 import { ONE_MARKER, type CopiedBlocks, type RedactedText } from "./secret-redaction.js";
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
 import { grownExcess, mayExceedLimits, StoredValueTooLargeError } from "./stored-value-limits.js";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
 
 export type DatabaseRedactionErrorCode =
   | "DATABASE_MISSING"
@@ -348,14 +350,6 @@ const ownFieldsOf = (database: DatabaseSync, sessionId: string): OwnFields | und
     .prepare("SELECT title, summary, work_summary_json, verification_json FROM sessions WHERE id = ?")
     .get(sessionId) as OwnFields | undefined;
 
-function parsedJson(document: string | null | undefined): unknown {
-  try {
-    return JSON.parse(document ?? "null");
-  } catch {
-    return null; // Not a document: it holds no list to compare with.
-  }
-}
-
 /** The text of every list the Session's own four fields hold (a string alone, an array of strings joined). */
 function liveTexts(own: OwnFields | undefined): Set<string> {
   const live = new Set<string>();
@@ -368,8 +362,8 @@ function liveTexts(own: OwnFields | undefined): Set<string> {
   };
   collect(own?.title);
   collect(own?.summary);
-  collect(parsedJson(own?.work_summary_json));
-  collect(parsedJson(own?.verification_json));
+  collect(readable(CELLS.sessions.work_summary_json, own?.work_summary_json));
+  collect(readable(CELLS.sessions.verification_json, own?.verification_json));
   return live;
 }
 

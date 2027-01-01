@@ -3,7 +3,8 @@ import { isDeepStrictEqual } from "node:util";
 import type { KnowledgeRecord, KnowledgeSnapshot, ReplacedText, UpdateKnowledgeInput } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
-import { isTexts, parseJson, parseStoredObject } from "./stored-json.js";
+import { readFields } from "./stored-fields.js";
+import { isTexts } from "./stored-json.js";
 
 /*
  * What a person wrote in a Knowledge item, when the write of an Agent replaces it (#747): the rule of
@@ -56,11 +57,12 @@ function* historyOf(db: DatabaseSync, knowledgeId: string): Generator<HistoryRow
        WHERE a.knowledge_id = ? ORDER BY a.occurred_at DESC, a.sequence DESC, a.walk_seq DESC`,
   ).iterate(knowledgeId) as Iterable<unknown> as Iterable<Record<`${string}_json`, string | null>>;
   for (const { before_json, after_json, changed_fields_json } of rows) {
-    const changed = parseJson<unknown>(changed_fields_json!, undefined);
-    const before = parseStoredObject<KnowledgeRecord>(before_json);
-    const after = parseStoredObject<KnowledgeSnapshot>(after_json);
-    const readable = isTexts(changed) && after && (before_json === null || before);
-    yield readable ? { changesNothing: changed.length === 0, ...(before ? { before } : {}), after } : undefined;
+    const row = { before_json, after_json, changed_fields_json };
+    const { values, marks } = readFields("knowledge_audit", row, ["before", "after", "changedFields"]);
+    const before = values.before as KnowledgeRecord | undefined;
+    const after = values.after as KnowledgeSnapshot | undefined;
+    const changesNothing = values.changedFields?.length === 0;
+    yield marks.unreadable || !after ? undefined : { changesNothing, ...(before ? { before } : {}), after };
   }
 }
 

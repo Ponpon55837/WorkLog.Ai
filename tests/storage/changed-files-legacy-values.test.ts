@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { parseChangedFiles } from "../../packages/storage/src/session-record-codecs.js";
+import { readChangedFiles } from "../../packages/storage/src/stored-json.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 
 // Fictional fixtures only. The column has no CHECK constraint, so legacy rows can hold values that are not a string array.
@@ -57,21 +57,23 @@ afterEach(() => {
   for (const directory of tempDirs.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
-describe("parseChangedFiles", () => {
-  it("returns a string array as is and drops other values", () => {
-    const list = '["a.ts","b.ts"]';
-    expect(parseChangedFiles(list)).toEqual(["a.ts", "b.ts"]);
-    for (const empty of [null, undefined, "", "null", "not json", "{}", '"a.ts"', "7"]) {
-      expect(parseChangedFiles(empty)).toEqual([]);
+describe("readChangedFiles", () => {
+  it("returns a string array as is, and says when it leaves something out", () => {
+    expect(readChangedFiles('["a.ts","b.ts"]')).toEqual({ files: ["a.ts", "b.ts"], unreadable: false });
+    for (const empty of [null, undefined, "", "[]"]) {
+      expect(readChangedFiles(empty)).toEqual({ files: [], unreadable: false });
     }
-    expect(parseChangedFiles('[1,"a.ts",null,["b.ts"]]')).toEqual(["a.ts"]);
+    for (const damaged of ["null", "not json", "{}", '"a.ts"', "7"]) {
+      expect(readChangedFiles(damaged)).toEqual({ files: [], unreadable: true });
+    }
+    expect(readChangedFiles('[1,"a.ts",null,["b.ts"]]')).toEqual({ files: ["a.ts"], unreadable: true });
   });
 });
 
 describe.each(LEGACY_VALUES)("changed_files_json holding $label", ({ value, files }) => {
   it("reads the Session through get and list", () => {
     const { store, ids, project } = setup(value);
-    expect(store.getSessionById(ids[0]!)?.changedFiles).toEqual(files);
+    expect(store.getSessionById(ids[0]!)).toMatchObject({ changedFiles: files, unreadable: ["changedFiles"] });
     expect(store.getSessionDetail(ids[0]!)).toBeDefined();
     const listed = store.listSessions({ projectId: project.id });
     expect(listed.find((session) => session.id === ids[0])?.changedFiles).toEqual(files);

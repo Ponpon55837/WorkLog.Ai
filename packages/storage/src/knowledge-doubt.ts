@@ -36,11 +36,11 @@ import {
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { parseJson } from "./stored-json.js";
+import { joinMarks, readFields } from "./stored-fields.js";
 
 export type InDoubtKnowledge = Pick<
   KnowledgeRecord,
-  "id" | "projectId" | "projectName" | "title" | "updatedAt" | "appliesTo" | "review"
+  "id" | "projectId" | "projectName" | "title" | "updatedAt" | "appliesTo" | "review" | "unreadable"
 > & {
   /** The newest later Session that changed what it covers, when one did. */
   newestChange?: { sessionId: string; completedAt: string };
@@ -112,14 +112,16 @@ export const IN_DOUBT_COUNTS_SQL = `
 const NONE_LATER: LaterSessions = { sessions: new Map(), of: new Map() };
 
 function toInDoubt(row: InDoubtRow): InDoubtKnowledge {
-  const { review } = knowledgeDoubtOf(row);
+  const { review, ...doubtMarks } = knowledgeDoubtOf(row);
+  const { values, marks } = readFields("knowledge", row, ["appliesTo"]);
   return {
     id: row.id,
     projectId: row.project_id,
     ...(row.project_name === null ? {} : { projectName: row.project_name }),
     title: row.title,
     updatedAt: row.updated_at,
-    appliesTo: parseJson<string[]>(row.applies_to_json, []),
+    appliesTo: values.appliesTo ?? [],
+    ...joinMarks(marks, doubtMarks),
     ...(review ? { review } : {}),
     ...(row.latest_session_id === null
       ? {}

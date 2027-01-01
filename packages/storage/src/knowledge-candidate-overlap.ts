@@ -10,6 +10,8 @@ import { windowScan } from "./query/scan-window.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { tokenize } from "./search-text.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
 
 export interface OverlapCandidate {
   title: string;
@@ -305,16 +307,9 @@ export function storedOverlapsJson(overlaps: readonly KnowledgeCandidateOverlap[
   );
 }
 
-/** A damaged value is never shown and never throws. */
-export function parseStoredOverlaps(value: string | null): StoredKnowledgeCandidateOverlap[] | undefined {
-  if (value === null) return undefined;
-  try {
-    const parsed = storedKnowledgeCandidateOverlapsSchema.safeParse(JSON.parse(value));
-    return parsed.success ? parsed.data : undefined;
-  } catch {
-    return undefined;
-  }
-}
+/** None where there is none or nobody can read it, which `toCandidate` tells apart. */
+export const storedOverlapsOf = (json: string | null): StoredKnowledgeCandidateOverlap[] =>
+  (readable(CELLS.knowledge_candidates.overlaps_json, json) ?? []) as StoredKnowledgeCandidateOverlap[];
 
 export function resolveStoredOverlaps(
   db: DatabaseSync,

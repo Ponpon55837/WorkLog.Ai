@@ -9,7 +9,6 @@ import {
   REPORT_SYNTHESIS_SCOPE_TYPES,
   REPORT_SYNTHESIS_STATUSES,
   WORK_REPORT_PERIODS,
-  countedSources,
   type AgentReviewRequest,
   type AgentReviewUnchecked,
   type CalendarRangeIssue,
@@ -27,12 +26,14 @@ import {
   type AgentStore,
 } from "@work-intelligence/storage";
 import {
+  BACKLOG,
   NOT_FOUND,
   REDACTIONS,
   SERVER,
   SKIPPED,
   answerBounds,
   notFoundReceipt,
+  putBacklog,
   putRedactions,
   putServer,
   skippedReceipt,
@@ -55,6 +56,7 @@ import {
   groupBy,
   groupsOf,
   oneOf,
+  subsetOf,
   within,
   type Leaf,
   type Shape,
@@ -99,26 +101,29 @@ const REQUEST = {
 const DAY: Leaf = { width: `"2026-01-01"`.length };
 const DAY_FORM = /^\d{4}-\d{2}-\d{2}$/;
 
+/** How many Sessions a record names; where its list cannot be read, its name in place of a count. */
+const SOURCES = { sourceSessionCount: COUNT, unreadable: subsetOf("sourceSessionIds") } as const satisfies Shape;
+
 const REPORT_REQUEST = {
   ...REQUEST,
   status: oneOf(...REPORT_SYNTHESIS_STATUSES),
   scopeType: oneOf(...REPORT_SYNTHESIS_SCOPE_TYPES),
   period: oneOf(...WORK_REPORT_PERIODS),
   range: { from: DAY, to: DAY },
-  sourceSessionCount: COUNT,
+  ...SOURCES,
 } as const satisfies Shape;
 
 const BACKFILL_REQUEST = {
   ...REQUEST,
   status: oneOf(...METADATA_BACKFILL_REQUEST_STATUSES),
   scopeType: oneOf(...METADATA_BACKFILL_SCOPE_TYPES),
-  sourceSessionCount: COUNT,
+  ...SOURCES,
 } as const satisfies Shape;
 
 const CANDIDATE_REQUEST = {
   ...REQUEST,
   status: oneOf(...KNOWLEDGE_CANDIDATE_REQUEST_STATUSES),
-  sourceSessionCount: COUNT,
+  ...SOURCES,
   candidateCount: COUNT,
 } as const satisfies Shape;
 
@@ -181,6 +186,15 @@ function putRequest(
   }
 }
 
+function putSources<Holder extends "request" | "summary">(
+  receipt: { put(path: `${Holder}.${keyof typeof SOURCES}`, value: number | readonly string[]): void },
+  holder: Holder,
+  record: { sourceSessionIds: string[]; unreadable?: readonly string[] },
+): void {
+  if (record.unreadable?.includes("sourceSessionIds")) receipt.put(`${holder}.unreadable`, ["sourceSessionIds"]);
+  else receipt.put(`${holder}.sourceSessionCount`, count(record.sourceSessionIds.length));
+}
+
 function putReportRequest(
   receipt: Pick<Receipt<{ readonly request: typeof REPORT_REQUEST }>, "put">,
   request: ReportSynthesisRequest,
@@ -190,7 +204,7 @@ function putReportRequest(
   receipt.put("request.period", request.period);
   receipt.put("request.range.from", day(request.range.from));
   receipt.put("request.range.to", day(request.range.to));
-  receipt.put("request.sourceSessionCount", count(countedSources(request).sourceSessionCount));
+  putSources(receipt, "request", request);
 }
 
 function putBackfillRequest(
@@ -199,7 +213,7 @@ function putBackfillRequest(
 ): void {
   putRequest(receipt, request);
   receipt.put("request.scopeType", request.scopeType);
-  receipt.put("request.sourceSessionCount", count(countedSources(request).sourceSessionCount));
+  putSources(receipt, "request", request);
 }
 
 function putCleanupRequest(
@@ -339,7 +353,7 @@ const REPORT_SAVE_SHAPES = {
   report_summary_saved: {
     outcome: oneOf("report_summary_saved"),
     duplicate: BOOL,
-    summary: { id: ID, idOmitted: ID_OMITTED, sourceSessionCount: COUNT },
+    summary: { id: ID, idOmitted: ID_OMITTED, ...SOURCES },
     notes: notesLeaf(["earlier_version_text"]),
     redactions: REDACTIONS,
     server: SERVER,
@@ -429,7 +443,7 @@ export function toReportSaveReceipt(result: ReportSaveResult, around: ReceiptSur
   const id = within(result.summary.id, ID);
   receipt.put("summary.id", id);
   if (!id) receipt.put("summary.idOmitted", "too_wide");
-  receipt.put("summary.sourceSessionCount", count(countedSources(result.summary).sourceSessionCount));
+  putSources(receipt, "summary", result.summary);
   putNotes(receipt, result);
   putRedactions(receipt, result.redactions);
   putServer(receipt, around.server);
@@ -560,7 +574,7 @@ const CANDIDATES_SHAPES = {
     outcome: oneOf("knowledge_candidate_request"),
     duplicate: BOOL,
     request: CANDIDATE_REQUEST,
-    remaining: { uncoveredSessions: COUNT, highValueSessions: COUNT },
+    remaining: BACKLOG,
     server: SERVER,
   },
   knowledge_candidates_not_needed: codeOnly("knowledge_candidates_not_needed"),
@@ -577,11 +591,10 @@ export function toCandidatesRequestReceipt(
   receipt.put("outcome", result.outcome);
   receipt.put("duplicate", result.duplicate);
   putRequest(receipt, result.request);
-  receipt.put("request.sourceSessionCount", count(countedSources(result.request).sourceSessionCount));
+  putSources(receipt, "request", result.request);
   receipt.put("request.candidateCount", count(result.request.candidateCount));
   if (result.remaining) {
-    receipt.put("remaining.uncoveredSessions", count(result.remaining.uncoveredSessions));
-    receipt.put("remaining.highValueSessions", count(result.remaining.highValueSessions));
+    putBacklog(receipt, "remaining", result.remaining);
   }
   putServer(receipt, around.server);
   return receipt.value;

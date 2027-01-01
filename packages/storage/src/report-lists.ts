@@ -49,7 +49,7 @@ import {
   type ReportListScope,
   type WalkedScope,
 } from "./report-period-reads.js";
-import { digestSpanningSession, NO_FILES_SQL, NO_HANDOFF_SQL } from "./report-service.js";
+import { digestSpanningSession, HAS_FILES_SQL, NO_HANDOFF_SQL } from "./report-service.js";
 import { reportSources } from "./report-source-evidence.js";
 import type { ReportRiskFact } from "./report-wording.js";
 import { currentDataRevision } from "./session-receipt.js";
@@ -76,13 +76,11 @@ const REPORT_LIST: KeysetSpec<ListPlace> = {
   maxLimit: STEP,
 };
 
-const HAS_FILES_SQL = `NOT (${NO_FILES_SQL})`;
-
 /** How many pieces of evidence of each kind a Session `s` has without a text query (`filterReportEvidence`). */
 const EVIDENCE_COUNT_SQL: Record<ReportEvidenceKind, string> = {
   handoff: `(NOT ${NO_HANDOFF_SQL})`,
   verification: `(${SESSION_VERIFICATION_SQL("s")} <> 'not_supplied')`,
-  "changed-files": `(${HAS_FILES_SQL})`,
+  "changed-files": HAS_FILES_SQL,
   event: `EXISTS (SELECT 1 FROM ${throughIndex("idx_events_session_occurred", "e")}
     WHERE e.session_id = s.id AND e.type IN ('verification', 'note', 'closing'))`,
   attached: `(SELECT COUNT(*) FROM ${throughIndex("idx_evidence_session_live", "e")}

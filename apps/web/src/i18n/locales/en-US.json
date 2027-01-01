@@ -3048,5 +3048,22 @@
     "couldNotLoad": "Could not load user decisions.",
     "previous": "Previous user decision (K)",
     "next": "Next user decision (J)"
+  },
+  "unreadable": {
+    "parts": "Part of what is stored is damaged and cannot be read: {names}. That does not mean there was nothing.",
+    "conventionWithdrawal": "why the convention was withdrawn",
+    "review": "why a review is needed",
+    "sourceSessionIds": "list of sources",
+    "reportEdits": "your changes to this report",
+    "reportWorks": "text arranged by work",
+    "reportText": "report text",
+    "requestSources": "{project}: the Session list stored for this request is damaged and cannot be read, so the number of Sessions is unknown. You can stop this request and create a new one.",
+    "requestCreated": "Created a request for {name}, but its stored Session list cannot be read, so the number of Sessions is unknown.",
+    "sourceCount": "The Session list stored for this request is damaged and cannot be read, so the number of Sessions is unknown.",
+    "copy": "What this copy stores is damaged and cannot be read; the original text is below.",
+    "changedFields": "Which fields changed cannot be read",
+    "deletedCounts": "How much this deletion removed cannot be read. That does not mean nothing was removed.",
+    "decisionLeft": "What was said when the work was saved is damaged and cannot be read",
+    "reportFiles": "the file list of {count} more Session cannot be read and is not counted|the file lists of {count} more Sessions cannot be read and are not counted"
   }
 }

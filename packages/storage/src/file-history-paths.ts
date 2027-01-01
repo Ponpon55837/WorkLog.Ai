@@ -5,6 +5,8 @@ import { pathExact, pathKey } from "@work-intelligence/core";
 import { renameEnds } from "./projector/session-paths.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { belowPrefix, prefixKey, type PathContext } from "./search-text.js";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
 
 export type PathMatch = "key" | "exact";
 
@@ -81,13 +83,8 @@ export function pathCandidates(raw: string, mode: PathMatch, contexts: readonly 
  * list (a -> b with x -> a), as the list records no order. O(r log r).
  */
 export function renameHint(changesJson: string, mode: PathMatch, match: string): RenameSources | undefined {
-  let list: unknown;
-  try {
-    list = JSON.parse(changesJson);
-  } catch {
-    return undefined;
-  }
-  if (!Array.isArray(list)) return undefined;
+  const list = readable(CELLS.sessions.changed_file_changes_json, changesJson);
+  if (!list) return undefined;
   const same = (path: string) => pathMatch(path, mode);
   const renames = list.flatMap((item) => {
     const ends = renameEnds(item);

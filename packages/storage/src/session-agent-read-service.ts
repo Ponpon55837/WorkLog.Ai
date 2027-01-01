@@ -18,11 +18,11 @@ import {
   type SessionReadField,
   type SessionUnchangedResult,
   type WorkSessionRecord,
-  type WorkSummarySections,
 } from "@work-intelligence/core";
 import { SESSION_REVISION_LENGTH, sessionDetailQuerySchema } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
-import { parseJson, parseVerification } from "./session-record-codecs.js";
+import { readFields } from "./stored-fields.js";
+import { readable, readChangedFiles, readVerification } from "./stored-json.js";
 import {
   toDecision as toSessionDecision,
   type SessionDecisionRow as SessionDecisionDbRow,
@@ -33,6 +33,7 @@ import { runReadTransaction } from "./sqlite-transaction.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import { refusal, type Refusal } from "./policy-helper.js";
+import { CELLS } from "./stored-cells.js";
 
 /** How much of a next step its status repeats: enough to know it by. */
 const STEP_LENGTH = 40;
@@ -58,6 +59,7 @@ type SelectedRow = {
   voided_at: string | null;
   void_reason: string | null;
   summary?: string;
+  work_summary_json?: string | null;
   verification_json?: string | null;
   changed_files_json?: string | null;
   changed_files_confirmed?: number;
@@ -66,7 +68,7 @@ type SelectedRow = {
   commit_sha?: string | null;
   git_branch?: string | null;
   checkout: string | null;
-} & Partial<Record<`work_${keyof WorkSummarySections}_json`, string | null>>;
+};
 
 const WORK_SECTIONS = ["outcomes", "scope", "decisions", "verification", "nextSteps"] as const;
 const COMPLETION: SessionReadField[] = [
@@ -113,13 +115,9 @@ const present = <Row, Field extends keyof Row>(row: Row, fields: readonly Field[
   ) as Partial<Pick<Row, Field>>;
 
 function changedFileList(row: SelectedRow): string[] | undefined {
-  const files = parseJson<unknown>(row.changed_files_json ?? null, undefined);
+  const { files, unreadable } = readChangedFiles(row.changed_files_json);
   // Older Sessions stored [] for "not reported", so an empty list counts as known only once confirmed.
-  return Array.isArray(files) &&
-    files.every((file) => typeof file === "string") &&
-    (files.length > 0 || row.changed_files_confirmed === 1)
-    ? files
-    : undefined;
+  return !unreadable && (files.length > 0 || row.changed_files_confirmed === 1) ? files : undefined;
 }
 
 /** The Knowledge as the detail has it, and why it may lack a staleness flag. */
@@ -294,11 +292,7 @@ export class SessionAgentReadService {
     ];
     for (const field of fields)
       for (const column of COLUMNS[field] ?? []) if (!columns.includes(column)) columns.push(column);
-    for (const key of WORK_SECTIONS)
-      if (selected.has(`session.workSummary.${key}`))
-        columns.push(
-          `CASE WHEN json_valid(work_summary_json) THEN json_extract(work_summary_json, '$.${key}') END AS work_${key}_json`,
-        );
+    if (WORK_SECTIONS.some((key) => selected.has(`session.workSummary.${key}`))) columns.push("work_summary_json");
     const row = this.db
       .prepare(`SELECT ${columns.join(", ")} FROM sessions WHERE id = ?`)
       .get(query.sessionId) as SelectedRow;
@@ -326,25 +320,27 @@ export class SessionAgentReadService {
     };
     const unavailable = new Set<SessionReadField>();
     if (selected.has("session.summary")) result.session.summary = row.summary;
+    const workSummary = readable(CELLS.sessions.work_summary_json, row.work_summary_json);
     for (const key of WORK_SECTIONS) {
       const field: SessionReadField = `session.workSummary.${key}`;
       if (!selected.has(field)) continue;
-      const value = parseJson<unknown>(row[`work_${key}_json`] ?? null, undefined);
-      if (!Array.isArray(value)) {
+      const value = workSummary?.[key];
+      if (!value) {
         unavailable.add(field);
         continue;
       }
-      (result.session.workSummary ??= {})[key] = value.filter((item): item is string => typeof item === "string");
+      (result.session.workSummary ??= {})[key] = value;
     }
     if (selected.has("session.verification")) {
-      const verification = parseVerification(row.verification_json ?? null);
+      const verification = readVerification(row.verification_json);
       if (verification) result.session.verification = verification;
       else unavailable.add("session.verification");
     }
     if (selected.has("session.changedFiles") || selected.has("session.files")) {
       const files = changedFileList(row);
-      const provenance = parseJson<ChangedFileProvenance[]>(row.changed_files_provenance_json ?? null, []);
-      const changes = parseJson<ChangedFileChange[]>(row.changed_file_changes_json ?? null, []);
+      const { values } = readFields("sessions", row, ["changedFilesProvenance", "changedFileChanges"]);
+      const provenance = (values.changedFilesProvenance ?? []) as ChangedFileProvenance[];
+      const changes = (values.changedFileChanges ?? []) as ChangedFileChange[];
       if (selected.has("session.changedFiles")) {
         if (files) {
           result.session.changedFiles = files;

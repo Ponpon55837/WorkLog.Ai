@@ -136,6 +136,8 @@ import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { admitting, forFolder, UNDER_LOCK, writeAdmitted, writeFor } from "./observation-stamp.js";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
 
 export interface KnowledgeFeedbackResult {
   /** Each id not recorded as sent, with the code that says which list holds it. */
@@ -1110,7 +1112,7 @@ export class KnowledgeService {
   /**
    * Whether a record request asks for what its key already stored, read from the creation audit because the item may
    * have been edited since; both sides under today's masking. A supersedesId naming nothing here stores nothing, so it
-   * asks for none. Without a creation record there is nothing to compare, so it counts as the same.
+   * asks for none. Without a creation record anyone can read there is nothing to compare, so it counts as the same.
    */
   private asksAsCreated(
     knowledgeId: string,
@@ -1124,8 +1126,9 @@ export class KnowledgeService {
          ORDER BY sequence LIMIT 1`,
       )
       .get(knowledgeId) as { after_json: string } | undefined;
-    if (!audit) return true;
-    const created = withKnowledgeDefaults(JSON.parse(audit.after_json) as KnowledgeRecord);
+    const snapshot = readable(CELLS.knowledge_audit.after_json, audit?.after_json);
+    if (!snapshot) return true;
+    const created = withKnowledgeDefaults(snapshot as KnowledgeRecord);
     const namesNothing =
       supersedesId !== undefined &&
       supersedesId !== created.supersedesId &&

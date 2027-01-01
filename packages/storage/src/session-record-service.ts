@@ -82,8 +82,6 @@ import {
   changedFilePathsFromChanges,
   normalizeChangedFiles,
   normalizeVerification,
-  parseVerification,
-  parseWorkSummarySections,
   normalizeWorkSummaryPatch,
   normalizeWorkSummaryDecisions,
   completeWorkSummary,
@@ -150,7 +148,8 @@ import {
   redactValue,
   type UnpairedTags,
 } from "./secret-redaction.js";
-import { keepUnreadable, keptUnlisted, storedValueUnreadable, unreadableIn } from "./unreadable-cells.js";
+import { unreadableTexts } from "./stored-fields.js";
+import { keepUnreadable, keptUnlisted, storedValueUnreadable } from "./unreadable-cells.js";
 import { locate, unobservedAt, type Standing } from "./checkout-location.js";
 import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import { redactChangedFilesProvenance, storedShape } from "./stored-json-shapes.js";
@@ -192,6 +191,7 @@ import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.
 import { SESSION_PART_SQL } from "./query/session-parts.js";
 import { refusal } from "./policy-helper.js";
 import { holdSessionContent } from "./session-content-time.js";
+import { readSections, readVerification } from "./stored-json.js";
 
 /** The commit the record holds, when the request sends a prefix of it (or all of it). */
 function heldPrefix(input: UpdateSessionMetadataInput, commitSha: string | null): CommitOid | undefined {
@@ -460,7 +460,7 @@ export class SessionRecordService {
         | undefined,
     );
     const unreadable = keepUnreadable(this.db, sessionId, ["verification"], source, updatedAt).get("verification");
-    const previous = unreadable ? undefined : parseVerification(row.verification_json);
+    const previous = unreadable ? undefined : readVerification(row.verification_json);
     const result = redactUpdatedValue(
       normalizeVerification(verification),
       storedShape("sessions", "verification_json"),
@@ -1312,7 +1312,7 @@ export class SessionRecordService {
     const held = this.readSessionRow(sessionId);
     if (!held) return undefined;
     const unreadable = keepUnreadable(this.db, sessionId, ["workSummary"], source, createdAt).get("workSummary");
-    const storedWorkSummary = parseWorkSummarySections(held.work_summary_json);
+    const storedWorkSummary = readSections(held.work_summary_json);
     const merged = mergeWorkSummary(storedWorkSummary, sentPatch);
     const appliedResult = redactUpdatedValue(merged, undefined, selectedUnder(selected, "workSummary."));
     const appliedWorkSummary = appliedResult.value;
@@ -1384,7 +1384,9 @@ export class SessionRecordService {
     sent: Partial<WorkSummarySections>,
   ): StoredValueUnreadableResult | undefined {
     const held = completeWorkSummary(sent) ? undefined : this.readSessionRow(sessionId);
-    return held && unreadableIn(held, ["workSummary"]).size > 0 ? storedValueUnreadable("workSummary") : undefined;
+    return held && unreadableTexts("sessions", held, ["workSummary"]).size > 0
+      ? storedValueUnreadable("workSummary")
+      : undefined;
   }
 
   /** The open items off the list, told to an Agent that sent one. */

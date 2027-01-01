@@ -177,7 +177,8 @@ onBeforeUnmount(() => detailStore.show(null));
     </section>
 
     <template v-else-if="answer?.kind === 'synthesis'">
-      <p>
+      <p v-if="answer.request.unreadable">{{ t("unreadable.sourceCount") }}</p>
+      <p v-else>
         {{
           t("attention.detail.synthesis", {
             from: answer.request.range.from,
@@ -192,7 +193,13 @@ onBeforeUnmount(() => detailStore.show(null));
     </template>
 
     <template v-else-if="answer?.kind === 'backfill'">
-      <p>{{ t("attention.detail.backfill", { count: answer.request.sourceSessionIds.length }) }}</p>
+      <p>
+        {{
+          answer.request.unreadable
+            ? t("unreadable.sourceCount")
+            : t("attention.detail.backfill", { count: answer.request.sourceSessionIds.length })
+        }}
+      </p>
       <p v-if="answer.request.failureReason">
         {{ t("attention.detail.failureReason", { reason: answer.request.failureReason }) }}
       </p>

@@ -19,6 +19,8 @@ import { readConnectionDatabaseId } from "./data-revision-cache.js";
 import type { TextMarks } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { ONE_MARKER, ruledItems, type SelectedBlocks } from "./secret-redaction.js";
+import { CELLS } from "./stored-cells.js";
+import { readable } from "./stored-json.js";
 
 /**
  * The revision of a Session as the API carries it: the database identity (its hash, as cursors carry it) and the
@@ -157,11 +159,8 @@ export function updateLogEntryOf(entry: UpdateLogEntry): string {
  */
 export function readUpdateLogEntry(stored: string, keptCopies = false): UpdateLogEntry {
   if (!keptCopies && stored.startsWith(`{"${ENTRY_MARK}":2`)) {
-    try {
-      return JSON.parse(stored) as UpdateLogEntry;
-    } catch {
-      // Not an entry after all: read as a row from before.
-    }
+    const entry = readable(CELLS.sessions.request_fingerprint, stored);
+    if (entry) return entry as UpdateLogEntry;
   }
   return { legacy: sha256(stored) };
 }

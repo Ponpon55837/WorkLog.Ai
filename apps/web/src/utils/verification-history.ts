@@ -30,12 +30,14 @@ function gapsOnlyIn(from: readonly string[], other: readonly string[]): string[]
 }
 
 export function verificationGapChange(
-  entry: Pick<VerificationUpdateRecord, "previous" | "resulting">,
+  entry: Pick<VerificationUpdateRecord, "previous" | "resulting" | "unreadable">,
 ): VerificationGapChange {
+  // Beside a side nobody can read there is no telling what changed.
+  if (entry.unreadable) return { before: "undeclared", after: "undeclared", added: [], removed: [], changed: false };
   const before = declarationOf(entry.previous);
   const after = declarationOf(entry.resulting);
   const previous = entry.previous?.gaps ?? [];
-  const resulting = entry.resulting.gaps ?? [];
+  const resulting = entry.resulting?.gaps ?? [];
   const added = gapsOnlyIn(resulting, previous);
   const removed = gapsOnlyIn(previous, resulting);
   return { before, after, added, removed, changed: added.length > 0 || removed.length > 0 || before !== after };

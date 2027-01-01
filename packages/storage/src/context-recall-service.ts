@@ -77,7 +77,7 @@ import {
 import type { SessionListOptions } from "./session-repository.js";
 import type { RankedMatches, RecallComputation, SearchRepository } from "./search-repository.js";
 import { windowExcerpt } from "./excerpt-window.js";
-import { parseJson } from "./stored-json.js";
+import { readSections } from "./stored-json.js";
 import {
   LINK_READ_RANGES,
   linkCandidates,
@@ -98,8 +98,11 @@ import { limitKnowledgePageReviewSections, type KnowledgePageDigests } from "./k
 import type { KnowledgePageList } from "./knowledge-page-list.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { SessionSources } from "./session-source.js";
+import { CELLS } from "./stored-cells.js";
+import { storedCellSql } from "./stored-cell-sql.js";
 
 const RECENT_DECISION_LIMIT = 12;
+const WORK_SUMMARY_CELL = storedCellSql("s.work_summary_json", CELLS.sessions.work_summary_json);
 const RECENT_KNOWLEDGE_LIMIT = 12;
 const RELEVANT_LIMIT = 5;
 // Chinese tasks have no word breaks, so pages match on character pairs; one shared pair is common wording.
@@ -2312,18 +2315,15 @@ export class ContextRecallService {
       title: string;
       completed_at: string;
       walk_seq: number;
-      decisions_json: string;
+      work_summary_json: string;
     }>(
       this.db,
       { projects: projectId ? { id: projectId } : "tracked", voided: "exclude" },
       {
-        columns: `s.id, s.title, s.completed_at, s.walk_seq,
-          json_extract(s.work_summary_json, '$.decisions') AS decisions_json`,
+        columns: `s.id, s.title, s.completed_at, s.walk_seq, s.work_summary_json`,
         tests: {
           sql: `${projectId ? `${GIVEN_PROJECT_TRACKED_SQL} AND` : ""}
-            json_valid(s.work_summary_json)
-            AND json_type(s.work_summary_json, '$.decisions') = 'array'
-            AND json_array_length(s.work_summary_json, '$.decisions') > 0`,
+            CASE WHEN ${WORK_SUMMARY_CELL.certain} THEN json_array_length(s.work_summary_json, '$.decisions') > 0 ELSE 0 END`,
           parameters: projectId ? [projectId] : [],
         },
         limit: RECENT_DECISION_LIMIT,
@@ -2331,8 +2331,8 @@ export class ContextRecallService {
     );
     return rows
       .flatMap((row) =>
-        parseJson<unknown[]>(row.decisions_json, [])
-          .filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+        (readSections(row.work_summary_json)?.decisions ?? [])
+          .filter((item) => item.trim().length > 0)
           .map((text, index) => {
             const bounded = truncateAtSentenceBoundary(text, DIGEST_ITEM_LENGTH);
             return {

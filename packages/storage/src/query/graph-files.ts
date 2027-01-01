@@ -13,14 +13,15 @@ import { preparedOnce, type PrepareOnce } from "../prepared-statements.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../projector/session-paths.js";
 import { NEWEST_FIRST_SQL, pathsOfSession, rowsOfSpelling, spellingTag } from "../session-path-rows.js";
-import { parseChangedFiles, parseJson } from "../session-record-codecs.js";
 import { storedCellSql } from "../stored-cell-sql.js";
 import { CELLS } from "../stored-cells.js";
+import { readFields } from "../stored-fields.js";
+import { readable, readChangedFiles } from "../stored-json.js";
 import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./single-candidate.js";
 
 /** The files of a Session row the graph read, in recorded order. */
 export function sessionFiles(row: { changed_files_json: string }): string[] {
-  return parseChangedFiles(row.changed_files_json);
+  return readChangedFiles(row.changed_files_json).files;
 }
 
 export function fileNodeId(projectId: string, path: string): string {
@@ -29,6 +30,12 @@ export function fileNodeId(projectId: string, path: string): string {
 
 export function fileNode(projectId: string, path: string): GraphNode {
   return { id: fileNodeId(projectId, path), kind: "file", label: path, projectId, metadata: { path } };
+}
+
+/** How many tags a Knowledge node stands for; named where nobody can read them. */
+export function tagsCountOf(tags: string | null): GraphNode["metadata"] {
+  const { values, marks } = readFields("knowledge", { tags_json: tags }, ["tags"]);
+  return marks.unreadable ? { unreadable: "tags" } : { tagsCount: values.tags?.length ?? 0 };
 }
 
 export function changedFileEdge(
@@ -113,9 +120,8 @@ function listedTotals(
   let files = 0;
   let edges = 0;
   for (const { project_id: projectId, files: json, held, unread } of sessions) {
-    const parsed = parseJson<unknown>(json, []);
     // Whatever the list holds is counted, a name or not.
-    const list: unknown[] = Array.isArray(parsed) ? parsed : [];
+    const list = readable(CELLS.sessions.changed_files_json, json) ?? [];
     const unreadPaths = new Set(JSON.parse(unread) as string[]);
     const heldUnread = list.filter((item) => typeof item === "string" && unreadPaths.has(pathExact(item) ?? ""));
     edges += list.length - held - heldUnread.length;
@@ -286,7 +292,7 @@ export function* sessionsOfFile(db: DatabaseSync, file: ProjectFile, coChange: b
     $tag: file.tag,
   }) as unknown as Iterable<{ session_id: string | null; broad: number; changed_files_json: string | null }>;
   for (const row of rows) {
-    const files = parseChangedFiles(row.changed_files_json);
+    const { files } = readChangedFiles(row.changed_files_json);
     if (row.session_id === null || !files.includes(file.name)) yield { listed: false };
     else yield { listed: true, id: row.session_id, narrowFiles: coChange && !row.broad ? files : [] };
   }

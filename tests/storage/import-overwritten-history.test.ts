@@ -273,9 +273,9 @@ describe("a value an import replaced", () => {
     expect(here.store.getSessionById(started)).toMatchObject({ title: "Title from there", commitSha: COMMIT.there });
     expect(replaced(here, started)).toEqual(FROM_HERE);
     // The completion wrote the verification to its own history.
-    expect(here.store.getSessionDetail(started)!.verificationHistory.map(({ resulting }) => resulting.summary)).toEqual(
-      expect.arrayContaining(["Checked here.", "Checked there."]),
-    );
+    expect(
+      here.store.getSessionDetail(started)!.verificationHistory.map(({ resulting }) => resulting?.summary),
+    ).toEqual(expect.arrayContaining(["Checked here.", "Checked there."]));
   });
 
   it.each(IMPORT_PATHS)("is in the history of the correction that made it, and noted no second time (%s)", (path) => {

@@ -1,10 +1,10 @@
-// Migration 93 on a database of 1.7 (schema 46): what a key means where files of other computers came in before keys
+// Migration 17 on audit rows nobody can read whole, and migration 93 on a database of 1.7 (schema 46): what a key means where files of other computers came in before keys
 // were kept apart, and nothing at all where none did.
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
-import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
+import { applySchemaMigrations, schemaMigrationSql } from "../../packages/storage/src/schema-migrations.js";
 import { copySample, type SampleCopy } from "../helpers/sample-copy.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 
@@ -42,6 +42,39 @@ const sessionsOf = (db: DatabaseSync) => uncounted(db.prepare("SELECT * FROM ses
 /** The sample upgraded, with no import in it. */
 const untouched = () => sessionsOf(open(imported()).db);
 
+describe("migration 17", () => {
+  it.each([
+    ["after_json", "not json"],
+    ["after_json", "[1]"],
+    ["changed_fields_json", "not json"],
+    ["changed_fields_json", '"lastConfirmedAt"'],
+  ])("makes the reports of the other audit rows where %s of one reads as %s", (column, stored) => {
+    const db = new DatabaseSync(":memory:");
+    undo.push(() => db.close());
+    db.exec(`CREATE TABLE knowledge (id TEXT PRIMARY KEY); CREATE TABLE projects (id TEXT PRIMARY KEY);
+      CREATE TABLE sessions (id TEXT PRIMARY KEY, project_id TEXT);
+      CREATE TABLE knowledge_audit (id TEXT PRIMARY KEY, knowledge_id TEXT, project_id TEXT, action TEXT,
+        before_json TEXT, after_json TEXT, changed_fields_json TEXT, occurred_at TEXT);
+      INSERT INTO knowledge VALUES ('k'); INSERT INTO projects VALUES ('p'); INSERT INTO sessions VALUES ('s', 'p');`);
+    const at = "2026-01-01T00:00:00.000Z";
+    const add = db.prepare("INSERT INTO knowledge_audit VALUES (?, 'k', 'p', 'updated', NULL, ?, ?, ?)");
+    for (const [id, sessionId] of [
+      ["applied", "s"],
+      ["by-hand", undefined],
+      ["damaged", undefined],
+    ] as const) {
+      const after = JSON.stringify({ lastConfirmedAt: at, lastConfirmedSessionId: sessionId });
+      add.run(id, after, '["lastConfirmedAt"]', at);
+    }
+    db.prepare(`UPDATE knowledge_audit SET ${column} = ? WHERE id = 'damaged'`).run(stored);
+    db.exec(schemaMigrationSql(17, db)!);
+    expect(db.prepare("SELECT id, kind FROM knowledge_feedback ORDER BY id").all()).toEqual([
+      { id: "applied", kind: "applied" },
+      { id: "by-hand", kind: "manual_confirm" },
+    ]);
+  });
+});
+
 describe("migration 93", () => {
   it.each([[], [0], [0, 0]])("changes no key where the imports added no Session (%j)", (...added) => {
     const before = new DatabaseSync(SAMPLE, { readOnly: true });
@@ -63,6 +96,18 @@ describe("migration 93", () => {
       })),
     );
   });
+
+  it.each(["not json", "[1]", "null"])(
+    "takes an import whose counts read as %s for one that may have added some",
+    (counts) => {
+      const sample = imported(0);
+      const db = new DatabaseSync(sample.databasePath);
+      db.prepare("UPDATE project_data_import_audits SET additions_json = ?").run(counts);
+      db.close();
+      const rows = sessionsOf(open(sample).db);
+      expect(rows.map((row) => row.idempotency_key)).toEqual(rows.map(({ id }) => `record:${id}`));
+    },
+  );
 
   it("writes the same file either way", () => {
     const fileOf = (sample: SampleCopy) => {

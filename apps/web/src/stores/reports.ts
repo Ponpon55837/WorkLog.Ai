@@ -11,6 +11,7 @@ import type {
   ReportSynthesisRequest,
   ReportSynthesisState,
   SessionListResult,
+  WorkReport,
   WorkReportPeriod,
   WorkSessionRecord,
 } from "@work-intelligence/core";
@@ -33,6 +34,15 @@ import { locale, t } from "../i18n";
 
 export function reportSynthesisInstruction(): string {
   return t("common.pleaseProcessTheReportSynthesis");
+}
+
+/** What the count of changed files leaves out. */
+function changedFilesFoot({ changedFilesOversizedSessions: count, unreadableSessions }: WorkReport["totals"]): string {
+  const unreadable = unreadableSessions?.changedFiles;
+  return [
+    count ? t("common.notTheSameAsGitOversized", { count }) : t("common.notTheSameAsGit"),
+    ...(unreadable ? [t("unreadable.reportFiles", { count: unreadable })] : []),
+  ].join(" · ");
 }
 
 export type ReportViewPeriod = ReportPeriod | "custom";
@@ -363,9 +373,7 @@ export const useReportsStore = defineStore("reports", () => {
         key: "changedFiles",
         label: t("reports.changedFiles"),
         comparison: report.value.comparison.changedFiles,
-        foot: report.value.totals.changedFilesOversizedSessions
-          ? t("common.notTheSameAsGitOversized", { count: report.value.totals.changedFilesOversizedSessions })
-          : t("common.notTheSameAsGit"),
+        foot: changedFilesFoot(report.value.totals),
       },
     ];
   });

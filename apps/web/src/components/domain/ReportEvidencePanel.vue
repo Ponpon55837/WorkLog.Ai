@@ -11,7 +11,12 @@ import UiEmptyState from "../ui/UiEmptyState.vue";
 import ReportListFoot from "./ReportListFoot.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import { evidenceKindLabels } from "../../utils/labels";
-import { partiallyVerifiedStatus, sessionVerificationVisual, verificationStatus } from "../../utils/status";
+import {
+  partiallyVerifiedStatus,
+  sessionVerificationVisual,
+  unreadableStatus,
+  verificationStatus,
+} from "../../utils/status";
 import { t } from "../../i18n";
 
 const { list, query = "" } = defineProps<{ list: ReportList<ReportSource>; query?: string }>();
@@ -53,7 +58,7 @@ function resultName(session: WorkSessionRecord): string {
   const { label } = sessionVerificationVisual(session);
   if (label === verificationStatus.passed.label) return t("reports.groupPassed");
   if (label === verificationStatus.failed.label) return t("reports.groupFailed");
-  return label === partiallyVerifiedStatus.label ? label : t("reports.notChecked");
+  return label === partiallyVerifiedStatus.label || label === unreadableStatus.label ? label : t("reports.notChecked");
 }
 
 onMounted(() => reportsStore.setReportEvidenceActive(true));

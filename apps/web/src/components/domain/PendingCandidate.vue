@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { RouterLink } from "vue-router";
-import { PhInfo, PhLightbulb } from "@phosphor-icons/vue";
+import { PhInfo, PhLightbulb, PhWarning } from "@phosphor-icons/vue";
 import type { KnowledgeCandidate, KnowledgeCandidateOverlap } from "@work-intelligence/core";
 import { formatPercent } from "../../utils/format";
 import { knowledgeRoute } from "../../utils/knowledge-route";
@@ -12,6 +12,7 @@ import AgentReviewVerdict from "./AgentReviewVerdict.vue";
 import RecordFacts from "./RecordFacts.vue";
 import StatusLabel from "./StatusLabel.vue";
 import type { RecordFact } from "../../utils/record-facts";
+import { unreadableNote } from "../../utils/unreadable";
 import { t } from "../../i18n";
 
 defineProps<{ candidate: KnowledgeCandidate; facts: readonly RecordFact[]; reviewed?: boolean }>();
@@ -41,6 +42,9 @@ function overlapLabel(overlap: KnowledgeCandidateOverlap): string {
       :reason="candidate.reviewReason"
       :reviewed-at="candidate.decidedAt"
     />
+    <p v-if="candidate.unreadable" class="reader-caution" data-testid="candidate-unreadable">
+      <PhWarning :size="18" aria-hidden="true" />{{ unreadableNote(candidate.unreadable) }}
+    </p>
     <div class="pending-candidate__panel">
       <h3>{{ t("knowledge.candidateWillBeSaved") }}</h3>
       <p class="reader-text pending-candidate__body">{{ candidate.body }}</p>

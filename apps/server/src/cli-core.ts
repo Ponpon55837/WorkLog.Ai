@@ -735,6 +735,7 @@ export async function runDatabaseCli(
           print(CLI_TEXT.rewrittenHeading[language]());
           for (const [column, count] of rewritten) print(`  ${column} ${count}`);
         }
+        if (result.unreadable) print(CLI_TEXT.rewrittenUnreadable[language]());
         for (const warning of result.warnings) print(storedTimeReadingWarningLine(warning, language));
         print(CLI_TEXT.upgraded[language]());
       } else if (result.remaining.length === 0) {

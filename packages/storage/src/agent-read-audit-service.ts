@@ -16,6 +16,7 @@ import { PROJECT_NAME_SQL, TRACKED_PROJECT_IDS_SQL, TRACKED_PROJECT_SQL } from "
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { redactCallerName, storedCallerNames } from "./secret-redaction.js";
 import { runImmediateTransaction, withoutBusyWait } from "./sqlite-transaction.js";
+import { readFields } from "./stored-fields.js";
 
 export type {
   AgentReadAuditItem,
@@ -229,16 +230,8 @@ function toolStats(tool: string, group: ToolAccumulator): AgentReadToolStats {
   };
 }
 
-function parseIds(json: string): string[] {
-  try {
-    const value: unknown = JSON.parse(json);
-    return Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
-  } catch {
-    return [];
-  }
-}
-
 function mapRow(row: AuditRow): AgentReadAuditItem {
+  const { values, marks } = readFields("agent_read_audit", row, ["sessionIds", "knowledgeIds"]);
   return {
     id: row.id,
     at: row.created_at,
@@ -248,13 +241,14 @@ function mapRow(row: AuditRow): AgentReadAuditItem {
     ...(row.project_name ? { projectName: row.project_name } : {}),
     outcome: row.outcome,
     returnedCount: row.returned_count,
-    sessionIds: parseIds(row.session_ids_json),
-    knowledgeIds: parseIds(row.knowledge_ids_json),
+    sessionIds: values.sessionIds ?? [],
+    knowledgeIds: values.knowledgeIds ?? [],
     omittedSessionCount: row.omitted_session_count,
     omittedKnowledgeCount: row.omitted_knowledge_count,
     ...(row.duration_ms !== null && row.duration_ms !== undefined ? { durationMs: row.duration_ms } : {}),
     ...(row.response_chars !== null && row.response_chars !== undefined ? { responseChars: row.response_chars } : {}),
     ...(row.error_code ? { errorCode: row.error_code } : {}),
+    ...marks,
   };
 }
 

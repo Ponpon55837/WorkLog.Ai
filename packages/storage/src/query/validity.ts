@@ -7,6 +7,8 @@
 import { LAST_INSTANT, type KnowledgeSourceState, type ReportVerificationStatus } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { LONG_SESSION_SECONDS, TOP_LENGTH_CLASS, verificationStateSql } from "./session-index-sql.js";
+import { CELLS } from "../stored-cells.js";
+import { storedCellSql } from "../stored-cell-sql.js";
 
 type StateValue = string | number | null | undefined;
 
@@ -163,7 +165,7 @@ export function SESSION_VERIFICATION_SQL(alias: string): string {
  */
 export function SESSION_GAPS_SQL(alias: string): string {
   const json = `${alias}.verification_json`;
-  return `CASE WHEN json_valid(${json}) THEN CASE
+  return `CASE WHEN ${storedCellSql(json, CELLS.sessions.verification_json).certain} THEN CASE
   WHEN json_type(${json}, '$.gaps') = 'array' AND ${SESSION_VERIFICATION_SQL(alias)} <> 'not_supplied'
   THEN json_extract(${json}, '$.gaps') END END`;
 }

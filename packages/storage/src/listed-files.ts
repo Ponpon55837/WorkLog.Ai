@@ -4,6 +4,7 @@
  * since `normalizePath` only cuts the ends off a key, which `pathKey` leaves as it is.
  */
 import { pathKey } from "@work-intelligence/core";
+import { readChangedFiles } from "./stored-json.js";
 
 /** One stored list of changed files. */
 export interface ListedFiles {
@@ -14,14 +15,7 @@ export interface ListedFiles {
 }
 
 /** Each file as stored; none for a text that is no list. */
-export function filesIn(json: string): string[] {
-  try {
-    const value: unknown = JSON.parse(json);
-    return Array.isArray(value) ? value.filter((file): file is string => typeof file === "string") : [];
-  } catch {
-    return [];
-  }
-}
+export const filesIn = (json: string): string[] => readChangedFiles(json).files;
 
 /**
  * `folded` holds the key of each file, since `pathKey` maps every segment by itself and neither a quote nor a comma

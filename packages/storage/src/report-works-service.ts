@@ -9,7 +9,7 @@ import type {
   SessionVerificationFilter,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
-import { parseChangedFiles, parseJson } from "./stored-json.js";
+import { readChangedFiles, readVerification } from "./stored-json.js";
 import {
   readReportProjectNames,
   readReportRunning,
@@ -216,10 +216,7 @@ export function readReportWorks(
     ...drafts.flatMap((draft) => draft.last?.id ?? []),
     ...drafts.flatMap(({ all }) => all.flatMap((row) => (row.gaps ? row.id : []))),
   ]);
-  const gapsOf = (row: ReportWorkRow): string[] => {
-    const verification = parseJson<{ gaps?: unknown } | null>(details.get(row.id)?.verification_json ?? null, null);
-    return Array.isArray(verification?.gaps) ? verification.gaps.filter((gap) => typeof gap === "string") : [];
-  };
+  const gapsOf = (row: ReportWorkRow): string[] => readVerification(details.get(row.id)?.verification_json)?.gaps ?? [];
   /** Each thing a record of the work left unchecked, with whether only an earlier record than the newest says so. */
   const uncheckedOf = (records: readonly ReportWorkRow[]) => {
     const unchecked = new Map<string, boolean>();
@@ -259,7 +256,7 @@ export function readReportWorks(
       const earlierGaps = unchecked.flatMap(([gap, earlier]) => (earlier ? [gap] : []));
       const open = stated[ordinal]!;
       const stopped = detail && state !== "done" && state !== "unknown" ? detail : undefined;
-      const files = parseChangedFiles(stopped?.changed_files_json);
+      const files = readChangedFiles(stopped?.changed_files_json).files;
       return {
         ordinal,
         state,
