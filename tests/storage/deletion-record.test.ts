@@ -265,7 +265,8 @@ describe("deletion record", () => {
         VALUES ('s', 'p', 'k', 't', 's', 'finalized', '${AT}', '${AT}', '${AT}');
       INSERT INTO deletion_record (tbl, id, with_project) VALUES ('sessions', 's', 'old');
       UPDATE deletion_scope SET project_id = 'p';
-      REPLACE INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('q', 'q', '/p', 'paused', '${AT}', '${AT}');`);
+      REPLACE INTO projects (id, name, root_path, status, created_at, updated_at)
+        SELECT 'q', 'q', root_path, 'paused', '${AT}', '${AT}' FROM projects WHERE id = 'p';`);
     // REPLACE runs delete triggers only with recursive_triggers; the cascade of its delete always runs.
     expect(db.prepare("SELECT with_project FROM deletion_record WHERE id = 's'").get()).toEqual({ with_project: "p" });
   });

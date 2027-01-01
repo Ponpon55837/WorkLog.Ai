@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import net from "node:net";
 import os from "node:os";
-import { isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
@@ -21,6 +21,7 @@ import {
   FORBIDDEN_PORT,
   isolatedEnvironment,
   openFilesUnder,
+  sensitivePaths,
   SENTINEL_PORT,
 } from "../helpers/isolated-environment.js";
 import { isolatedEnvironmentSetup } from "../helpers/isolated-environment-setup.js";
@@ -46,6 +47,11 @@ function relativePath(path: string): string {
 function isInside(parent: string, child: string): boolean {
   const path = relative(parent, child);
   return path !== "" && !path.startsWith("..") && !isAbsolute(path);
+}
+
+/** By the names on disk, of a path that need not exist: Windows and a linked home spell one folder in two ways. */
+function realPath(path: string): string {
+  return existsSync(path) ? realpathSync.native(path) : join(realPath(dirname(path)), basename(path));
 }
 
 describe.runIf(process.platform === "linux")("the files a test leaves open", () => {
@@ -102,8 +108,14 @@ describe("test isolation guard (runtime)", () => {
   it("points the home directory at a fresh temp directory instead of the real home", () => {
     expect(os.homedir()).toBe(isolatedEnvironment.home);
     expect(os.homedir()).not.toBe(isolatedEnvironment.realHome);
-    expect(isInside(os.tmpdir(), os.homedir()) || isInside(isolatedEnvironment.root, os.homedir())).toBe(true);
-    expect(isInside(isolatedEnvironment.realHome, isolatedEnvironment.root)).toBe(false);
+    expect(isInside(isolatedEnvironment.root, os.homedir())).toBe(true);
+  });
+
+  it("keeps the temp root apart from every real location, also where the temp directory is in the real home", () => {
+    const root = realPath(isolatedEnvironment.root);
+    for (const path of sensitivePaths().map(realPath)) {
+      expect(root === path || isInside(path, root) || isInside(root, path), path).toBe(false);
+    }
   });
 
   it("redirects every Agent, config and platform location the code reads into the temp root", () => {

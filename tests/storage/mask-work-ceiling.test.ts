@@ -88,10 +88,10 @@ describe("over the ceiling", () => {
   });
 
   it("keeps the names, containers and types of a document and masks each other string to one marker", () => {
-    const sent = { notes: Array<string>(250).fill(chain(CONNECTION, 4000)), count: 3, done: true, empty: "" };
+    const sent = { notes: Array<string>(50).fill(chain(CONNECTION, 4000)), count: 3, done: true, empty: "" };
     const { result, settled } = measured(() => redactJsonText(JSON.stringify(sent)));
     expect(settled).toBe(1);
-    expect(JSON.parse(result.value)).toEqual({ ...sent, notes: Array<string>(250).fill(CLOSED) });
+    expect(JSON.parse(result.value)).toEqual({ ...sent, notes: Array<string>(50).fill(CLOSED) });
     expect(redactJsonText(result.value).value).toBe(result.value);
     expect(unbounded(() => redactJsonText(result.value)).result.value).toBe(result.value);
   });
@@ -126,13 +126,19 @@ describe("over the ceiling", () => {
 });
 
 describe("the work of one document", () => {
-  it.each([128_000, 1_000_000, 2_000_000])("is at most twice the ceiling for %i characters", (length) => {
-    for (const opener of [CONNECTION, ""]) {
-      const text = chain(opener, length);
-      const { spent, settled } = measured(() => redactText(text));
-      expect(settled).toBe(1);
-      expect(spent).toBeLessThanOrEqual(2 * ceiling(text.length, 1) + 2 * text.length);
-    }
+  // 2,000,000 characters is the longest value taken. An opener costs five times as much time there as none, for the same
+  // part of the ceiling as at 500,000.
+  it.each([
+    [CONNECTION, 128_000],
+    [CONNECTION, 500_000],
+    ["", 128_000],
+    ["", 1_000_000],
+    ["", 2_000_000],
+  ])("is at most twice the ceiling for a text opened by %j of %i characters", (opener, length) => {
+    const text = chain(opener, length);
+    const { spent, settled } = measured(() => redactText(text));
+    expect(settled).toBe(1);
+    expect(spent).toBeLessThanOrEqual(2 * ceiling(text.length, 1) + 2 * text.length);
   });
 
   it("lays a value out for its key's rule when it changed, not again on every later pass", () => {

@@ -8,6 +8,7 @@ import { parse } from "yaml";
 import { spawnBounded } from "../helpers/bounded-process.js";
 import { ciTestReport } from "../helpers/ci-test-report.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { conditionHolds } from "../helpers/workflow-steps.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const directories: string[] = [];
@@ -103,19 +104,10 @@ const workflows = readdirSync(join(root, ".github/workflows")).map((file) => ({
 }));
 const ci = workflows.find(({ file }) => file === "ci.yml")!.workflow;
 
-// The condition of a step, limited to what these use: status functions, matrix.os, comparisons, &&, || and literals.
-function holds(condition: string, context: { failed: boolean; os?: string; attempt?: number }) {
-  const javascript = condition
-    .replace(/^\$\{\{|\}\}$/g, "")
-    .replaceAll("failure()", String(context.failed))
-    .replaceAll("always()", "true")
-    .replaceAll("matrix.os", JSON.stringify(context.os ?? ""))
-    .replaceAll("github.run_attempt", String(context.attempt ?? 1))
-    .replaceAll("==", "===");
-  const passes = Boolean(new Function(`return (${javascript});`)());
-  // A condition without a status function also needs every earlier step to have passed.
-  return /\b(failure|always)\(\)/.test(condition) ? passes : passes && !context.failed;
-}
+const holds = (
+  condition: string,
+  { failed, os = "", attempt = 1 }: { failed: boolean; os?: string; attempt?: number },
+) => conditionHolds(condition, { failed, matrix: { os }, github: { run_attempt: attempt } });
 
 /** Runs vitest: a `pnpm` test script, or vitest itself. */
 const RUNS_TESTS = /\bpnpm\b[^\n]*\btest(?![:\w-])|\bpnpm\b[^\n]*\btest:(?!e2e)|\bvitest run\b/;

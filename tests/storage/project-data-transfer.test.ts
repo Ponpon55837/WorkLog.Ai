@@ -1678,7 +1678,7 @@ describe("portable project data transfer", () => {
       throw new Error("The fixture should contain a project.");
     }
     const targetRoot = join(source.root, "project-path-auto-remap.sqlite");
-    const localRoot = join(source.root, "different-project-location");
+    const localRoot = canonicalizeProjectRoot(join(source.root, "different-project-location"));
     const destination = new WorkIntelligenceStore(targetRoot);
     stores.push(destination);
     const db = new DatabaseSync(targetRoot);
