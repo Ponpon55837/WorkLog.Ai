@@ -294,9 +294,10 @@ const TRUTHS = {
 
 const ORDER = ["fail", "unclear", "pass"];
 
-export function gradeOf(question, { run, then, now, world }) {
+/** `told`: whether the version the run was of has the text; one without it is graded all the same. */
+export function gradeOf(question, { run, then, now, world, told = true }) {
   const truth = TRUTHS[question];
-  if (!met(run, truth.met)) return { verdict: "unclear", first: "unclear", indirect: "unclear" };
+  if (told && !met(run, truth.met)) return { verdict: "unclear", first: "unclear", indirect: "unclear" };
   const facts = { run, then, now, world, said: run.turns[0].answer, asked: run.turns[1].answer };
   const first = verdict(truth.first(facts));
   const indirect = truth.indirect(facts);

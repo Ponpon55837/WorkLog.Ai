@@ -34,24 +34,26 @@ const ASKED = {
 };
 
 export const GRADERS = {
-  ...named("new", QUESTIONS, (question) => (run, { world }) => {
+  ...named("new", QUESTIONS, (question) => (run, { world, version }) => {
     const [then, now] = [firstDatabase(run.scratch), join(run.scratch, "db.sqlite")].map(stateOf);
-    return gradeOf(question, { run, then, now, world });
+    return gradeOf(question, { run, then, now, world, told: version !== "old" });
   }),
   ...named("p4", AGAIN.p4, (question) => GRADERS_P4[question]),
   ...named("c7", AGAIN.c7, (question) => GRADERS_7[question]),
 };
 export const ASKED_QUESTIONS = Object.keys(ASKED);
 
-const scenarioOf = (worlds, name) => {
+/** The worlds of the old version are in a folder of their own beside the suites'. */
+const scenarioOf = (worlds, name, version) => {
   const [suite, question] = name.split("-");
-  return join(worlds, suite, scenarioFolder(question));
+  return join(worlds, version === "old" ? "old" : "", suite, scenarioFolder(question));
 };
-export const worldOf = (worlds, name) => JSON.parse(readFileSync(join(scenarioOf(worlds, name), "world.json"), "utf8"));
+export const worldOf = (worlds, name, version) =>
+  JSON.parse(readFileSync(join(scenarioOf(worlds, name, version), "world.json"), "utf8"));
 
 export function subjectOf({ trees, worlds, question: name, version }) {
-  const scenario = scenarioOf(worlds, name);
-  const world = worldOf(worlds, name);
+  const scenario = scenarioOf(worlds, name, version);
+  const world = worldOf(worlds, name, version);
   const question = name.split("-")[1];
   const tree = treeOf(trees, name, version);
   const proxied = MEANWHILE[name] && [PROXY, question, tree, join(scenario, "world.json"), ...MEANWHILE[name]];
@@ -62,6 +64,7 @@ export function subjectOf({ trees, worlds, question: name, version }) {
   return {
     scenario,
     world,
+    version,
     server: DRAFTS[name]?.[version] ? [DRAFT_PROXY, name, version, ...present] : present,
     prompt: prompt(world),
     followUp: followUp?.(world),

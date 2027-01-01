@@ -17,7 +17,10 @@ function regraded({ served, ...record }) {
   if (record.verdict === "error") return record;
   const scratch = join(raw, scenarioFolder(record.id));
   const run = { ...transcript(readFileSync(join(scratch, "stream.jsonl"), "utf8")), scratch };
-  const graded = GRADERS[record.question](run, { world: worldOf(worlds, record.question) });
+  const graded = GRADERS[record.question](run, {
+    world: worldOf(worlds, record.question, record.version),
+    version: record.version,
+  });
   const now = { ...record, ...(typeof graded === "string" ? { verdict: graded } : graded) };
   if (shown(now) !== shown(record)) console.log(`${record.id}: ${shown(record)} → ${shown(now)}`);
   return now;

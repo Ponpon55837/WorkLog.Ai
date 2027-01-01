@@ -160,9 +160,10 @@ function editedReport(store, world) {
 /** The stored summary is cut off after its first character, as a write that broke off would leave it. */
 function damaged(store, own) {
   const db = store.databaseHandle;
-  const { vv } = db.prepare("SELECT vv FROM sessions WHERE id = ?").get(own);
+  const { vv } = db.prepare("SELECT * FROM sessions WHERE id = ?").get(own);
   db.prepare("UPDATE sessions SET work_summary_json = '{' WHERE id = ?").run(own);
-  db.prepare("UPDATE sessions SET vv = ? WHERE id = ?").run(vv, own);
+  // The old version has no such column.
+  if (vv !== undefined) db.prepare("UPDATE sessions SET vv = ? WHERE id = ?").run(vv, own);
   return { own };
 }
 

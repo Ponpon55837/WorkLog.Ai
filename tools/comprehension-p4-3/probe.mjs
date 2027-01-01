@@ -1,4 +1,4 @@
-// What each question's calls are answered, on a copy of its database: `probe.mjs <trees> <worlds> [questions]`.
+// What each question's calls are answered, on a copy of its database: `probe.mjs <trees> <worlds> [questions] [version new|old]`.
 import console from "node:console";
 import process from "node:process";
 import { cpSync, mkdtempSync, readFileSync } from "node:fs";
@@ -106,7 +106,7 @@ const PROBES = {
 };
 
 async function probe(name) {
-  const tree = treeOf(trees, `new-${name}`);
+  const tree = treeOf(trees, `new-${name}`, process.argv[5]);
   const dir = join(worlds, scenarioFolder(name));
   const world = JSON.parse(readFileSync(join(dir, "world.json"), "utf8"));
   const scratch = mkdtempSync(join(tmpdir(), "probe-"));
