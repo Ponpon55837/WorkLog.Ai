@@ -260,7 +260,7 @@ describe("the counts of every project", () => {
   it("say how many of the works in each file are voided", () => {
     const [chosen] = projectIds;
     const { sessions } = store.exportProjectData({ projectIds: [chosen!] }).tables;
-    const sessionId = sessions[0]!.id;
+    const sessionId = String(sessions[0]!.id);
     const voided = () =>
       new Map(store.listProjectDataCounts().map(({ projectId, voidedSessions }) => [projectId, voidedSessions]));
     const inFile = (projectId: string) =>
