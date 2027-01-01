@@ -149,6 +149,14 @@ test("counts that cannot be read are said to be unconfirmed until a read succeed
   await unconfirmed();
   await page.reload();
   await unconfirmed();
+  // The project can be deleted all the same: its name is what confirms that, not a number.
+  await page.getByRole("button", { name: tt("projects.permanentlyDelete", { name: "Harbour shop" }) }).click();
+  const dialog = page.getByRole("dialog");
+  const confirm = dialog.getByRole("button", { name: tt("projects.deletePermanently"), exact: true });
+  await expect(confirm).toBeDisabled();
+  await dialog.getByRole("textbox").fill("Harbour shop");
+  await expect(confirm).toBeEnabled();
+  await dialog.getByRole("button", { name: tt("common.cancel"), exact: true }).click();
 
   await page.unroute("**/api/export/projects");
   await page.getByRole("button", { name: tt("common.refresh"), exact: true }).click();

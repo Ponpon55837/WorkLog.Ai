@@ -77,7 +77,7 @@ test("M3: a permanent deletion shows that it is under way", async ({ page, reque
   const id = await addWork(request, shop, "Paint the door");
   await send(request, "patch", `${shop.server.url}/api/sessions/${id}/void`, { voided: true, reason: "Test" });
   await page.route("**/api/sessions/*", async (route) => {
-    if (route.request().method() === "DELETE") await letPass(4_000, "a slow deletion");
+    if (route.request().method() === "DELETE") await letPass(4_000, "a deletion that takes a while");
     await route.continue();
   });
   await page.goto(`${shop.server.url}/sessions?session=${id}`);
