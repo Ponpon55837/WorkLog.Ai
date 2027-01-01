@@ -71,3 +71,60 @@ for (const [index, status] of STATUSES.entries()) {
     expect(deletedCounts.sessions).toBe(sessions);
   });
 }
+
+for (const status of ["tracked", "paused"] as const) {
+  test(`an empty project that is ${status} says 0, and its deletion takes none`, async ({ page, request }) => {
+    const { id } = await send<{ id: string }>(request, "post", `${server.url}/api/projects`, {
+      name: "Harbour shop",
+      rootPath: root,
+    });
+    await send(request, "patch", `${server.url}/api/projects/${id}`, { status });
+    await page.goto(`${server.url}/projects?project=${id}`);
+    const work = page.getByTestId("project-work");
+    await expect(work.getByText(tt("manage.workCount", { n: 0 }), { exact: true })).toBeVisible();
+    await expect(page.getByText(tt("manage.deleteThisProjectCountHint", { n: 0 }), { exact: true })).toBeVisible();
+    const deletion = await request.delete(`${server.url}/api/projects/${id}`, {
+      data: { confirmationName: "Harbour shop" },
+      headers: { origin: server.url },
+    });
+    const { deletedCounts } = (await deletion.json()) as { deletedCounts: { sessions: number } };
+    expect(deletedCounts.sessions).toBe(0);
+  });
+}
+
+test("counts that cannot be read are said to be unconfirmed until a read succeeds", async ({ page, request }) => {
+  const { id } = await send<{ id: string }>(request, "post", `${server.url}/api/projects`, {
+    name: "Harbour shop",
+    rootPath: root,
+  });
+  await send(request, "patch", `${server.url}/api/projects/${id}`, { status: "tracked" });
+  const shop = { server, id, root };
+  await addWork(request, shop, "Paint the door");
+  await page.goto(`${server.url}/projects?project=${id}`);
+  const work = page.getByTestId("project-work");
+  const counted = (n: number) => work.getByText(tt("manage.workCount", { n }), { exact: true });
+  const deletion = (n: number) => page.getByText(tt("manage.deleteThisProjectCountHint", { n }), { exact: true });
+  const unconfirmed = async () => {
+    await expect(work.getByText(tt("manage.workCountUnknown"), { exact: true })).toBeVisible();
+    await expect(page.getByText(tt("manage.deleteThisProjectUnknownHint"), { exact: true })).toBeVisible();
+    for (const n of [0, 1]) {
+      await expect(counted(n)).toHaveCount(0);
+      await expect(deletion(n)).toHaveCount(0);
+    }
+  };
+  await expect(counted(1)).toBeVisible();
+
+  // Read again over an answer that was there, then as the first read of the page.
+  await page.route("**/api/export/projects", (route) =>
+    route.fulfill({ status: 503, json: { error: "fixture", code: "service_unavailable" } }),
+  );
+  await addWork(request, shop, "Oil the hinge");
+  await unconfirmed();
+  await page.reload();
+  await unconfirmed();
+
+  await page.unroute("**/api/export/projects");
+  await page.getByRole("button", { name: tt("common.refresh"), exact: true }).click();
+  await expect(counted(2)).toBeVisible();
+  await expect(deletion(2)).toBeVisible();
+});

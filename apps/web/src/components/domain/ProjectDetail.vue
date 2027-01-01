@@ -20,7 +20,7 @@ const props = defineProps<{ project: ProjectListRecord; deleting: boolean }>();
 const emit = defineEmits<{ gitSource: []; repository: []; delete: [] }>();
 
 const projectsStore = useProjectsStore();
-const { projectCounts, projectGapCount } = storeToRefs(projectsStore);
+const { projectCounts, projectCountsFailed, projectGapCount } = storeToRefs(projectsStore);
 const { updateProjectStatus, updateProjectLocation } = projectsStore;
 
 const shownName = computed(() => projectsStore.displayName(props.project.id, props.project.name));
@@ -46,9 +46,11 @@ const gitSourceText = computed(() => {
   return source.followWorktrees ? `${text} · ${projectGitFollowText(source)}` : text;
 });
 
-const counts = computed(() => projectCounts.value.get(props.project.id));
+/** None after a failed read: what an earlier one answered may have changed since. */
+const counts = computed(() => (projectCountsFailed.value ? undefined : projectCounts.value.get(props.project.id)));
 /** A deletion takes the voided ones too, which no list shows. */
 const deletionText = computed(() => {
+  if (projectCountsFailed.value) return t("manage.deleteThisProjectUnknownHint");
   if (!counts.value) return t("manage.deleteThisProjectHint");
   const { sessions: n, voidedSessions: voided } = counts.value;
   return voided
@@ -156,6 +158,7 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
       <div class="project-detail__row" data-testid="project-work">
         <div class="project-detail__copy">
           <span v-if="counts">{{ t("manage.workCount", { n: counts.sessions - counts.voidedSessions }) }}</span>
+          <span v-else-if="projectCountsFailed">{{ t("manage.workCountUnknown") }}</span>
           <span v-if="project.lastIngestedAt" class="project-detail__sub"
             >{{ t("manage.lastStored") }}
             <time :title="formatDate(project.lastIngestedAt)">{{ formatDayTime(project.lastIngestedAt) }}</time></span
