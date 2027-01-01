@@ -645,6 +645,9 @@ export type BatchUpdateOutstandingItemStatusResult =
   | OutstandingItemStatusConflict
   | (Refused & { outcome: "skipped"; projectStatus: PolicyStatus; reason?: string });
 
+/** Why a Session replaces no item: it has no next steps, or nobody can read which it has. */
+export type NextStepsLack = "no_next_steps" | "next_steps_unreadable";
+
 export type OutstandingItemRejectionCode =
   | "not_found"
   | "other_project"
@@ -655,7 +658,7 @@ export type OutstandingItemRejectionCode =
   | "source_voided"
   | "held_by_cleanup"
   | "not_earlier"
-  | "no_next_steps"
+  | NextStepsLack
   | "both_lists";
 
 /** The argument an item was named in. */

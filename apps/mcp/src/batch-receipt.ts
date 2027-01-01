@@ -129,6 +129,7 @@ const REJECTION_CODES = everyCode<OutstandingItemRejectionCode>({
   held_by_cleanup: true,
   not_earlier: true,
   no_next_steps: true,
+  next_steps_unreadable: true,
   both_lists: true,
 });
 

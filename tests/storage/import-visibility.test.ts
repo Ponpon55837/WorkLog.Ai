@@ -129,6 +129,24 @@ describe("an import that changes what a Session shows", () => {
     expect(lateCount()).toBe(1);
   });
 
+  it.each([
+    ["nobody can read its verification", '{"status":', ["baselineFingerprint", "segmentBase", "startSource", "title"]],
+    ["it is finished", '{"status":"passed"}', ["startSource", "title"]],
+  ])("keeps or drops the identity of this checkout when %s", (_when, verification, kept) => {
+    const { source, target, finalize, importIntoTarget, facts, addFacts } = setup();
+    const open = finalize(source, "open", "in_progress", day(9));
+    handle(source).prepare("UPDATE sessions SET verification_json = ? WHERE id = ?").run(verification, open);
+    importIntoTarget();
+    addFacts(target, open);
+    handle(source)
+      .prepare("UPDATE sessions SET title = 'Renamed', updated_at = ?1, content_updated_at = ?1 WHERE id = ?2")
+      .run(day(21), open);
+
+    expect(importIntoTarget().updates.sessions).toBe(1);
+
+    expect(facts(target, open)).toEqual(kept);
+  });
+
   it("moves it for a completion time moved earlier, and not for a change that keeps it", () => {
     const { source, finalize, importIntoTarget, stored } = setup();
     const done = finalize(source, "done", "passed", day(9));

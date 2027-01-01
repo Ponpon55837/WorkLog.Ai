@@ -9,6 +9,7 @@ import {
   type FinalizeRejectionCode,
   type FinalizeSessionInput,
   type FinalizeTimeWarningCode,
+  type NextStepsLack,
   type PrivateSelectionRejectedResult,
   type SessionLinkDirection,
   type SessionLinkRelation,
@@ -193,10 +194,10 @@ type CodeOf<List extends LeftOutList, Entry = LeftOut> = Entry extends LeftOut
   : never;
 /**
  * What still stands in the way of an entry of a list. both_lists never reaches a finalized receipt (REJECTION_ACTIONS),
- * and nor does no_next_steps from the call that writes; a repeat finds it only once the record has lost its nextSteps,
+ * and nor does a `NextStepsLack` from the call that writes; a repeat finds it only once the record has lost its nextSteps,
  * and it has no line here: the item is counted in `omitted`.
  */
-type BlockedCode<List extends LeftOutList> = Exclude<CodeOf<List>, "both_lists" | "no_next_steps" | "not_saved">;
+type BlockedCode<List extends LeftOutList> = Exclude<CodeOf<List>, "both_lists" | NextStepsLack | "not_saved">;
 
 const NOTHING_TO_DO = "nothing to do";
 const ITEM_ACTIONS = {
@@ -583,7 +584,7 @@ function unresolvedEntries(
   const named = (entry: LeftOut): Candidate[] => {
     const { id, list, code, requestId } = entry;
     const savedBy = entry.code === "not_saved" ? SAVED_BY[entry.list] : {};
-    if (code === "both_lists" || code === "no_next_steps") return []; // no line in the guide
+    if (code === "both_lists" || code === "no_next_steps" || code === "next_steps_unreadable") return []; // no line in the guide
     if (NAMED_BY_PLACE.has(code)) {
       if (list === "parentSessionId") return [{ list, code }];
       const index = places[list].get(id);

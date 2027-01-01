@@ -3572,6 +3572,10 @@ function isInProgressRow(row: ProjectDataRow): boolean {
   return withoutWord(readVerification(row.verification_json as string | null), "running")?.status === "in_progress";
 }
 
+/** Whether a Session row is out of progress; one whose verification nobody can read may still be in it. */
+const isFinishedRow = (row: ProjectDataRow): boolean =>
+  !isInProgressRow(row) && readVerification(row.verification_json as string | null).kind !== "unreadable";
+
 /** A work event of K_local (`LOCAL_FACT_KEYS`): a file carries no origin, so the field alone tells it. */
 function isLocalFactEvent(row: ProjectDataRow): boolean {
   return LOCAL_FACT_KEYS.has(withoutWord(readEventDetails(row.details_json as string | null), "again")?.field);
@@ -3793,7 +3797,7 @@ export class ProjectDataTransferService {
       moveImportedMarks(this.db, before.keys());
       // A record the file takes out of progress keeps no identity of a checkout (the file never carries one).
       for (const { row, disposition } of plan.rows.sessions) {
-        if (disposition === "update" && !isInProgressRow(hydrateRow(row))) deleteLocalFacts(this.db, String(row.id));
+        if (disposition === "update" && isFinishedRow(hydrateRow(row))) deleteLocalFacts(this.db, String(row.id));
       }
       syncPageVersionCounters(this.db, [
         ...new Set([

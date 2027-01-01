@@ -5,6 +5,7 @@ import type {
   BatchUpdateOutstandingItemStatusResult,
   FinalizeSessionInput,
   ItemsLeftOpen,
+  NextStepsLack,
   ListOutstandingItemWalkInput,
   ListOutstandingItemsInput,
   NextStepStatus,
@@ -25,6 +26,7 @@ import type {
   ResolveOutstandingItemsResult,
   OutstandingItemStatus,
   PolicyDecision,
+  Unreadable,
   UpdateOutstandingItemStatusResult,
 } from "@work-intelligence/core";
 import {
@@ -76,7 +78,7 @@ import { OUTSTANDING_BY_WALK, type WalkKeyRow } from "./query/keyset-specs.js";
 import { admission, type Admission, UNDER_LOCK, writeAdmitted } from "./observation-stamp.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { refusal, type Refusal } from "./policy-helper.js";
-import { readSections, withoutWord } from "./stored-json.js";
+import { readFields } from "./stored-fields.js";
 
 export interface OutstandingItemFocus {
   projectId?: string;
@@ -166,11 +168,19 @@ const REACH_SQL = {
   wantedAlone: `(s.id = ? AND ${WANTED_SQL})`,
 } as const;
 
+export function nextStepsLackOf(
+  nextSteps: readonly string[] | null | undefined,
+  { unreadable }: Unreadable<string>,
+): NextStepsLack | undefined {
+  if (unreadable?.includes("workSummary")) return "next_steps_unreadable";
+  return nextSteps?.length ? undefined : "no_next_steps";
+}
+
 interface RejectedRequest {
   unresolvedIds: readonly string[];
   unsupersededIds: readonly string[];
   ambiguous: ReadonlySet<string>;
-  hasNextSteps: boolean;
+  nextStepsLack: NextStepsLack | undefined;
   actorSessionId: string;
 }
 
@@ -1115,7 +1125,7 @@ export class OutstandingItemService {
       reasons: this.explainRejections(projectId, {
         ...refused,
         ambiguous: new Set(),
-        hasNextSteps: true,
+        nextStepsLack: undefined,
         actorSessionId,
       }),
     };
@@ -1143,7 +1153,7 @@ export class OutstandingItemService {
       const row = byId.get(id);
       const own = row?.source_session_id === rejected.actorSessionId;
       const superseded = list === "supersededOutstandingItemIds";
-      if (superseded && !own && !rejected.hasNextSteps) return "no_next_steps";
+      if (superseded && !own && rejected.nextStepsLack) return rejected.nextStepsLack;
       if (!row) return "not_found";
       if (row.project_id !== projectId) return "other_project";
       if (row.status !== "pending") return CLOSED_CODES[row.status];
@@ -1215,7 +1225,8 @@ export class OutstandingItemService {
     return writeAdmitted(this.db, admit, replay, (found): ResolveOutstandingItemsResult => {
       const { actor, resolvedRequested, supersededRequested, ambiguous, completedBefore, notNeededBefore } = found;
       const { appliedResolved, appliedSuperseded } = found;
-      const nextStepCount = withoutWord(readSections(actor.work_summary_json), "again")?.nextSteps.length ?? 0;
+      const { values, marks } = readFields("sessions", actor, ["workSummary"]);
+      const nextStepsLack = nextStepsLackOf(values.workSummary?.nextSteps, marks);
       const updatedAt = nowIso();
       const resolution = this.transitionPendingInTransaction(
         resolvedRequested.filter((id) => !ambiguous.has(id) && !completedBefore.has(id)),
@@ -1232,7 +1243,7 @@ export class OutstandingItemService {
         updatedAt,
         "not_needed",
         // What replaces an item of other work is a next step of this one; its own wanted item may just not be needed.
-        nextStepCount > 0 ? "wanted" : "wantedAlone",
+        nextStepsLack ? "wantedAlone" : "wanted",
       );
       const unresolvedIds = [...new Set([...resolution.unresolvedIds, ...ambiguous])];
       const unsupersededIds = [...new Set([...supersession.unresolvedIds, ...ambiguous])];
@@ -1240,7 +1251,7 @@ export class OutstandingItemService {
         unresolvedIds,
         unsupersededIds,
         ambiguous,
-        hasNextSteps: nextStepCount > 0,
+        nextStepsLack,
         actorSessionId: sessionId,
       });
       const alreadyAppliedIds = [...new Set([...appliedResolved, ...appliedSuperseded])];
@@ -1261,7 +1272,7 @@ export class OutstandingItemService {
                 reasons,
                 ...joinHints(heldHint(reasons), shortIdHint(reasons)),
                 message:
-                  "部分指定項目無效、已處理、跨專案、來源 Session 已作廢、正在整理待審、來源不早於本 Session、要取代本 Session 自己而不是使用者加的項目、本 Session 未提供 nextSteps 或同時指定完成與取代，因此維持原狀。",
+                  "部分指定項目無效、已處理、跨專案、來源 Session 已作廢、正在整理待審、來源不早於本 Session、要取代本 Session 自己而不是使用者加的項目、本 Session 未提供 nextSteps 或讀不懂、或同時指定完成與取代，因此維持原狀。",
               },
             }
           : {}),

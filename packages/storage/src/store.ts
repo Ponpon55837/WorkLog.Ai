@@ -450,7 +450,7 @@ import {
 } from "./session-record-service.js";
 import { SessionDecisionList } from "./session-decision-list.js";
 import { SessionDecisionService } from "./session-decision-service.js";
-import { OutstandingItemService } from "./outstanding-item-service.js";
+import { nextStepsLackOf, OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
 import type { VerdictId } from "./agent-verdicts.js";
 import { OutstandingCleanupService, SOURCED_SESSIONS, STORED_SESSIONS } from "./outstanding-cleanup-service.js";
@@ -3553,12 +3553,12 @@ export class AgentStore {
       unsupersededIds: superseded.ids,
       ambiguous: new Set(),
       // Asked as if there were next steps, so that a closed item is told as closed; the answer adds the lack of them.
-      hasNextSteps: true,
+      nextStepsLack: undefined,
       actorSessionId: record.id,
     });
     return {
       items,
-      hasNextSteps: (record.workSummary?.nextSteps.length ?? 0) > 0,
+      nextStepsLack: nextStepsLackOf(record.workSummary?.nextSteps, record),
       links: this.linksLeftOutNow(record.id, links),
       knowledge: this.knowledgeService.namedKnowledge(
         record.projectId,

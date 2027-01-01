@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { OutstandingItemRejectionCode } from "../../packages/core/src/index.js";
+import type { NextStepsLack, OutstandingItemRejectionCode } from "../../packages/core/src/index.js";
 import { trackPostToolUse } from "../../apps/mcp/src/codex-finalize-reminder-core.js";
 import { FINALIZE_RECEIPT_BUDGET, toFinalizeReceipt } from "../../apps/mcp/src/finalize-receipt.js";
 import { isFinalizedPayload } from "../../apps/mcp/src/finalize-reminder-core.js";
@@ -9,8 +9,8 @@ import { isFinalizedPayload } from "../../apps/mcp/src/finalize-reminder-core.js
 // - every rejection code the store can give for an outstanding item has a row, so none is silently dropped.
 // And the consumers: a receipt whose id is left out (idOmitted) still counts as finalized for both reminder hooks.
 
-// both_lists and no_next_steps are rejected before writing, so a finalized result never carries them.
-const CODES: Array<Exclude<OutstandingItemRejectionCode, "both_lists" | "no_next_steps">> = [
+// both_lists and a `NextStepsLack` are rejected before writing, so a finalized result never carries them.
+const CODES: Array<Exclude<OutstandingItemRejectionCode, "both_lists" | NextStepsLack>> = [
   "not_found",
   "other_project",
   "already_completed",

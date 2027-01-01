@@ -4,6 +4,7 @@ import type {
   FinalizeLinkRefusal,
   FinalizeReferenceReason,
   FinalizeSessionInput,
+  NextStepsLack,
   OutstandingItemList,
   OutstandingItemRejectionReason,
   SessionLinkRelation,
@@ -94,7 +95,7 @@ function refusedItems(
 export interface LeftOutNow {
   /** What stands in the way of an item left out; an item nothing stands against has no row. */
   readonly items: readonly OutstandingItemRejectionReason[];
-  readonly hasNextSteps: boolean;
+  readonly nextStepsLack: NextStepsLack | undefined;
   /** `done`: the pair has the link the request asks for. */
   readonly links: {
     readonly done: ReadonlySet<string>;
@@ -206,7 +207,7 @@ function asKept(request: Request, first: FirstWrite | undefined, record: WorkSes
   const refusals = (first?.links ?? []).map((kept) => [requested[kept[0]]!.id, linkRefusalOf(kept)] as const);
   return {
     items: [...resolved.reasons, ...superseded.reasons],
-    hasNextSteps: true,
+    nextStepsLack: undefined,
     links: { done: new Set(), blocked: new Map(refusals) },
     knowledge: {
       done: new Set(),
@@ -221,7 +222,7 @@ function asKept(request: Request, first: FirstWrite | undefined, record: WorkSes
  * The items of one list still to be told, each with what stands in its way now:
  *
  *   told   = { x ∈ refused | ¬(closed(now(x)) ∧ ¬closed(first(x))) }   closed since the call: not told
- *   reason = now(x) ?? (superseded ∧ ¬hasNextSteps → no_next_steps) ?? (first(x) → not_saved)
+ *   reason = now(x) ?? (superseded → nextStepsLack) ?? (first(x) → not_saved)
  *
  * An item refused for no reason the store can name is never said to be free.
  */
@@ -229,7 +230,7 @@ function stillLeftOut(list: OutstandingItemList, refused: ReturnType<typeof refu
   const first = new Map(refused.reasons.map(({ id, code }) => [id, code]));
   const current = new Map(now.items.filter((reason) => reason.list === list).map((reason) => [reason.id, reason]));
   const ids = refused.ids.filter((id) => !saysClosed(current.get(id)?.code) || saysClosed(first.get(id)));
-  const unblocked = list === "supersededOutstandingItemIds" && !now.hasNextSteps ? "no_next_steps" : undefined;
+  const unblocked = list === "supersededOutstandingItemIds" ? now.nextStepsLack : undefined;
   const reasons = ids.flatMap((id): FinalizeItemReason[] => {
     const standing = current.get(id);
     if (standing) return [standing];

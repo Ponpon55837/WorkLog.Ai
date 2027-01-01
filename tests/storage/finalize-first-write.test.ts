@@ -392,6 +392,14 @@ describe("a finalize sent again once what was left out has been done", () => {
     expect(send(here.store, input).outstandingItemWarnings!.reasons).toEqual([
       { id: item, list: "supersededOutstandingItemIds", code: "no_next_steps" },
     ]);
+    const summary = (text: string) =>
+      here.db.prepare("UPDATE sessions SET work_summary_json = ? WHERE id = ?").run(text, first.session.id);
+    const { text } = here.db
+      .prepare("SELECT work_summary_json AS text FROM sessions WHERE id = ?")
+      .get(first.session.id) as { text: string };
+    summary("{");
+    expect(send(here.store, input).outstandingItemWarnings!.reasons).toMatchObject([{ code: "next_steps_unreadable" }]);
+    summary(text);
     here.store.updateOutstandingItemStatus(item, "completed", "web");
     expect(send(here.store, input)).not.toHaveProperty("outstandingItemWarnings");
   });
@@ -536,17 +544,18 @@ describe("what is said of an item left out, for every first reason and every sta
   const FIRST = [null, ...CODES, "not_pending"];
   const closed = (code: string | null | undefined) => ["not_pending", ...CLOSED].includes(code ?? "");
   const STANDING: ReadonlyArray<OutstandingItemRejectionCode | undefined> = [undefined, ...CODES, "not_earlier"];
+  const LACKS = [undefined, "no_next_steps", "next_steps_unreadable"] as const;
   const cases = (["resolvedOutstandingItemIds", "supersededOutstandingItemIds"] as const).flatMap((list) =>
     FIRST.flatMap((first) =>
-      STANDING.flatMap((standing) => [true, false].map((hasNextSteps) => ({ list, first, standing, hasNextSteps }))),
+      STANDING.flatMap((standing) => LACKS.map((nextStepsLack) => ({ list, first, standing, nextStepsLack }))),
     ),
   );
 
-  it.each(cases)("$list, first $first, now $standing, next steps $hasNextSteps", (at) => {
-    const { list, first, standing, hasNextSteps } = at;
+  it.each(cases)("$list, first $first, now $standing, next steps $nextStepsLack", (at) => {
+    const { list, first, standing, nextStepsLack } = at;
     const now: LeftOutNow = {
       items: standing ? [{ id: ID, list, code: standing }] : [],
-      hasNextSteps,
+      nextStepsLack,
       links: { done: new Set(), blocked: new Map() },
       knowledge: { done: new Set(), blocked: new Map(), conventionLost: new Set() },
       unreadablePages: new Set(),
@@ -559,7 +568,7 @@ describe("what is said of an item left out, for every first reason and every sta
     // Written out apart from the code: closed since the call, not told; else what stands, the lack of nextSteps, or
     // that nothing does, which is never said of an item refused for no reason.
     const closedSince = closed(standing) && !closed(first);
-    const lacking = list === "supersededOutstandingItemIds" && !hasNextSteps ? "no_next_steps" : undefined;
+    const lacking = list === "supersededOutstandingItemIds" ? nextStepsLack : undefined;
     const reason = standing ?? lacking ?? (first === null ? undefined : "not_saved");
     const told = answer.outstandingItemWarnings?.reasons;
     if (closedSince) expect(told).toBeUndefined();

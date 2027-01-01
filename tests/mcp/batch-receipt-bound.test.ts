@@ -160,7 +160,7 @@ describe("static bounds", () => {
       }
     }
     // docs/mcp-tools.md and CHANGELOG.md name these.
-    expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_665);
+    expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_719);
     expect(BATCH_RECEIPT_BOUNDS[CLEANUP].rejected).toBe(7_778);
     expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_908);
     expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_919);
@@ -246,6 +246,7 @@ describe(RESOLVE, () => {
       "held_by_cleanup",
       "not_earlier",
       "no_next_steps",
+      "next_steps_unreadable",
       "both_lists",
     ];
     const ids = times(200, (index) => wideName(index));
@@ -253,9 +254,9 @@ describe(RESOLVE, () => {
       ids.map((id, index) => ({
         id,
         list,
-        // The last code of eleven is one this version does not know.
-        code: codes[index % 11] ?? IMPORTED,
-        ...(index % 11 === 6 ? { requestId: `${FULL_ID.slice(1)}${Math.floor(index / 11) % 3}` } : {}),
+        // The last code of twelve is one this version does not know.
+        code: codes[index % 12] ?? IMPORTED,
+        ...(index % 12 === 6 ? { requestId: `${FULL_ID.slice(1)}${Math.floor(index / 12) % 3}` } : {}),
       })),
     );
     const receipt = made(
@@ -277,7 +278,7 @@ describe(RESOLVE, () => {
     // narrower of the 200 positions.
     const spare = BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved - sizeOf(receipt);
     const narrower = 10 * 2 + 90;
-    expect(spare).toBe(3 * 6 + `,"cleanupRequestIdsOmitted":9999999`.length + 2 * (narrower + 11));
+    expect(spare).toBe(3 * 6 + `,"cleanupRequestIdsOmitted":9999999`.length + 2 * (narrower + 12));
   });
 
   it("names the holding requests once, and counts those too wide or past three", () => {
