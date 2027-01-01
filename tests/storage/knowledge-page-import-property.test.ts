@@ -13,7 +13,11 @@ import {
 } from "../../packages/storage/src/knowledge-page-progress.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { idsFrom } from "../helpers/seeded-ids.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+
+// The order of two Sessions of one instant is the order of their IDs, so the IDs of a run come from its seed as well.
+vi.mock("node:crypto", async (original) => (await import("../helpers/seeded-ids.js")).seededIds(await original()));
 
 const SLUG = "architecture";
 const FILES = ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"];
@@ -73,6 +77,7 @@ interface Row {
 
 function run(seed: number, machineCount: number, steps: number) {
   const rng = random(seed);
+  idsFrom(random(seed).next);
   const root = makeTemporaryDirectory("wi-import-property-");
   tempDirs.push(root);
   mkdirSync(join(root, "apiary"));
