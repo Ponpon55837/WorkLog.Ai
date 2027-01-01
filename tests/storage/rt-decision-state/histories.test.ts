@@ -7,6 +7,11 @@ import { newVersionAuthor } from "../../../packages/storage/src/row-versions.js"
 import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
 import { History, type Pc } from "./judge.js";
 import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
+import { mulberry32 } from "../../helpers/graph-world.js";
+import { idsFrom } from "../../helpers/seeded-ids.js";
+
+// What a history reaches hangs on the order of its IDs, so they come from its seed as well.
+vi.mock("node:crypto", async (original) => (await import("../../helpers/seeded-ids.js")).seededIds(await original()));
 
 const numberOf = (name: string, fallback: number) => Number(process.env[name] ?? fallback);
 const SEED = numberOf("RT_SEED", 1);
@@ -116,6 +121,7 @@ describe.each([
     let compared = 0;
     let stores: WorkIntelligenceStore[] = [];
     for (let at = 0; at < histories; at += 1) {
+      idsFrom(mulberry32(SEED + at));
       if (at % 25 === 0) {
         for (const store of stores) store.close();
         stores = computers(count);

@@ -24,6 +24,8 @@ import { OPS, placeOf, proposed, random, read, type Found } from "./fuzz.js";
 import { union, within } from "./model.js";
 import { DIAGRAM, fileOf, first, twin, type Pc } from "./world.js";
 import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
+import { mulberry32 } from "../../helpers/graph-world.js";
+import { idsFrom } from "../../helpers/seeded-ids.js";
 
 type Side = "file" | "local" | "undecided";
 type Strategy = "newer-wins" | "merge";
@@ -418,6 +420,7 @@ export function playChosen(
   tally: Tally,
 ): Found[] {
   const r = random(seed);
+  idsFrom(mulberry32(seed));
   const a = started(ops, r);
   const pcs = [a, ...["B", "C"].slice(0, computers - 1).map((name) => twin(a, name))];
   const knows = pcs.map((pc) => new Map([...read(pc).keys()].map((key) => [key, new Set(["0"])])));

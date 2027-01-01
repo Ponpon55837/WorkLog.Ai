@@ -15,7 +15,9 @@ import {
 import { SESSION_TEXT } from "../../packages/storage/src/projector/session-text.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import type { SessionListQuery } from "../../packages/storage/src/session-repository.js";
+import { mulberry32 } from "./graph-world.js";
 import { randomFrom } from "./random-text.js";
+import { idsFrom } from "./seeded-ids.js";
 import { closeStore, openStore, settle, slice, type Opened } from "./session-paths-world.js";
 import { assertTextIndexMatchesFacts, searchedValues, sessionFacts } from "./session-text-truth.js";
 import { importChoosing } from "./import-choices.js";
@@ -125,6 +127,7 @@ class SearchHistory {
 
   constructor(seed: number) {
     this.next = randomFrom(seed);
+    idsFrom(mulberry32(seed));
     this.addProject();
     this.addProject();
     for (let i = 0; i < 4; i += 1) this.finalize();

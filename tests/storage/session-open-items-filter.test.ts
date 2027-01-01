@@ -1,11 +1,16 @@
 import type { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import type { SessionListQuery } from "../../packages/storage/src/session-repository.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { capture, planFacts } from "../helpers/query-plan.js";
 import { copyRows, fixture, type Fixture } from "../helpers/repro-fixture.js";
+import { mulberry32 } from "../helpers/graph-world.js";
+import { idsFrom } from "../helpers/seeded-ids.js";
+
+// What a history reaches hangs on the order of its IDs, so they come from its seed as well.
+vi.mock("node:crypto", async (original) => (await import("../helpers/seeded-ids.js")).seededIds(await original()));
 
 // `openItems: "only"` against a truth of its own: the stored rows of three tables, tested one by one and sorted here.
 
@@ -154,6 +159,7 @@ describe("the Sessions with a next step still open", () => {
     const matched = new Map<string, number>();
     for (let seed = 0; seed < 6; seed += 1) {
       const next = randomOf(seed);
+      idsFrom(mulberry32(seed));
       const f = fixture();
       const projects = ["one", "two", "paused"].map((name) => f.project(name));
       const sessions: string[] = [];

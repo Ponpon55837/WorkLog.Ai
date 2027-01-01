@@ -16,7 +16,9 @@ import { SESSION_PATHS, sessionPathsProjection } from "../../packages/storage/sr
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { groupedStats, hashedPathSets, hashOf, pathSets, pathTables, pathTruth } from "./session-paths-truth.js";
 import { all, run } from "./projector-toy.js";
+import { mulberry32 } from "./graph-world.js";
 import { importChoosing } from "./import-choices.js";
+import { idsFrom } from "./seeded-ids.js";
 import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 const SCRATCH = existsSync("/dev/shm") ? "/dev/shm" : tmpdir();
@@ -167,6 +169,7 @@ class History {
     private readonly reads?: (opened: Opened, next: (n: number) => number, settled: boolean) => void,
   ) {
     this.next = random(seed);
+    idsFrom(mulberry32(seed));
     this.projection = this.make(1);
     this.addProject();
   }
