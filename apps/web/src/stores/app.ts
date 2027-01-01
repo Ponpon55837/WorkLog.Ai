@@ -25,7 +25,7 @@ export const useAppStore = defineStore("app", () => {
 
   async function loadHealth(): Promise<void> {
     try {
-      await queryAnswer(healthQuery);
+      await queryAnswer(queryCache, healthQuery, queryKeys.app.health);
     } finally {
       healthEnabled.value = true;
     }

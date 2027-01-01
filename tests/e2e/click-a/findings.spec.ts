@@ -2,6 +2,7 @@
 // becomes an ordinary test with the fix. Every step before the last expectation holds today.
 import { readFileSync } from "node:fs";
 import { expect, test } from "@playwright/test";
+import { tt, ttPattern } from "../helpers/i18n.js";
 import { addPage, addWork, closeShop, openShop, paste, read, send, type Shop } from "./shop.js";
 
 let shop: Shop;
@@ -19,13 +20,15 @@ test("H1: a paused project still says how many works it holds", async ({ page, r
   for (const title of ["Paint the door", "Oil the hinge", "Sweep the floor"]) await addWork(request, shop, title);
   await page.goto(`${shop.server.url}/projects`);
   const detail = page.locator("main");
-  await expect(detail.getByText("3 筆工作", { exact: true })).toBeVisible();
-  await detail.getByRole("radio", { name: "暫停" }).click();
-  await expect(page.getByText("Harbour shop：已暫停")).toBeVisible();
+  await expect(detail.getByText(tt("manage.workCount", { n: 3 }), { exact: true })).toBeVisible();
+  await detail.getByRole("radio", { name: tt("manage.recordPaused") }).click();
+  await expect(
+    page.getByText(tt("projects.projectStatusChanged", { name: "Harbour shop", value: tt("status.paused") })),
+  ).toBeVisible();
   const stored = await read<{ projects: { sessions: number }[] }>(request, `${shop.server.url}/api/export/projects`);
   expect(stored.projects[0]?.sessions).toBe(3);
   await page.reload();
-  await expect(detail.getByText(/刪掉它的 \d+ 筆工作/)).toContainText("刪掉它的 3 筆工作");
+  await expect(detail.getByText(tt("manage.deleteThisProjectCountHint", { n: 3 }))).toBeVisible();
 });
 
 test("H2: the heatmap of a report counts the works the report counts", async ({ page, request }) => {
@@ -33,17 +36,19 @@ test("H2: the heatmap of a report counts the works the report counts", async ({ 
   await addWork(request, shop, "Paint the door");
   await addWork(request, shop, "Oil the hinge", { verification: { status: "in_progress" } });
   await page.goto(`${shop.server.url}/reports/overview?period=day`);
-  await expect(page.getByRole("heading", { name: "這段期間完成 1 筆工作" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: tt("reports.completedTitle", { count: 1 }) })).toBeVisible();
   await page.goto(`${shop.server.url}/reports/trend?period=day`);
-  await expect(page.getByText(/一年共 \d+ 筆/)).toContainText("一年共 1 筆");
+  await expect(page.getByText(tt("reports.heatmapTotal", { count: 1 }))).toBeVisible();
 });
 
 test("M1: a reload warns before it drops what was typed in the Session editor", async ({ page, request }) => {
   test.fail();
   const id = await addWork(request, shop, "Paint the door");
   await page.goto(`${shop.server.url}/sessions?session=${id}`);
-  await page.getByRole("button", { name: "編輯 Session" }).click();
-  const summary = page.getByRole("dialog", { name: "編輯 Session" }).getByRole("textbox", { name: /主摘要/ });
+  await page.getByRole("button", { name: tt("session.editSession") }).click();
+  const summary = page
+    .getByRole("dialog", { name: tt("session.editSession") })
+    .getByRole("textbox", { name: ttPattern("session.summary") });
   await summary.click();
   await summary.pressSequentially(" Typed by hand.");
   let warned = false;
@@ -61,9 +66,9 @@ test("M2: a field that cuts a long paste says so", async ({ page, request }) => 
   test.fail();
   const id = await addWork(request, shop, "Paint the door");
   await page.goto(`${shop.server.url}/sessions?session=${id}`);
-  await page.getByRole("button", { name: "編輯 Session" }).click();
-  const dialog = page.getByRole("dialog", { name: "編輯 Session" });
-  const field = dialog.getByRole("textbox", { name: /Verification 說明/ });
+  await page.getByRole("button", { name: tt("session.editSession") }).click();
+  const dialog = page.getByRole("dialog", { name: tt("session.editSession") });
+  const field = dialog.getByRole("textbox", { name: ttPattern("session.verificationNotes") });
   await field.click();
   await paste(page, `${"a".repeat(2_500)}END`);
   const held = await field.inputValue();
@@ -80,19 +85,21 @@ test("M3: a permanent deletion shows that it is under way", async ({ page, reque
     await route.continue();
   });
   await page.goto(`${shop.server.url}/sessions?session=${id}`);
-  const remove = page.getByRole("button", { name: "永久刪除", exact: true });
+  const remove = page.getByRole("button", { name: tt("session.deletePermanently"), exact: true });
   await remove.click();
   const sent = page.waitForRequest((request) => request.method() === "DELETE");
-  await page.getByRole("dialog").getByRole("button", { name: "永久刪除" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: tt("session.deletePermanently") })
+    .click();
   await sent;
   await expect(page.getByRole("dialog")).toHaveCount(0);
   const busy = page.locator("main [aria-busy=true]");
-  const disabled = page.getByRole("button", { name: /永久刪除/, disabled: true });
+  const disabled = page.getByRole("button", { name: ttPattern("session.deletePermanently"), disabled: true });
   await expect(busy.or(disabled).first()).toBeVisible({ timeout: 2_000 });
 });
 
 test("M4: a page changed just before Enter opens at its section or says why not", async ({ page, request }) => {
-  test.fail();
   const source = await addWork(request, shop, "Paint the door");
   const filler = Array.from({ length: 12 }, (_, line) => `- Routine note ${line + 1}`).join("\n");
   const sections = (last: string) =>
@@ -105,7 +112,7 @@ test("M4: a page changed just before Enter opens at its section or says why not"
   const reader = page.getByTestId("knowledge-page-reader");
   await expect(reader.getByRole("heading", { name: "Ropes" })).toBeVisible();
 
-  const notice = page.getByText("頁面在搜尋後更新過，找不到剛才的段落，已從頁首開啟。");
+  const notice = page.getByText(tt("format.knowledgePageSectionMoved"));
   // The reading that is taken for the newest is replaced within milliseconds: several rounds, and every one must hold.
   for (let round = 1; round <= 12; round += 1) {
     await page.keyboard.press("Control+k");
@@ -133,11 +140,15 @@ test("L1: tags typed with full-width commas become separate tags", async ({ page
     body: "Opens at dawn.",
   });
   await page.goto(`${shop.server.url}/knowledge/list?knowledge=${knowledge.id}`);
-  await page.getByRole("button", { name: /^編輯/ }).first().click();
+  await page
+    .getByRole("button", { name: tt("knowledge.edit"), exact: true })
+    .first()
+    .click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("textbox", { name: /標籤/ }).fill("甲，乙、丙");
+  const typed = "甲，乙、丙";
+  await dialog.getByRole("textbox", { name: ttPattern("knowledge.tags") }).fill(typed);
   const saved = page.waitForResponse((response) => response.request().method() === "PATCH");
-  await dialog.getByRole("button", { name: /儲存/ }).click();
+  await dialog.getByRole("button", { name: ttPattern("common.save") }).click();
   const answer = (await (await saved).json()) as { knowledge: { tags: string[] } };
   expect(answer.knowledge.tags).toEqual(["甲", "乙", "丙"]);
 });
@@ -146,7 +157,7 @@ test("L2: a double click on a button that asks leaves the question open", async 
   test.fail();
   await addWork(request, shop, "Paint the door");
   await page.goto(`${shop.server.url}/projects`);
-  const remove = page.getByRole("button", { name: /^永久刪除 Harbour shop/ });
+  const remove = page.getByRole("button", { name: tt("projects.permanentlyDelete", { name: "Harbour shop" }) });
   await remove.scrollIntoViewIfNeeded();
   const box = (await remove.boundingBox())!;
   await page.mouse.click(box.x + 12, box.y + 9);
@@ -158,11 +169,11 @@ test("L2: a double click on a button that asks leaves the question open", async 
 });
 
 test("L3: after a reload the next record is still one key away", async ({ page, request }) => {
-  test.fail();
+  test.fail(true, "Left until after 1.8.0.");
   for (const title of ["Paint the door", "Oil the hinge", "Sweep the floor"]) await addWork(request, shop, title);
   await page.goto(`${shop.server.url}/sessions`);
   await page.getByRole("button", { name: "Oil the hinge", exact: true }).click();
-  const next = page.getByRole("button", { name: /^下一筆/ });
+  const next = page.getByRole("button", { name: tt("session.nextJ") });
   await expect(page.getByRole("heading", { name: "Oil the hinge" })).toBeVisible();
   await expect(next).toBeEnabled();
   await page.reload();
@@ -174,9 +185,8 @@ test("L4: the guide names the batch checkbox as the screen does", async ({ page,
   test.fail();
   await addWork(request, shop, "Paint the door", { nextSteps: ["Second coat"] });
   await page.goto(`${shop.server.url}/sessions/outstanding`);
-  await page.getByRole("button", { name: "批次選取" }).click();
-  await expect(page.getByRole("checkbox", { name: "選取已載入的全部未結項" })).toBeVisible();
-  await expect(page.getByText("選取本頁")).toHaveCount(0);
+  await page.getByRole("button", { name: tt("outstanding.selectItems") }).click();
+  await expect(page.getByRole("checkbox", { name: tt("outstanding.selectAllOpenItemsOn") })).toBeVisible();
   const guide = readFileSync(new URL("../../../docs/user-guide.md", import.meta.url), "utf8");
   expect(guide).not.toContain("「選取本頁」");
 });

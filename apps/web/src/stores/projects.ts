@@ -163,7 +163,7 @@ export const useProjectsStore = defineStore("projects", () => {
 
   async function loadDashboard(): Promise<void> {
     dashboardEnabled.value = true;
-    await queryAnswer(dashboardQuery);
+    await queryAnswer(queryCache, dashboardQuery, queryKeys.dashboard.summary);
   }
 
   /**
@@ -172,7 +172,7 @@ export const useProjectsStore = defineStore("projects", () => {
    */
   async function loadProjects(): Promise<ProjectRecord[] | undefined> {
     projectsEnabled.value = true;
-    return await queryAnswer(projectsQuery);
+    return await queryAnswer(queryCache, projectsQuery, queryKeys.projects.list);
   }
 
   /** Asks for the list again; a failure stays on `projectsFailed`. */

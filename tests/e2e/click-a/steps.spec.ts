@@ -1,6 +1,7 @@
 // Steps that hold today: after each one the screen, the screen after a reload and the raw REST answer say the same.
 // Synthetic data only.
 import { expect, test, type Page } from "@playwright/test";
+import { tt, ttPattern } from "../helpers/i18n.js";
 import { addWork, closeShop, openShop, read, send, type Shop } from "./shop.js";
 
 type Total = { pageInfo: { total: number } };
@@ -26,13 +27,13 @@ async function breakWrites(page: Page): Promise<() => Promise<void>> {
 test("a refused save keeps the editor and the text, and one double click saves once", async ({ page, request }) => {
   const id = await addWork(request, shop, "Paint the door");
   await page.goto(`${shop.server.url}/sessions?session=${id}`);
-  await page.getByRole("button", { name: "編輯 Session" }).click();
-  const dialog = page.getByRole("dialog", { name: "編輯 Session" });
-  const summary = dialog.getByRole("textbox", { name: /主摘要/ });
+  await page.getByRole("button", { name: tt("session.editSession") }).click();
+  const dialog = page.getByRole("dialog", { name: tt("session.editSession") });
+  const summary = dialog.getByRole("textbox", { name: ttPattern("session.summary") });
   await summary.fill("Typed by hand.");
   const mend = await breakWrites(page);
-  await dialog.getByRole("button", { name: "儲存變更" }).click();
-  await expect(dialog.getByText("無法更新 Session 摘要。")).toBeVisible();
+  await dialog.getByRole("button", { name: tt("common.saveChanges") }).click();
+  await expect(dialog.getByText(tt("session.couldNotUpdateTheSession"))).toBeVisible();
   await expect(summary).toHaveValue("Typed by hand.");
   await mend();
 
@@ -40,7 +41,7 @@ test("a refused save keeps the editor and the text, and one double click saves o
   page.on("request", (sent) => {
     if (sent.method() !== "GET" && sent.url().includes(id)) writes += 1;
   });
-  await dialog.getByRole("button", { name: "儲存變更" }).dblclick();
+  await dialog.getByRole("button", { name: tt("common.saveChanges") }).dblclick();
   await expect(dialog).toHaveCount(0);
   await expect(page.locator("main").getByText("Typed by hand.").first()).toBeVisible();
   expect(writes).toBe(1);
@@ -53,10 +54,12 @@ test("a refused save keeps the editor and the text, and one double click saves o
 test("the browser's Back does not drop what was typed", async ({ page, request }) => {
   await addWork(request, shop, "Paint the door");
   await page.goto(`${shop.server.url}/dashboard`);
-  await page.getByRole("link", { name: "歷程", exact: true }).click();
+  await page.getByRole("link", { name: tt("nav.history"), exact: true }).click();
   await page.getByRole("button", { name: "Paint the door", exact: true }).click();
-  await page.getByRole("button", { name: "編輯 Session" }).click();
-  const summary = page.getByRole("dialog", { name: "編輯 Session" }).getByRole("textbox", { name: /主摘要/ });
+  await page.getByRole("button", { name: tt("session.editSession") }).click();
+  const summary = page
+    .getByRole("dialog", { name: tt("session.editSession") })
+    .getByRole("textbox", { name: ttPattern("session.summary") });
   await summary.fill("Typed by hand.");
   const before = page.url();
   await page.goBack();
@@ -75,11 +78,11 @@ test("the history counts every work, not the rows that are loaded", async ({ pag
   const all = await read<Total>(request, `${shop.server.url}/api/sessions?page=1&pageSize=10`);
   expect(all.pageInfo.total).toBe(55);
   await page.goto(`${shop.server.url}/sessions`);
-  await expect(page.getByText("共 55 筆", { exact: true })).toBeVisible();
+  await expect(page.getByText(tt("ui.listTotal", { count: 55 }), { exact: true })).toBeVisible();
   await page.goto(`${shop.server.url}/sessions?verification=failed`);
-  await expect(page.getByText("共 11 筆", { exact: true })).toBeVisible();
+  await expect(page.getByText(tt("ui.listTotal", { count: 11 }), { exact: true })).toBeVisible();
   await page.reload();
-  await expect(page.getByText("共 11 筆", { exact: true })).toBeVisible();
+  await expect(page.getByText(tt("ui.listTotal", { count: 11 }), { exact: true })).toBeVisible();
 });
 
 test("a batch that stops half-way says how far it came", async ({ page, request }) => {
@@ -88,17 +91,20 @@ test("a batch that stops half-way says how far it came", async ({ page, request 
     await addWork(request, shop, `Work ${index}`, { nextSteps: steps(index * 20) });
   }
   await page.goto(`${shop.server.url}/sessions/outstanding`);
-  await page.getByRole("button", { name: "批次選取" }).click();
-  await page.getByRole("checkbox", { name: "選取已載入的全部未結項" }).check();
-  await page.getByRole("button", { name: "選取全部 120 筆" }).click();
+  await page.getByRole("button", { name: tt("outstanding.selectItems") }).click();
+  await page.getByRole("checkbox", { name: tt("outstanding.selectAllOpenItemsOn") }).check();
+  await page.getByRole("button", { name: tt("outstanding.selectAllMatching", { count: 120 }) }).click();
   let batches = 0;
   await page.route("**/api/outstanding-items/batch", async (route) => {
     batches += 1;
     if (batches === 1) await route.continue();
     else await route.fulfill({ status: 500, contentType: "application/json", body: '{"error":"broken"}' });
   });
-  await page.getByTestId("outstanding-batch-toolbar").getByRole("button", { name: /完成/ }).click();
-  await expect(page.getByText(/已更新 100 \/ 120 項/)).toBeVisible();
+  await page
+    .getByTestId("outstanding-batch-toolbar")
+    .getByRole("button", { name: ttPattern("session.completedShort") })
+    .click();
+  await expect(page.getByText(ttPattern("outstanding.partiallyUpdated", { updated: 100, total: 120 }))).toBeVisible();
   const left = await read<Total>(request, `${shop.server.url}/api/outstanding-items?status=pending&page=1&pageSize=1`);
   expect(left.pageInfo.total).toBe(20);
 });
@@ -107,37 +113,40 @@ test("a voided work leaves the count, says so, and comes back", async ({ page, r
   const id = await addWork(request, shop, "Paint the door");
   await addWork(request, shop, "Oil the hinge");
   await page.goto(`${shop.server.url}/sessions?session=${id}`);
-  await expect(page.getByText("共 2 筆", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "更多操作" }).click();
-  await page.getByRole("menuitem", { name: "作廢 Session" }).click();
-  const dialog = page.getByRole("dialog", { name: "作廢 Session" });
+  await expect(page.getByText(tt("ui.listTotal", { count: 2 }), { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: tt("session.moreActions") }).click();
+  await page.getByRole("menuitem", { name: tt("session.voidSession") }).click();
+  const dialog = page.getByRole("dialog", { name: tt("session.voidSession") });
   await dialog.getByRole("textbox").fill("Recorded twice");
   const mend = await breakWrites(page);
-  await dialog.getByRole("button", { name: "作廢" }).click();
-  await expect(dialog.getByText("無法作廢。")).toBeVisible();
+  await dialog.getByRole("button", { name: tt("common.void") }).click();
+  await expect(dialog.getByText(tt("session.couldNotVoid"))).toBeVisible();
   await mend();
-  await dialog.getByRole("button", { name: "作廢" }).click();
-  await expect(page.getByText("這筆 Session 已作廢")).toBeVisible();
-  await expect(page.getByText("共 1 筆", { exact: true })).toBeVisible();
+  await dialog.getByRole("button", { name: tt("common.void") }).click();
+  await expect(page.getByText(tt("session.thisSessionIsVoided"))).toBeVisible();
+  await expect(page.getByText(tt("ui.listTotal", { count: 1 }), { exact: true })).toBeVisible();
   const left = await read<Total>(request, `${shop.server.url}/api/sessions?page=1&pageSize=1`);
   expect(left.pageInfo.total).toBe(1);
-  await page.getByRole("button", { name: "還原", exact: true }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "還原" }).click();
-  await expect(page.getByText("共 2 筆", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: tt("session.restore"), exact: true }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: tt("session.restore") })
+    .click();
+  await expect(page.getByText(tt("ui.listTotal", { count: 2 }), { exact: true })).toBeVisible();
 });
 
 test("an Agent's change to the same work is not overwritten by an open editor", async ({ page, request }) => {
   const id = await addWork(request, shop, "Paint the door");
   await page.goto(`${shop.server.url}/sessions?session=${id}`);
-  await page.getByRole("button", { name: "編輯 Session" }).click();
-  const dialog = page.getByRole("dialog", { name: "編輯 Session" });
-  await dialog.getByRole("textbox", { name: /標題/ }).fill("Paint the gate");
+  await page.getByRole("button", { name: tt("session.editSession") }).click();
+  const dialog = page.getByRole("dialog", { name: tt("session.editSession") });
+  await dialog.getByRole("textbox", { name: ttPattern("session.title") }).fill("Paint the gate");
   await send(request, "patch", `${shop.server.url}/api/sessions/${id}/summary`, {
     idempotencyKey: "meanwhile",
     mode: "replace",
     summary: "The Agent wrote this meanwhile.",
   });
-  const save = dialog.getByRole("button", { name: "儲存變更" });
+  const save = dialog.getByRole("button", { name: tt("common.saveChanges") });
   await save.click();
   // The editor may first show what changed; a second save then keeps both.
   await page.waitForTimeout(500);
