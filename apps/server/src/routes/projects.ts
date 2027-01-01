@@ -1,6 +1,7 @@
 import {
   createProjectInputSchema,
   deleteProjectInputSchema,
+  projectDeletionImpactInputSchema,
   updateProjectGitSourceInputSchema,
   updateProjectInputSchema,
   updateProjectLocationInputSchema,
@@ -183,6 +184,16 @@ export const projectRoutes: Route[] = [
       ({ request }) => readJsonBody(request),
       ({ store }, data) => store.addProject(data.name, data.rootPath),
       201,
+    ),
+  },
+  {
+    method: "GET",
+    pattern: "/api/projects/:projectId/deletion-impact",
+    handler: validatedRoute(
+      projectDeletionImpactInputSchema,
+      "Invalid project deletion impact request.",
+      ({ params }) => ({ projectId: params.projectId }),
+      ({ store }, data) => store.getProjectDeletionImpact(data.projectId),
     ),
   },
   { method: "DELETE", pattern: "/api/projects/:projectId", handler: deleteProject },

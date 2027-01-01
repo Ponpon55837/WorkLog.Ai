@@ -43,6 +43,7 @@ import {
   type KnowledgePageVersionListResult,
   type KnowledgePageVersionResult,
   type PolicyDecision,
+  type VoidImpactPage,
   type RequestKnowledgePageUpdateInput,
   type KnowledgePageText,
   type RequestKnowledgePageUpdateResult,
@@ -1813,19 +1814,21 @@ export class KnowledgePageService {
   public pagesCitingSessions(
     projectId: string,
     sessionIds: ReadonlySet<string>,
-  ): Array<{ id: string; slug: string; title: string; sections: string[] }> {
-    if (sessionIds.size === 0) return [];
+  ): { pages: VoidImpactPage[]; unreadable: number } {
+    let unreadable = 0;
     const rows = this.db
       .prepare(
         "SELECT id, slug, title, sections_json FROM knowledge_pages WHERE project_id = ? AND version > 0 ORDER BY slug ASC",
       )
       .all(projectId) as Array<{ id: string; slug: string; title: string; sections_json: string }>;
-    return rows.flatMap(({ id, slug, title, sections_json }) => {
+    const pages = rows.flatMap(({ id, slug, title, sections_json }) => {
+      if (hasUnreadableSections(sections_json)) unreadable += 1;
       const sections = parseStoredSections(sections_json)
         .filter((section) => section.sourceSessionIds.some((sessionId) => sessionIds.has(sessionId)))
         .map((section) => section.heading);
       return sections.length > 0 ? [{ id, slug, title, sections }] : [];
     });
+    return { pages, unreadable };
   }
 
   private trackedProjectIds(): string[] {

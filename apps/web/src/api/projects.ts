@@ -4,6 +4,7 @@ import type {
   ImportDifferencesPage,
   ImportDifferencesQuery,
   ProjectDeletionAuditRecord,
+  ProjectDeletionImpactResult,
   ProjectRecord,
   ProjectListRecord,
   ProjectDataExportPreview,
@@ -76,6 +77,7 @@ export interface ProjectsApi {
     input: ProjectGitSourceChange,
     signal?: AbortSignal,
   ): Promise<ProjectRecord>;
+  getProjectDeletionImpact(projectId: string, signal?: AbortSignal): Promise<ProjectDeletionImpactResult>;
   deleteProject(projectId: string, confirmationName: string, signal?: AbortSignal): Promise<DeleteProjectResult>;
 }
 
@@ -191,6 +193,11 @@ export function createProjectsApi(client: ApiTransport): ProjectsApi {
         signal,
       );
     },
+
+    getProjectDeletionImpact: (projectId, signal) =>
+      client.request<ProjectDeletionImpactResult>(`/api/projects/${encodeURIComponent(projectId)}/deletion-impact`, {
+        signal,
+      }),
 
     deleteProject(projectId: string, confirmationName: string, signal?: AbortSignal): Promise<DeleteProjectResult> {
       return client.write<DeleteProjectResult>(

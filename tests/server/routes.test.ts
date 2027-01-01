@@ -88,6 +88,7 @@ const EXPECTED_ROUTES = [
   "GET /api/project-deletion-audits",
   "GET /api/projects",
   "POST /api/projects",
+  "GET /api/projects/:projectId/deletion-impact",
   "DELETE /api/projects/:projectId",
   "PATCH /api/projects/:projectId",
   "PATCH /api/projects/:projectId/git-source",

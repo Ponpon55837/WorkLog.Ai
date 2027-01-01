@@ -183,7 +183,7 @@ describe("the preview before a Session is voided", () => {
     expect(impact().reports).toEqual({ items: [], count: 0 });
   });
 
-  it("reads the stored list as JSON: an escaped ID counts, a list that is not JSON or holds numbers does not", () => {
+  it("reads the stored list as JSON: an escaped ID counts, a list that is not JSON or holds numbers is counted apart", () => {
     const escaped = report("Escaped", [x]);
     setSources(escaped, `["\\u${x.charCodeAt(0).toString(16).padStart(4, "0")}${x.slice(1)}"]`);
     const broken = report("Broken", [x], { days: 1 });
@@ -192,6 +192,9 @@ describe("the preview before a Session is voided", () => {
     setSources(numbers, `[1,"${x}"]`);
 
     expect(reportIds(impact())).toEqual([escaped]);
+    expect(impact()).toMatchObject({ unreadable: { pages: 0, reports: 2 } });
+    for (const id of [broken, numbers]) setSources(id, "[]");
+    expect(impact()).not.toHaveProperty("unreadable");
   });
 
   it("lists the citing reports the presentation shows, each under the title it shows", () => {
@@ -248,11 +251,18 @@ describe("the preview before a Session is voided", () => {
       }),
     );
     expect(shown.size).toBeGreaterThan(10);
-    expect(shown.size).toBeLessThan(ids.length / 2 + 1);
+    expect(ids.length - shown.size).toBeGreaterThan(10);
 
-    const { items, count } = impact().reports;
-    expect(count).toBe(shown.size);
-    expect(new Map(items.map((item) => [item.id, item.title]))).toEqual(shown);
+    const unread = new Set(
+      listed.filter((summary) => summary.unreadable?.includes("sourceSessionIds")).map(({ id }) => id),
+    );
+    expect(unread.size).toBe(2 * sections.length);
+    const { reports, unreadable } = impact();
+    expect(unreadable).toEqual({ pages: 0, reports: unread.size });
+    expect(reports.count).toBe(shown.size - unread.size);
+    expect(new Map(reports.items.map((item) => [item.id, item.title]))).toEqual(
+      new Map([...shown].filter(([id]) => !unread.has(id))),
+    );
   });
 
   it("counts every citing report, whatever the sources of the others add up to", () => {

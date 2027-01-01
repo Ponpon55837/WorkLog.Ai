@@ -119,6 +119,7 @@ export const REST_READS: Entries = {
   "GET /api/knowledge/candidates": none,
   "GET /api/project-deletion-audits": none,
   "GET /api/projects": none,
+  "GET /api/projects/:projectId/deletion-impact": withParams(({ projectId }) => ({ projectId })),
   [`GET /api/reports?${REPORT}`]: none,
   [`GET /api/reports/export?${REPORT}&format=json`]: none,
   [`GET /api/reports/lists/:list?${REPORT}`]: withParams(() => ({ list: "pendingDecisions" })),

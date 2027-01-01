@@ -72,6 +72,7 @@ import type {
   SetEvidenceVoidResult,
   SetSessionVoidInput,
   SetSessionVoidResult,
+  ProjectDeletionImpactResult,
   SessionDeletionImpactResult,
   SessionVoidImpactResult,
   SessionVoidedFilter,
@@ -4227,6 +4228,10 @@ export class WorkIntelligenceStore extends AgentStore {
 
   public listProjectDeletionAudits(): ProjectDeletionAuditRecord[] {
     return this.projectDeletionService.listProjectDeletionAudits();
+  }
+
+  public getProjectDeletionImpact(projectId: string): ProjectDeletionImpactResult {
+    return this.projectDeletionService.getProjectDeletionImpact(projectId);
   }
 
   public getSessionDeletionImpact(sessionId: string): SessionDeletionImpactResult {

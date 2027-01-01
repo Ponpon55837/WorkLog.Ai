@@ -1,5 +1,8 @@
-import type { ApiErrorCode, WorkReport } from "@work-intelligence/core";
+import type { ApiErrorCode, UndeterminedReports, WorkReport } from "@work-intelligence/core";
 import { intlLocale, t, translatedRecord, type MessageKey, locale } from "../i18n";
+
+/** How many kept reports a deletion names. */
+const NAMED_REPORTS = 5;
 
 /** A deletion's completion message, saying so when the database file was not rewritten after it. */
 export function withRewriteNote(message: string, fileRewritten: boolean): string {
@@ -148,6 +151,19 @@ export function formatDay(value: string, now = new Date()): string {
 /** "Today 03:00", "Yesterday 03:00", then the date: how the management pages name a recent moment. */
 export function formatDayTime(value: string, now = new Date()): string {
   return `${formatDay(value, now)} ${formatClock(value)}`;
+}
+
+/** The reports a project deletion keeps because nobody can tell whether they cite it; empty when there is none. */
+export function undeterminedReportsNote({ items, count }: UndeterminedReports): string {
+  if (count === 0) return "";
+  const titles = items
+    .slice(0, NAMED_REPORTS)
+    .map(({ title, rangeFrom, rangeTo }) => `${title} (${formatDateRangeText({ from: rangeFrom, to: rangeTo })})`);
+  if (titles.length < count) titles.push(t("session.deleteSessionKnowledgeMore"));
+  return t("projects.undeterminedReports", {
+    count: formatCount(count),
+    titles: titles.join(t("common.listSeparator")),
+  });
 }
 
 /** "12 月 23 日"; the year is written only when it is not this one. */

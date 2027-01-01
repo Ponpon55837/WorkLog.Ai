@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ProjectListRecord } from "@work-intelligence/core";
+import { nextTick } from "vue";
+import type { ProjectListRecord, UndeterminedReports } from "@work-intelligence/core";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useRecordVoid } from "../../../apps/web/src/composables/useRecordVoid.js";
@@ -24,6 +25,8 @@ const project: ProjectListRecord = {
 
 let harness: ReturnType<typeof createStoreHarness>;
 let fileRewritten: boolean;
+let undeterminedReports: UndeterminedReports | undefined;
+let impactFails: boolean;
 let keptByRestore: { folder: string; count: number } | undefined;
 
 function respond({ url, method }: StoreRequest): unknown {
@@ -37,6 +40,15 @@ function respond({ url, method }: StoreRequest): unknown {
       backupFileName: "backup.sqlite",
       fileRewritten,
       keptByRestore,
+      undeterminedReports,
+    };
+  }
+  if (url.pathname.endsWith("/deletion-impact")) {
+    if (impactFails) throw new Error("offline");
+    return {
+      outcome: "project_deletion_impact",
+      projectId: "project-1",
+      undeterminedReports: undeterminedReports ?? { items: [], count: 0 },
     };
   }
   return url.pathname === "/api/projects" ? [project] : {};
@@ -45,6 +57,8 @@ function respond({ url, method }: StoreRequest): unknown {
 beforeEach(() => {
   mocks.showToast.mockClear();
   keptByRestore = undefined;
+  undeterminedReports = undefined;
+  impactFails = false;
   harness = createStoreHarness(respond);
 });
 
@@ -92,4 +106,54 @@ it("the notice of a deleted project names the earlier databases a restore kept o
   keptByRestore = { folder: "/synthetic/data", count: 2 };
   await useProjectsStore().deleteProject(project, "Alpha");
   expect(useProjectsStore().deletionNotice?.keptByRestore).toEqual(keptByRestore);
+});
+
+describe("the reports a project deletion cannot decide on", () => {
+  const reports = (count: number): UndeterminedReports => ({
+    count,
+    items: Array.from({ length: Math.min(count, 50) }, (_, index) => ({
+      id: `report-${index}`,
+      title: `Report ${index}`,
+      period: "day",
+      rangeFrom: "2031-01-02",
+      rangeTo: "2031-01-02",
+    })),
+  });
+  const ask = () => {
+    const store = useProjectsStore();
+    store.deletionImpactProjectId = project.id;
+    return store;
+  };
+  const asked = () => harness.count(`/api/projects/${project.id}/deletion-impact`);
+
+  it("names them while the deletion is asked about", async () => {
+    undeterminedReports = reports(7);
+    const store = ask();
+    await vi.waitFor(() => expect(store.deletionImpactNote).not.toBe(""));
+    for (const text of ["Report 0 (2031/01/02)", "Report 4", "7"]) expect(store.deletionImpactNote).toContain(text);
+    expect(store.deletionImpactNote).not.toContain("Report 5");
+  });
+
+  it("says nothing when there is none, and asks nothing before a deletion is asked about", async () => {
+    useProjectsStore();
+    await nextTick();
+    expect(asked()).toBe(0);
+    const store = ask();
+    await vi.waitFor(() => expect(asked()).toBe(1));
+    await new Promise((resolve) => setTimeout(resolve));
+    expect(store.deletionImpactNote).toBe("");
+  });
+
+  it("says so when they could not be read", async () => {
+    impactFails = true;
+    const store = ask();
+    await vi.waitFor(() => expect(store.deletionImpactNote).toBe(t("projects.undeterminedReportsFailed")));
+  });
+
+  it("keeps them in the notice after it", async () => {
+    undeterminedReports = reports(1);
+    fileRewritten = true;
+    await useProjectsStore().deleteProject(project, "Alpha");
+    expect(useProjectsStore().deletionNotice?.undeterminedReports).toEqual(undeterminedReports);
+  });
 });

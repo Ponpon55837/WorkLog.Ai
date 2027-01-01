@@ -113,6 +113,72 @@ describe("project deletion", () => {
     expect(keptByRestore).toEqual({ folder: realpathSync(directory), count: 1 });
   });
 
+  it("keeps a report whose list of sources cannot be read, and names it before and after", () => {
+    vi.useFakeTimers({ now: Date.UTC(2031, 0, 2, 8), toFake: ["Date"] });
+    const { store, databasePath, project, sessionId } = createDeletableProject();
+    const publish = (title: string, projectId?: string) => {
+      const created = store.createReportSynthesisRequest({
+        period: "day",
+        date: "2031-01-02",
+        timeZone: "UTC",
+        ...(projectId ? { projectId } : {}),
+      });
+      if (created.outcome !== "report_synthesis_request") throw new Error("Expected a request.");
+      const saved = store.saveReportSummary({
+        requestId: created.request.id,
+        title,
+        executiveSummary: "A synthetic day.",
+        highlights: [],
+        risks: [],
+        decisions: [],
+        nextSteps: [],
+        sourceSessionIds: [sessionId],
+        generatedByAgent: "claude",
+        promptVersion: "report-synthesis-v2",
+      });
+      if (saved.outcome !== "report_summary_saved") throw new Error(`Expected a saved summary, got ${saved.outcome}.`);
+      return { id: saved.summary.id, requestId: created.request.id };
+    };
+    const ofProject = publish("Of the project", project.id);
+    const undecided = publish("Undecided");
+    const requestCites = publish("Its request still cites it");
+    publish("Cites it");
+
+    const db = new DatabaseSync(databasePath);
+    try {
+      const damage = db.prepare("UPDATE report_summaries SET source_session_ids_json = ? WHERE id = ?");
+      damage.run("[damaged", ofProject.id);
+      damage.run("[damaged", undecided.id);
+      damage.run("[damaged", requestCites.id);
+      db.prepare("UPDATE report_synthesis_requests SET source_session_ids_json = '[]' WHERE id = ?").run(
+        undecided.requestId,
+      );
+      const listed = {
+        count: 1,
+        items: [
+          { id: undecided.id, title: "Undecided", period: "day", rangeFrom: "2031-01-02", rangeTo: "2031-01-02" },
+        ],
+      };
+      expect(store.getProjectDeletionImpact("missing")).toEqual({ outcome: "not_found", projectId: "missing" });
+      expect(store.getProjectDeletionImpact(project.id)).toEqual({
+        outcome: "project_deletion_impact",
+        projectId: project.id,
+        undeterminedReports: listed,
+      });
+      expect(store.deleteProject(project.id, project.name).undeterminedReports).toEqual(listed);
+      const left = db.prepare("SELECT id, source_session_ids_json AS sources FROM report_summaries").all();
+      expect(left).toEqual([{ id: undecided.id, sources: "[damaged" }]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("says nothing of undecided reports when there is none", () => {
+    const { store, project } = createDeletableProject();
+    expect(store.getProjectDeletionImpact(project.id)).toMatchObject({ undeterminedReports: { items: [], count: 0 } });
+    expect(store.deleteProject(project.id, project.name)).not.toHaveProperty("undeterminedReports");
+  });
+
   it("backs up first, deletes related and cross-project data atomically, and keeps a content-free audit", () => {
     const { store, directory, databasePath } = createDiskStore();
     const targetRoot = join(directory, "target-workspace");

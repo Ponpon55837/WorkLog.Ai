@@ -201,6 +201,7 @@ export const READS: Record<string, Call> = {
     return s.getKnowledgePageVersion({ pageId: w.pageId, versionId: listed.versions[0]!.id });
   },
   getSessionVoidImpact: (s, w) => s.getSessionVoidImpact(w.sessionId),
+  getProjectDeletionImpact: (s, w) => s.getProjectDeletionImpact(w.projectId),
   getSessionDeletionImpact: (s, w) => s.getSessionDeletionImpact(w.sessionId),
   getKnowledgeFork: (s, w) => s.getKnowledgeFork({ ...root(w), knowledgeId: w.replaced }),
   getKnowledgeHistory: (s, w) => s.getKnowledgeHistory({ ...root(w), knowledgeId: w.knowledgeId }),

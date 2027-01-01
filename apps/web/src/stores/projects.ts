@@ -10,7 +10,7 @@ import type {
 } from "@work-intelligence/core";
 import type { ProjectGitSourceChange } from "../api/projects";
 import { ApiError } from "../api/transport";
-import { errorMessage, withRewriteNote } from "../utils/format";
+import { errorMessage, undeterminedReportsNote, withRewriteNote } from "../utils/format";
 import { statusLabels } from "../utils/labels";
 import { useApi } from "../composables/useApi";
 import { confirmAction } from "../composables/useConfirm";
@@ -26,7 +26,7 @@ import { projectDisplayNames } from "../utils/project-names";
 type ProjectInput = { name: string; rootPath: string };
 type ProjectDeletionNotice = { projectName: string } & Pick<
   DeleteProjectResult,
-  "backupFileName" | "fileRewritten" | "keptByRestore"
+  "backupFileName" | "fileRewritten" | "keptByRestore" | "undeterminedReports"
 >;
 type TrackedProjectLookup =
   { outcome: "tracked"; project: ProjectRecord } | { outcome: "not_tracked" } | { outcome: "unchecked" };
@@ -85,6 +85,18 @@ export const useProjectsStore = defineStore("projects", () => {
   const projectGapCount = computed(() => {
     const preview = projectGapsQuery.data.value;
     return preview?.outcome === "backfill_preview" ? preview.totals.needsBackfill : undefined;
+  });
+  /** The project somebody is asked to delete: what the deletion would keep is read while they are. */
+  const deletionImpactProjectId = ref("");
+  const deletionImpactQuery = useQuery({
+    key: () => [...queryKeys.projects.deletionImpact, deletionImpactProjectId.value],
+    enabled: () => deletionImpactProjectId.value !== "",
+    query: ({ signal }) => useApi().client.getProjectDeletionImpact(deletionImpactProjectId.value, signal),
+  });
+  const deletionImpactNote = computed(() => {
+    if (deletionImpactQuery.error.value) return t("projects.undeterminedReportsFailed");
+    const impact = deletionImpactQuery.data.value;
+    return impact?.outcome === "project_deletion_impact" ? undeterminedReportsNote(impact.undeterminedReports) : "";
   });
   const projectDeletionAuditsQuery = useQuery({
     key: queryKeys.projects.deletionAudits,
@@ -370,10 +382,10 @@ export const useProjectsStore = defineStore("projects", () => {
     const projectName = displayName(project.id, project.name);
     try {
       const result = await deleteProjectMutation.mutateAsync({ projectId: project.id, confirmationName });
-      const { backupFileName, fileRewritten, keptByRestore } = result;
+      const { backupFileName, fileRewritten, keptByRestore, undeterminedReports } = result;
       const message = t("projects.projectPermanentlyDeletedPreDeletion", { backupFileName });
       showToast(withRewriteNote(message, fileRewritten), "success", undefined, { persist: !fileRewritten });
-      deletionNotice.value = { projectName, backupFileName, fileRewritten, keptByRestore };
+      deletionNotice.value = { projectName, backupFileName, fileRewritten, keptByRestore, undeterminedReports };
       return deletionNotice.value;
     } catch (error) {
       showToast(errorMessage(error, t("projects.theDeletionDidNotFinish")), "danger");
@@ -412,6 +424,8 @@ export const useProjectsStore = defineStore("projects", () => {
     updateProjectLocation,
     updateProjectGitSource,
     deleteProject,
+    deletionImpactProjectId,
+    deletionImpactNote,
     deletionNotice,
     dismissDeletionNotice,
   };

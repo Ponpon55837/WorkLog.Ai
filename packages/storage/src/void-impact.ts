@@ -7,6 +7,7 @@ import {
   type SessionVoidImpactResult,
   type SessionVoidItems,
   type SourcedKnowledge,
+  type UndeterminedReports,
   type VoidImpactPage,
   type VoidImpactReport,
   type WorkSessionRecord,
@@ -24,29 +25,35 @@ import { REPORT_BLOCK_COLUMNS } from "./stored-json-shapes.js";
 import { CELLS } from "./stored-cells.js";
 import { readable } from "./stored-json.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
-import { citesSessionsSql } from "./stored-cell-sql.js";
+import { citesSessionsSql, storedCellSql } from "./stored-cell-sql.js";
 
 export interface VoidImpactDependencies {
   writeAdmission: (sessionId: string) => SessionAdmission;
   getSessionById: (sessionId: string) => WorkSessionRecord | undefined;
-  pagesCitingSessions: (projectId: string, sessionIds: ReadonlySet<string>) => VoidImpactPage[];
+  pagesCitingSessions: (
+    projectId: string,
+    sessionIds: ReadonlySet<string>,
+  ) => { pages: VoidImpactPage[]; unreadable: number };
 }
 
-type ReportRow = ReportGroup & {
+type NamedReportRow = {
   id: string;
+  project_id: string | null;
   period: VoidImpactReport["period"];
   range_from: string;
   range_to: string;
-  created_at: string;
   title: string;
-  cites: number;
 };
+
+type ReportRow = ReportGroup & NamedReportRow & { created_at: string; cites: number; unreadable: number };
 
 const VOID_IMPACT_LIST_LIMIT = 50;
 
 // NOT INDEXED on purpose: in file order the cold read is several times faster than through the project index.
+const SOURCES = CELLS.report_summaries.source_session_ids_json;
 const PROJECT_REPORTS_SQL = `SELECT r.id, r.project_id, r.period, r.range_from, r.range_to, r.calendar_key, r.created_at, r.title,
-    ${citesSessionsSql("r.source_session_ids_json", CELLS.report_summaries.source_session_ids_json)} AS cites
+    ${citesSessionsSql("r.source_session_ids_json", SOURCES)} AS cites,
+    ${storedCellSql("r.source_session_ids_json", SOURCES, { entries: true }).unreadable} AS unreadable
   FROM report_summaries r NOT INDEXED
   WHERE r.project_id = ? OR r.project_id IS NULL`;
 
@@ -66,13 +73,16 @@ export function readSessionVoidImpact(
       return { outcome: "session_void_updated", duplicate: true, session: dependencies.getSessionById(sessionId)! };
     }
     const projectId = admission.found.project.id;
-    const pages = dependencies.pagesCitingSessions(projectId, new Set([sessionId]));
-    const reports = citingReports(db, projectId, sessionId);
+    const { pages, unreadable: unreadablePages } = dependencies.pagesCitingSessions(projectId, new Set([sessionId]));
+    const { unreadable: unreadableReports, ...reports } = citingReports(db, projectId, sessionId);
     return {
       outcome: "session_void_impact",
       sessionId,
       pages: { items: pages.slice(0, VOID_IMPACT_LIST_LIMIT), total: pages.length },
       reports,
+      ...(unreadablePages + unreadableReports > 0
+        ? { unreadable: { pages: unreadablePages, reports: unreadableReports } }
+        : {}),
       knowledge: knowledgeFrom(db, sessionId),
       candidates: countProposedFrom(db, sessionId),
       outstandingItems: sessionVoidItems(db, sessionId),
@@ -133,37 +143,61 @@ function knowledgeFrom(db: DatabaseSync, sessionId: string): SourcedKnowledge {
   return { items, total };
 }
 
-/** The current reports that cite the Session and that a reader can open, newest first. */
+/** The current reports that cite the Session and that a reader can open, newest first, and how many cannot be told. */
 function citingReports(
   db: DatabaseSync,
   projectId: string,
   sessionId: string,
-): { items: VoidImpactReport[]; count: number } {
+): { items: VoidImpactReport[]; count: number; unreadable: number } {
+  let unreadable = 0;
   const heads = new Map<string, string | undefined>();
   const citing = new Map<string, ReportRow>();
   const rows = db
     .prepare(PROJECT_REPORTS_SQL)
     .iterate(JSON.stringify([sessionId]), projectId) as IterableIterator<ReportRow>;
   for (const row of rows) {
-    if (!row.cites) continue;
+    if (!row.cites && !row.unreadable) continue;
     const key = JSON.stringify(REPORT_GROUP_COLUMNS.map((column) => row[column]));
     if (!heads.has(key)) heads.set(key, reportGroupUnreplaced(db, row)[0]);
-    if (heads.get(key) === row.id) citing.set(row.id, row);
+    if (heads.get(key) !== row.id) continue;
+    if (row.unreadable) unreadable += 1;
+    else citing.set(row.id, row);
   }
   const found = [...readableReports(db, [...citing.keys()])]
     .map((id) => citing.get(id)!)
     .sort((left, right) => right.created_at.localeCompare(left.created_at) || right.id.localeCompare(left.id));
   return {
-    items: found.slice(0, VOID_IMPACT_LIST_LIMIT).map((row) => ({
-      id: row.id,
-      ...(row.project_id === null ? {} : { projectId: row.project_id }),
-      title: redactText(row.title).value,
-      period: row.period,
-      rangeFrom: row.range_from,
-      rangeTo: row.range_to,
-    })),
+    items: found.slice(0, VOID_IMPACT_LIST_LIMIT).map(namedReport),
     count: found.length,
+    unreadable,
   };
+}
+
+function namedReport(row: NamedReportRow): VoidImpactReport {
+  return {
+    id: row.id,
+    ...(row.project_id === null ? {} : { projectId: row.project_id }),
+    title: redactText(row.title).value,
+    period: row.period,
+    rangeFrom: row.range_from,
+    rangeTo: row.range_to,
+  };
+}
+
+/**
+ * The reports over all projects whose source list nobody can read, newest first, without those of `deletedRequestIds`.
+ * A report of one project goes with that project, whatever its list says.
+ */
+export function undeterminedReports(db: DatabaseSync, deletedRequestIds: readonly string[] = []): UndeterminedReports {
+  const { unreadable } = storedCellSql("source_session_ids_json", SOURCES, { entries: true });
+  const found = db
+    .prepare(
+      `SELECT id, project_id, period, range_from, range_to, title FROM report_summaries
+       WHERE project_id IS NULL AND ${unreadable} AND request_id NOT IN (SELECT value FROM json_each(?))
+       ORDER BY created_at DESC, id DESC`,
+    )
+    .all(JSON.stringify(deletedRequestIds)) as NamedReportRow[];
+  return { items: found.slice(0, VOID_IMPACT_LIST_LIMIT).map(namedReport), count: found.length };
 }
 
 /**

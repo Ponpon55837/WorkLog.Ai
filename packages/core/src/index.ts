@@ -298,6 +298,8 @@ export interface DeleteProjectResult {
   deletedCounts: ProjectDeletionCounts;
   /** The earlier databases a restore kept beside this one, which may still hold the project; absent when there is none. */
   keptByRestore?: { folder: string; count: number };
+  /** Reports over all projects that were kept: whether they cite the project cannot be told. Absent when there is none. */
+  undeterminedReports?: UndeterminedReports;
   /** False: the deletion is committed, but the file and its `-wal` may still hold fragments of what was removed. */
   fileRewritten: boolean;
 }
@@ -1332,6 +1334,8 @@ export type SessionVoidImpactResult =
       sessionId: string;
       pages: { items: VoidImpactPage[]; total: number };
       reports: { items: VoidImpactReport[]; count: number };
+      /** The pages and reports in neither list because what they cite cannot be read; absent when every one could be. */
+      unreadable?: { pages: number; reports: number };
       knowledge: SourcedKnowledge;
       /** The Knowledge candidates that came from it and wait: they wait no more until it is restored. */
       candidates: number;
@@ -1342,6 +1346,17 @@ export type SessionVoidImpactResult =
 export type SessionDeletionImpactResult =
   | { outcome: "session_deletion_impact"; sessionId: string; knowledge: SourcedKnowledge }
   | { outcome: "not_found"; sessionId: string };
+
+/** Reports whose stored source list cannot be read: at most 50 items, `count` holds them all. */
+export interface UndeterminedReports {
+  items: VoidImpactReport[];
+  count: number;
+}
+
+/** What a permanent deletion of the project would leave because nobody can tell whether it cites the project. */
+export type ProjectDeletionImpactResult =
+  | { outcome: "project_deletion_impact"; projectId: string; undeterminedReports: UndeterminedReports }
+  | { outcome: "not_found"; projectId: string };
 
 export type SetEvidenceVoidResult =
   | { outcome: "evidence_void_updated"; duplicate: boolean; evidence: EvidenceRecord; redactions?: RedactionSummary }

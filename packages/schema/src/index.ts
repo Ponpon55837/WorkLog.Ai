@@ -290,6 +290,8 @@ export const deleteProjectInputSchema = z.object({
   confirmationName: z.string().trim().min(1).max(120),
 });
 
+export const projectDeletionImpactInputSchema = z.object({ projectId: z.string().trim().min(1).max(200) });
+
 /** Permanent Session deletion is a Web/REST-only action and needs an explicit JSON confirmation. */
 export const deleteSessionInputSchema = z.object({
   confirm: z.literal(true),

@@ -31,6 +31,7 @@ export const queryKeys = {
   },
   projects: {
     list: ["projects"] as const,
+    deletionImpact: ["projects", "deletion-impact"] as const,
     deletionAudits: ["project-deletion-audits"] as const,
     backups: ["projects", "backups"] as const,
     handoffImportPreview: ["projects", "handoff-import-preview"] as const,

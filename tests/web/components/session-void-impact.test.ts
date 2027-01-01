@@ -51,6 +51,13 @@ describe("what cites the Session about to be voided", () => {
     expect(html).not.toContain(t("session.voidImpactNone"));
   });
 
+  it("says how many pages and reports it cannot judge, and never that nothing cites it", async () => {
+    const html = await render({ impact: { ...empty, unreadable: { pages: 1, reports: 2 } }, failed: false });
+
+    expect(html).toContain(t("session.voidImpactUnreadable", { pages: 1, reports: 2 }));
+    expect(html).not.toContain(t("session.voidImpactNone"));
+  });
+
   it("says a failed read is a failed read, not an empty one", async () => {
     const html = await render({ failed: true });
 

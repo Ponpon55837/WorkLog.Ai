@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, onUnmounted, ref, watch } from "vue";
 import { PhTrash } from "@phosphor-icons/vue";
 import type { ProjectRecord } from "@work-intelligence/core";
 import UiButton from "../ui/UiButton.vue";
@@ -34,12 +34,17 @@ function confirmDeletion(): void {
 
 watch(
   () => [props.open, props.project?.id] as const,
-  ([open]) => {
+  ([open, projectId]) => {
+    projectsStore.deletionImpactProjectId = open && projectId ? projectId : "";
     if (open) {
       typedName.value = "";
     }
   },
 );
+
+onUnmounted(() => {
+  projectsStore.deletionImpactProjectId = "";
+});
 </script>
 
 <template>
@@ -54,6 +59,9 @@ watch(
     <template v-if="project">
       <UiFlash tone="attention" :title="t('projects.aFullDatabaseBackupIs')">
         {{ t("projects.deletionHappensOnlyAfterA", { name: projectsStore.displayName(project.id, project.name) }) }}
+        <p v-if="projectsStore.deletionImpactNote" data-testid="deletion-impact">
+          {{ projectsStore.deletionImpactNote }}
+        </p>
       </UiFlash>
       <!-- The visible label is the input's name (WCAG 2.5.3); the hint keeps the exact project name in view. -->
       <UiField

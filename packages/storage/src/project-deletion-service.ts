@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { DeleteProjectResult, ProjectDeletionAuditRecord, ProjectDeletionCounts } from "@work-intelligence/core";
+import type {
+  DeleteProjectResult,
+  ProjectDeletionAuditRecord,
+  ProjectDeletionCounts,
+  ProjectDeletionImpactResult,
+} from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { type BackupRetentionOptions, keptBesideDatabase } from "./backup.js";
 import { recordDeletionsWith } from "./deletion-record.js";
@@ -15,6 +20,8 @@ import { CELLS } from "./stored-cells.js";
 import { citesSessionsSql } from "./stored-cell-sql.js";
 import { readable } from "./stored-json.js";
 import { forgetReplacedCells } from "./project-data-unreadable-cells.js";
+import { runReadTransaction } from "./sqlite-transaction.js";
+import { undeterminedReports } from "./void-impact.js";
 
 export type ProjectDeletionErrorCode =
   "project_not_found" | "project_name_mismatch" | "project_backup_failed" | "project_delete_failed";
@@ -414,6 +421,20 @@ export class ProjectDeletionService {
     });
   }
 
+  /** The reports a deletion of the project would keep because their source list cannot be read. */
+  public getProjectDeletionImpact(projectId: string): ProjectDeletionImpactResult {
+    return runReadTransaction(this.db, () => {
+      if (!this.findProject(projectId)) return { outcome: "not_found", projectId };
+      const sessionIds = ids(this.db, "SELECT id FROM sessions WHERE project_id = ?", projectId);
+      const requestIds = projectReportRequestIds(this.db, projectId, sessionIds);
+      return {
+        outcome: "project_deletion_impact",
+        projectId,
+        undeterminedReports: undeterminedReports(this.db, requestIds),
+      };
+    });
+  }
+
   public deleteProject(projectId: string, confirmationName: string): DeleteProjectResult {
     const project = this.findProject(projectId);
     if (!project) {
@@ -580,12 +601,14 @@ export class ProjectDeletionService {
           .run(randomUUID(), deletedAt, projectId, JSON.stringify(counts));
         applyDeletions(this.db, this.projections, projectNumber);
 
+        const undetermined = undeterminedReports(this.db);
         return {
           outcome: "project_deleted" as const,
           projectId,
           deletedAt,
           backupFileName,
           deletedCounts: counts,
+          ...(undetermined.count > 0 ? { undeterminedReports: undetermined } : {}),
         };
       });
     } catch (error) {

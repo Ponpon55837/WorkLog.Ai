@@ -50,7 +50,10 @@ function reportLocation(report: VoidImpactReport) {
   <div class="void-impact" data-testid="void-impact">
     <p v-if="failed" class="void-impact__line">{{ t("session.voidImpactFailed") }}</p>
     <UiSkeleton v-else-if="!impact" variant="text" :count="1" :label="t('session.voidImpactLoading')" />
-    <p v-else-if="!cited && impact.knowledge.total === 0 && impact.candidates === 0" class="void-impact__line">
+    <p
+      v-else-if="!cited && !impact.unreadable && impact.knowledge.total === 0 && impact.candidates === 0"
+      class="void-impact__line"
+    >
       {{ t("session.voidImpactNone") }}
     </p>
     <template v-else>
@@ -61,6 +64,9 @@ function reportLocation(report: VoidImpactReport) {
             reports: impact.reports.count,
           })
         }}
+      </p>
+      <p v-if="impact.unreadable" class="void-impact__line">
+        {{ t("session.voidImpactUnreadable", impact.unreadable) }}
       </p>
       <p v-if="impact.knowledge.total > 0" class="void-impact__line">
         {{ t("session.voidImpactKnowledge", { count: impact.knowledge.total }) }}
