@@ -246,6 +246,8 @@ const CHANGED_FILES = storedCellSql("s.changed_files_json", CELLS.sessions.chang
 const FILES_SQL = storedCountSql("s.changed_files_json", WHOLE_CHANGED_FILES);
 /** 1 for a Session `s` without a raw handoff snapshot. */
 export const NO_HANDOFF_SQL = `NOT EXISTS (SELECT 1 FROM ${throughIndex("idx_snapshots_session_captured", "rs")} WHERE rs.session_id = s.id)`;
+/** 1 for a Session `s` whose changed files nobody can read. */
+export const FILES_UNREADABLE_SQL = CHANGED_FILES.unreadable;
 /** 1 for a Session `s` that names a changed file. A first entry of text, the usual one, answers without the walk. */
 export const HAS_FILES_SQL = `CASE WHEN NOT ${CHANGED_FILES.certain} THEN 0
                   WHEN json_type(s.changed_files_json, '$[0]') = 'text' THEN 1
@@ -283,8 +285,8 @@ export function digestSpanningSession(session: WorkSessionRecord): ReportSpannin
 }
 
 /** What the totals leave out because nobody can read it; nothing where everything was read. */
-function unreadableTotals(
-  sessions: Required<UnreadableReportSessions>,
+export function unreadableTotals(
+  sessions: UnreadableReportSessions = {},
 ): Pick<WorkReport["totals"], "unreadableSessions"> {
   const left = Object.entries(sessions).filter(([, count]) => count > 0);
   return left.length > 0 ? { unreadableSessions: Object.fromEntries(left) } : {};

@@ -73,7 +73,7 @@ function nameOf(node: ts.Node): string | undefined {
   return isFunction || ts.isSourceFile(node.parent.parent.parent) ? node.name.text : undefined;
 }
 
-function walk(source: Source, visit: (node: ts.Node, owner: string) => void): void {
+export function walk(source: Source, visit: (node: ts.Node, owner: string) => void): void {
   const tree = ts.createSourceFile(source.file, source.text, ts.ScriptTarget.Latest, true);
   const descend = (node: ts.Node, owners: readonly string[]): void => {
     const name = nameOf(node);

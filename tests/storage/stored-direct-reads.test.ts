@@ -88,8 +88,7 @@ const STATEMENTS = {
   },
   "the expression itself": {
     "stored-cell-sql.ts at": 1,
-    "stored-cell-sql.ts fitsSql": 1,
-    "stored-cell-sql.ts insideSql": 2,
+    "stored-cell-sql.ts insideSql": 3,
   },
   "an index holds the expression, so it names no cell: it gives no state where the text cannot be read, and readers ask `storedCellSql` beside it":
     {

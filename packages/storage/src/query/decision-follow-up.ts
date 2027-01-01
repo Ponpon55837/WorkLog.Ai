@@ -33,6 +33,10 @@ const readsLeftSql = (json: string) =>
 const saysLeftSql = (json: string) =>
   `(${storedCellSql(json, LEFT).certain} OR ${storedCellSql(json, LEFT).unreadable})`;
 
+/** Whether something is stored of what decision `d` left and nobody can read it; its level is then that of `unknown`. */
+export const isLeftUnreadableSql = (d: string): string =>
+  `(${saysLeftSql(`${d}.left_json`)} AND NOT ${readsLeftSql(`${d}.left_json`)})`;
+
 /** A decision nobody spoke for is one part nobody spoke for; so is one of which nobody can read what it left. */
 const NEVER_SAID = `'{"items":[null]}'`;
 
@@ -70,7 +74,7 @@ const levelOf = (d: string) => `CASE
 
 /** Why a part at `LEVEL.unknown` is there. */
 const reasonOf = (d: string) => `CASE
-  WHEN ${saysLeftSql(`${d}.left_json`)} AND NOT ${readsLeftSql(`${d}.left_json`)} THEN 'unreadable'
+  WHEN ${isLeftUnreadableSql(d)} THEN 'unreadable'
   WHEN part.value IS NULL THEN 'unsaid'
   WHEN i.id IS NULL THEN 'missing'
   WHEN ${CLOSER_GONE_SQL} THEN 'voided'

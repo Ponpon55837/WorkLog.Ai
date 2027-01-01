@@ -281,8 +281,9 @@ export const callOf =
     try {
       const input = entry.input(w);
       const first = await send(client, name, input);
-      const cursor = entry.continues && nextPageOf(first.body);
-      if (!cursor) return first;
+      if (!entry.continues || first.failed) return first;
+      const cursor = nextPageOf(first.body);
+      if (!cursor) return { ...first, body: { first: first.body } };
       const next = await send(client, name, { ...input, [entry.continues]: cursor });
       return { failed: next.failed, body: { first: first.body, next: next.body } };
     } finally {

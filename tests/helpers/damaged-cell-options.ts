@@ -3,6 +3,7 @@
  * of an operation, and another for what the database happens to hold, so each option is asked for at least once
  * (`unusedOptions`), and each way a stored text is read has an entry that gets there (`stored-reads.test.ts`).
  */
+import { vi } from "vitest";
 import { join } from "node:path";
 import { cancelOpen, reportOf, type WriteEntry, type WriteWorld } from "./write-world.js";
 
@@ -22,20 +23,116 @@ export function wanted<Result extends { outcome: string }, Outcome extends Resul
   return result as Extract<Result, { outcome: Outcome }>;
 }
 
+export const asked = <Result extends { outcome: string }>(result: Result): { request: string } => {
+  if (!("request" in result)) throw new Error(result.outcome);
+  return { request: (result.request as { id: string }).id };
+};
+
 /** Another finished Session of the project. */
-export const finish = ({ user, root }: WriteWorld, key: string, more: object = {}): string =>
+export const finish = ({ user, root }: WriteWorld, key: string, more: object = {}, caller = {}): string =>
   wanted(
-    user.finalizeSession({
-      projectRoot: root,
-      idempotencyKey: key,
-      title: `Zebra ${key}`,
-      summary: `A zebra ${key}.`,
-      changedFiles: ["src/first.ts"],
-      verification: { status: "passed" },
-      ...more,
-    }),
+    user.finalizeSession(
+      {
+        projectRoot: root,
+        idempotencyKey: key,
+        title: `Zebra ${key}`,
+        summary: `A zebra ${key}.`,
+        changedFiles: ["src/first.ts"],
+        verification: { status: "passed" },
+        ...more,
+      },
+      caller,
+    ),
     "finalized",
   ).session.id;
+
+const byUser = (text: string, more: object = {}) => ({ text, origin: "user_requested" as const, ...more });
+const at = (day: string) => `2026-${day}T10:00:00.000Z`;
+
+/** Something for every filter of a list: one that matches nothing shows nothing of a bad text either. */
+export function filled(w: WriteWorld): Record<string, string> {
+  const { user, root, projectId, ids } = w;
+  for (const status of ["failed", "in_progress", "not_run"]) finish(w, status, { verification: { status } });
+  finish(w, "partial", { verification: { status: "passed", gaps: ["One platform"] } });
+  finish(w, "earlier", { startedAt: at("08-20"), completedAt: at("09-18") });
+  finish(w, "later", { startedAt: at("09-18") });
+  const updated = finish(w, "updated", { startedAt: at("08-01"), completedAt: at("08-10") });
+  finish(w, "told", {
+    title: "Orchard",
+    verification: { status: "passed", summary: "First checked." },
+    events: [{ type: "note", summary: "First seen." }],
+    handoffContent: "First done.",
+    relatedSessionIds: [ids.first],
+  });
+  const src = (nextStep?: number) => ({ places: [{ place: "src", ...(nextStep === undefined ? {} : { nextStep }) }] });
+  const sessionId = finish(w, "decided", {
+    workSummary: {
+      ...WHOLE,
+      decisions: [
+        byUser("Open", src(0)),
+        byUser("Not needed", src(1)),
+        byUser("Done", src()),
+        byUser("Rule", { places: [], rule: true }),
+        byUser("Unknown"),
+      ],
+      nextSteps: ["Still open", "No longer"],
+    },
+  });
+  // A decision somebody reviewed stays, off the list.
+  const left = finish(w, "left", {
+    workSummary: { ...WHOLE, decisions: [{ text: "Left", origin: "agent_autonomous" }] },
+  });
+  const { decisions } = user.getSessionDetail(left)!;
+  user.reviewSessionDecision({ projectRoot: root, decisionId: decisions[0]!.id, reviewStatus: "confirmed" });
+  user.updateSessionWorkSummary(
+    { sessionId: left, idempotencyKey: "left", mode: "patch", workSummary: { decisions: [] } },
+    "agent",
+  );
+  const items = wanted(
+    user.listOutstandingItems({ status: "pending", sourceSessionId: sessionId }),
+    "outstanding_items",
+  );
+  user.updateOutstandingItemStatus(items.items.find(({ text }) => text === "No longer")!.id, "not_needed", "web");
+  wanted(
+    user.submitOutstandingCleanupProposals({
+      requestId: ids.cleanup!,
+      idempotencyKey: "filled",
+      examinedItemIds: [ids.item!],
+      proposals: [{ itemId: ids.item!, status: "completed", reason: "Done.", evidenceSessionIds: [ids.second!] }],
+    }),
+    "outstanding_cleanup_proposals_submitted",
+  );
+  user.setKnowledgeConvention({ projectRoot: root, knowledgeId: ids.forkA!, confirmed: true });
+  const candidate = {
+    sourceSessionId: ids.gap!,
+    kind: "gotcha" as const,
+    title: "More",
+    body: "Seen.",
+    rationale: "Seen.",
+  };
+  wanted(
+    user.submitKnowledgeCandidates({ requestId: ids.candidateRequest!, candidates: [candidate] }),
+    "knowledge_candidates_submitted",
+  );
+  user.decideKnowledgeCandidate({ candidateId: ids.proposed!, decision: "accept" });
+  const range = { period: "custom" as const, from: "2026-09-01", to: "2026-09-30", timeZone: "UTC" };
+  const [saved] = [{ projectId }, {}].map((scope) => {
+    const { request } = asked(user.createReportSynthesisRequest({ ...range, ...scope }));
+    wanted(user.saveReportSummary(reportOf(request, ids.first!)), "report_summary_saved");
+    return request;
+  });
+  const attention = wanted(user.getAttention({ projectId }), "attention");
+  const { kind, sourceId, sourceRevision } = attention.items.find((entry) => "sourceId" in entry)!;
+  user.updateAttentionPreference({ projectId, kind, sourceId, sourceRevision, expectedRevision: 0, action: "hide" });
+  finish(w, "both", { changedFiles: ["src/first.ts", "src/second.ts"] });
+  vi.setSystemTime(Date.now() + 120_000);
+  user.updateSessionTitle({ sessionId: updated, title: "Updated" }, "web");
+  return {
+    saved: saved!,
+    from: `file:${projectId}:src/first.ts`,
+    to: `file:${projectId}:src/second.ts`,
+  };
+}
 
 const contextOf = (user: Store, root: string, slug = "gates") => {
   const read = user.getKnowledgePageContext({ projectRoot: root, slug });
@@ -70,11 +167,10 @@ export const MCP_READ_OPTIONS: Entries = {
     input: ({ projectId }) => ({ projectId, q: "zebra", voided: "include", ...DAYS, limit: 50 }),
   },
   "work_list_sessions with open items": { input: ({ root }) => ({ projectRoot: root, openItems: "only", limit: 50 }) },
-  "work_list_decisions that are open": {
+  "work_list_decisions that wait": {
     input: ({ projectId }) => ({
       projectId,
       origin: "agent_autonomous",
-      followUp: "open",
       status: "pending",
       q: "zebra",
       ...DAYS,
@@ -82,9 +178,9 @@ export const MCP_READ_OPTIONS: Entries = {
     }),
   },
   ...Object.fromEntries(
-    ["unknown", "done", "not_needed", "rule"].map((followUp) => [
+    ["open", "unknown", "done", "not_needed", "rule"].map((followUp) => [
       `work_list_decisions that are ${followUp}`,
-      { input: ({ root }: WriteWorld) => ({ projectRoot: root, followUp, limit: 50 }) },
+      { given: filled, input: ({ root }: WriteWorld) => ({ projectRoot: root, followUp, limit: 50 }) },
     ]),
   ),
   "work_list_outstanding_items of one Session": {
@@ -175,7 +271,7 @@ export const MCP_READ_OPTIONS: Entries = {
       limit: 5,
     }),
   },
-  "work_list_report_synthesis_requests by days": { input: () => ({ ...DAYS, limit: 5 }) },
+  "work_list_report_synthesis_requests by days": { given: filled, input: () => ({ ...DAYS, limit: 5 }) },
   "work_list_report_synthesis_requests by ID": { input: ({ ids }) => ({ requestId: ids.report }) },
   "work_preview_metadata_backfill by page": { input: ({ root }) => ({ projectRoot: root, limit: 1 }) },
   "work_list_metadata_backfill_requests by status": {
@@ -211,10 +307,6 @@ const finishMuch = (w: WriteWorld, sections: object): void => {
   for (const key of ["much", "more", "most"]) finish(w, key, { workSummary: { ...WHOLE, ...sections } });
 };
 const many = (name: string) => Array.from({ length: 140 }, (_, index) => `${name} ${index}`);
-export const asked = <Result extends { outcome: string }>(result: Result): { request: string } => {
-  if (!("request" in result)) throw new Error(result.outcome);
-  return { request: (result.request as { id: string }).id };
-};
 
 export const MCP_READ_PAGES: Entries = {
   "work_get_session unchanged": {

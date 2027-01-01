@@ -199,11 +199,16 @@ function moveTextMarks(
   return kept;
 }
 
-/** Once words of the Session are hidden: a mark of a short text could tell them, so none is left. */
+/**
+ * Once words of the Session are hidden: a mark of a short text could tell them, so none is left. A cell nobody can read
+ * may hold one and proves no repeat, so it goes as a whole.
+ */
 export function dropTextMarks(db: DatabaseSync, sessionId: string): void {
+  const { certain } = storedCellSql("request_fingerprint", CELLS.sessions.request_fingerprint);
   db.prepare(
-    `UPDATE sessions SET request_fingerprint = json_remove(request_fingerprint, '$.marks')
-     WHERE id = ? AND CASE WHEN ${storedCellSql("request_fingerprint", CELLS.sessions.request_fingerprint).certain} THEN json_type(request_fingerprint, '$.marks') END = 'object'`,
+    `UPDATE sessions SET request_fingerprint = CASE WHEN ${certain} THEN json_remove(request_fingerprint, '$.marks') END
+     WHERE id = ? AND CASE WHEN ${certain} THEN json_type(request_fingerprint, '$.marks') = 'object'
+       ELSE request_fingerprint IS NOT NULL END`,
   ).run(sessionId);
 }
 

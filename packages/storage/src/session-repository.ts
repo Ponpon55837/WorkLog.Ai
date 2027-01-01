@@ -834,9 +834,11 @@ export class SessionRepository {
     // The one project of the filter is the Session's, checked above, so the filter need not read it again.
     const scope = options.projectId ? { ...options, trackedOnly: false } : options;
     const { from, filter } = this.wholeFilter(scope);
-    return filter.tests || filter.terms.length > 0
-      ? this.adjacentInPass(current, scope, filter)
-      : this.adjacentByKey(current, scope, from, filter);
+    const place =
+      filter.tests || filter.terms.length > 0
+        ? this.adjacentInPass(current, scope, filter)
+        : this.adjacentByKey(current, scope, from, filter);
+    return { ...place, ...this.unreadableLeftOut(scope) };
   }
 
   private adjacentInPass(

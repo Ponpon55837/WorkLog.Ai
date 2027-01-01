@@ -1365,6 +1365,7 @@ export class SessionRecordService {
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, projectId);
     return {
       previousWorkSummary: storedWorkSummary ? redactStoredValue(storedWorkSummary).value : undefined,
+      wasUnreadable: unreadable !== undefined,
       appliedWorkSummary,
       redactions,
       hidden,
@@ -1574,6 +1575,7 @@ export class SessionRecordService {
             idempotencyKey: input.idempotencyKey,
             mode,
             ...(applied.previousWorkSummary ? { previousWorkSummary: applied.previousWorkSummary } : {}),
+            ...(applied.wasUnreadable ? { unreadable: ["previousWorkSummary"] } : {}),
             appliedWorkSummary: applied.appliedWorkSummary,
             maskedRequest: printed.value,
             redactions: applied.redactions,

@@ -346,8 +346,9 @@ export const callOf =
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
       const first = await ask(server, method, path, body);
-      const cursor = entry.continues && nextPageOf(first.body);
-      if (!cursor) return first;
+      if (!entry.continues || first.failed) return first;
+      const cursor = nextPageOf(first.body);
+      if (!cursor) return { ...first, body: { first: first.body } };
       const more = `${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}`;
       const next = await ask(server, method, `${path}${more}`);
       return { ...next, body: { first: first.body, next: next.body } };

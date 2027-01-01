@@ -4,9 +4,9 @@
  */
 import { vi } from "vitest";
 import { z } from "zod";
-import { knowledgeContentOf } from "../../packages/core/src/index.js";
+import { knowledgeContentOf, knowledgeSeenOf } from "../../packages/core/src/index.js";
 import * as schemas from "../../packages/schema/src/index.js";
-import { asked, finish, MCP_READ_PAGES, MCP_WRITE_OPTIONS, wanted, WHOLE } from "./damaged-cell-options.js";
+import { asked, filled, finish, MCP_READ_PAGES, MCP_WRITE_OPTIONS, wanted, WHOLE } from "./damaged-cell-options.js";
 import { callOf } from "./rest-write-entries.js";
 import { cancelOpen, reportOf, type WriteEntry, type WriteWorld } from "./write-world.js";
 
@@ -32,86 +32,101 @@ const each = (values: readonly string[], query: (value: string) => string): stri
 const continued = { continues: "cursor" } as const;
 
 const SESSION_FILTERS = `q=zebra&projectId=:projectId&voided=include&${DAYS}`;
-const LISTS = ["sessions", "unverified", "startedEarlier", "continuedLater", "updatedInPeriod", "inProgress"];
-const EVIDENCE = ["handoff", "verification", "changed-files", "event", "attached"];
+const LISTS = ["sessions", "unverified", "startedEarlier", "updatedInPeriod", "inProgress"];
+const EVIDENCE = ["verification", "changed-files", "event"];
 
 export const REST_READ_OPTIONS: Entries = {
-  ...reads([
-    `insights/activity?projectId=:projectId&${DAYS}`,
-    `insights/activity?projectRoot=:projectRoot&${DAYS}`,
-    "agent-reads?projectId=:projectId&agent=test&page=1&pageSize=1",
-    "agent-reads/stats?projectId=:projectId&agent=test",
-    "agent-review-requests?projectId=:projectId&status=completed&page=1&pageSize=1",
-    ...each(
-      ["synthesis", "backfill", "decision", "knowledge", "knowledge_page", "outstanding", "metadata"],
-      (kind) => `attention?projectId=:projectId&kind=${kind}`,
-    ),
-    "attention?view=suppressed&rows=5",
-    "backfill/metadata/preview?projectRoot=:projectRoot&limit=1",
-    "threads?q=first&projectId=:projectId",
-    "attention?projectId=:projectId&kind=decision&sourceId=:decision",
-    "backfill/metadata-requests?scopeType=project&projectId=:projectId&status=pending&limit=1",
-    "backfill/metadata-requests?requestId=:backfill",
-    "graph/path?projectId=:projectId&from=:from&to=:to&includeDerived=true",
-    "graph?projectId=:projectId&limit=20&maxNodes=100&maxEdges=200&includeDerived=true&coChangeMinSessions=2",
-    "imports/handoffs/preview?projectRoot=:projectRoot&handoffDirectory=.openspec%2Fhandoffs&maxFiles=5",
-    ...each(["file", "directory"], (by) => `insights/hotspots?projectId=:projectId&groupBy=${by}&q=first&${DAYS}`),
-    "insights/hotspots?projectRoot=:projectRoot&limit=1",
-    `insights/timeline?projectId=:projectId&${DAYS}`,
-    ...each(["proposed", "accepted"], (status) => `knowledge/candidates?projectRoot=:projectRoot&status=${status}`),
-    "knowledge/candidates?status=rejected&reviewedBy=agent",
-    "knowledge-pages?projectRoot=:projectRoot",
-    "knowledge/waiting?projectId=:projectId",
-    "knowledge?projectId=:projectId&kind=pattern&status=active&page=1&pageSize=2",
-    ...each(["convention", "possiblyStale", "unreported"], (only) => `knowledge?projectId=:projectId&${only}=true`),
-    "outstanding-cleanup/requests?projectId=:projectId&status=pending&page=1&pageSize=1",
-    "outstanding-cleanup/requests/:cleanup/proposals?reviewStatus=accepted&page=1&pageSize=5",
-    ...each(
-      ["pending", "completed&closedBy=user,later_session"],
-      (status) =>
-        `outstanding-items?projectId=:projectId&status=${status}&sourceSessionId=:first&q=zebra&page=1&pageSize=5&${DAYS}`,
-    ),
-    `outstanding-items/ids?projectId=:projectId&status=completed&sourceSessionId=:first&q=zebra&closedBy=user&${DAYS}`,
-    ...each(
-      ["reports?knowledgeCounts=true", "reports/export?format=markdown"],
-      (route) => `${route}&projectId=:projectId&evidenceKind=attached&evidenceQuery=zebra&${DAYS}`,
-    ),
-    ...each(LISTS, (list) => `reports/lists/${list}?projectId=:projectId&${DAYS}`),
-    `reports/lists/decidedDecisions?${DAYS}`,
-    ...each(
-      EVIDENCE,
-      (kind) => `reports/lists/evidence?evidenceKind=${kind}&evidenceQuery=zebra&projectId=:projectId&${DAYS}`,
-    ),
-    `reports/lists/evidence?${DAYS}`,
-    "reports/summaries?period=day&date=2026-09-20&projectId=:projectId&scopeType=project&status=completed&limit=1",
-    `reports/summaries?${DAYS}`,
-    "reports/summaries?requestId=:report",
-    "reports/synthesis-requests?period=week&date=2026-09-20&projectId=:projectId&scopeType=project&status=pending&limit=1",
-    `reports/synthesis-requests?${DAYS}`,
-    "reports/synthesis-requests?requestId=:report",
-    "reports/synthesis-state?period=week&date=2026-09-20&timeZone=UTC&projectId=:projectId",
-    `reports/synthesis-state?period=custom&${DAYS}`,
-    "search?q=zebra&projectRoot=:projectRoot&from=2026-09-01&to=2026-09-30",
-    ...each(
-      ["open", "unknown", "done", "not_needed", "rule"],
-      (followUp) => `session-decisions?projectId=:projectId&followUp=${followUp}&status=all&retired=include`,
-    ),
-    ...each(
-      ["pending", "confirmed", "agent_reviewed"],
-      (status) => `session-decisions?origin=agent_autonomous&status=${status}&q=zebra&${DAYS}`,
-    ),
-    "session-decisions?projectRoot=:projectRoot&retired=only",
-    `sessions?${SESSION_FILTERS}&openItems=only&page=1&pageSize=5`,
-    `sessions?${SESSION_FILTERS}&limit=5`,
-    "sessions?agent=test&page=1&pageSize=5",
-    "sessions?agent=test&openItems=only&limit=5",
-    ...each(
-      ["passed", "partial", "failed", "in_progress", "not_run", "not_supplied"],
-      (status) => `sessions?verification=${status}&page=1&pageSize=5`,
-    ),
-    `sessions/:sessionId/adjacent?${SESSION_FILTERS}&verification=passed`,
-    "sessions/:sessionId/adjacent?agent=test&openItems=only",
-  ]),
+  ...reads(
+    [
+      `insights/activity?projectId=:projectId&${DAYS}`,
+      `insights/activity?projectRoot=:projectRoot&${DAYS}`,
+      "agent-reads?projectId=:projectId&agent=test&page=1&pageSize=1",
+      "agent-reads/stats?projectId=:projectId&agent=test",
+      "agent-review-requests?projectId=:projectId&status=completed&page=1&pageSize=1",
+      ...each(
+        ["synthesis", "backfill", "decision", "knowledge", "knowledge_page", "outstanding", "metadata"],
+        (kind) => `attention?projectId=:projectId&kind=${kind}`,
+      ),
+      "attention?view=suppressed&rows=5",
+      "backfill/metadata/preview?projectRoot=:projectRoot&limit=1",
+      "threads?q=Retitled&projectId=:projectId",
+      "attention?projectId=:projectId&kind=decision&sourceId=:decision",
+      "backfill/metadata-requests?scopeType=project&projectId=:projectId&status=pending&limit=1",
+      "backfill/metadata-requests?requestId=:backfill",
+      "graph/path?projectId=:projectId&from=:from&to=:to&includeDerived=true",
+      "graph?projectId=:projectId&limit=20&maxNodes=100&maxEdges=200&includeDerived=true&coChangeMinSessions=2",
+      "imports/handoffs/preview?projectRoot=:projectRoot&handoffDirectory=.openspec%2Fhandoffs&maxFiles=5",
+      ...each(["file", "directory"], (by) => `insights/hotspots?projectId=:projectId&groupBy=${by}&q=src&${DAYS}`),
+      "insights/hotspots?projectRoot=:projectRoot&limit=1",
+      `insights/timeline?projectId=:projectId&${DAYS}`,
+      ...each(["proposed", "accepted"], (status) => `knowledge/candidates?projectRoot=:projectRoot&status=${status}`),
+      "knowledge/candidates?status=rejected&reviewedBy=agent",
+      "knowledge-pages?projectRoot=:projectRoot",
+      "knowledge/waiting?projectId=:projectId",
+      "knowledge?projectId=:projectId&kind=pattern&status=active&page=1&pageSize=2",
+      ...each(["convention", "possiblyStale", "unreported"], (only) => `knowledge?projectId=:projectId&${only}=true`),
+      "outstanding-cleanup/requests?projectId=:projectId&status=pending&page=1&pageSize=1",
+      "outstanding-cleanup/requests/:cleanup/proposals?reviewStatus=accepted&page=1&pageSize=5",
+      ...each(
+        ["pending", "completed&closedBy=user,cleanup_review"],
+        (status) =>
+          `outstanding-items?projectId=:projectId&status=${status}&sourceSessionId=:first&q=zebra&page=1&pageSize=5&${DAYS}`,
+      ),
+      `outstanding-items/ids?projectId=:projectId&status=completed&sourceSessionId=:first&q=zebra&closedBy=cleanup_review&${DAYS}`,
+      ...each(
+        ["reports?knowledgeCounts=true", "reports/export?format=markdown"],
+        (route) => `${route}&projectId=:projectId&evidenceKind=attached&evidenceQuery=zebra&${DAYS}`,
+      ),
+      ...each(LISTS, (list) => `reports/lists/${list}?projectId=:projectId&${DAYS}`),
+      "reports/lists/continuedLater?projectId=:projectId&from=2026-09-01&to=2026-09-19&timeZone=UTC",
+      `reports/lists/decidedDecisions?${DAYS}`,
+      ...each(
+        EVIDENCE,
+        (kind) => `reports/lists/evidence?evidenceKind=${kind}&evidenceQuery=first&projectId=:projectId&${DAYS}`,
+      ),
+      `reports/lists/evidence?evidenceKind=attached&evidenceQuery=zebra&projectId=:projectId&${DAYS}`,
+      `reports/lists/evidence?evidenceKind=handoff&evidenceQuery=captured&projectId=:projectId&${DAYS}`,
+      `reports/lists/evidence?${DAYS}`,
+      "reports/summaries?period=day&date=2026-09-20&projectId=:projectId&scopeType=project&status=completed&limit=1",
+      `reports/summaries?${DAYS}`,
+      "reports/summaries?requestId=:saved",
+      "reports/synthesis-requests?period=week&date=2026-09-20&projectId=:projectId&scopeType=project&status=pending&limit=1",
+      `reports/synthesis-requests?${DAYS}`,
+      "reports/synthesis-requests?requestId=:report",
+      "reports/synthesis-state?period=week&date=2026-09-20&timeZone=UTC&projectId=:projectId",
+      `reports/synthesis-state?period=custom&${DAYS}`,
+      "search?q=zebra&projectRoot=:projectRoot&from=2026-09-01&to=2026-09-30",
+      ...each(
+        ["open", "unknown", "done", "not_needed", "rule"],
+        (followUp) => `session-decisions?projectId=:projectId&followUp=${followUp}&status=all&retired=include`,
+      ),
+      ...each(
+        ["pending", "confirmed", "agent_reviewed"],
+        (status) => `session-decisions?origin=agent_autonomous&status=${status}&q=zebra&${DAYS}`,
+      ),
+      "session-decisions?projectRoot=:projectRoot&retired=only&status=all",
+      `sessions?${SESSION_FILTERS}&openItems=only&page=1&pageSize=5`,
+      `sessions?${SESSION_FILTERS}&limit=5`,
+      ...each(
+        ["passed", "partial", "failed", "in_progress", "not_run", "not_supplied"],
+        (status) => `sessions?verification=${status}&page=1&pageSize=5`,
+      ),
+      `sessions/:sessionId/adjacent?${SESSION_FILTERS}&verification=passed`,
+    ],
+    { given: filled },
+  ),
+  ...reads(
+    [
+      "sessions?agent=test&page=1&pageSize=5",
+      "sessions?agent=test&openItems=only&limit=5",
+      "sessions/:last/adjacent?agent=test&openItems=only",
+    ],
+    {
+      given: (w) => ({
+        last: finish(w, "by test", { workSummary: { ...WHOLE, nextSteps: ["Oil it"] } }, { agentClient: "test" }),
+      }),
+    },
+  ),
   ...reads(
     [
       "attention?limit=1",
@@ -194,7 +209,9 @@ export const REST_READ_OPTIONS: Entries = {
     ...continued,
     given: (w) => {
       for (let index = 0; index < 25; index += 1)
-        finish(w, `step ${index}`, { workSummary: { ...WHOLE, decisions: [`Choice ${index}`] } });
+        finish(w, `step ${index}`, {
+          workSummary: { ...WHOLE, decisions: [{ text: `Choice ${index}`, origin: "agent_autonomous" }] },
+        });
     },
   }),
   "GET /api/threads/:sessionId/segment?after=:sessionId&before=:last&limit=1": {
@@ -234,7 +251,7 @@ function asAgent(name: string, id?: string, place = id): WriteEntry {
 }
 const ruleOf = ({ user, root, ids }: WriteWorld, knowledgeId = ids.rule!) =>
   wanted(user.getKnowledgeHistory({ projectRoot: root, knowledgeId, view: "current" }), "knowledge_current").knowledge;
-const basis = (w: WriteWorld) => ({ basedOn: JSON.stringify(knowledgeContentOf(ruleOf(w))) });
+const basis = (w: WriteWorld) => ({ basedOn: JSON.stringify(knowledgeSeenOf(ruleOf(w))) });
 const itemSeen = ({ user, ids }: WriteWorld) => {
   const { items } = wanted(user.listOutstandingItems({ status: "pending" }), "outstanding_items");
   return { version: items.find(({ id }) => id === ids.item)!.version };
@@ -389,11 +406,19 @@ export const REST_WRITE_OPTIONS: Entries = {
   ...Object.fromEntries(
     Object.entries({
       rejected: () => ({}),
-      promoted: ({ ids }: WriteWorld) => ({ knowledgeId: ids.rule }),
+      promoted: ({ found }: WriteWorld) => ({ knowledgeId: found.made }),
       "promoted anew": () => ({ knowledge: { kind: "pattern", title: "Gate", body: "Shut.", idempotencyKey: "anew" } }),
     }).map(([state, more]) => [
       `PATCH /api/session-decisions/:decisionId/review as ${state}`,
       {
+        given: ({ user, root, ids }: WriteWorld) => {
+          const made = { kind: "pattern" as const, title: "Made", body: "Of it.", sessionId: ids.first! };
+          const { knowledge } = wanted(
+            user.recordKnowledge({ projectRoot: root, idempotencyKey: "made", ...made }, "agent"),
+            "knowledge_recorded",
+          );
+          return { made: knowledge.id };
+        },
         input: (w: WriteWorld) => ({
           params: { decisionId: w.ids.decision },
           body: { projectRoot: w.root, reviewStatus: state.split(" ")[0], expectedStatus: "pending", ...more(w) },

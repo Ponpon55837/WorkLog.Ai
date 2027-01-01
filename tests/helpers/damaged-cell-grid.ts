@@ -38,13 +38,18 @@ import { camel, fieldsReplaced, isOnlyAskedFor, unreadableIn, unsaid } from "./d
 import { changesBetween, COUNTED, rowsOf, type Rows } from "./row-changes.js";
 import { DERIVED, type Answer, type Call, type WriteEntry, type WriteWorld } from "./write-world.js";
 
-/** Texts a write replaces whatever they say: the service makes them again, or the call names new files. */
-const REPLACED: ReadonlySet<Column> = new Set([
-  "agent_review_requests.completion_pages_json",
-  "knowledge_pages.review_basis_json",
-  "knowledge_pages.source_marks_json",
-  "sessions.request_fingerprint",
-]);
+/** A save of a page takes its sources for checked and its writer for knowing them. */
+const PAGE_SAVE = /^(?:PATCH \/api\/knowledge-pages\/:pageId|work_save_knowledge_page)(?: |$)/u;
+/** A word of who read the page moves what its reader knew. */
+const PAGE_CHECK = /^work_mark_knowledge_page_checked(?: |$)|^work_finalize_session that confirms a page/u;
+/** Texts that the calls named here make anew, whatever stood there; any other call leaves them as they are. */
+const MADE_ANEW: Partial<Record<Column, readonly RegExp[]>> = {
+  "agent_review_requests.completion_pages_json": [/^work_submit_agent_review_verdicts(?: |$)/u],
+  "knowledge_pages.review_basis_json": [PAGE_SAVE, PAGE_CHECK],
+  "knowledge_pages.source_marks_json": [PAGE_SAVE],
+  // The cell is of the call that completes the record; and once words are hidden, nothing that could tell them stays.
+  "sessions.request_fingerprint": [/^work_finalize_session that completes /u, / masks a block$/u],
+};
 /** Columns whose bad text an event keeps once another is written over it. */
 const KEPT_AS_EVENT: ReadonlySet<Column> = new Set([
   "session_decisions.left_json",
@@ -63,7 +68,7 @@ const NOT_KNOWN: ReadonlySet<Column> = new Set(["knowledge_pages.review_basis_js
 const RIGHTLY_ANOTHER =
   / (?:source_|session_)?fingerprint$|^metadata_backfill_requests source_session_ids_json$|^knowledge_pages review_basis_json$/u;
 const isReplaced = (column: Column) =>
-  REPLACED.has(column) || KEPT_AS_EVENT.has(column) || column.endsWith(".vv") || DERIVED.test(column);
+  column in MADE_ANEW || KEPT_AS_EVENT.has(column) || column.endsWith(".vv") || DERIVED.test(column);
 
 const UUID = /[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}/gu;
 const idsIn = (value: unknown): ReadonlySet<string> => new Set(JSON.stringify(value ?? null).match(UUID));
@@ -101,9 +106,12 @@ const saidBy = ({ body }: Answer) =>
     .replace(/("writeRevision":"[0-9a-f]+)\.\d+"/gu, '$1"')
     .replace(/"reviewToken":"[^"]+"/gu, '"reviewToken":""');
 
-/** The outcomes that refuse a record because of a part nobody can read, a key under which nothing can be compared among them. */
+/**
+ * The outcomes that refuse a record because of a part nobody can read, a key under which nothing can be compared among
+ * them, and a write that rests on a part read while it could be: the record comes with the refusal, marked.
+ */
 const NAMED_REFUSAL =
-  /"stored_value_unreadable"|"outcome":"report_synthesis_request_not_ready"|"cause":"unconfirmed"|讀不懂，無法確認/u;
+  /"stored_value_unreadable"|"outcome":"report_synthesis_request_not_ready"|"outcome":"version_conflict".*"unreadable":\[|"cause":"unconfirmed"|讀不懂，無法確認/u;
 
 type Left = ReadonlyMap<string, Rows>;
 
@@ -131,9 +139,19 @@ function withoutKept({ before, left, replaced }: Outcome, column: Column): { lef
     const isNew = !before.get("work_events")!.has(key);
     return { event, isBad, isPart: isNew && ofColumn.test(String(kept?.field)) };
   });
-  const others = events.filter(({ isBad, isPart }) => !isBad && !isPart);
-  const byPlace = new Map(others.map(({ event }, index) => [String(index), { ...event, id: null }]));
-  return { left: new Map([...left, ["work_events", byPlace]]), kept: events.filter(({ isBad }) => isBad).length };
+  const told = events.filter(({ isBad, isPart }) => !isBad && !isPart);
+  const byPlace = (rows: ReadonlyArray<Record<string, unknown>>, name = "") =>
+    rows.map((row, index) => [`${name}${index}`, { ...row, id: null }] as const);
+  // The other rows a call adds come after the event, so their made-up IDs are moved on as well.
+  const others = new Map(
+    [...left].map(([table, rows]) => {
+      const isNew = ([key]: readonly [string, unknown]) => !before.get(table)!.has(key);
+      const added = [...rows].filter(isNew).map(([, row]) => row);
+      return [table, new Map([...[...rows].filter((row) => !isNew(row)), ...byPlace(added, "new ")])];
+    }),
+  );
+  const kept = events.filter(({ isBad }) => isBad).length;
+  return { left: others.set("work_events", new Map(byPlace(told.map(({ event }) => event)))), kept };
 }
 
 /** What a call answers and leaves on one database. */
@@ -147,6 +165,7 @@ interface Outcome {
   /** The ID of that row. */
   readonly row: unknown;
   readonly isLost: boolean;
+  readonly isMadeAnew: boolean;
   /** The bad text that the call wrote another over, where an event has to keep it. */
   readonly replaced?: string;
 }
@@ -162,7 +181,7 @@ const outcomeOf = ({ body }: Answer): string =>
 
 /** How often an answer says that it lacks something, or that a text it wrote over may be the user's: nothing shows whose. */
 const TELLS =
-  /unreadable\w*"(?!:(?:0|false|null))|cannot be read|"state":"(?:pending|partial)"|"partial":true|Truncated":true|"text_replaced"/giu;
+  /unreadable\w*"(?!:(?:0|false|null))|cannot be read|"state":"(?:pending|partial)"|"reason":"skipped"|"partial":true|Truncated":true|"text_replaced"/giu;
 const tells = (said: string): number =>
   (said.match(TELLS)?.length ?? 0) + fieldsReplaced(Object(JSON.parse(said)) as Readonly<Record<string, unknown>>);
 const tellsMore = (said: string, whole: string) => tells(said) > tells(whole);
@@ -219,10 +238,11 @@ function leftWrongly(outcome: Outcome, whole: Outcome, column: Column): string[]
     /"sections_unreadable"/u.test(saidBy(answer)) &&
     isDeepStrictEqual(left.get("knowledge_pages"), before.get("knowledge_pages"));
   // A step nobody can read is not said to be replaced: every item stays as it was, and it is said.
+  const statusesOf = (rows: Left) => [...rows.get("outstanding_items")!].map(([key, { status }]) => [key, status]);
   const isStepHeld = (change: string) =>
-    change.startsWith("outstanding_items ") &&
-    /"next_steps_unreadable"/u.test(saidBy(answer)) &&
-    isDeepStrictEqual(left.get("outstanding_items"), before.get("outstanding_items"));
+    change === "outstanding_items status" &&
+    /"next_steps_unreadable"|"keptUnlisted"/u.test(saidBy(answer)) &&
+    isDeepStrictEqual(statusesOf(left), statusesOf(before));
   const moved = changesBetween(withoutKept(whole, column).left, own.left).filter(
     (change) =>
       change !== parts(column).join(" ") &&
@@ -255,6 +275,7 @@ class Subject {
 
   public constructor(
     private readonly worlds: DamagedWorlds,
+    private readonly name: string,
     private readonly entry: WriteEntry,
     private readonly call: Call,
     /** Whether what the input repeats from a read is read once the text is bad. */
@@ -271,12 +292,23 @@ class Subject {
     return this.outcome();
   }
 
+  /** Whether the call writes over a text that it has no reason to make anew. */
+  private isMadeAnew({ cell, hit, db }: { cell: Cell<Damage | Compared>; hit: Hit; db: DatabaseSync }): boolean {
+    const made = MADE_ANEW[cell.column];
+    return (
+      made !== undefined &&
+      !made.some((call) => call.test(this.name)) &&
+      textReplaced(db, cell.column, hit) !== undefined
+    );
+  }
+
   /** What is wrong with the call beside the bad text, "" for nothing; none where no row can hold the text. */
   public async resultOf({ column, damage, row }: Cell): Promise<string | undefined> {
     const outcome = await this.outcome({ column, damage, row });
     if (!outcome) return undefined;
     const failure = unnamedFailure(outcome.answer);
     if (failure) return `throws ${failure}`;
+    if (outcome.isMadeAnew) return "writes over a text it was not asked about";
     if (NAMED_REFUSAL.test(JSON.stringify(outcome.answer.body)))
       return isDeepStrictEqual(outcome.left, outcome.before) ? "" : "refuses and writes";
     if (isDeclined(outcome.answer) || isNone(column, damage) || NOT_KNOWN.has(column)) return "";
@@ -316,6 +348,7 @@ class Subject {
         !answer.failed &&
         isOverwritten(db, cell.column, hit!) &&
         (await this.isKeptOtherwise(hit!)),
+      isMadeAnew: cell !== undefined && this.isMadeAnew({ cell, hit: hit!, db }),
       replaced: cell && KEPT_AS_EVENT.has(cell.column) ? textReplaced(db, cell.column, hit!) : undefined,
     };
   }
@@ -344,7 +377,7 @@ export function tryDamagedCells(entries: Readonly<Record<string, WriteEntry>>, c
     "$title with one bad text",
     { timeout: 1_200_000 },
     async ({ title, name, entry, isReadAfter, index }) => {
-      const subject = new Subject(worlds, entry, callOf(name), isReadAfter);
+      const subject = new Subject(worlds, name, entry, callOf(name), isReadAfter);
       const { answer } = await subject.onWhole();
       expect(answer.failed, JSON.stringify(answer.body)).toBe(false);
       expect(outcomeOf(answer), "a call refused beside a good text tries nothing").not.toMatch(REFUSED);

@@ -784,8 +784,13 @@ export interface AgentSessionDecision {
   projectName?: string;
 }
 
-/** The user's decisions in each state; `doneSelfReported` are those of `done` nobody but their own Session spoke for. */
-export type DecisionFollowUpCounts = Record<DecisionFollowUpState | "doneSelfReported", number>;
+/**
+ * The user's decisions in each state; `doneSelfReported` are those of `done` nobody but their own Session spoke for, and
+ * `unreadable` those of `unknown` where nobody can read what the decision left.
+ */
+export type DecisionFollowUpCounts = Record<DecisionFollowUpState | "doneSelfReported", number> & {
+  unreadable?: number;
+};
 
 /** What frames a decision list beside its items; the counts come with the first page only. */
 export interface SessionDecisionListFrame extends ListFrame {
@@ -1972,10 +1977,13 @@ export interface AdjacentSessions {
   position: number;
   total: number;
   warnings?: string[];
+  /** As that of the list. */
+  unreadableSessions?: SessionListResult["unreadableSessions"];
 }
 
-/** `not_found`: no such Session, or the filter does not list it. */
-export type AdjacentSessionsResult = AdjacentSessions | { outcome: "not_found" } | ProjectIdSkippedResult;
+/** `not_found`: no such Session, or the filter does not list it, perhaps as it is one of `unreadableSessions`. */
+export type AdjacentSessionsResult =
+  AdjacentSessions | ({ outcome: "not_found" } & Pick<AdjacentSessions, "unreadableSessions">) | ProjectIdSkippedResult;
 
 export interface CompactKnowledgeItem {
   id: string;
@@ -2602,6 +2610,8 @@ export interface ReportListPage<Name extends ReportListName = ReportListName> {
   items: ReportListItems[Name][];
   /** On the first page: how many rows the whole period has; for `evidence`, the pieces of evidence. */
   total?: number;
+  /** On the first page: the Sessions this list may lack or `total` count short, as nobody can read what it asks of them. */
+  unreadableSessions?: UnreadableReportSessions;
   completeness: Completeness;
 }
 
@@ -4046,7 +4056,9 @@ export interface ItemsLeftOpen {
   heldForReview: number;
 }
 
-export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions, SessionSideEffects, KeptUnlisted {
+/** `previousWorkSummary` is named in `unreadable` where the record had one that nobody can read. */
+export interface UpdatedSessionWorkSummaryResult
+  extends DecisionQuestions, SessionSideEffects, KeptUnlisted, Unreadable<"previousWorkSummary"> {
   outcome: "work_summary_updated";
   duplicate: boolean;
   session: WorkSessionRecord;
@@ -4699,7 +4711,7 @@ export type KnowledgePageListResult =
   { outcome: "knowledge_pages"; items: KnowledgePageRecord[] } | KnowledgePageSkippedResult;
 
 /** What a list says of one page, without its text. The counts are absent unless they are those of the records now. */
-export interface KnowledgePageSummary {
+export interface KnowledgePageSummary extends Unreadable<"sections"> {
   id: string;
   projectId: string;
   slug: string;
@@ -5043,6 +5055,7 @@ export interface ContextResult {
       newSessionCount?: number;
       updateRequested: boolean;
       needsReview?: boolean;
+      unreadable?: ["sections"];
     }>;
     /** How many more pages need an update than are listed; absent when none, and while it is not known. */
     morePagesWaiting?: number;

@@ -406,7 +406,7 @@ Web 使用的 REST `GET /api/sessions` 維持完整分頁資料，不會套用 M
 
 舊的決定沒有交代過，一律是 `unknown`，不會用猜的補上。**限制**：答案的來源是存檔的 Agent 說的。實測裡小型模型約有 20% 的機會把做一半的決定說成沒事，中、大型模型沒有出現；`selfReported` 的決定需要時請再核對程式碼或之後的工作。
 
-第一頁帶 `total`（符合篩選的確切筆數）與 `unspecifiedOriginCount`（符合來源以外所有條件、但沒有記下來源的筆數；其中可能有使用者的決定，不算進 `total`）。`origin: "user_requested"` 或帶 `followUp` 時另有 `followUpCounts`：其他篩選範圍內每種狀態的確切筆數，`doneSelfReported` 是 `done` 裡只有 Agent 說做完、沒有後來的工作佐證的那幾筆。之後的頁只用 `cursor` 續讀，沒有這些數字；`completeness` 的規則與其他清單相同。換了任何篩選再送舊游標會回 `invalid_cursor`。排列是顯示順序：讀到一半時，重新完成的工作可能移動位置。
+第一頁帶 `total`（符合篩選的確切筆數）與 `unspecifiedOriginCount`（符合來源以外所有條件、但沒有記下來源的筆數；其中可能有使用者的決定，不算進 `total`）。`origin: "user_requested"` 或帶 `followUp` 時另有 `followUpCounts`：其他篩選範圍內每種狀態的確切筆數，`doneSelfReported` 是 `done` 裡只有 Agent 說做完、沒有後來的工作佐證的那幾筆，`unreadable` 是 `unknown` 裡留下什麼讀不懂的筆數，沒有時不給。之後的頁只用 `cursor` 續讀，沒有這些數字；`completeness` 的規則與其他清單相同。換了任何篩選再送舊游標會回 `invalid_cursor`。排列是顯示順序：讀到一半時，重新完成的工作可能移動位置。
 
 ## `work_list_outstanding_items`
 
@@ -559,7 +559,7 @@ Server instructions 只放路由規則；56 項 operation 的長說明與 schema
 - 沒有寫入的結果：`skipped`（`projectStatus`，可帶 `cause`）、`not_found`（附 `idRule`）、摘要與工作摘要的 idempotency conflict（`outcome` 以 `summary_update_idempotency_conflict` 結尾；`cause`：`content_differs` 是 key 已用於其他內容，`unconfirmed` 是舊版留下的 key 無法確認；兩者都改用新的 key）、`private_selection_rejected`（`reason` 與 `currentVersion`）。
 - 重送帶 key 的同一個請求得到相同的回條，只有 `duplicate` 不同；`work_update_session_metadata` 沒有 key 也沒有 `duplicate`，重送會再寫一次，`redactions` 只在第一次出現。工作摘要的 `outstandingItems` 與 `nextStepsWarnings` 只在第一次寫入時出現。標題沒有 key，重送時 `previousTitle` 就是目前的標題。
 
-`work_get_session` 的每一種 view 與 `select` 在工作摘要讀不懂時都帶 `session.unreadable: ["workSummary"]`，知識頁的 `page` 在段落讀不懂時帶 `unreadable: ["sections"]`：缺少的內容是讀不懂，不是沒有。
+`work_get_session` 的每一種 view 與 `select` 在工作摘要讀不懂時都帶 `session.unreadable: ["workSummary"]`，知識頁的 `page` 在段落讀不懂時帶 `unreadable: ["sections"]`，`work_get_context` 的 `pendingRequests.knowledgePages` 也這樣標示那一頁：缺少的內容是讀不懂，不是沒有。
 
 `work_list_sessions`、`work_search`、`work_recall`、`work_get_file_history`、`work_get_graph` 與未結項的 `closedBySession` 也一樣：那一筆照列，`unreadable` 列出讀不懂的欄位（例如 `verification` 旁的 `verificationStatus` 是 `not_supplied`，不代表沒有回報），其他欄位照給。數量另外說出少算了多少，例如檔案歷史的 `totals.unreadableSessions: { workSummary?, verification? }` 與 `work_list_sessions` 用 `verification` 篩選時的 `unreadableSessions: { verification }`。
 

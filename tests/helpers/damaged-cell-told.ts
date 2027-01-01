@@ -22,6 +22,7 @@ const OTHER_NAMES: Readonly<Record<Column, readonly string[]>> = {
   "agent_review_requests.completion_pages_json": ["knowledgePages"],
   "knowledge_pages.sections_json": ["previousSections"],
   "report_summaries.source_session_ids_json": ["sources"],
+  "sessions.work_summary_json": ["previousWorkSummary"],
 };
 
 export const camel = (name: string) =>
@@ -34,7 +35,7 @@ const namesOf = (column: Column): readonly string[] => [camel(parts(column)[1]),
  */
 const OF_THE_STATE = /revision$|fingerprint$|^seen$|token$|digest$|^score$|^searchedNodes$|^backupFileName$/iu;
 /** Words on what is lacking; a difference in one is no fault. */
-const WORDS = /unreadable|^completeness$|^coverage$|^notice$/iu;
+const WORDS = /unreadable|^completeness$|^coverage$|^notice$|^keptUnlisted$/iu;
 
 const isObject = (value: unknown): value is Json =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -111,7 +112,13 @@ function lacks(object: Json, isSum = false): number {
     if (/unreadable/iu.test(key)) return sum + amount(value);
     if (typeof value === "string" && REASON.test(value)) return sum + 1;
     if (key === "unchanged") return sum + unreadableIn(value);
-    if (key === "completeness") return sum + Number(isObject(value) && value.state !== "complete");
+    // What a write left off its lists and kept, as nobody can read the summary it replaced.
+    if (key === "keptUnlisted") return sum + amount(value);
+    if (key === "completeness") {
+      // `skipped` is a word of its own in an answer that is a page of more anyway.
+      if (!isObject(value)) return sum;
+      return sum + Number(value.state !== "complete") + Number(value.reason === "skipped");
+    }
     return sum + (isSum || !isObject(value) ? 0 : lacks(value, true));
   }, 0);
 }
@@ -181,7 +188,8 @@ function isTold(place: Place, names: readonly string[], row: string | undefined)
   const objects = around.map(([object]) => object);
   if (isCutShort(place) || isLeftOut(place, isNamed)) return true;
   // How many hits a word has, and how much a context leaves out, are of records it marks where it shows them.
-  if (/\.(?:termHits|omitted)\[\]\.(?:count|duplicates)$/u.test(path))
+  // So are the places of a page in its whole list.
+  if (/\.(?:termHits|omitted)\[\]\.(?:count|duplicates)$|^\.pageInfo\./u.test(path))
     return isMoreMarked(around[0]?.[0], around[0]?.[1], isNamed);
   if (/^\.(?:notes|replaced)\b/u.test(path)) return saysKept(objects[0] ?? {}) > saysKept(around[0]?.[1] ?? {});
   const ofRow = row === undefined ? -1 : objects.map(isOfRow).lastIndexOf(true);
@@ -220,15 +228,25 @@ const isAskedFor = ({ path, around }: Place, column: Column): boolean =>
     (path === ".total" && around[0]?.[0].outcome === "backfill_preview")) &&
   (column === "sessions.changed_files_json" || column === "sessions.verification_json");
 
-/** Whether the two answers differ in nothing but the Sessions a request rightly asks about. */
+const withoutState = (answer: unknown): string =>
+  JSON.stringify(answer, (key, value: unknown) => (OF_THE_STATE.test(key) ? undefined : value));
+
+/** Whether the two answers differ in nothing but the state they are of and the Sessions a request rightly asks about. */
 export const isOnlyAskedFor = (whole: unknown, said: unknown, column: Column): boolean => {
+  if (withoutState(whole) === withoutState(said)) return true;
   const places = differences(whole, said, "", []);
   return places.length > 0 && places.every((place) => isAskedFor(place, column));
 };
 
+const outcomeOf = (answer: unknown) => (answer as { outcome?: unknown } | null)?.outcome;
+
+/** Whether `said` is the whole record where the other was told that it holds it already; the plain read judges that one. */
+const isReadAnew = (whole: unknown, said: unknown): boolean =>
+  outcomeOf(whole) === "unchanged" && outcomeOf(said) === undefined;
+
 /** The places of `said` that lack something without a word of it. */
 export function unsaid(whole: unknown, said: unknown, column: Column, row: unknown): string[] {
-  if (DERIVED.test(column)) return [];
+  if (DERIVED.test(column) || isReadAnew(whole, said)) return [];
   const names = namesOf(column);
   const id = typeof row === "string" ? row : undefined;
   // A list with room again shows another record: that one lacks nothing.
