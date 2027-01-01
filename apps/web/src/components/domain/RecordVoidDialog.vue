@@ -3,6 +3,7 @@ import { computed } from "vue";
 import type { RouteLocationRaw } from "vue-router";
 import { useDraftBaseline, useDraftGuard } from "../../composables/useDraftGuard";
 import { useRecordVoid } from "../../composables/useRecordVoid";
+import { TEXT_LIMITS } from "../../utils/text-limits";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
@@ -68,7 +69,7 @@ async function openCiting(to: RouteLocationRaw): Promise<void> {
         @navigate="openCiting"
       />
       <UiField :label="t('session.reasonLabel')" :hint="t('session.eGRecordedByMistake')"
-        ><UiTextarea v-model="voidReason" :rows="3" :maxlength="1000" required autofocus
+        ><UiTextarea v-model="voidReason" :rows="3" :maxlength="TEXT_LIMITS.voidReason" required autofocus
       /></UiField>
     </form>
     <template #footer>

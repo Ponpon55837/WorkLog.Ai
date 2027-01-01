@@ -2,6 +2,7 @@
 import { ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { PhFolderOpen } from "@phosphor-icons/vue";
+import { TEXT_LIMITS } from "../../utils/text-limits";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
@@ -69,14 +70,26 @@ watch(open, () => (dialogSession += 1));
   >
     <form id="add-project-form" class="add-project" data-testid="add-project-form" @submit.prevent="submit">
       <UiField :label="t('projects.projectName')">
-        <UiTextInput v-model="projectName" :placeholder="t('projects.eGAssistantConsole')" required autofocus />
+        <UiTextInput
+          v-model="projectName"
+          :maxlength="TEXT_LIMITS.projectName"
+          :placeholder="t('projects.eGAssistantConsole')"
+          required
+          autofocus
+        />
       </UiField>
       <UiField
         :label="t('projects.workspaceRoot')"
         :hint="pickingFolder ? t('projects.chooseAFolderInThe') : t('projects.pressChooseFolderToPick')"
       >
         <div class="add-project__root">
-          <UiTextInput v-model="projectRoot" :placeholder="t('projects.workspaceRootPlaceholder')" mono required />
+          <UiTextInput
+            v-model="projectRoot"
+            :maxlength="TEXT_LIMITS.folder"
+            :placeholder="t('projects.workspaceRootPlaceholder')"
+            mono
+            required
+          />
           <UiButton :icon="PhFolderOpen" :loading="pickingFolder" @click.prevent="pickFolder">{{
             t("projects.chooseFolder")
           }}</UiButton>

@@ -2,6 +2,7 @@
 import { storeToRefs } from "pinia";
 import { computed } from "vue";
 import { VERIFICATION_STATUSES } from "@work-intelligence/core";
+import { TEXT_LIMITS } from "../../utils/text-limits";
 import UiButton from "../ui/UiButton.vue";
 import UiCheckbox from "../ui/UiCheckbox.vue";
 import UiDialog from "../ui/UiDialog.vue";
@@ -106,10 +107,21 @@ function choosePrivateBlock(key: string, chosen: boolean): void {
         </div>
       </UiFlash>
       <UiField :label="t('session.title')" :hint="t('session.titleEditHint')"
-        ><UiTextInput v-model="sessionEditorForm.title" :label="t('session.title')" :maxlength="300" required autofocus
+        ><UiTextInput
+          v-model="sessionEditorForm.title"
+          :label="t('session.title')"
+          :maxlength="TEXT_LIMITS.workTitle"
+          :stored="sessionEditor?.title"
+          required
+          autofocus
       /></UiField>
       <UiField :label="t('session.summary')" :hint="t('session.oneSentenceOutcomeFirst')"
-        ><UiTextarea v-model="sessionEditorForm.summary" :rows="3" :maxlength="20000" required
+        ><UiTextarea
+          v-model="sessionEditorForm.summary"
+          :rows="3"
+          :maxlength="TEXT_LIMITS.workSummary"
+          :stored="sessionEditor?.summary"
+          required
       /></UiField>
       <UiField
         v-for="section in workSummarySectionLabels"
@@ -126,7 +138,11 @@ function choosePrivateBlock(key: string, chosen: boolean): void {
             :options="verificationOptions"
         /></UiField>
         <UiField :label="t('session.verificationNotes')" :hint="t('session.optionalWhatActuallyRanThe')"
-          ><UiTextarea v-model="sessionEditorForm.verificationSummary" :rows="2" :maxlength="2000"
+          ><UiTextarea
+            v-model="sessionEditorForm.verificationSummary"
+            :rows="2"
+            :maxlength="TEXT_LIMITS.verificationSummary"
+            :stored="sessionEditor?.verification?.summary"
         /></UiField>
         <UiField v-if="gapsEditable" :label="t('session.verificationGaps')" :hint="t('session.verificationGapsHint')"
           ><UiTextarea v-model="sessionEditorForm.verificationGaps" :rows="3"

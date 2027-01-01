@@ -7,6 +7,7 @@ import { keepingFocus, useDialogSave } from "../../composables/useDialogSave";
 import { useDraftGuard } from "../../composables/useDraftGuard";
 import { useProjectsStore } from "../../stores/projects";
 import { projectGitFollowText, projectGitSourceText } from "../../utils/session-git";
+import { TEXT_LIMITS } from "../../utils/text-limits";
 import UiButton from "../ui/UiButton.vue";
 import UiCheckbox from "../ui/UiCheckbox.vue";
 import UiDialog from "../ui/UiDialog.vue";
@@ -123,7 +124,12 @@ watch(
           :hint="pickingFolder ? t('projects.chooseAFolderInThe') : t('projects.gitContainingCheckoutHint')"
         >
           <div class="git-source__folder">
-            <UiTextInput v-model="folder" :placeholder="t('projects.workspaceRootPlaceholder')" mono />
+            <UiTextInput
+              v-model="folder"
+              :maxlength="TEXT_LIMITS.folder"
+              :placeholder="t('projects.workspaceRootPlaceholder')"
+              mono
+            />
             <UiButton :icon="PhFolderOpen" :loading="pickingFolder" :disabled="saving" @click.prevent="pickFolder">{{
               t("projects.chooseFolder")
             }}</UiButton>

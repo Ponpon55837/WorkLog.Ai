@@ -1,11 +1,15 @@
 <script setup lang="ts">
-import { useFieldDescription } from "./field";
+import { ref } from "vue";
+import { useFieldDescription, useLengthLimit } from "./field";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     rows?: number;
     placeholder?: string;
+    /** A longer text is kept and told of, never cut. */
     maxlength?: number;
+    /** The text already kept, which a save leaves alone. */
+    stored?: string;
     required?: boolean;
     mono?: boolean;
     autofocus?: boolean;
@@ -15,15 +19,22 @@ withDefaults(
 
 const model = defineModel<string>({ default: "" });
 const describedBy = useFieldDescription();
+const textarea = ref<HTMLTextAreaElement | null>(null);
+
+useLengthLimit(
+  textarea,
+  () => model.value,
+  () => props,
+);
 </script>
 
 <template>
   <textarea
+    ref="textarea"
     v-model="model"
     :class="['ui-textarea', { mono }]"
     :rows="rows"
     :placeholder="placeholder"
-    :maxlength="maxlength"
     :aria-describedby="describedBy"
     :required="required"
     :data-autofocus="autofocus || undefined"

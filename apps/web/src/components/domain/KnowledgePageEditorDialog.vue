@@ -15,6 +15,7 @@ import {
   type MergedKnowledgePageSection,
   type MergeStructureConflict,
 } from "../../utils/knowledge-page-merge";
+import { LIST_LIMITS, overListLimitText, TEXT_LIMITS } from "../../utils/text-limits";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
@@ -310,6 +311,15 @@ async function loadLatest(): Promise<void> {
   }
 }
 
+/** The first section that cites more Sessions than one can hold; empty when none does. */
+function tooManySources(payload: ReadonlyArray<{ sourceSessionIds: string[] }>): string {
+  const index = payload.findIndex(({ sourceSessionIds }) =>
+    overListLimitText("", sourceSessionIds, LIST_LIMITS.pageSources),
+  );
+  const field = `${t("knowledge.section", { value: index + 1 })} · ${t("knowledge.sourceSessionId")}`;
+  return overListLimitText(field, payload[index]?.sourceSessionIds, LIST_LIMITS.pageSources);
+}
+
 async function save(): Promise<void> {
   const page = props.page;
   if (!page || openConflicts.value > 0) return;
@@ -330,8 +340,9 @@ async function save(): Promise<void> {
     });
     return;
   }
+  error.value = tooManySources(payload);
+  if (error.value) return;
   saving.value = true;
-  error.value = "";
   try {
     const result = await pagesStore.updatePage({
       pageId: page.id,
@@ -437,7 +448,7 @@ watch(
       </UiField>
       <KnowledgePageLimitNotice :sections="trimmedSections" />
       <UiField :label="t('knowledge.title')"
-        ><UiTextInput :model-value="title" :maxlength="80" required @update:model-value="setTitle"
+        ><UiTextInput :model-value="title" :maxlength="TEXT_LIMITS.pageTitle" required @update:model-value="setTitle"
       /></UiField>
       <KnowledgePageLatestValue
         v-if="titleLatest !== null"
@@ -475,7 +486,7 @@ watch(
           <UiField :label="t('knowledge.sectionTitle')"
             ><UiTextInput
               :model-value="section.heading"
-              :maxlength="120"
+              :maxlength="TEXT_LIMITS.pageHeading"
               required
               @update:model-value="setField(section, 'heading', $event)"
           /></UiField>
@@ -499,7 +510,7 @@ watch(
           ><UiTextarea
             :model-value="section.content"
             :rows="4"
-            :maxlength="4000"
+            :maxlength="TEXT_LIMITS.pageContent"
             required
             @update:model-value="setField(section, 'content', $event)"
         /></UiField>

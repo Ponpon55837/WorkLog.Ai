@@ -13,6 +13,7 @@ import { useDraftGuard } from "../../composables/useDraftGuard";
 import { useToast } from "../../composables/useToast";
 import { useReportPresentationStore } from "../../stores/report-presentation";
 import { errorMessage } from "../../utils/format";
+import { TEXT_LIMITS } from "../../utils/text-limits";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
@@ -67,8 +68,8 @@ const invalid = computed(
   () =>
     !title.value.trim() ||
     !detail.value.trim() ||
-    title.value.length > 300 ||
-    detail.value.length > 4000 ||
+    title.value.trim().length > TEXT_LIMITS.reportTitle ||
+    detail.value.trim().length > TEXT_LIMITS.reportDetail ||
     manualLength.value > 8000,
 );
 const latestBlock = computed(
@@ -178,10 +179,10 @@ defineExpose({ open });
         >
       </section>
       <UiField :label="t('presentation.blockTitle')" group
-        ><UiTextInput v-model="title" :maxlength="300" :label="t('presentation.blockTitle')"
+        ><UiTextInput v-model="title" :maxlength="TEXT_LIMITS.reportTitle" :label="t('presentation.blockTitle')"
       /></UiField>
       <UiField :label="t('presentation.detail')" :hint="t('presentation.budget')"
-        ><UiTextarea v-model="detail" :rows="6" :maxlength="4000"
+        ><UiTextarea v-model="detail" :rows="6" :maxlength="TEXT_LIMITS.reportDetail"
       /></UiField>
       <p>{{ manualLength }} / 8,000</p>
       <UiButton v-if="conflict" :loading="comparing" @click="loadLatest">{{ t("presentation.latest") }}</UiButton>

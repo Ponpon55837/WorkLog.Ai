@@ -143,7 +143,6 @@ onBeforeUnmount(() => {
             size="sm"
             :placeholder="t('graph.findFileName')"
             :label="t('graph.findFileName')"
-            :maxlength="500"
             :disabled="period === 'all'"
             @update:model-value="hotspotsStore.setSearch"
           />

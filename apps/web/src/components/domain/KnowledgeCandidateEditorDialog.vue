@@ -3,6 +3,7 @@ import { computed } from "vue";
 import { useDraftBaseline, useDraftGuard } from "../../composables/useDraftGuard";
 import { useKnowledgeCandidates } from "../../composables/useKnowledgeCandidates";
 import { knowledgeKindLabels } from "../../utils/labels";
+import { TEXT_LIMITS } from "../../utils/text-limits";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
@@ -55,13 +56,23 @@ const description = computed(() =>
     >
       <UiFlash v-if="candidateError" tone="danger">{{ candidateError }}</UiFlash>
       <UiField :label="t('knowledge.title')"
-        ><UiTextInput v-model="candidateForm.title" :maxlength="300" required autofocus
+        ><UiTextInput
+          v-model="candidateForm.title"
+          :maxlength="TEXT_LIMITS.knowledgeTitle"
+          :stored="candidateEditor?.title"
+          required
+          autofocus
       /></UiField>
       <UiField :label="t('common.kind')"
         ><UiSelect v-model="candidateForm.kind" :options="kindOptions" :label="t('common.kind')"
       /></UiField>
       <UiField :label="t('common.body')"
-        ><UiTextarea v-model="candidateForm.body" :rows="6" :maxlength="20000" required
+        ><UiTextarea
+          v-model="candidateForm.body"
+          :rows="6"
+          :maxlength="TEXT_LIMITS.knowledgeBody"
+          :stored="candidateEditor?.body"
+          required
       /></UiField>
       <UiField :label="t('knowledge.tags')" :hint="t('knowledge.commaSeparated')"
         ><UiTextInput v-model="candidateForm.tags"

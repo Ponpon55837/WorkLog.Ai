@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import type { IconComponent } from "./types";
-import { useFieldDescription } from "./field";
+import { useFieldDescription, useLengthLimit } from "./field";
+import { TEXT_LIMITS } from "../../utils/text-limits";
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     icon?: IconComponent;
     type?: "text" | "search" | "date";
@@ -11,7 +12,10 @@ withDefaults(
     label?: string;
     size?: "md" | "sm";
     mono?: boolean;
+    /** A longer text is kept and told of, never cut; only a search box cuts it. */
     maxlength?: number;
+    /** The text already kept, which a save leaves alone. */
+    stored?: string;
     required?: boolean;
     disabled?: boolean;
     autofocus?: boolean;
@@ -20,8 +24,16 @@ withDefaults(
 );
 
 const model = defineModel<string>({ default: "" });
+
 const describedBy = useFieldDescription();
+
 const input = ref<HTMLInputElement | null>(null);
+
+useLengthLimit(
+  input,
+  () => model.value,
+  () => (props.type === "search" ? {} : props),
+);
 
 // The root is a <span>, not a <label>: inside UiField (a <label>) a nested label would become the input's nearest label and leave it unnamed.
 // The wrapper still focuses the input but never steals clicks from slotted prefix/suffix controls.
@@ -54,7 +66,7 @@ defineExpose({ focus: () => input.value?.focus() });
       :placeholder="placeholder"
       :aria-label="label"
       :aria-describedby="describedBy"
-      :maxlength="maxlength"
+      :maxlength="type === 'search' ? (maxlength ?? TEXT_LIMITS.search) : undefined"
       :required="required"
       :disabled="disabled"
       :data-autofocus="autofocus || undefined"

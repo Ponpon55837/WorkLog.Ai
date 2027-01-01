@@ -9,6 +9,7 @@ import {
 } from "@work-intelligence/core";
 import { isRepositoryRelativePath } from "@work-intelligence/schema/repository-path";
 import { knowledgeKindLabels, knowledgeStatusLabels } from "./labels";
+import { LIST_LIMITS, overListLimitText } from "./text-limits";
 import { t } from "../i18n";
 
 /** What the Knowledge editor's fields hold: the lists as the text a person types. */
@@ -79,6 +80,19 @@ function formValues(form: KnowledgeEditorForm): KnowledgeFormValues {
 export function outsidePathNotice(appliesTo: readonly string[] = []): string {
   const outside = appliesTo.find((path) => !isRepositoryRelativePath(path));
   return outside === undefined ? "" : t("knowledge.pathOutsideProject", { path: boundedText(outside) });
+}
+
+/** Why a save of these entries would be refused, as the field to change; empty when it would not. */
+export function refusedEntriesNotice(
+  sent: Partial<Pick<KnowledgeContent, "tags" | "references" | "appliesTo">>,
+): string {
+  const labels = knowledgeFieldLabels();
+  return (
+    outsidePathNotice(sent.appliesTo) ||
+    overListLimitText(labels.tags, sent.tags, LIST_LIMITS.tags) ||
+    overListLimitText(labels.references, sent.references, LIST_LIMITS.references) ||
+    overListLimitText(labels.appliesTo, sent.appliesTo, LIST_LIMITS.appliesTo)
+  );
 }
 
 /** The fields in which two forms would store something else. */

@@ -25,6 +25,7 @@ import { formatRelative } from "../../utils/format";
 import { knowledgePageTitle } from "../../utils/knowledge-page-words";
 import { knowledgeRoute } from "../../utils/knowledge-route";
 import { knowledgeTrustVisual } from "../../utils/status";
+import { TEXT_LIMITS } from "../../utils/text-limits";
 import { LOCALE_OPTIONS, t } from "../../i18n";
 
 type PaletteItem = {
@@ -240,6 +241,7 @@ watch(
             ref="input"
             v-model="query"
             type="text"
+            :maxlength="TEXT_LIMITS.search"
             :placeholder="t('palette.searchSessionsKnowledgeOrPages')"
             role="combobox"
             aria-expanded="true"
