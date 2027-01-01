@@ -91,6 +91,8 @@ R7 守門   {資料庫結構列出的 JSON 欄} = {CELLS 的鍵}；名稱不像�
 9. tests/mcp/rt-p4-whole 裡頁面段落那條預期失敗改成一般測試。
 
 **開工前**：把 claude/phase4-stack-3 的 a0da71be108077f5e9ecb4aab1ef0c9ef40482b1 併進來一次（之後不再追，除非派工會話說）。
+規則模型與輸出放在同一個資料夾：stored-cell-merge.mjs、stored-decode-2.model.out（第一段你說找不到的就是它）。
+第一段回報留下的也在這一段：unseenSql 與 TypeScript 對混合清單的判斷不同；decision-follow-up.ts 直接讀 left_json；匯入取代讀不懂的摘要時原文要進歷史；植入「一律當成已確認」沒有變紅的那一種補測試。
 **也在這一段收掉**：tests/storage/graph-path-history.test.ts:96 靠隨機抽到「一起改動」的路徑，約 30 次紅 1 次：改成每段歷史必有那一種（構造出來），不是換種子或放寬；說明別的同型「至少出現一次」的斷言有沒有一樣的問題。登記測試 PROJECTOR_PARSERS 的新舊值列進登記表，不改登記檔。
 **順便（獨立提交）**：歷史事件裡 `details.source` 的 "agent" 是「誰換掉的」，Agent 會讀成「舊字是誰寫的」（中階模型直接問 1/5 對；輸出時鍵名改成 `replacedBy` 後三種模型 5/5，claude/comprehension-p4-3 的 d954cb096339973fd863b32fcc0d182daea00512）。只在 toEvent 輸出歷史事件時改名，資料庫、匯出檔與 replacedLast 的查詢不動；網頁若有讀這個鍵一起改；docs 的回應說明同步；測試：歷史事件有 replacedBy、沒有 source，其他事件不變。
 **先做**：01-01 理解測試定案，換掉 list_was_unreadable 的句子（數字寫進句子，不另設 items、decisions 欄位；單複數要對；任一數字是 0 就不寫那半句）：「Tell the user: the 2 items you left off nextSteps are not closed, they are still pending; the 1 decision you left off is not deleted. Still to do: put it back in nextSteps. Done: resolvedOutstandingItemIds. Not needed: ask the user to close it in the Web UI.」最小模型未結項半句 1/5→5/5，312＋24→約 260 字元。換上後請 comprehension-p4-3 重測第 9 題。
