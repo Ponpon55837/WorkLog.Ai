@@ -9,14 +9,25 @@ afterEach(() => {
   world = undefined;
 });
 
-const TEXTS = ["Исправить Überlauf ÄNDERUNG", "ΟΔΟΣΑ ΔΡΟΜΟΣ", "οδος δρόμος", "İstanbul STRAẞE", "MiXeD Ascii"];
+const TEXTS = [
+  "Исправить Überlauf ÄNDERUNG",
+  "ΟΔΟΣΑ ΔΡΟΜΟΣ",
+  "οδος δρόμος",
+  "İstanbul STRAẞE",
+  "MiXeD Ascii",
+  "閘門２號（二）",
+  "閘門2號(二)",
+  "Ｋ－１　ＧＡＴＥ",
+];
+/** No word is one a random id can hold, as `a-1` is: the evidence of an event is found by its id too. */
 const WORDS = [
   ...["Исправить", "исправить", "ÄNDERUNG", "Überlauf", "überlauf", "uberlauf"],
   ...["ΟΔΟΣ", "οδος", "οδοσα", "ΔΡΟΜΟΣ", "Σ", "ς"],
   ...["İstanbul", "i\u0307stanbul", "istanbul", "straße", "STRASSE", "mixed", "MIXED"],
+  ...["閘門2號", "閘門２號", "(二)", "（二）", "k-1", "Ｋ－１", "gate"],
 ];
 
-describe("a word with letters of any case", () => {
+describe("a word with letters of any case and width", () => {
   it.each(["the index of the works' texts", "the texts themselves"])(
     "is found in every list where it stands, by %s",
     (by) => {
@@ -31,12 +42,15 @@ describe("a word with letters of any case", () => {
   );
 });
 
-/** Every piece of `text` of at least one character that is no space or quote. */
+/** Whether a piece holds a character a search looks for: one that is no space or quote, of either width. */
+const asksForSomething = (piece: string): boolean => /[^\s"＂]/.test(piece);
+
+/** Every piece of `text` a search looks for something of. */
 function piecesOf(text: string): string[] {
   const pieces = new Set<string>();
   for (let from = 0; from < text.length; from += 1)
     for (let to = from + 1; to <= text.length; to += 1) pieces.add(text.slice(from, to));
-  return [...pieces].filter((piece) => /[^\s"]/.test(piece));
+  return [...pieces].filter(asksForSomething);
 }
 
 describe("a word that is part of how a list of values is stored", () => {
@@ -52,8 +66,12 @@ describe("a word that is part of how a list of values is stored", () => {
 });
 
 describe("a piece of a stored text", () => {
-  it.each([true, false])("finds the text in every list, whatever quotes it holds (index built: %s)", (built) => {
-    const text = 'id="a b" "Σ c"d "';
+  it.each([
+    [true, 'id="a b" "Σ c"d "'],
+    [false, 'id="a b" "Σ c"d "'],
+    [true, 'id＝＂ａ　b＂ "Σ c＂d ＂'],
+    [false, 'id＝＂ａ　b＂ "Σ c＂d ＂'],
+  ])("finds the text in every list, whatever quotes it holds (index built: %s): %s", (built, text) => {
     world = searchedLists([text]);
     if (built) world.build();
     const missed = piecesOf(text).flatMap((piece) =>
@@ -80,8 +98,10 @@ it("finds in every list a text that holds each word, wherever it stands", () => 
   }
 });
 
-describe("random texts of letters whose case has rules of its own", () => {
-  const LETTERS = [..."ΣσςΑάΟИйЖÄßẞüİıIiaZ", "i\u0307", '"', '"', " ", " ", " "];
+describe("random texts of letters whose case or width has rules of its own", () => {
+  /** Wide characters that become a quote, a mark of a stored list, a backslash, a space and a letter; and some plain ones. */
+  const WIDE = [..."＂，［＼　２Ｚ", ",", "2"];
+  const LETTERS = [..."ΣσςΑάΟИйЖÄßẞüİıIiaZ", "i\u0307", '"', '"', " ", " ", " ", ...WIDE];
 
   it.each([1, 2, 3, 4])("are found by any piece of them, and by no other word (seed %i)", (seed) => {
     const next = randomFrom(seed);
@@ -96,16 +116,16 @@ describe("random texts of letters whose case has rules of its own", () => {
         const source = texts[next(texts.length)]!;
         const from = next(source.length);
         const piece = source.slice(from, from + 1 + next(8));
-        if (!/[^\s"]/.test(piece)) continue;
+        if (!asksForSomething(piece)) continue;
         const found = Object.entries(world.find(piece));
         const label = JSON.stringify({ source, piece, built });
         expect(
           found.filter(([, held]) => !held.includes(source)).map(([place]) => place),
           label,
         ).toEqual([]);
-        const words = piece.trim().split(" ");
+        const words = piece.trim().split(/[ \u3000]+/);
         // The product adds texts of its own to a record, in English: a word of plain letters may be found in those.
-        if (piece.includes('"') || words.some((word) => /^[aiz]+$/i.test(word))) continue;
+        if (/["＂]/.test(piece) || words.some((word) => /^[aizＺ,，2２]+$/i.test(word))) continue;
         const wanted = texts.filter((text) => holdsEvery(text, words)).sort();
         expect(
           found.filter(([, held]) => held.join("\n") !== wanted.join("\n")),

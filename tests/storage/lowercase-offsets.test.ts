@@ -12,3 +12,16 @@ describe("excerpts of a text whose lowercase is longer", () => {
     expect(windowExcerpt(TEXT, ["needle"], 60).text).toContain("needle");
   });
 });
+
+describe("the excerpt of a search hit", () => {
+  // The words are those of the search's own index, which has read the wide forms as plain ones.
+  it.each([
+    ["v2", "ｖ２"],
+    ["δρομος", "ΔΡΟΜΟΣΑ"],
+    ["閘門", "閘門"],
+  ])("is cut where %s stands as %s", (word, written) => {
+    const text = `${"x ".repeat(200)}${written} ${"y ".repeat(200)}`;
+    expect(excerptAround(text, [word], 60)).toContain(written);
+    expect(excerptAround(text, [word], 60, 10)).toContain(written);
+  });
+});

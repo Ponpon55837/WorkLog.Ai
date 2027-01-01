@@ -47,22 +47,16 @@ export function pathKey(exact: string): string {
   return BEYOND_ASCII.test(exact) ? exact.normalize("NFC").toLowerCase().normalize("NFC") : exact.toLowerCase();
 }
 
-/** Final sigma as sigma; stored keys keep both, so a filter folds them as it reads. */
-function foldSigma(key: string): string {
-  return key.replace(/\u03c2/g, "\u03c3");
-}
-
 /**
  * What a typed path filter looks for inside a `pathKey`: the same separators and case, without its `.` segments or
- * the `/` it may start with. Its end stays as typed: a trailing `/` names a folder, a trailing `.` may begin a name. Final sigma is written `\u03c3`, so the key it is sought in
- * has to be folded by the same rule (`foldSigma`): which of the two forms lower-casing gives depends on the next letter.
+ * the `/` it may start with. Its end stays as typed: a trailing `/` names a folder, a trailing `.` may begin a name. The
+ * reader folds both it and the key by `foldForSearch`, this after it: a wide `＼` belongs to a name, and folded first it
+ * would be a separator.
  */
 export function pathNeedle(spelling: string): string {
-  return foldSigma(
-    pathKey(
-      withOneSeparator(spelling)
-        .replace(/(^|\/)(?:\.\/)+/g, "$1")
-        .replace(/^\//, ""),
-    ),
+  return pathKey(
+    withOneSeparator(spelling)
+      .replace(/(^|\/)(?:\.\/)+/g, "$1")
+      .replace(/^\//, ""),
   );
 }
