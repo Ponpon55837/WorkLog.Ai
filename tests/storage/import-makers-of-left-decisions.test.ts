@@ -126,6 +126,14 @@ describe("the maker of a decision that left the list of its Session", () => {
     expect(said(a, DRY)).toEqual([`${USER} rejected left`]);
   });
 
+  it("is asked for where nobody can read the version of the decision here", () => {
+    const [a, b] = rejectedByBoth();
+    list(a);
+    a.db.exec("UPDATE session_decisions SET vv = '{broken'");
+    const { rows } = importAnswered(a, fileOf(b), "newer-wins", () => "undecided");
+    expect([rows.map(({ table }) => table), said(a, DRY)]).toEqual([["session_decisions"], [`${AGENT} rejected left`]]);
+  });
+
   it.each(["here", "there"] as const)(
     "is asked for where both let it go and no side is taken: the user's %s",
     (where) => {

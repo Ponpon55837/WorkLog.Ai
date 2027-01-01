@@ -131,3 +131,49 @@ describe("the same words on two computers, saying one state", () => {
     }
   });
 });
+
+describe("the same words on two computers, one row of them with a version nobody can read", () => {
+  const LIST = { decisions: [{ text: "Use steel.", origin: "agent_autonomous" }], nextSteps: ["Oil it."] };
+  const states = (pc: Pc) => [decision(pc).review_status, item(pc).status];
+
+  it.each(["of one ID", "of two"])("gives no answer to an older file without a question, its rows %s", (ids) => {
+    const a = first("A");
+    if (ids === "of one ID") write(a, LIST);
+    const b = twin(a, "B");
+    if (ids === "of two") for (const pc of [a, b]) write(pc, LIST);
+    review(a, "confirmed");
+    a.store.updateOutstandingItemStatus(String(item(a).id), "completed", "web");
+    a.db.exec("UPDATE session_decisions SET vv = '{broken'; UPDATE outstanding_items SET vv = '{broken'");
+    const before = states(a);
+    expect(before).toEqual(["confirmed", "completed"]);
+    const { rows, result } = importAnswered(a, fileOf(b), "newer-wins", () => "undecided");
+    expect(rows.length).toBeGreaterThan(0);
+    expect([states(a), result.taken]).toEqual([before, { file: 0, local: 0, undecided: rows.length }]);
+  });
+
+  it("settles nothing by the order of a row that both hold", () => {
+    for (let time = 0; time < TIMES; time += 1) {
+      const [a, b] = both((pc) => write(pc, LIST));
+      const c = twin(b, "C");
+      review(c, "rejected");
+      c.store.updateOutstandingItemStatus(String(item(c).id), "completed", "web");
+      write(c, { decisions: [], nextSteps: [] });
+      importAnswered(a, fileOf(c), "newer-wins", () => "local");
+      a.db.exec("UPDATE session_decisions SET vv = '{broken'; UPDATE outstanding_items SET vv = '{broken'");
+      const before = [a.db.prepare("SELECT * FROM session_decisions ORDER BY id").all(), states(a)];
+      const { rows } = importAnswered(a, fileOf(b), "newer-wins", () => "undecided");
+      expect(rows.length).toBeGreaterThan(0);
+      expect([a.db.prepare("SELECT * FROM session_decisions ORDER BY id").all(), states(a)]).toEqual(before);
+    }
+  });
+
+  it("takes no other text for one nobody can read, as the two are not known to be of one version", () => {
+    const a = first("A");
+    decide(a);
+    const b = twin(a, "B");
+    a.db.exec("UPDATE session_decisions SET left_json = '7'");
+    a.db.exec("UPDATE session_decisions SET vv = '{broken'");
+    take(a, fileOf(b), "local");
+    expect(decision(a).left_json).toBe("7");
+  });
+});
