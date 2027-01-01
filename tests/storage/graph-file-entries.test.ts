@@ -6,10 +6,16 @@ import type { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import { pathExact, pathKey } from "../../packages/core/src/index.js";
 import { withReadProbe, vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
-import { FileEntries, type RowsOfFile, sessionsOfFile } from "../../packages/storage/src/query/graph-files.js";
+import {
+  FileEntries,
+  graphFileTotals,
+  type RowsOfFile,
+  sessionsOfFile,
+} from "../../packages/storage/src/query/graph-files.js";
 import { entriesOf } from "../../packages/storage/src/projector/graph-file-counts.js";
 import { preparedOnce } from "../../packages/storage/src/prepared-statements.js";
 import { pathHash, SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { spellingTag } from "../../packages/storage/src/session-path-rows.js";
 import { all } from "../helpers/projector-toy.js";
 import { mulberry32 } from "../helpers/graph-world.js";
@@ -140,6 +146,32 @@ function stepsOf(f: Fixture, projectId: string, name: string, enough: number): {
 }
 
 describe("the entries of a file", () => {
+  it.each(["{", "7", "[7]"])(
+    "are those of the Session's own list where nobody can read the names a path keeps: %s",
+    (text) => {
+      const f = fixture();
+      const owner = f.project("unread");
+      addSessions(f, owner, "spelled", [
+        { files: ["src//hot.ts", "src/hot.ts", "./src/hot.ts"] },
+        { files: ["src//hot.ts", "src/cold.ts"] },
+      ]);
+      // Passed over in part, so the totals ask its rows which names they hold.
+      f.db.exec(
+        "UPDATE sessions SET changed_files_json = '[\"src//hot.ts\",\"src/hot.ts\",7]' WHERE id = 'spelled-00000'",
+      );
+      settle(f.db, SESSION_PATHS);
+      const counted = countedByRow(f.db);
+      const totalsNow = () => runReadTransaction(f.db, () => graphFileTotals(f.db, [owner.id]));
+      const totals = totalsNow();
+      expect([counted.get(owner.id)!.get("src//hot.ts"), totals.unreadable]).toEqual([2, 1]);
+      f.db.prepare("UPDATE session_paths SET stored_as = ? WHERE stored_as IS NOT NULL").run(text);
+      const entries = new FileEntries(f.db);
+      for (const [name, times] of counted.get(owner.id)!)
+        expect([name, entries.count(owner.id, name, ALL)]).toEqual([name, times]);
+      expect(totalsNow()).toEqual(totals);
+    },
+  );
+
   it("equal a count row by row after every step of random histories", { timeout: 600_000 }, () => {
     let compared = 0;
     const counts = runReadHistories({ seed: FIRST_SEED, count: HISTORIES, steps: 60 }, ({ db }) => {

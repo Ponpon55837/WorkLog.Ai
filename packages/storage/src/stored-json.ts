@@ -22,7 +22,7 @@ export const WITHOUT_WORD = {
   masking: "masking looks for copies of readable texts; it masks one nobody can read as a whole",
 } as const;
 
-/** The value of a read whose unreadable text needs no word here; `silent-reads.test.ts` lists every use with its reason. */
+/** The value of a read whose unreadable text needs no word here; `stored-reads.test.ts` lists every use with its reason. */
 export function withoutWord<T>(read: Read<T>, _why: keyof typeof WITHOUT_WORD): T | undefined {
   return read.kind === "value" ? read.value : undefined;
 }
