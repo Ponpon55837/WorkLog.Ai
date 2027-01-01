@@ -39,7 +39,7 @@ import {
  * after the upgrade): each copy follows its source's text, and the upgrade sets the copies of what it respells in the same transaction (S-1). It rebuilds, in
  * that transaction too, only the Sessions whose event or snapshot order the respelling changes (F-1, B32 round 3); the
  * plain run times the first search after it.
- * A digest run per variant checks the acceptance: the two index tables and the FTS vocabulary after the upgrade hash
+ * A digest run per variant checks the acceptance: the two index tables and the FTS terms after the upgrade hash
  * the same as after a full rebuild, and no copy differs from its source.
  * A retry run per variant fails the upgrade right after its backup and tries again: bytes read and written by both backup
  * stages, and the one backup must stay as it was (#676).
@@ -86,14 +86,19 @@ async function copyMismatches(db) {
   return TIME_COLUMN_COPIES.map((copy) => db.prepare(timeColumnCopyMismatchSql(copy)).get().n);
 }
 
-/** The terms of an FTS table: its text is not stored, so reading its rows gives only empty columns. */
-function addVocabulary(db, table, add) {
-  db.exec(`CREATE VIRTUAL TABLE temp.bench_vocab USING fts5vocab(main, '${table}', 'row')`);
-  add("SELECT term, doc, cnt FROM temp.bench_vocab ORDER BY term");
-  db.exec("DROP TABLE temp.bench_vocab");
+/**
+ * Where each term of an FTS table stands: its text is not stored, so reading its rows gives only empty columns. One row
+ * per term, its places joined in the engine, because reading a place per row takes four times as long.
+ */
+function addTermPlaces(db, table, add) {
+  db.exec(`CREATE VIRTUAL TABLE temp.bench_terms USING fts5vocab(main, '${table}', 'instance')`);
+  add(
+    "SELECT term, group_concat(doc || ' ' || col || ' ' || offset) AS places FROM temp.bench_terms GROUP BY term ORDER BY term",
+  );
+  db.exec("DROP TABLE temp.bench_terms");
 }
 
-/** The index tables (per document in id order, without ids) and the FTS vocabulary, hashed. */
+/** The index tables (per document in id order, without ids) and where each term of the FTS table stands, hashed. */
 function indexDigest(db) {
   const hash = createHash("sha256");
   const add = (sql) => {
@@ -103,7 +108,7 @@ function indexDigest(db) {
        FROM search_documents ORDER BY doc_type, doc_id`);
   add(`SELECT ref.knowledge, ref.project, ref.walk_seq, sp.path
        FROM search_path_refs ref JOIN search_paths sp USING (project, path_hash, n) ORDER BY 1, 2, 3, 4`);
-  addVocabulary(db, "search_fts", add);
+  addTermPlaces(db, "search_fts", add);
   return hash.digest("hex");
 }
 
@@ -121,7 +126,7 @@ function projectionDigest(db, projection) {
   for (const table of [...projection.tables, ...(projection.aggregates ?? [])]) {
     if (isFullText.get(table)) {
       add(`SELECT rowid FROM "${table}" ORDER BY rowid`);
-      addVocabulary(db, table, add);
+      addTermPlaces(db, table, add);
       continue;
     }
     const columns = db.prepare("SELECT name FROM pragma_table_info(?)").all(table);
