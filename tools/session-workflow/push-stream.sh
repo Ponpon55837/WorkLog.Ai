@@ -16,10 +16,14 @@ python3 "$S/outbound-check.py" commits "$wt" "$sha" || { echo "push-stream: outb
 if [ "$br" = claude/exit-gate-scripts ]; then
   for f in $(git -C "$wt" diff --name-only --diff-filter=AM "origin/$br" "$sha" -- tools/session-workflow/briefs 2>/dev/null); do
     # v8 (12-30): the whole text of each file, data files too; the check by commit let model names in a .jsonl through.
-    t=$(mktemp); git -C "$wt" show "$sha:$f" > "$t"; bad=$(python3 "$S/outbound-check.py" text "$t"); rm -f "$t"
-    [ -z "$bad" ] || { echo "push-stream: $f：$(printf %s "$bad" | cut -d' ' -f2- | sort -u | head -3)" >&2; exit 5; }
+    t=$(mktemp); git -C "$wt" show "$sha:$f" > "$t"; bad=$(python3 "$S/outbound-check.py" text "$t" 2>&1); rc=$?; rm -f "$t"
+    [ $rc = 0 ] && [ -z "$bad" ] || { echo "push-stream: $f：$(printf %s "$bad" | cut -d' ' -f2- | sort -u | head -3)" >&2; exit 5; }
+    case $f in *.png|*.jpg|*.webp) continue ;; esac
     out=$(git -C "$wt" show "$sha:$f" | bash "$S/rule-check.sh" text - "$f") || { echo "push-stream: $f：$out" >&2; exit 8; }; done
 fi
+# v9 (12-31): a picture in any pushed commit of ours passes only once I looked at it (images-seen.tsv); no crash passes as a yes.
+for c in $(git -C "$wt" rev-list "$sha" --not --remotes 2>/dev/null); do for f in $(git -C "$wt" diff-tree --no-commit-id --name-only -r --diff-filter=AM "$c" -- '*.png' '*.jpg' '*.webp' '*.gif' '*.pdf'); do
+  t=$(mktemp); git -C "$wt" show "$c:$f" > "$t"; python3 "$S/outbound-check.py" text "$t" >/dev/null 2>&1; rc=$?; rm -f "$t"; [ $rc = 0 ] || { echo "push-stream: $f 還沒看過（images-seen.tsv）" >&2; exit 5; }; done; done
 # v4 (12-26): a branch that starts full CI needs st5.sh green on the same tree.
 case $br in claude/backend-redesign-1.8-*)
   [ -s "$S/ci-ready/$(git -C "$wt" rev-parse "$sha^{tree}")" ] || { echo "push-stream: run st5.sh on this tree first" >&2; exit 6; };;

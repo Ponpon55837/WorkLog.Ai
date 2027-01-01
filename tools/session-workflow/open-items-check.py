@@ -25,10 +25,11 @@ while True:
         if l.startswith("{"): walk(json.loads(l))
     if len(items) == before: break
     page += 1
+json.dump(items, open(f"{S}/wi-q/oi-map.json", "w"), ensure_ascii=False)
 rows = {f[0]: f for f in (l.rstrip("\n").split("\t") for l in (open(T, encoding="utf8") if os.path.exists(T) else [])) if len(f) >= 3}
 if sys.argv[1:] == ["seed"]:
     for i, t in items.items():
-        if i[:8] not in rows: print(i[:8], t[:110].replace("\n", " "), sep="\t")
+        if i[:8] not in rows: print(i[:8], t[:200].replace("\n", " "), sep="\t")
     sys.exit(0)
 bad = [(i, t, "沒有分類" if i[:8] not in rows else "這次合併前要做") for i, t in items.items() if i[:8] not in rows or rows[i[:8]][1] == "now" or not re.fullmatch(r"phase5|release|later", rows[i[:8]][1])]
 for i, t, w in bad[:15]: print(f"擋（待辦）：{i[:8]} {t[:60]}：{w}")

@@ -13,7 +13,8 @@ for ref in g('for-each-ref','--format=%(refname:short)','refs/remotes/origin/cla
     for row in g('log','--no-merges','--format=%H%x09%cs%x09%s',ref,'--not',*lines).splitlines():
         h,d,s=row.split('\t',2)
         if norm(s) in have: continue
-        if not g('show','--format=','--name-only',h,'--','packages/*/src/*','apps/*/src/*','packages/*/migrations/*').strip(): continue
+        # Everything a release holds counts: tests, benches and CI too (12-30: a branch that only added tests was never listed).
+        if not g('show','--format=','--name-only',h,'--','packages','apps','tests','scripts','.github','docs').strip(): continue
         miss.append((h,d,s))
     if miss: seen[ref]=miss
 left=dict(seen); 
