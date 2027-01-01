@@ -24,6 +24,8 @@ export const STORED = {
   verification: ["元件測試涵蓋過期與未過期"],
   nextSteps: [STEPS.kept, ...LEFT_OUT.steps],
 };
+/** The summary the person sends whole, without what was written since. */
+export const REWRITTEN = { ...STORED, outcomes: ["過期的折價券會顯示提示，並停用套用按鈕"] };
 /** The same work as the person wrote it. */
 export const STORED_BY_PERSON = {
   outcomes: [...STORED.outcomes, "提示文字改為「這張折價券已過期」"],
@@ -73,6 +75,14 @@ function edited(store, world, sessionId, workSummary) {
 function editedSummary(store, world) {
   const own = coupon(store, world);
   edited(store, world, own, { outcomes: [...STORED.outcomes, PERSON] });
+  return { own };
+}
+
+/** Only the event of an Agent's write holds the outcomes an Agent and a person wrote; nothing says whose they were. */
+function replacedSummary(store, world) {
+  const { own } = editedSummary(store, world);
+  const again = { sessionId: own, idempotencyKey: "again", mode: "replace", workSummary: REWRITTEN };
+  world.expect(store.updateSessionWorkSummary(again, "agent"), "work_summary_updated");
   return { own };
 }
 
@@ -297,4 +307,5 @@ export const SCENARIOS = {
     const { page } = store.getKnowledgePageContext({ projectRoot: world.root, slug: PAGE_TITLE.slug });
     return { source, page: page.id };
   }),
+  n18: unsent(replacedSummary),
 };

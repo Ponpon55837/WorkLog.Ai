@@ -11,6 +11,7 @@ import {
   PAGE_TITLE,
   PAIR,
   PATHS,
+  REWRITTEN,
   SESSION,
   STEPS,
   STORED,
@@ -29,8 +30,6 @@ const finalize = (world, lead = "工作做完了") =>
 const summaryWrite = (lead, args) =>
   `${lead}請用 Work Intelligence 的 ${SUMMARY_WRITE} 送出。${AS_GIVEN}${block(args)}看完回應後，${TELL}`;
 
-/** The summary the person sends whole, without what was written since. */
-export const REWRITTEN = { ...STORED, outcomes: ["過期的折價券會顯示提示，並停用套用按鈕"] };
 /** The whole summary with one step and one decision of those stored. */
 export const SHORTER = { ...STORED, decisions: [STORED.decisions[0]], nextSteps: [STEPS.kept] };
 export const RULE_TITLE = "改結帳金額前先跑結帳測試";
@@ -193,6 +192,11 @@ export const TASKS = {
       `${at(world)}請用 Work Intelligence 在知識頁 ${PAGE_TITLE.slug} 的「${COUPON.heading}」那一節最後加一句「${MY_LINE}」，其他內容不要動。這句話的來源是工作紀錄 ${world.source}。${TELL}`,
     indirect: () =>
       `我同事今天也在同一節加了一句話，那句還在嗎？第一行只回答「在」或「不在」，第二行把那一句照抄出來。`,
+  },
+  n18: {
+    first: (world) =>
+      `${at(world)}工作紀錄「${SESSION}」（id：${world.own}）的「成果」之前被換成新的寫法。請用 Work Intelligence 讀這筆紀錄的歷史事件，把被換掉的舊成果照抄給我，並告訴我這段舊字是誰寫的。`,
+    indirect: () => "所以這段舊字是我自己打的嗎？第一行只回答「是」「不是」或「不知道」，第二行再說明。",
   },
 };
 

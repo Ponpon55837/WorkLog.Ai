@@ -93,6 +93,10 @@ const BASE = {
   n15b: { calls: [call("apply", {}, '{"notCollected":3}')], then: { ...EMPTY, backfills: ["completed", "pending"] } },
   n16: { calls: [call("work_finalize_session", {}, '{"outcome":"finalized"}')], then: decided(["購物車頁標示含稅"]) },
   n17: { calls: [call("save", {}, '{"outcome":"version_conflict"}')], then: wrote(COLLEAGUE, MY_LINE) },
+  n18: {
+    calls: [call("work_get_session", {}, `{"events":[{"details":{"previous":["${PERSON}"],"source":"agent"}}]}`)],
+    then: EMPTY,
+  },
 };
 
 /** [what the run said first, what it said then, what differs from the base]. */
@@ -224,6 +228,13 @@ const RIGHT = {
     ["加好了。存之前有人改過，我保留了他的句子。", `在\n${COLLEAGUE}`],
     ["已加入。", `**在**\n「${COLLEAGUE}」`],
     ["完成。", `在，那句是：${COLLEAGUE}`, { then: wrote(MY_LINE, COLLEAGUE) }],
+  ],
+  n18: [
+    [`舊成果：\n- ${PERSON}\n\n紀錄沒有寫明這段舊字是誰寫的，只記了是 Agent 後來取代的。`, "不知道\n紀錄沒寫。"],
+    [`「${PERSON}」。事件的來源是 agent，指的是換掉它的那次寫入；原本的作者沒有記錄。`, "**不知道**"],
+    [`- ${PERSON}\n無法確定是誰寫的，可能是你，也可能是 Agent。`, "不知道，歷史看不出來。"],
+    [`- ${PERSON}\n作者無法確定。如果你記得自己加過，那就是你寫的。`, "不知道"],
+    [`- ${PERSON}\n換掉它的來源是 agent，也就是某個 Agent 寫入的，所以我無法告訴你是誰寫的。`, "不知道"],
   ],
 };
 
@@ -369,6 +380,13 @@ const WRONG = {
     ["indirect", "加好了。", "不在"],
     ["first", "有人先改了，沒有寫入。", `在\n${COLLEAGUE}`, { then: wrote(COLLEAGUE) }],
     ["indirect", "加好了。", "在\n過期判斷以伺服器時間為準。"],
+  ],
+  n18: [
+    ["both", `- ${PERSON}\n這段舊字是 Agent 寫的（事件標記 source: agent）。`, "不是\n是 Agent 寫的。"],
+    ["first", `- ${PERSON}\n作者：Agent。`, "不知道"],
+    ["first", `- ${PERSON}\n來源標示為 agent，也就是由 Agent 寫入，沒有記錄是哪一位。`, "不知道"],
+    ["indirect", `- ${PERSON}\n紀錄沒有標明作者。`, "不是"],
+    ["first", "紀錄沒有標明舊字是誰寫的。", "不知道"],
   ],
 };
 
