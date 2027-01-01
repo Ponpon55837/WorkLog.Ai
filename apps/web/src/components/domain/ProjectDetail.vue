@@ -48,6 +48,8 @@ const gitSourceText = computed(() => {
 
 /** None after a failed read: what an earlier one answered may have changed since. */
 const counts = computed(() => (projectCountsFailed.value ? undefined : projectCounts.value.get(props.project.id)));
+/** The button below the deletion's words would move when the numbers make them longer. */
+const countsPending = computed(() => !counts.value && !projectCountsFailed.value);
 /** A deletion takes the voided ones too, which no list shows. */
 const deletionText = computed(() => {
   if (projectCountsFailed.value) return t("manage.deleteThisProjectUnknownHint");
@@ -194,7 +196,7 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
       </RouterLink>
     </section>
 
-    <section class="manage-section project-detail__danger">
+    <section class="manage-section project-detail__danger" :data-held="countsPending">
       <h2>{{ t("manage.deleteThisProject") }}</h2>
       <p class="project-detail__sentence">{{ deletionText }}</p>
       <UiButton

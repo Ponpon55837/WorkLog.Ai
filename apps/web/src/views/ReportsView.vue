@@ -387,8 +387,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
   min-width: 0;
   color: var(--fg-muted);
   font-size: var(--text-sm);
-  /* Two lines, as around New Year, are as tall as the buttons beside them, so the date below stays where it is. */
-  line-height: calc(var(--control-height) / 2);
+  /* Two lines, as around New Year, take the height of the buttons beside them, so the date below stays where it is. */
+  margin-block: calc((var(--control-height) - 2lh) / 2);
   overflow-wrap: anywhere;
 }
 
