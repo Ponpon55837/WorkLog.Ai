@@ -21,10 +21,10 @@ it.each(readdirSync(SAMPLES).filter((name) => name.endsWith(".sqlite")))("%s, on
       // The other kinds of diagram hold their own language, which is no JSON.
       const where = table === "session_diagrams" && name === "source" ? " WHERE kind = 'architecture'" : "";
       const rows = db.prepare(`SELECT ${name} AS text FROM ${table}${where}`).all() as Array<{ text: string | null }>;
-      return rows.map(({ text }) => ({ column: `${table}.${name}`, text, state: decode(cell, text).state }));
+      return rows.map(({ text }) => ({ column: `${table}.${name}`, text, kind: decode(cell, text).kind }));
     });
-    expect(read.length).toBeGreaterThan(20);
-    expect(read.filter(({ state }) => state === "unreadable")).toEqual([]);
+    expect(read.filter(({ kind }) => kind === "value").length).toBeGreaterThan(20);
+    expect(read.filter(({ kind }) => kind === "unreadable")).toEqual([]);
   } finally {
     db.close();
   }
