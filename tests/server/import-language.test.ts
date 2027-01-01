@@ -124,8 +124,10 @@ describe("an import over HTTP, in each language", () => {
     const table = "sessions";
     const wrongValue = structuredClone(given.newer);
     wrongValue.tables[table][0]!.title = 7;
+    // A value nobody can read refuses no file: it is taken and named (`project-data-import-entry-paths.test.ts`).
     const wrongShape = structuredClone(given.newer);
     wrongShape.tables[table][0]!.work_summary_json = "7";
+    expect((await post("/api/import/preview", { bundle: wrongShape }, "en-US")).status).toBe(200);
     const noProject = structuredClone(given.newer);
     const tooLarge = structuredClone(given.newer);
     tooLarge.tables[table][0]!.summary = "x".repeat(33 * 1024 * 1024);
@@ -142,9 +144,9 @@ describe("an import over HTTP, in each language", () => {
       },
       {
         path: "/api/import/staged",
-        body: wrongShape,
+        body: "[not json",
         status: 400,
-        says: { "zh-TW": "不是有效的工作摘要", "en-US": "is not a valid work summary" },
+        says: { "zh-TW": "Invalid JSON request body.", "en-US": "Invalid JSON request body." },
       },
       {
         path: "/api/import",

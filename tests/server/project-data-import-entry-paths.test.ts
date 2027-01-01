@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ProjectDataExport } from "@work-intelligence/core";
+import type { ProjectDataExport, ProjectDataImportPreview } from "@work-intelligence/core";
 import {
   projectDataExportSchema,
   projectDataImportEnvelopeSchema,
@@ -95,16 +95,6 @@ const INVALID_BUNDLES: Array<{ name: string; code: InvalidCase["code"]; change: 
     change: (copy) => copy.tables.sessions.push({ ...copy.tables.sessions[0]! }),
   },
   {
-    name: "invalid JSON column",
-    code: "invalid_input",
-    change: (copy) => Object.assign(copy.tables.sessions[0]!, { changed_files_json: "[not json" }),
-  },
-  {
-    name: "JSON column in another shape",
-    code: "invalid_input",
-    change: (copy) => Object.assign(copy.tables.sessions[0]!, { changed_files_json: "5" }),
-  },
-  {
     name: "relative project root",
     code: "invalid_input",
     change: (copy) => Object.assign(copy.tables.projects[0]!, { root_path: "relative/project" }),
@@ -113,14 +103,6 @@ const INVALID_BUNDLES: Array<{ name: string; code: InvalidCase["code"]; change: 
     name: "unsupported status",
     code: "invalid_input",
     change: (copy) => Object.assign(copy.tables.projects[0]!, { status: "synthetic-status" }),
-  },
-  {
-    name: "appliesTo beyond the stored bound",
-    code: "invalid_input",
-    change: (copy) =>
-      Object.assign(copy.tables.knowledge[0]!, {
-        applies_to_json: JSON.stringify(Array.from({ length: 101 }, (_, index) => `src/${index}.ts`)),
-      }),
   },
   ...[5_000, 50_000].flatMap((levels) => [
     {
@@ -150,6 +132,42 @@ const INVALID_BUNDLES: Array<{ name: string; code: InvalidCase["code"]; change: 
   },
   { name: "older schema", code: "unsupported_schema", change: (copy) => Object.assign(copy, { schemaVersion: 30 }) },
 ];
+
+/** What another version stored is taken as it is; a value nobody can read is counted, and its record names it. */
+const TAKEN_BUNDLES: Array<{ name: string; unread: number; change: (copy: ProjectDataExport) => void }> = [
+  {
+    name: "a column that is no JSON",
+    unread: 1,
+    change: (copy) => Object.assign(copy.tables.sessions[0]!, { changed_files_json: "[not json" }),
+  },
+  {
+    name: "a JSON column in another shape",
+    unread: 1,
+    change: (copy) => Object.assign(copy.tables.sessions[0]!, { changed_files_json: "5" }),
+  },
+  {
+    name: "an appliesTo longer than a write takes",
+    unread: 0,
+    change: (copy) =>
+      Object.assign(copy.tables.knowledge[0]!, {
+        applies_to_json: JSON.stringify(Array.from({ length: 101 }, (_, index) => `src/${index}.ts`)),
+      }),
+  },
+];
+
+/** What the store answers of the two records of `exportedBundle`. */
+function shownOf(store: WorkIntelligenceStore, bundle: ProjectDataExport) {
+  store.updateProject(String(bundle.tables.projects[0]!.id), { status: "tracked" });
+  const detail = store.getSessionDetail(String(bundle.tables.sessions[0]!.id));
+  const knowledge = store.searchKnowledge();
+  const [item] = knowledge.outcome === "knowledge" ? knowledge.items : [];
+  return { session: detail?.session.unreadable, appliesTo: item?.appliesTo.length, knowledge: item?.unreadable };
+}
+
+const pickUnread = (answer: unknown) => {
+  const { unreadableCells } = answer as ProjectDataImportPreview;
+  return unreadableCells === undefined ? {} : { unreadableCells };
+};
 
 function invalidCases(bundle: ProjectDataExport): InvalidCase[] {
   return [
@@ -296,6 +314,52 @@ describe("project-data import entry paths", () => {
       });
     }
     expectUnchanged(store);
+  });
+
+  it.each(TAKEN_BUNDLES)("takes $name on every path, and says what nobody can read", async ({ unread, change }) => {
+    const bundle = changed(exportedBundle(), change);
+    const counted = unread > 0 ? { unreadableCells: unread } : {};
+    const expected = {
+      session: unread > 0 ? ["changedFiles"] : undefined,
+      appliesTo: unread > 0 ? 1 : 101,
+      knowledge: undefined,
+    };
+    const answers = async (run: (path: string) => unknown) => [await run("/preview"), await run("")];
+
+    const direct = destination().store;
+    const told = await answers((path) =>
+      path ? direct.previewProjectDataImport({ bundle }) : direct.importProjectData({ bundle }),
+    );
+    for (const answer of told) expect({ counted: pickUnread(answer) }).toEqual({ counted });
+    expect(shownOf(direct, bundle)).toEqual(expected);
+
+    const served = destination().store;
+    const url = await listen(createApiHandler(served));
+    const answered = await answers(async (path) => {
+      const response = await fetch(`${url}/api/import${path}`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ bundle }),
+      });
+      expect(response.status).toBe(200);
+      return response.json();
+    });
+    for (const answer of answered) expect(pickUnread(answer)).toEqual(counted);
+    expect(shownOf(served, bundle)).toEqual(expected);
+
+    const typed = destination().store;
+    const root = createRoot();
+    writeFileSync(join(root, "taken.json"), JSON.stringify(bundle));
+    const lines: string[] = [];
+    const exitCode = await runDatabaseCli(["import", "taken.json"], {
+      invocationDirectory: root,
+      withStore: (task) => task(typed),
+      log: (line) => lines.push(line),
+      error: (line) => lines.push(line),
+      confirmPortableImport: async () => true,
+    });
+    expect({ exitCode, said: lines.join("\n").includes("1 處讀不出來") }).toEqual({ exitCode: 0, said: unread > 0 });
+    expect(shownOf(typed, bundle)).toEqual(expected);
   });
 
   it("validates a valid file exactly once per request, preview or import, on every in-process path", async () => {

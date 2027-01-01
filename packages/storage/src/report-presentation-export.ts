@@ -25,9 +25,13 @@ export function reportPresentationMarkdown(
       summary.timeZone === undefined ? l.zoneNotRecorded : `${l.calendar} ${text(summary.timeZone)}`
     }`,
     "",
-    `${l.version}: ${text(summary.id)} · ${l.revision}: ${presentation.revision} · ${REPORT_WORKS_TEXT[
-      locale
-    ].workRecords(summary.sourceSessionIds.length)}`,
+    [
+      `${l.version}: ${text(summary.id)}`,
+      `${l.revision}: ${presentation.revision}`,
+      ...(summary.unreadable?.includes("sourceSessionIds")
+        ? []
+        : [REPORT_WORKS_TEXT[locale].workRecords(summary.sourceSessionIds.length)]),
+    ].join(" · "),
     "",
     text(summary.executiveSummary),
     ...unreadableReportLines(summary, presentation, l),

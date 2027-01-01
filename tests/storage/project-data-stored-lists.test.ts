@@ -101,13 +101,10 @@ describe("the row an import stores (#659 mcp-a rounds 5 and 6)", () => {
     });
     const plain = JSON.stringify(Array.from({ length: 100 }, () => "a".repeat(MAX_STORED_APPLIES_TO_ENTRY_LENGTH)));
     expect(storedRowIssue("knowledge_candidates", { applies_to_json: plain }, 3)).toBeUndefined();
-    for (const unread of [
-      escapes(101, 1),
-      escapes(1, MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 1),
-      '["a", 1]',
-      '{"a": "b"}',
-      "not json",
-    ]) {
+    // The limits of a write say nothing of what another version stored: a longer list still reads.
+    for (const long of [escapes(101, 1), escapes(1, MAX_STORED_APPLIES_TO_ENTRY_LENGTH + 1)])
+      expect(importedRow("knowledge_candidates", { applies_to_json: long }, 3)).not.toHaveProperty("unread.0");
+    for (const unread of ['["a", 1]', '{"a": "b"}', "not json"]) {
       const taken = importedRow("knowledge_candidates", { applies_to_json: unread }, 3);
       expect(taken).toMatchObject({ row: { applies_to_json: unread }, unread: ["applies_to_json"] });
     }

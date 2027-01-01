@@ -114,12 +114,16 @@ export function copiedLists(
 
 export const unreadableMark = (text: string): UnreadableMark => ({ unreadable: redactJsonText(text).value });
 
+const REPLACED_TEXT = {
+  "zh-TW": (name: string) => `原有的${name}讀不懂，已由後來的寫入取代；原文保留在此事件。`,
+  "en-US": (name: string) =>
+    `The stored ${name} could not be read, and a later write replaced it; this event keeps its text.`,
+};
+
 const keptText = (name: LanguageText, kept: KeptText): ServerFact =>
   serverFact({
     type: "note",
-    summary:
-      `原有的${name["zh-TW"]}讀不懂，已由後來的寫入取代；原文保留在此事件。 ` +
-      `The stored ${name["en-US"]} could not be read, and a later write replaced it; this event keeps its text.`,
+    summary: `${REPLACED_TEXT["zh-TW"](name["zh-TW"])} ${REPLACED_TEXT["en-US"](name["en-US"])}`,
     details: keptCopy({ ...kept }),
   });
 
