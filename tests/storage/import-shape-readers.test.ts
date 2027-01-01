@@ -48,19 +48,22 @@ describe.each(IMPORT_PATHS)("what an import takes is read (%s)", (path) => {
     expect(again.tables.session_work_summary_updates[0]!.work_summary_json).toBe(cell);
   });
 
-  it.each(["changed_files_json", "changed_files_provenance_json", "changed_file_changes_json"])(
-    "reads JSON null in %s as no entry, and merges into it",
-    (column) => {
-      const store = imported(path, (tables) => tables.sessions.forEach((row) => (row[column] = "null")));
-      const sessionId = String(world.tables.sessions[0]!.id);
-      const before = store.getSessionById(sessionId)!;
-      for (const list of [before.changedFiles, before.changedFilesProvenance, before.changedFileChanges])
-        expect(Array.isArray(list)).toBe(true);
-      const result = store.updateSessionMetadata({ sessionId, changedFilesMode: "merge", changedFiles: ["b.ts"] });
-      expect(result.outcome).toBe("updated");
-      expect(store.getSessionById(sessionId)!.changedFiles).toContain("b.ts");
-    },
-  );
+  // No version writes null there, so it is a text nobody can read: only the whole lists may take its place (#659).
+  it.each([
+    ["changed_files_json", "stored_value_unreadable"],
+    ["changed_files_provenance_json", "stored_value_unreadable"],
+    ["changed_file_changes_json", "updated"], // The update says nothing of this column, so it stays as it is.
+  ])("takes JSON null in %s, shows lists, and a merge is %s", (column, outcome) => {
+    const store = imported(path, (tables) => tables.sessions.forEach((row) => (row[column] = "null")));
+    const sessionId = String(world.tables.sessions[0]!.id);
+    const before = store.getSessionById(sessionId)!;
+    for (const list of [before.changedFiles, before.changedFilesProvenance, before.changedFileChanges])
+      expect(Array.isArray(list)).toBe(true);
+    const files = { sessionId, changedFiles: ["b.ts"] };
+    expect(store.updateSessionMetadata({ ...files, changedFilesMode: "merge" }).outcome).toBe(outcome);
+    expect(store.updateSessionMetadata({ ...files, changedFilesMode: "replace" }).outcome).toBe("updated");
+    expect(store.getSessionById(sessionId)!.changedFiles).toEqual(["b.ts"]);
+  });
 
   it("shows no review, withdrawal, verification or earlier snapshot for a JSON null", () => {
     const store = imported(path, (tables) => {

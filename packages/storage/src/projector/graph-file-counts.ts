@@ -114,7 +114,7 @@ function* plainRows(prepare: PrepareOnce, file: CountedFile, enough: number, bes
 /** The other rows of a file, each one seek of the index of the spellings, in its order, the last written first. */
 function spelledRows(prepare: PrepareOnce, file: CountedFile, besides = -1): Iterable<NamedRow & { changed: number }> {
   const spelled = prepare(
-    `SELECT sp.id, sp.changed, sp.path_exact, sp.stored_as FROM ${throughIndex("idx_session_paths_spelling", "sp")}
+    `SELECT sp.changed, sp.id, sp.path_exact, sp.stored_as FROM ${throughIndex("idx_session_paths_spelling", "sp")}
      WHERE ${ROWS_OF_FILE} AND (sp.folded_key IS NOT NULL OR sp.stored_as IS NOT NULL)
      ORDER BY sp.id DESC`,
   );
