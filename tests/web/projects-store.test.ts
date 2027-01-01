@@ -120,6 +120,9 @@ beforeEach(() => {
       projects = [...projects, project];
       return respond(project);
     }
+    if (url.pathname === "/api/export/projects") {
+      return respond({ projects: projects.map(({ id }) => ({ projectId: id, sessions: 3, voidedSessions: 1 })) });
+    }
     if (url.pathname === "/api/backfill/metadata/preview") {
       return respond({ outcome: "backfill_preview", items: [], totals: { needsBackfill: 3 } });
     }
@@ -240,7 +243,9 @@ describe("projects Pinia store", () => {
     await store.loadProjects();
 
     store.countedProjectId = "project-2";
-    await vi.waitFor(() => expect(requestCount("/api/sessions")).toBe(1));
+    await vi.waitFor(() =>
+      expect(store.projectCounts.get("project-2")).toMatchObject({ sessions: 3, voidedSessions: 1 }),
+    );
     expect(requestCount("/api/backfill/metadata/preview")).toBe(0);
     expect(store.projectGapCount).toBeUndefined();
 

@@ -55,12 +55,21 @@ async function api(path: string, body?: unknown): Promise<{ status: number; body
 }
 
 describe("the numbers before an export", () => {
-  it("counts each project's records", async () => {
+  it("counts each project's records, and the voided ones among them", async () => {
     const counts = { sessions: 1, knowledge: 0, knowledgePages: 0 };
-    expect(await api("/api/export/projects")).toEqual({
+    const answer = (voided: (projectId: string) => number) => ({
       status: 200,
-      body: { projects: [...projectIds].sort().map((projectId) => ({ projectId, ...counts })) },
+      body: {
+        projects: [...projectIds]
+          .sort()
+          .map((projectId) => ({ projectId, ...counts, voidedSessions: voided(projectId) })),
+      },
     });
+    expect(await api("/api/export/projects")).toEqual(answer(() => 0));
+    const sessionId = store.listSessions({ projectId: projectIds[0] })[0]!.id;
+    store.setSessionVoid({ sessionId, voided: true, reason: "Recorded twice" });
+    expect(await api("/api/export/projects")).toEqual(answer((projectId) => (projectId === projectIds[0] ? 1 : 0)));
+    store.setSessionVoid({ sessionId, voided: false });
   });
 
   it("says what the chosen projects hold and leave out", async () => {

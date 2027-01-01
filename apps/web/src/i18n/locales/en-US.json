@@ -2763,9 +2763,11 @@
     "workCount": "{n} {n:piece|pieces} of work",
     "lastStored": "Last stored",
     "seeWork": "See work",
+    "workShownOnceRecorded": "Its work appears in History once it is being recorded",
     "backupAndExport": "Backup and export",
     "deleteThisProject": "Delete this project for good",
     "deleteThisProjectHint": "This removes its work, Knowledge and Knowledge pages and cannot be undone. The code on your computer is not touched.",
+    "deleteThisProjectVoidedHint": "This removes its {n} {n:piece|pieces} of work ({voided} voided), its Knowledge and its Knowledge pages and cannot be undone. The code on your computer is not touched.",
     "deleteThisProjectCountHint": "This removes its {n} {n:piece|pieces} of work, its Knowledge and its Knowledge pages and cannot be undone. The code on your computer is not touched."
   },
   "threads": {

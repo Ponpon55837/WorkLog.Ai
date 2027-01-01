@@ -16,7 +16,6 @@ test.afterEach(async () => {
 });
 
 test("H1: a paused project still says how many works it holds", async ({ page, request }) => {
-  test.fail();
   for (const title of ["Paint the door", "Oil the hinge", "Sweep the floor"]) await addWork(request, shop, title);
   await page.goto(`${shop.server.url}/projects`);
   const detail = page.locator("main");

@@ -20,7 +20,7 @@ const props = defineProps<{ project: ProjectListRecord; deleting: boolean }>();
 const emit = defineEmits<{ gitSource: []; repository: []; delete: [] }>();
 
 const projectsStore = useProjectsStore();
-const { projectSessionCount, projectGapCount } = storeToRefs(projectsStore);
+const { projectCounts, projectGapCount } = storeToRefs(projectsStore);
 const { updateProjectStatus, updateProjectLocation } = projectsStore;
 
 const shownName = computed(() => projectsStore.displayName(props.project.id, props.project.name));
@@ -44,6 +44,16 @@ const gitSourceText = computed(() => {
   if (source.state === undefined || (source.state === "own" && !source.followWorktrees)) return "";
   const text = projectGitSourceText(source);
   return source.followWorktrees ? `${text} · ${projectGitFollowText(source)}` : text;
+});
+
+const counts = computed(() => projectCounts.value.get(props.project.id));
+/** A deletion takes the voided ones too, which no list shows. */
+const deletionText = computed(() => {
+  if (!counts.value) return t("manage.deleteThisProjectHint");
+  const { sessions: n, voidedSessions: voided } = counts.value;
+  return voided
+    ? t("manage.deleteThisProjectVoidedHint", { n, voided })
+    : t("manage.deleteThisProjectCountHint", { n });
 });
 
 // The choice shows the saved status, so a change that is turned down or cancelled leaves it where it was.
@@ -145,13 +155,16 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
       </div>
       <div class="project-detail__row" data-testid="project-work">
         <div class="project-detail__copy">
-          <span v-if="projectSessionCount !== undefined">{{ t("manage.workCount", { n: projectSessionCount }) }}</span>
+          <span v-if="counts">{{ t("manage.workCount", { n: counts.sessions - counts.voidedSessions }) }}</span>
           <span v-if="project.lastIngestedAt" class="project-detail__sub"
             >{{ t("manage.lastStored") }}
             <time :title="formatDate(project.lastIngestedAt)">{{ formatDayTime(project.lastIngestedAt) }}</time></span
           >
         </div>
-        <UiButton :to="{ name: 'sessions', query: { project: project.id } }">{{ t("manage.seeWork") }}</UiButton>
+        <UiButton v-if="project.status === 'tracked'" :to="{ name: 'sessions', query: { project: project.id } }">{{
+          t("manage.seeWork")
+        }}</UiButton>
+        <span v-else class="project-detail__sub">{{ t("manage.workShownOnceRecorded") }}</span>
       </div>
     </section>
 
@@ -180,13 +193,7 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
 
     <section class="manage-section project-detail__danger">
       <h2>{{ t("manage.deleteThisProject") }}</h2>
-      <p class="project-detail__sentence">
-        {{
-          projectSessionCount === undefined
-            ? t("manage.deleteThisProjectHint")
-            : t("manage.deleteThisProjectCountHint", { n: projectSessionCount })
-        }}
-      </p>
+      <p class="project-detail__sentence">{{ deletionText }}</p>
       <UiButton
         variant="danger"
         size="lg"

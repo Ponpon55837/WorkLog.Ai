@@ -2763,9 +2763,11 @@
     "workCount": "{n} 筆工作",
     "lastStored": "最後存入",
     "seeWork": "看工作",
+    "workShownOnceRecorded": "開始記錄後，工作才會出現在歷程頁",
     "backupAndExport": "備份與匯出",
     "deleteThisProject": "永久刪除這個專案",
     "deleteThisProjectHint": "刪掉它的工作、知識與知識頁，不能復原。你電腦上的程式碼不受影響。",
+    "deleteThisProjectVoidedHint": "刪掉它的 {n} 筆工作（含已作廢 {voided} 筆）、知識與知識頁，不能復原。你電腦上的程式碼不受影響。",
     "deleteThisProjectCountHint": "刪掉它的 {n} 筆工作、知識與知識頁，不能復原。你電腦上的程式碼不受影響。"
   },
   "threads": {

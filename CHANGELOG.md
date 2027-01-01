@@ -276,6 +276,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- A project's page says how many works it has whatever its status (#659, #747; Web, REST). Paused, ignored and not recorded read "0 pieces of work", also in the sentence about deleting it, though a deletion took them all. The number in the settings is the one of its list in History; the one of the deletion counts the voided works too, and says how many they are. Where a project is not being recorded, a line says why History does not show its work instead of a button that led to an empty list. `GET /api/export/projects` has `voidedSessions` for each project.
+  專案頁不論狀態都說得出有幾筆工作（#659、#747；Web、REST）：暫停、忽略與不記錄的專案以前寫「0 筆工作」，永久刪除的說明也是，實際上會全部刪掉。設定裡的筆數和歷程頁的清單相同；刪除說明的筆數含已作廢的，並寫出其中幾筆。沒有在記錄的專案，原本會開到空清單的按鈕改成一行說明。`GET /api/export/projects` 每個專案多回 `voidedSessions`。
 - "Snooze for seven days" on the To confirm tab no longer fails when something is written at the same moment (#659; Web, REST). It read the reminders page by page until it met the one, and a write between two pages ended the walk. `GET /api/attention` now takes `sourceId` with `projectId` and `kind`, and answers that one reminder.
   在「待確認」分頁按「延後七天」時，別處剛好寫入也不會再失敗（#659；Web、REST）。以前要逐頁讀提醒直到找到那一則，兩頁之間有寫入就中斷。`GET /api/attention` 現在可以用 `sourceId`（加上 `projectId`、`kind`）直接取那一則。
 - A link or a search result that opens a Knowledge page no longer freezes the page for up to 5 seconds when the list is refreshed at that moment, and no longer waits without end while an Agent keeps writing (#747; Web). It judges the page on the first list read since; when none has ended after 20 seconds it says so.

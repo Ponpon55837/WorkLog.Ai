@@ -26,7 +26,12 @@ function readChoice(): string[] {
 export const useProjectExportStore = defineStore("project-export", () => {
   const queryCache = useQueryCache();
   const projectsStore = useProjectsStore();
-  const { projects: listedProjects, projectsLoaded } = storeToRefs(projectsStore);
+  const {
+    projects: listedProjects,
+    projectsLoaded,
+    projectCounts,
+    projectCountsFailed: countsFailed,
+  } = storeToRefs(projectsStore);
   const transferStore = useProjectDataTransferStore();
   const { transferError, portableExporting } = storeToRefs(transferStore);
 
@@ -55,11 +60,6 @@ export const useProjectExportStore = defineStore("project-export", () => {
   });
   const exportCount = computed(() => (portableExporting.value ? sentCount.value : chosenIds.value.length));
 
-  const countsQuery = useQuery({
-    key: queryKeys.projects.exportCounts,
-    enabled: active,
-    query: ({ signal }) => useApi().client.listProjectExportCounts(signal),
-  });
   // One entry per set, so a late answer for an earlier choice never lands on the current one.
   const previewQuery = useQuery({
     key: () => [...queryKeys.projects.exportPreview, chosenIds.value],
@@ -68,14 +68,14 @@ export const useProjectExportStore = defineStore("project-export", () => {
   });
 
   const sessionCounts = computed(
-    () => new Map((countsQuery.data.value ?? []).map((counts) => [counts.projectId, counts.sessions])),
+    () => new Map([...projectCounts.value].map(([projectId, counts]) => [projectId, counts.sessions])),
   );
-  const countsFailed = computed(() => countsQuery.error.value !== null);
   const previewFailed = computed(() => previewQuery.error.value !== null);
   const preview = computed(() => (previewFailed.value ? undefined : previewQuery.data.value));
 
   function setActive(value: boolean): void {
     active.value = value;
+    projectsStore.exportCountsShown = value;
   }
 
   function forgetNotices(): void {
@@ -91,10 +91,6 @@ export const useProjectExportStore = defineStore("project-export", () => {
   function clearChoice(): void {
     forgetNotices();
     selection.clearSelection();
-  }
-
-  function reloadCounts(): void {
-    void countsQuery.refetch();
   }
 
   function reloadPreview(): void {
@@ -145,7 +141,7 @@ export const useProjectExportStore = defineStore("project-export", () => {
     setActive,
     chooseProject,
     clearChoice,
-    reloadCounts,
+    reloadCounts: projectsStore.reloadProjectCounts,
     reloadPreview,
     exportChosen,
   };

@@ -6507,6 +6507,8 @@ export interface ProjectDataContentCounts {
 
 export interface ProjectDataProjectCounts extends ProjectDataContentCounts {
   projectId: string;
+  /** Those of `sessions` that are voided: an export and a deletion take them, a list leaves them out. */
+  voidedSessions: number;
 }
 
 /** Links in use between the projects of an export and a project that is not in it. */

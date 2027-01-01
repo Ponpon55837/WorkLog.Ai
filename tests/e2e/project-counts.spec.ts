@@ -1,0 +1,73 @@
+// The numbers on a project's own page are the ones its list and its deletion give, whether it is recorded or not.
+// Synthetic data only.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { expect, test } from "@playwright/test";
+import { addWork, read, send } from "./click-a/shop.js";
+import { tt } from "./helpers/i18n.js";
+import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
+
+const STATUSES = ["tracked", "paused", "ignored", "unregistered"] as const;
+
+let server: OwnServer;
+let root: string;
+
+test.beforeEach(async () => {
+  server = await startOwnServer("project-counts");
+  root = mkdtempSync(join(tmpdir(), "project-counts-fictional-"));
+});
+
+test.afterEach(async () => {
+  await server.stop();
+  rmSync(root, { recursive: true, force: true });
+});
+
+for (const [index, status] of STATUSES.entries()) {
+  test(`a project that is ${status} says what its list holds and what its deletion takes`, async ({
+    page,
+    request,
+  }) => {
+    const { id } = await send<{ id: string }>(request, "post", `${server.url}/api/projects`, {
+      name: "Harbour shop",
+      rootPath: root,
+    });
+    await send(request, "patch", `${server.url}/api/projects/${id}`, { status: "tracked" });
+    const shop = { server, id, root };
+    const voided = await addWork(request, shop, "Recorded twice");
+    await send(request, "patch", `${server.url}/api/sessions/${voided}/void`, { voided: true, reason: "Twice" });
+    await addWork(request, shop, "Still at it", { verification: { status: "in_progress" } });
+    for (let work = 0; work <= index; work += 1) await addWork(request, shop, `Paint door ${work}`);
+    const { pageInfo } = await read<{ pageInfo: { total: number } }>(
+      request,
+      `${server.url}/api/sessions?projectId=${id}&pageSize=1`,
+    );
+    expect(pageInfo.total).toBe(index + 2);
+    await send(request, "patch", `${server.url}/api/projects/${id}`, { status });
+
+    await page.goto(`${server.url}/projects?project=${id}`);
+    const work = page.getByTestId("project-work");
+    await expect(work.getByText(tt("manage.workCount", { n: pageInfo.total }), { exact: true })).toBeVisible();
+    const seeWork = work.getByRole("link", { name: tt("manage.seeWork") });
+    if (status === "tracked") {
+      await expect(work.getByText(tt("manage.workShownOnceRecorded"))).toHaveCount(0);
+      await seeWork.click();
+      await expect(page.getByText(tt("ui.listTotal", { count: pageInfo.total }), { exact: true })).toBeVisible();
+      await page.goBack();
+    } else {
+      await expect(work.getByText(tt("manage.workShownOnceRecorded"))).toBeVisible();
+      await expect(seeWork).toHaveCount(0);
+    }
+
+    const sessions = pageInfo.total + 1;
+    await expect(
+      page.getByText(tt("manage.deleteThisProjectVoidedHint", { n: sessions, voided: 1 }), { exact: true }),
+    ).toBeVisible();
+    const deletion = await request.delete(`${server.url}/api/projects/${id}`, {
+      data: { confirmationName: "Harbour shop" },
+      headers: { origin: server.url },
+    });
+    const { deletedCounts } = (await deletion.json()) as { deletedCounts: { sessions: number } };
+    expect(deletedCounts.sessions).toBe(sessions);
+  });
+}
