@@ -355,9 +355,11 @@ function rowTestConditions(options: SessionListOptions) {
   const parameters: Array<string | number | null> = [];
   if (options.inProgress === "exclude") clauses.push(SESSION_NOT_IN_PROGRESS_SQL);
   else if (options.inProgress === "only") clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
-  if (options.verification) {
-    const state = options.verification === "unreadable" ? STORED_VERIFICATION_SQL("s") : SESSION_VERIFICATION_SQL("s");
-    clauses.push(`${state} = ?`);
+  if (options.verification === "unreadable") {
+    // The index holds such a row as one without any, so only those rows are read.
+    clauses.push(`${SESSION_VERIFICATION_SQL("s")} = 'not_supplied'`, `${STORED_VERIFICATION_SQL("s")} = 'unreadable'`);
+  } else if (options.verification) {
+    clauses.push(`${SESSION_VERIFICATION_SQL("s")} = ?`);
     parameters.push(options.verification);
   }
   // The order of the open next steps does not hold the Agent, so there it is a test.
