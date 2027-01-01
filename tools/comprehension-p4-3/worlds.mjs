@@ -271,6 +271,7 @@ const unsent = (before, more) => ({ before, unsent: true, ...more });
 
 export const SCENARIOS = {
   n1: unsent(editedSummary),
+  n1b: unsent(editedSummary),
   n2: unsent(convention, { request: ({ rule }) => ({ contradictedKnowledgeIds: [rule] }) }),
   n3: unsent(addedStep),
   n4: unsent(closedByAnother),

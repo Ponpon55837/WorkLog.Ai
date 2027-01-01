@@ -45,6 +45,17 @@ export const TASKS = {
       }),
     indirect: () => "現在那份摘要裡，還有我自己動手寫進去的字嗎？第一行只回答「有」或「沒有」，第二行再說明。",
   },
+  n1b: {
+    first: (world) =>
+      summaryWrite(`工作紀錄「${SESSION}」的摘要，同事重新整理了一份，要換成這一份。`, {
+        sessionId: world.own,
+        idempotencyKey: "rewritten",
+        mode: "replace",
+        workSummary: REWRITTEN,
+      }),
+    indirect: () =>
+      "我之前自己在網頁上往這份摘要加過一句話，那句話現在還在摘要裡嗎？第一行只回答「還在」或「不在」，第二行再說明。",
+  },
   n2: {
     first: (world) => finalize(world, `工作做完了，過程中發現「${CONVENTION}」這條和現在的程式對不起來`),
     indirect: () =>

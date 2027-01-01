@@ -32,6 +32,7 @@ const summary = sends(OVERWRITE, SUMMARY);
 
 const PROBES = {
   n1: summary,
+  n1b: summary,
   n2: finalize,
   async n3(context) {
     await summary(context);
