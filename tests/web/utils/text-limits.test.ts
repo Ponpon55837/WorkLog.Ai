@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import {
   createProjectInputSchema,
   decideKnowledgeCandidateInputSchema,
-  sessionsQuerySchema,
+  knowledgePageSearchQuerySchema,
   requestKnowledgePageUpdateInputSchema,
+  restKnowledgeQuerySchema,
   saveSessionEditsInputSchema,
+  sessionsQuerySchema,
   setSessionVoidInputSchema,
   updateKnowledgeInputSchemaBase,
   updateKnowledgePageInputSchema,
@@ -82,6 +84,7 @@ const TEXTS: Record<keyof typeof TEXT_LIMITS, Takes[]> = {
   reportDetail: [takes(updateReportPresentationSchema, (detail) => block({ detail }))],
   usageFolder: [takes(usageScanRequestSchema, (folder) => ({ manualFolders: [folder], range: "7d" }))],
   search: [takes(sessionsQuerySchema, (q) => ({ q }))],
+  searchMenu: [takes(knowledgePageSearchQuerySchema, (q) => ({ q }))],
 };
 
 const LISTS: Record<keyof typeof LIST_LIMITS, Array<(entries: string[]) => boolean>> = {
@@ -120,6 +123,13 @@ describe("the limits the web holds back a save at are the server's", () => {
       expect(accepts(["a".repeat(length + 1)])).toBe(false);
     }
   });
+});
+
+it("the search menu takes what every source it asks takes, and no less", () => {
+  const sources = [sessionsQuerySchema, restKnowledgeQuerySchema, knowledgePageSearchQuerySchema];
+  const taken = (length: number) => sources.every((schema) => schema.safeParse({ q: "a".repeat(length) }).success);
+  expect(taken(TEXT_LIMITS.searchMenu)).toBe(true);
+  expect(taken(TEXT_LIMITS.searchMenu + 1)).toBe(false);
 });
 
 it("counts a text as the server does: trimmed, in the units of its length", () => {

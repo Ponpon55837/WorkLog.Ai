@@ -29,6 +29,8 @@ export const TEXT_LIMITS = {
   reportDetail: 4_000,
   usageFolder: 1_024,
   search: 500,
+  /** One text for three searches: the least any of them takes. */
+  searchMenu: 200,
 } as const;
 
 interface ListLimit {

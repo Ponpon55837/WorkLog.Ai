@@ -241,7 +241,7 @@ watch(
             ref="input"
             v-model="query"
             type="text"
-            :maxlength="TEXT_LIMITS.search"
+            :maxlength="TEXT_LIMITS.searchMenu"
             :placeholder="t('palette.searchSessionsKnowledgeOrPages')"
             role="combobox"
             aria-expanded="true"
