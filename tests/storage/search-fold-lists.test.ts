@@ -17,13 +17,14 @@ const TEXTS = [
   "MiXeD Ascii",
   "閘門２號（二）",
   "閘門2號(二)",
-  "Ａ－１　ＧＡＴＥ",
+  "Ｋ－１　ＧＡＴＥ",
 ];
+/** No word is one a random id can hold, as `a-1` is: the evidence of an event is found by its id too. */
 const WORDS = [
   ...["Исправить", "исправить", "ÄNDERUNG", "Überlauf", "überlauf", "uberlauf"],
   ...["ΟΔΟΣ", "οδος", "οδοσα", "ΔΡΟΜΟΣ", "Σ", "ς"],
   ...["İstanbul", "i\u0307stanbul", "istanbul", "straße", "STRASSE", "mixed", "MIXED"],
-  ...["閘門2號", "閘門２號", "(二)", "（二）", "a-1", "Ａ－１", "gate"],
+  ...["閘門2號", "閘門２號", "(二)", "（二）", "k-1", "Ｋ－１", "gate"],
 ];
 
 describe("a word with letters of any case and width", () => {
