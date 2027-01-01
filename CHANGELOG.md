@@ -276,6 +276,8 @@ All notable changes to Work Intelligence are documented here. The project follow
 
 ### Fixed
 
+- The search shortcut, and every dialog and side panel, no longer wait for a moment when the browser is idle before they can open (#659; Web). On a busy computer that moment could be many seconds away after a reload, and until then Ctrl+K did nothing. They are now there within a second.
+  搜尋快捷鍵與所有視窗、側面板，不再等瀏覽器閒下來才能打開（#659；Web）。電腦忙的時候，重新整理後可能好幾秒都等不到那一刻，這段時間按 Ctrl+K 沒有反應。現在最多一秒就能用。
 - The number on a day or a week is the one opening it shows (#659, #747; Web, REST): the year of activity, the eight weeks and the Today page's week no longer count work still in progress, as the reports they open do not, and "Completed today" no longer lists it. The year in a report and the week in History follow the project chosen there; when History has other filters on, each day says its number leaves them out. `GET /api/insights/activity` also answers `inProgress` for days that have any.
   一天或一週的筆數，和點進去看到的相同（#659、#747；Web、REST）：一年活動、近八週與今天頁的週列不再把進行中的工作算成完成，和它們打開的報告一致，「今天完成」也不再列出進行中的工作。報告裡的一年活動與歷程頁的週列改為跟著該頁選的專案；歷程頁另有其他篩選時，每天的說明會寫明筆數沒有套用那些篩選。`GET /api/insights/activity` 在有進行中工作的日期另回 `inProgress`。
 - A project's page says how many works it has whatever its status (#659, #747; Web, REST). Paused, ignored and not recorded read "0 pieces of work", also in the sentence about deleting it, though a deletion took them all. The number in the settings is the one of its list in History; the one of the deletion counts the voided works too, and says how many they are. Where a project is not being recorded, a line says why History does not show its work instead of a button that led to an empty list. `GET /api/export/projects` has `voidedSessions` for each project.

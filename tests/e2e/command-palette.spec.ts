@@ -154,3 +154,17 @@ for (const locale of ["zh-TW", "en-US"] as const) {
     await held.release();
   });
 }
+
+test("the palette opens on a page that never reports itself idle", async ({ page }) => {
+  // A browser may give no idle time for many seconds; only the wait the page asks for is then kept.
+  await page.addInitScript(() => {
+    window.requestIdleCallback = (callback, options) =>
+      options?.timeout === undefined
+        ? 0
+        : window.setTimeout(() => callback({ didTimeout: true, timeRemaining: () => 0 }), options.timeout);
+  });
+  await page.goto("/sessions");
+  await expect(page.getByTestId("page-view")).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog").getByRole("combobox")).toBeVisible();
+});
