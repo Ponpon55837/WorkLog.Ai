@@ -66,6 +66,15 @@ function storageModule(file = "index.js") {
   return import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", file)).href);
 }
 
+/**
+ * As the product opens a database, for whatever runs product code on a connection: that code may call the SQL functions
+ * an open registers.
+ */
+async function openAsProduct(path, options) {
+  const { openDatabaseConnection } = await storageModule();
+  return openDatabaseConnection(path, options);
+}
+
 function coreModule() {
   return import(pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href);
 }
@@ -75,6 +84,13 @@ async function copyMismatches(db) {
   const { TIME_COLUMN_COPIES } = await coreModule();
   const { timeColumnCopyMismatchSql } = await storageModule();
   return TIME_COLUMN_COPIES.map((copy) => db.prepare(timeColumnCopyMismatchSql(copy)).get().n);
+}
+
+/** The terms of an FTS table: its text is not stored, so reading its rows gives only empty columns. */
+function addVocabulary(db, table, add) {
+  db.exec(`CREATE VIRTUAL TABLE temp.bench_vocab USING fts5vocab(main, '${table}', 'row')`);
+  add("SELECT term, doc, cnt FROM temp.bench_vocab ORDER BY term");
+  db.exec("DROP TABLE temp.bench_vocab");
 }
 
 /** The index tables (per document in id order, without ids) and the FTS vocabulary, hashed. */
@@ -87,9 +103,7 @@ function indexDigest(db) {
        FROM search_documents ORDER BY doc_type, doc_id`);
   add(`SELECT ref.knowledge, ref.project, ref.walk_seq, sp.path
        FROM search_path_refs ref JOIN search_paths sp USING (project, path_hash, n) ORDER BY 1, 2, 3, 4`);
-  db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.bench_vocab USING fts5vocab(main, 'search_fts', 'row')");
-  add("SELECT term, doc, cnt FROM temp.bench_vocab ORDER BY term");
-  db.exec("DROP TABLE temp.bench_vocab");
+  addVocabulary(db, "search_fts", add);
   return hash.digest("hex");
 }
 
@@ -97,13 +111,22 @@ function indexDigest(db) {
 function projectionDigest(db, projection) {
   const hash = createHash("sha256");
   let rows = 0;
-  for (const table of [...projection.tables, ...(projection.aggregates ?? [])]) {
-    const columns = db.prepare("SELECT name FROM pragma_table_info(?)").all(table);
-    const order = columns.map((column) => `"${column.name}"`).join(", ");
-    for (const row of db.prepare(`SELECT * FROM "${table}" ORDER BY ${order}`).iterate()) {
+  const add = (sql) => {
+    for (const row of db.prepare(sql).iterate()) {
       hash.update(JSON.stringify(row));
       rows += 1;
     }
+  };
+  const isFullText = db.prepare("SELECT 1 FROM sqlite_schema WHERE name = ? AND sql LIKE '%USING fts5(%'");
+  for (const table of [...projection.tables, ...(projection.aggregates ?? [])]) {
+    if (isFullText.get(table)) {
+      add(`SELECT rowid FROM "${table}" ORDER BY rowid`);
+      addVocabulary(db, table, add);
+      continue;
+    }
+    const columns = db.prepare("SELECT name FROM pragma_table_info(?)").all(table);
+    const order = columns.map((column) => `"${column.name}"`).join(", ");
+    add(`SELECT * FROM "${table}" ORDER BY ${order}`);
   }
   return { sha256: hash.digest("hex"), rows };
 }
@@ -433,7 +456,7 @@ async function runChild() {
   const temporaryFilePeak = await temporaryFiles?.stop();
   const walOpen = walBytes();
   const staged = stageProbe?.finish(totalMs);
-  const db = new DatabaseSync(databasePath, { readOnly: true });
+  const db = await openAsProduct(databasePath, { readOnly: true });
   const migrated = db
     .prepare("SELECT version, report FROM schema_migrations WHERE version = ?")
     .get(LATEST_SCHEMA_VERSION);
@@ -452,8 +475,7 @@ async function runChild() {
     // Every other projection of this build, so that one added later is compared without being named here.
     const others = PROJECTIONS.filter((projection) => projection.name !== SEARCH.name);
     const settle = await projectionSettler(repositoryRoot);
-    const writer = new DatabaseSync(databasePath);
-    writer.exec("PRAGMA busy_timeout = 60000");
+    const writer = await openAsProduct(databasePath, { busyTimeoutMs: 60_000 });
     const mismatchesAfterUpgrade = await copyMismatches(writer);
     settle({ databaseHandle: writer });
     const afterUpgrade = indexDigest(writer);
@@ -480,7 +502,7 @@ async function runChild() {
   if (mode === "plain") {
     // S-g (B32 round 6): every hash the holders stored before the upgrade was current; `addHashHolders` says which still are after it.
     const { STORED_TIME_HASHES } = await storageModule("stored-time-hashes.js");
-    const reader = new DatabaseSync(databasePath);
+    const reader = await openAsProduct(databasePath);
     const readStarted = performance.now();
     reader.exec("BEGIN");
     const current = STORED_TIME_HASHES.current(reader).map((keys) => keys.size);
@@ -751,8 +773,8 @@ function searchTermOf(path) {
 /** How long the sweep may go without moving a walk before the wait for its indexes gives up. */
 const SWEEP_STALL_MS = 120_000;
 
-function countDirty(path, { isProjectionCurrent, SEARCH }) {
-  const db = new DatabaseSync(path, { readOnly: true });
+async function countDirty(path, { isProjectionCurrent, SEARCH }) {
+  const db = await openAsProduct(path, { readOnly: true });
   try {
     return {
       search: isProjectionCurrent(db, SEARCH) ? 0 : 1,
@@ -839,12 +861,12 @@ async function runDesktop(source, workspace, term) {
       ...(await storageModule(join("projector", "projector.js"))),
       ...(await storageModule(join("projector", "search.js"))),
     };
-    const dirtyAtReady = countDirty(databasePath, projection);
+    const dirtyAtReady = await countDirty(databasePath, projection);
     // A search before the sweep has built the index answers nothing: the wait for it is part of the whole wait.
     // A build takes time in proportion to the records, so only one that stands still is a fault, whatever the tier.
     let moved = { walks: "", at: performance.now() };
     for (;;) {
-      const { search, walks } = countDirty(databasePath, projection);
+      const { search, walks } = await countDirty(databasePath, projection);
       if (search === 0) break;
       if (walks !== moved.walks) moved = { walks, at: performance.now() };
       if (performance.now() - moved.at > SWEEP_STALL_MS)
@@ -853,7 +875,7 @@ async function runDesktop(source, workspace, term) {
     }
     const searchPath = `/api/search?q=${encodeURIComponent(term)}`;
     const first = await fetchText(searchPath);
-    const dirtyAfterSearch = countDirty(databasePath, projection);
+    const dirtyAfterSearch = await countDirty(databasePath, projection);
     const warm = await fetchText(searchPath);
     child.send({ type: "shutdown" });
     await next("stopped");
@@ -864,7 +886,7 @@ async function runDesktop(source, workspace, term) {
     const { rebuildProjectionOn } = await storageModule(join("projector", "maintenance.js"));
     const { SEARCH } = await storageModule(join("projector", "search.js"));
     const rebuildStarted = performance.now();
-    const db = new DatabaseSync(databasePath);
+    const db = await openAsProduct(databasePath);
     rebuildProjectionOn(db, SEARCH);
     db.close();
     const fullRebuildMs = performance.now() - rebuildStarted;
