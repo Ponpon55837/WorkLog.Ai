@@ -12,6 +12,7 @@ import { shareRequests } from "../helpers/shared-request.js";
 import { everyProject } from "../helpers/every-project.js";
 import { asRead } from "../helpers/submit-as-read.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
 
 const SEEDS = [1, 2, 3, 4, 5, 6];
 const STEPS = 70;
@@ -104,7 +105,7 @@ function world(seed: number, path: ImportPath) {
   const b = open();
   b.projectId = a.projectId;
   bring(b, a, path);
-  b.db.prepare("UPDATE projects SET root_path = ?").run(canonicalizeProjectRoot(b.root));
+  setProjectRoot(b.db, b.root);
 
   const pick = (m: Machine, sql: string) => {
     const found = rows(m, sql);

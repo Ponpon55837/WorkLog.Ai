@@ -18,7 +18,7 @@ afterEach(async () => {
 const MISSING = "00000000-0000-4000-8000-0000000000bb";
 
 async function connect() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-first-write-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-first-write-")));
   const store = new WorkIntelligenceStore(":memory:");
   store.updateProject(store.addProject("Fictional orchard", root).id, { status: "tracked" });
   const server = createWorkIntelligenceMcpServer(store, "0.1.0-test", LATEST_SCHEMA_VERSION);

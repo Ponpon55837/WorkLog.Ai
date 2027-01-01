@@ -30,6 +30,7 @@ import { maintainForApp } from "../../apps/server/src/database-maintenance-app.j
 import { startApi } from "../../apps/server/src/start-api.js";
 import type { DbProbe, DbProbeResult } from "../../packages/desktop-core/src/db-source/types.js";
 import { copySample } from "../helpers/sample-copy.js";
+import { insertProject } from "../helpers/project-rows.js";
 
 const directories: string[] = [];
 
@@ -75,7 +76,7 @@ function createDatabase(
   }
   database.exec("CREATE TABLE projects (id INTEGER PRIMARY KEY)");
   for (let index = 0; index < (options.projects ?? 0); index += 1) {
-    database.prepare("INSERT INTO projects (id) VALUES (?)").run(index + 1);
+    insertProject(database, { id: index + 1 });
   }
   return database;
 }
@@ -344,7 +345,7 @@ describe("revalidateBeforeCommit", () => {
     createDatabase(path).close();
     const identity = await approved(path);
     const writer = new DatabaseSync(path);
-    writer.exec("INSERT INTO projects (id) VALUES (1)");
+    insertProject(writer, { id: 1 });
     writer.close();
     expect(revalidateBeforeCommit(path, identity).ok).toBe(true);
   });

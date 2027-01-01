@@ -289,7 +289,7 @@ describe("backup worker", () => {
       const firstPid = workerState.lifetime?.child.pid;
       expect(firstPid).toBeDefined();
       // Wait for the worker to exit (that clears the lifetime) instead of a fixed time, which a slow runner can exceed.
-      await vi.waitFor(() => expect(workerState.lifetime).toBeUndefined(), { timeout: 10_000, interval: 25 });
+      await vi.waitFor(() => expect(workerState.lifetime).toBeUndefined(), { timeout: 20_000, interval: 25 });
 
       await exportedText(worker, root);
       expect(workerState.lifetime?.child.pid).not.toBe(firstPid);

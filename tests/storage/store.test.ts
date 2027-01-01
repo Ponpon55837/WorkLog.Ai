@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { NoopInsightProvider } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { inRange } from "../helpers/calendar-range.js";
+import { insertProject } from "../helpers/project-rows.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -2903,12 +2904,9 @@ Result: PASSED
         verification_json TEXT
       );
     `);
-    legacyDatabase
-      .prepare(
-        `INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?)`,
-      )
-      .run("legacy-project", "Legacy project", root, "tracked", "2026-09-17T12:00:00.000Z", "2026-09-17T12:00:00.000Z");
+    const made = "2026-09-17T12:00:00.000Z";
+    const project = { id: "legacy-project", name: "Legacy project", root_path: root, status: "tracked" };
+    insertProject(legacyDatabase, { ...project, created_at: made, updated_at: made }, "as-written");
     legacyDatabase
       .prepare(
         `INSERT INTO sessions (

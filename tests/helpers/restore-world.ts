@@ -15,6 +15,7 @@ import { DatabaseSync } from "node:sqlite";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { BarrierSandbox } from "./old-writer-barrier.js";
+import { projectInsertSql } from "./project-rows.js";
 
 /*
  * What the restore tests of #659 M-r2 share: a database with a backup to restore over it, plain reads of either file
@@ -206,7 +207,15 @@ let projectSequence = 0;
 /** SQL that adds one project (data_revision + 1). */
 export function insertProject(name = `Marker${++projectSequence}`): string {
   const id = `00000000-0000-4000-8000-${String(++projectSequence).padStart(12, "0")}`;
-  return `INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('${id}', '${name}', '/synthetic/${id}', 'tracked', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`;
+  const at = "2026-12-01T00:00:00.000Z";
+  return projectInsertSql({
+    id,
+    name,
+    root_path: `/synthetic/${id}`,
+    status: "tracked",
+    created_at: at,
+    updated_at: at,
+  });
 }
 
 /** SQL that adds one Agent read (audit_revision + 1). */

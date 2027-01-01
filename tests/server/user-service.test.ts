@@ -3,7 +3,6 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, wr
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, join, posix, win32 } from "node:path";
 import process from "node:process";
-import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
@@ -22,6 +21,7 @@ import {
   uninstallUserService,
   type UserServicePlatform,
 } from "../../apps/server/src/user-service.js";
+import { betweenPolls, letPass } from "../helpers/waits.js";
 
 const RUNNER = fileURLToPath(new URL("../../scripts/service-runner.mjs", import.meta.url));
 
@@ -760,10 +760,12 @@ describe("the Node.js a login service runs on", () => {
       try {
         const deadline = Date.now() + 20_000;
         while (!readLog().includes("Not restarting") && runner.exitCode === null && Date.now() < deadline) {
-          await delay(50);
+          await betweenPolls(50);
         }
-        // An observation window for an exit that must not come: a service manager would restart on it.
-        expect(await Promise.race([exited, delay(1_000, "running")]), readLog()).toBe("running");
+        const stillRunning = letPass(1_000, "an exit a service manager would restart on would have come").then(
+          () => "running",
+        );
+        expect(await Promise.race([exited, stillRunning]), readLog()).toBe("running");
         runner.kill("SIGTERM");
         expect(await exited).toBe(0);
       } finally {

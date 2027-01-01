@@ -11,6 +11,7 @@ import {
   maintenanceSuccessText,
   reclaimableText,
 } from "../../packages/desktop-core/src/shell/maintenance-i18n.js";
+import { nextTask } from "../helpers/waits.js";
 
 const DATABASE = "/synthetic/data/work-intelligence.sqlite";
 
@@ -318,7 +319,7 @@ describe("maintenance controller: the section", () => {
   it("answers at once, then shows the free space and the last run once the backend has answered", async () => {
     const run = setup();
     expect(run.controller.section()).toMatchObject({ reclaimableBytes: null, suggest: false, last: null });
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTask();
     expect(run.controller.section()).toMatchObject({
       reclaimableBytes: 8_000_000,
       databaseBytes: 20_000_000,

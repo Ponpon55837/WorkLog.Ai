@@ -18,6 +18,7 @@ import {
   type UsageScanContext,
 } from "../../apps/server/src/usage-scan.js";
 import { UsageWorkerClient } from "../../apps/server/src/usage-worker-client.js";
+import { letPass } from "../helpers/waits.js";
 
 const CANARY = "FICTIONAL-CANARY-TEXT-98765";
 const FAKE_CWD = "/home/fictional/elsewhere";
@@ -37,7 +38,7 @@ interface Fixture {
 }
 
 function createFixture(): Fixture {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "usage-home-")));
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), "usage-home-")));
   roots.push(home);
   const projectRoot = join(home, "work", "demo-app");
   mkdirSync(projectRoot, { recursive: true });
@@ -107,7 +108,7 @@ interface MonorepoFixture {
 }
 
 function createMonorepoFixture(): MonorepoFixture {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), "usage-mono-")));
+  const home = realpathSync.native(mkdtempSync(join(tmpdir(), "usage-mono-")));
   roots.push(home);
   const mono = join(home, "work", "mono-repo");
   const claudeProjectsDir = join(home, ".claude", "projects");
@@ -452,7 +453,7 @@ describe("POST /api/usage/scan", () => {
     });
 
     await started;
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await letPass(200, "the abort reaches the handler");
     expect(observed?.aborted).toBe(true);
   });
 });

@@ -9,6 +9,7 @@ import { LongWriteInProgressError } from "../../packages/storage/src/sqlite-erro
 import { ANSWERS_WITHIN_MS, holdLongWrite } from "../helpers/held-by-long-write.js";
 import { LongWriteWorld } from "../helpers/long-write.js";
 import { freePort } from "../helpers/old-writer-barrier.js";
+import { letPass } from "../helpers/waits.js";
 
 const worlds: LongWriteWorld[] = [];
 
@@ -79,7 +80,7 @@ describe("the API and long writes", () => {
     try {
       const rename = () => ask("PATCH", `/api/projects/${id}`, { name: "renamed" });
       const writes = [rename(), rename()];
-      await new Promise((wake) => setTimeout(wake, 700));
+      await letPass(700, "the two writes are waiting before the third is sent");
       writes.push(rename());
       for (const [method, path] of [
         ["GET", "/api/health"],
@@ -180,7 +181,7 @@ describe("the API and long writes", () => {
     holder.go();
     await holder.exited;
     // A worker left behind would pay now.
-    await new Promise((wake) => setTimeout(wake, 3_000));
+    await letPass(3_000, "a worker left behind would have paid by then");
     expect(owes(world)).toBe(true);
   }, 40_000);
 

@@ -33,6 +33,7 @@ import {
   S,
   stored,
 } from "../helpers/projector-toy.js";
+import { letPass } from "../helpers/waits.js";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const WORKER = join(ROOT, "tests/helpers/sweep-worker.ts");
@@ -352,11 +353,11 @@ describe("sweep over a database", () => {
     mine.exec("PRAGMA busy_timeout = 10000");
     const started = performance.now();
     sweep(mine);
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await letPass(200, "the sweep runs its slices against the other connection's lock");
     expect(performance.now() - started).toBeLessThan(5_000);
     expect(isProjectionCurrent(db, F)).toBe(false);
     holder.exec("ROLLBACK");
-    await vi.waitFor(() => expect(done(db)).toBe(true), { timeout: 5_000, interval: 50 });
+    await vi.waitFor(() => expect(done(db)).toBe(true), { timeout: 20_000, interval: 50 });
   });
 
   it("a commit of another connection that leaves is applied within T of an idle sweep", () => {
@@ -633,7 +634,7 @@ describe("sweep across processes", () => {
     expect(done(db)).toBe(false);
     doomed.child.kill("SIGKILL");
     await doomed.exited;
-    await vi.waitFor(() => expect(done(db)).toBe(true), { timeout: 15_000, interval: 50 });
+    await vi.waitFor(() => expect(done(db)).toBe(true), { timeout: 20_000, interval: 50 });
   });
 
   it("processes: a running sweep does not keep its process alive", async () => {

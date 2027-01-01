@@ -11,6 +11,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrati
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject, everyProjectIn } from "../helpers/every-project.js";
 import { notIn, pathsUnder } from "../helpers/listed-files.js";
+import { insertProject } from "../helpers/project-rows.js";
 
 const roots: string[] = [];
 const storageSource = resolve(dirname(fileURLToPath(import.meta.url)), "../../packages/storage/src");
@@ -101,9 +102,6 @@ function goldenDatabase(): string {
   const { databasePath } = seededDatabase();
   const db = new DatabaseSync(databasePath);
   const at = (minute: number) => `2026-01-02T03:${String(minute % 60).padStart(2, "0")}:00.000Z`;
-  const insertProject = db.prepare(
-    "INSERT INTO projects (id, name, root_path, status, created_at, updated_at, last_ingested_at, repository_url) VALUES (?, ?, ?, 'tracked', ?, ?, NULL, NULL)",
-  );
   const insertSession = db.prepare(
     `INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at, commit_sha, redaction_count)
      VALUES (?, ?, ?, ?, ?, 'finalized', ?, ?, NULL, 0)`,
@@ -129,7 +127,10 @@ function goldenDatabase(): string {
     const index = (step * 7919) % GOLDEN_PROJECT_COUNT; // scrambled insertion order
     const projectId = `p-${goldenId(index)}`;
     const sessionId = `s-${goldenId(index)}`;
-    insertProject.run(projectId, `Golden ${index}`, `/synthetic/golden/${index}`, at(index), at(index));
+    // As written: the golden file holds these paths on every platform.
+    const project = { id: projectId, name: `Golden ${index}`, root_path: `/synthetic/golden/${index}` };
+    const times = { created_at: at(index), updated_at: at(index), last_ingested_at: null, repository_url: null };
+    insertProject(db, { ...project, status: "tracked", ...times }, "as-written");
     insertSession.run(
       sessionId,
       projectId,

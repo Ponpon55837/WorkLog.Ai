@@ -12,6 +12,7 @@ import { createApiHandler } from "../../apps/server/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { gitSpawn, isHeadCall, isWitnessCall, subcommandOf, type GitSpawnCall } from "../helpers/git-spawn.js";
 import { createMonorepo, git, PARENT_FOLDER, sameFolder, SUBPROJECTS, type Monorepo } from "../helpers/monorepo.js";
+import { appendToRootSql } from "../helpers/project-rows.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -525,7 +526,7 @@ describe("the project's row changes while Git runs (M18)", () => {
   const changes = {
     "the grant ends": "UPDATE projects SET git_checkout_root = NULL WHERE id = ?",
     "the project is paused": "UPDATE projects SET status = 'paused' WHERE id = ?",
-    "the project moves": "UPDATE projects SET root_path = root_path || '-moved' WHERE id = ?",
+    "the project moves": `${appendToRootSql("-moved")} WHERE id = ?`,
   };
   for (const [name, statement] of Object.entries(changes)) {
     // A grant that ends leaves the project tracked where it was: the record is written without what Git showed. A
@@ -776,7 +777,7 @@ describe("what Git said is stored only under the row it was read under (M18, M-1
   const changes = {
     "the grant ends": "UPDATE projects SET git_checkout_root = NULL WHERE id = ?",
     "the project is paused": "UPDATE projects SET status = 'paused' WHERE id = ?",
-    "the project moves": "UPDATE projects SET root_path = root_path || '-moved' WHERE id = ?",
+    "the project moves": `${appendToRootSql("-moved")} WHERE id = ?`,
   };
   const BACKFILL = { completedAt: "2026-09-14T10:00:00.000Z" };
   const resolvesCommit = (call: GitSpawnCall) => subcommandOf(call) === "cat-file";

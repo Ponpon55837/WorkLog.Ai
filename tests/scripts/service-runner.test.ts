@@ -5,6 +5,7 @@ import { join } from "node:path";
 import process from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
 import { UNSUPPORTED_NODE_EXIT_CODE } from "../../scripts/entry/node-range.mjs";
+import { betweenPolls, letPass } from "../helpers/waits.js";
 
 const RUNNER = join(__dirname, "..", "..", "scripts", "service-runner.mjs");
 // Every character here is legal in a file name on all three platforms and split or rewritten by cmd.exe or PowerShell.
@@ -85,10 +86,10 @@ describe("service runner", () => {
         }
       };
       while (!readLog().includes("Not restarting") && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await betweenPolls(50);
       }
       // Still running after the refusal: a service manager sees no exit to restart on.
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await letPass(300, "a runner that ends after its refusal would have ended");
       expect(runner.exitCode, readLog()).toBeNull();
       runner.kill("SIGTERM");
       expect(await exited).toBe(0);

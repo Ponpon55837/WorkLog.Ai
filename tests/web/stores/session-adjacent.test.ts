@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { OPEN_NEXT_STEP, useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
+import { letPass } from "../../helpers/waits.js";
 
 vi.mock("../../../apps/web/src/composables/useToast", () => ({
   useToast: () => ({ showToast: vi.fn() }),
@@ -125,7 +126,7 @@ describe("previous and next of a listed Session", () => {
     await vi.waitFor(() => expect(held).toHaveLength(3));
     for (const release of held.splice(0)) release();
     await vi.waitFor(() => expect(shown(store)).toBe("s6"));
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "nothing signals that a request was not made");
     expect(shown(store)).toBe("s6");
     expect(harness.count("/api/sessions/s7")).toBe(0);
   });
@@ -134,7 +135,7 @@ describe("previous and next of a listed Session", () => {
     const store = await openFromList("s5");
     store.openAdjacentSession(1);
     store.dismissSessionDetail();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "nothing signals that a request was not made");
     expect(shown(store)).toBeUndefined();
   });
 
@@ -146,7 +147,7 @@ describe("previous and next of a listed Session", () => {
     expect(store.position.index).toBe(-1);
     expect(shown(store)).toBe("s50");
     store.closeSessionDetail();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "a page change after closing would have been made");
     expect(store.sessionRows).toBe(50);
   });
 

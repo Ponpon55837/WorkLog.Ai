@@ -14,6 +14,7 @@ import { normalizePath } from "../../packages/storage/src/search-text.js";
 import type { WeightedPathKnowledge } from "../../packages/storage/src/search-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import type { ScanCompleteness } from "../../packages/core/src/index.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
 
 interface SearchInternals {
   knowledgeForWeightedPaths: (
@@ -328,7 +329,7 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
     );
     // Normalizing an entry is charged per character of the stored project root, and the temporary directory's path
     // length differs by machine (macOS runners have long ones). A fixed root keeps the units spent the same everywhere.
-    db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run("/fictional/weaving-works", project.id);
+    setProjectRoot(db, "/fictional/weaving-works", { id: project.id, form: "as-written" });
     const now = new Date().toISOString();
     for (let index = 0; index < 2_000; index += 1) {
       const globs = Array.from({ length: 10 }, (_, part) => `src/mod${index % 50}/**/part${part}/*.ts`);

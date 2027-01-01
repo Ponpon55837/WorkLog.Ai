@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { updateApiOriginOverride, updateTarget } from "../../apps/desktop/src/main/config.js";
 import { createUpdateController } from "../../apps/desktop/src/main/update-check.js";
 import type { UpdateFetch, UpdateResponse } from "../../packages/desktop-core/src/index.js";
+import { letPass } from "../helpers/waits.js";
 
 const ORIGIN_VARIABLE = "WORK_INTELLIGENCE_DESKTOP_TEST_UPDATE_API_ORIGIN";
 const PLATFORM_VARIABLE = "WORK_INTELLIGENCE_DESKTOP_TEST_UPDATE_PLATFORM";
@@ -129,7 +130,7 @@ describe("the update controller", () => {
     for (let read = 0; read < 3; read += 1) {
       expect(controller.section()).toEqual({ currentVersion: "1.6.52", checking: false, result: null });
     }
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "nothing signals that a request was not made");
     expect(fetch).not.toHaveBeenCalled();
     expect(changes).toEqual([]);
   });
@@ -154,7 +155,7 @@ describe("the update controller", () => {
     await vi.waitFor(() => expect(controller.section().checking).toBe(false));
     expect(fetch).toHaveBeenCalledTimes(1);
     for (let read = 0; read < 5; read += 1) expect(controller.section().result).toMatchObject({ kind: "newer" });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "nothing signals that a request was not made");
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 

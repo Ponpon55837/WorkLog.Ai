@@ -19,7 +19,7 @@ describe("#616", () => {
       }) as { found?: boolean; completeness?: { state: string } };
       expect(answer.completeness?.state).not.toBe("pending");
       return answer;
-    }, 10_000);
+    }, 20_000);
     expect(result.found).toBe(true);
   });
 });

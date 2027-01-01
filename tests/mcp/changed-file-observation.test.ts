@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { gitSpawn, subcommandOf, type GitSpawnAnswer } from "../helpers/git-spawn.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { clockAdvances } from "../helpers/waits.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -265,7 +266,7 @@ describe("finalize with server-observed Git changes", () => {
     });
     const originalStart = store.getSessionById(startRecord.session.id)?.startedAt;
     expect(originalStart).toBeTruthy();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await clockAdvances();
 
     const restarted = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
     const restartedClient = new Client({ name: "test-client", version: "1.0.0" });

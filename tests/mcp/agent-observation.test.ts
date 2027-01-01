@@ -14,6 +14,7 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { Transport } from "@modelcontextprotocol/sdk/shared/transport.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { mcpContractFingerprint, SELFTEST_CLIENT_NAME } from "../../packages/shared/src/mcp-contract-fingerprint.js";
+import { betweenPolls } from "../helpers/waits.js";
 
 const MCP_ENTRY = resolve(__dirname, "../../apps/mcp/dist/index.js");
 const directories: string[] = [];
@@ -229,7 +230,7 @@ describe("the built MCP process", () => {
     send({ method: "notifications/initialized" });
     send({ id: 2, method: "tools/list", params: {} });
     for (let waited = 0; !stdout.includes('"id":2') && waited < 15_000; waited += 25) {
-      await new Promise((resolveWait) => setTimeout(resolveWait, 25));
+      await betweenPolls(25);
     }
     // The write is pending work, so the process ends only after it finished or failed: no fixed delay is needed.
     child.stdin.end();

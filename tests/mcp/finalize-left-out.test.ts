@@ -56,7 +56,7 @@ type Entry = {
 type Receipt = { duplicate: boolean; session: { id: string }; unresolved?: { items?: Entry[]; omitted?: number } };
 
 function world() {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-left-out-")));
+  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-left-out-")));
   const store = new WorkIntelligenceStore(":memory:");
   cleanups.push(
     () => rmSync(directory, { recursive: true, force: true }),

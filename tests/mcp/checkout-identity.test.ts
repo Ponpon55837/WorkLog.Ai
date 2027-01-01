@@ -2,7 +2,6 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { setTimeout as wait } from "node:timers/promises";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +9,7 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { gitSpawn } from "../helpers/git-spawn.js";
 import { git, sameFolder } from "../helpers/monorepo.js";
+import { letPass } from "../helpers/waits.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -275,7 +275,7 @@ describe("a remembered HEAD counts only in the checkout it was read in", () => {
     const agent = await w.connect();
     git(w.wt, "commit", "-q", "--allow-empty", "-m", "old");
     await agent.read(w.wt);
-    await wait(10);
+    await letPass(10, "the other process reaches its wait");
     rebuild(w);
     const head = git(w.wt, "rev-parse", "HEAD");
     const rebuilt = new Date().toISOString();

@@ -6,6 +6,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readdirSync,
+  readlinkSync,
   realpathSync,
   rmSync,
   statSync,
@@ -34,7 +35,7 @@ const REAL_APPDATA = process.env.APPDATA;
 // import.meta.dirname, not a URL from import.meta.url, which the web suite's browser-like environment rewrites.
 const CHECKOUT_DATA = join(import.meta.dirname, "..", "..", "data");
 
-const root = realpathSync(mkdtempSync(join(os.tmpdir(), "wi-test-isolation-")));
+const root = realpathSync.native(mkdtempSync(join(os.tmpdir(), "wi-test-isolation-")));
 const home = join(root, "home");
 const databasePath = join(root, "data", "work-intelligence.sqlite");
 
@@ -83,6 +84,24 @@ export function fingerprint(path: string, recursive = false): string {
     })
     .sort();
   return `dir:${stat.mtimeMs}:${entries.join("|")}`;
+}
+
+/**
+ * The files under `directory` that this process still holds, removed ones too: Windows refuses that removal, so this
+ * is what fails there. A removed `.spill` is left out, which the product holds that way on purpose. Linux only.
+ * @internal test-only
+ */
+export function openFilesUnder(directory: string): string[] {
+  const open: string[] = [];
+  for (const descriptor of readdirSync("/proc/self/fd")) {
+    try {
+      const target = readlinkSync(`/proc/self/fd/${descriptor}`);
+      if (target.startsWith(`${directory}/`) && !target.endsWith(".spill (deleted)")) open.push(target);
+    } catch {
+      // Closed since it was listed.
+    }
+  }
+  return open;
 }
 
 function snapshotRealHome(): Map<string, string> {
@@ -176,7 +195,18 @@ function applyIsolation(): void {
 }
 
 const before = snapshotRealHome();
+const temporaryDirectory = realpathSync.native(os.tmpdir());
 applyIsolation();
+
+// Registered first, so it runs after the file's own cleanup and after the isolation check below.
+afterAll(() => {
+  const open = process.platform === "linux" ? openFilesUnder(temporaryDirectory) : [];
+  if (open.length > 0) {
+    throw new Error(
+      `Still open when the tests of this file ended (close it before its folder goes):\n${open.join("\n")}`,
+    );
+  }
+});
 
 afterAll(() => {
   const violations: string[] = [];

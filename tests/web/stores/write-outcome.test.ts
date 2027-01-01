@@ -9,6 +9,7 @@ import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
 import { useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
 import { useHandoffImportStore } from "../../../apps/web/src/stores/handoff-import.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
+import { nextTask } from "../../helpers/waits.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn() }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
@@ -196,7 +197,7 @@ describe("a write that succeeded is reported as succeeded when the reload after 
     await store.updateProjectGitSource(project, { followWorktrees: true });
     release();
     await early.catch(() => undefined);
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await nextTask();
 
     expect(store.projects[0]?.gitSource).toEqual(followed);
   });

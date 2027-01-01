@@ -10,6 +10,7 @@ import { ANSWERS_WITHIN_MS, holdLongWrite } from "../helpers/held-by-long-write.
 import { UNWRITABLE, type Unwritable } from "../helpers/unwritable.js";
 import { diagramInput, DISTURBANCES, stored, WriteWorlds, type WriteWorld } from "../helpers/write-world.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { appendToRootSql } from "../helpers/project-rows.js";
 
 let worlds: WriteWorlds;
 beforeAll(() => {
@@ -363,9 +364,7 @@ describe("a call sent again for a project that changed while it waited", () => {
     deleted: DISTURBANCES.delete,
     recreated: DISTURBANCES.recreate,
     moved: (w: WriteWorld) =>
-      void w.user.databaseHandle
-        .prepare("UPDATE projects SET root_path = root_path || '-elsewhere' WHERE id = ?")
-        .run(w.projectId),
+      void w.user.databaseHandle.prepare(`${appendToRootSql("-elsewhere")} WHERE id = ?`).run(w.projectId),
   };
   const cases = NAMES.flatMap((name) =>
     (Object.keys(CHANGES) as Array<keyof typeof CHANGES>).map((c) => [name, c] as const),

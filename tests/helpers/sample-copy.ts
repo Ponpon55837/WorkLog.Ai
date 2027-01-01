@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach } from "vitest";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+import { setProjectRoot } from "./project-rows.js";
 
 export interface SampleCopy {
   /** The copy's own temporary folder, removed after the test. */
@@ -43,12 +44,11 @@ export function copySample(sample: string): SampleCopy {
       id: string;
       root_path: string;
     }>;
-    const update = db.prepare("UPDATE projects SET root_path = ? WHERE id = ?");
     projects.forEach((project, index) => {
       const folder = join(directory, "projects", String(index));
       mkdirSync(folder, { recursive: true });
       const root = canonicalizeProjectRoot(folder);
-      update.run(root, project.id);
+      setProjectRoot(db, root, { id: project.id });
       roots.set(project.root_path, root);
     });
   } finally {

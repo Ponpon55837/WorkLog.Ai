@@ -8,6 +8,7 @@ import {
 } from "../../packages/storage/src/schema-migrations.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { insertProject, projectInsertSql } from "../helpers/project-rows.js";
 
 const migration31ProjectDataTables = [
   "projects",
@@ -324,6 +325,12 @@ function applySchemaMigrations(db: DatabaseSync): void {
     "INSERT OR IGNORE INTO schema_migrations (version, name, applied_at) VALUES (97, 'decision-left', 'fixture'), (98, 'unreadable-versions', 'fixture')",
   ).run();
   applyRuntimeMigrations(db, { timeHashes: null });
+}
+
+/** A tracked project of an older file, its root as that build wrote it. */
+function insertOldProject(db: DatabaseSync, id: string, name: string, root: string, at: string): void {
+  const project = { id, name, root_path: root, status: "tracked", created_at: at, updated_at: at };
+  insertProject(db, project, "as-written");
 }
 
 describe("the migration list", () => {
@@ -771,16 +778,7 @@ describe("outstanding item migration", () => {
     const db = new DatabaseSync(":memory:");
     try {
       initializeWorkIntelligenceDatabase(db, ":memory:");
-      db.prepare(
-        `INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-         VALUES (?, ?, ?, 'tracked', ?, ?)`,
-      ).run(
-        "legacy-project",
-        "Legacy project",
-        "/tmp/legacy-project",
-        "2026-09-20T00:00:00.000Z",
-        "2026-09-20T00:00:00.000Z",
-      );
+      insertOldProject(db, "legacy-project", "Legacy project", "/tmp/legacy-project", "2026-09-20T00:00:00.000Z");
       const insertSession = db.prepare(
         `INSERT INTO sessions (
           id, project_id, idempotency_key, title, summary, work_summary_json, status,
@@ -924,7 +922,7 @@ describe("outstanding cleanup review migration", () => {
         INSERT INTO schema_migrations (version, name, applied_at)
           SELECT value, 'legacy-schema-version', '2026-09-30T00:00:00.000Z'
           FROM json_each('[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22]');
-        INSERT INTO projects (id) VALUES ('migration-project');
+        ${projectInsertSql({ id: "migration-project" })};
         INSERT INTO sessions (id, project_id) VALUES ('migration-session', 'migration-project');
         INSERT INTO outstanding_items (
           id, source_session_id, project_id, position, text, status, created_at, updated_at
@@ -969,9 +967,7 @@ describe("outstanding cleanup review migration", () => {
     const db = new DatabaseSync(":memory:");
     try {
       initializeWorkIntelligenceDatabase(db, ":memory:");
-      db.exec(
-        "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('p1', 'Fiction', '/fiction', 'tracked', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
-      );
+      insertOldProject(db, "p1", "Fiction", "/fiction", "2026-01-01T00:00:00.000Z");
       undoMigrationsAfter(db, 23);
       db.exec(
         "INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at) VALUES ('s1', 'p1', 'k1', 'Old', 'Old summary', 'finalized', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')",
@@ -1091,9 +1087,7 @@ describe("attention display preference migration", () => {
     try {
       initializeWorkIntelligenceDatabase(db, ":memory:");
       undoMigrationsAfter(db, 29);
-      db.exec(
-        "INSERT INTO projects (id,name,root_path,status,created_at,updated_at) VALUES ('fictional','Orchard','/fictional/orchard','tracked','2026-09-01T00:00:00.000Z','2026-09-01T00:00:00.000Z')",
-      );
+      insertOldProject(db, "fictional", "Orchard", "/fictional/orchard", "2026-09-01T00:00:00.000Z");
       applySchemaMigrations(db);
       expect(db.prepare("SELECT COUNT(*) AS count FROM attention_preferences").get()).toEqual({ count: 0 });
       expect(db.prepare("SELECT status FROM projects WHERE id='fictional'").get()).toEqual({ status: "tracked" });
@@ -1262,8 +1256,7 @@ describe("candidate overlap and Session lookup migration", () => {
     try {
       initializeWorkIntelligenceDatabase(db, ":memory:");
       undoMigrationsAfter(db, 32);
-      db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-        VALUES ('meadow', 'Meadow', '/fictional/meadow', 'tracked', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z')`);
+      insertOldProject(db, "meadow", "Meadow", "/fictional/meadow", "2026-11-01T00:00:00.000Z");
       const revisions = db.prepare("SELECT data_revision, audit_revision FROM change_revisions").get();
 
       // Through 33 only: migration 63 drops the live-Session index again.
@@ -1309,9 +1302,8 @@ describe("knowledge page Session coverage migration", () => {
     try {
       initializeWorkIntelligenceDatabase(db, ":memory:");
       undoMigrationsAfter(db, 33);
-      db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-        VALUES ('meadow', 'Meadow', '/fictional/meadow', 'tracked', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z');
-        INSERT INTO knowledge_pages (id, project_id, slug, title, question, sections_json, version, sourced_through,
+      insertOldProject(db, "meadow", "Meadow", "/fictional/meadow", "2026-11-01T00:00:00.000Z");
+      db.exec(`INSERT INTO knowledge_pages (id, project_id, slug, title, question, sections_json, version, sourced_through,
           created_at, updated_at)
         VALUES ('page-1', 'meadow', 'architecture', 'Architecture', 'How is it built?', '[]', 2,
           '2026-11-02T00:00:00.000Z', '2026-11-01T00:00:00.000Z', '2026-11-02T00:00:00.000Z');`);
@@ -1660,8 +1652,7 @@ describe("agent review knowledge items migration", () => {
           (column) => column.name,
         );
       expect(columns()).not.toContain("completion_pages_json");
-      db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-        VALUES ('project-1', 'Orchard', '/fictional/orchard', 'tracked', '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z')`);
+      insertOldProject(db, "project-1", "Orchard", "/fictional/orchard", "2030-01-01T00:00:00.000Z");
       db.exec(`INSERT INTO agent_review_requests
         (id, project_id, idempotency_key, status, requested_at, completed_at, item_count, omitted_count)
         VALUES ('request-1', 'project-1', 'key-1', 'completed', '2030-01-01T00:00:00.000Z', '2030-01-01T01:00:00.000Z', 1, 0)`);
@@ -1689,8 +1680,7 @@ describe("agent review knowledge items migration", () => {
       const columns = () =>
         (db.prepare("PRAGMA table_info(knowledge)").all() as Array<{ name: string }>).map((column) => column.name);
       expect(columns()).not.toContain("convention_confirmed_at");
-      db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-        VALUES ('project-1', 'Orchard', '/fictional/orchard', 'tracked', '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z')`);
+      insertOldProject(db, "project-1", "Orchard", "/fictional/orchard", "2030-01-01T00:00:00.000Z");
       db.exec(`INSERT INTO knowledge
         (id, project_id, idempotency_key, kind, title, body, tags_json, references_json, status, created_at, updated_at)
         VALUES ('knowledge-1', 'project-1', 'key-1', 'pattern', 'Rule', 'Body.', '[]', '[]', 'active',
@@ -1721,8 +1711,7 @@ describe("agent review knowledge items migration", () => {
       expect(
         (db.prepare("PRAGMA table_info(sessions)").all() as Array<{ name: string }>).map((column) => column.name),
       ).not.toContain("content_updated_at");
-      db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-        VALUES ('project-1', 'Orchard', '/fictional/orchard', 'tracked', '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z')`);
+      insertOldProject(db, "project-1", "Orchard", "/fictional/orchard", "2030-01-01T00:00:00.000Z");
       const session = (id: string, createdAt: string, updatedAt: string, completedAt = createdAt) =>
         db
           .prepare(
@@ -1813,8 +1802,7 @@ describe("agent review knowledge items migration", () => {
         ),
       ).not.toContain("kind");
       db.exec("PRAGMA foreign_keys = OFF");
-      db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-        VALUES ('p', 'Orchard', '/fictional/orchard', 'tracked', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`);
+      insertOldProject(db, "p", "Orchard", "/fictional/orchard", "2026-01-01T00:00:00.000Z");
       db.exec(`INSERT INTO outstanding_cleanup_requests (id, project_id, idempotency_key, status, requested_at, item_count)
         VALUES ('r-review', 'p', 'k1', 'awaiting_review', '2030-01-01T00:00:00.000Z', 2),
                ('r-done', 'p', 'k2', 'completed', '2030-01-02T00:00:00.000Z', 1)`);
@@ -1883,8 +1871,7 @@ describe("knowledge page version list index migration", () => {
           .prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_knowledge_page_versions_list'")
           .get();
       expect(listIndex()).toBeUndefined();
-      db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-        VALUES ('project-1', 'Orchard', '/fictional/orchard', 'tracked', '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z')`);
+      insertOldProject(db, "project-1", "Orchard", "/fictional/orchard", "2030-01-01T00:00:00.000Z");
       db.exec(`INSERT INTO knowledge_pages (id, project_id, slug, title, question, sections_json, version, created_at, updated_at)
         VALUES ('page-1', 'project-1', 'overview', 'Overview', 'What is it?', '[]', 2, '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z')`);
       for (const version of [1, 2]) {

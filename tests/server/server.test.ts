@@ -44,6 +44,7 @@ import { writeImportRequest, writeSyntheticProjectExport } from "../helpers/synt
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { everyProject } from "../helpers/every-project.js";
+import { betweenPolls } from "../helpers/waits.js";
 
 const resources: Array<{
   server: Server;
@@ -176,7 +177,7 @@ describe("Work Intelligence REST API", () => {
     const { server, baseUrl } = await startApi(store, { userServiceStatus: query, agentConnections: () => agents });
     resources.push({ server, store, root });
     const first = fetch(`${baseUrl}/api/system/status`);
-    while (!complete) await new Promise((resolve) => setTimeout(resolve, 1));
+    while (!complete) await betweenPolls(1);
     const second = fetch(`${baseUrl}/api/system/status`);
     expect((await fetch(`${baseUrl}/api/health`)).status).toBe(200);
     expect(calls).toBe(1);
@@ -226,7 +227,7 @@ describe("Work Intelligence REST API", () => {
     const { server, baseUrl } = await startApi(store, { userServiceStatus: query, agentConnections: () => agents });
     resources.push({ server, store, root });
     const first = fetch(`${baseUrl}/api/system/status`);
-    while (!settleHungQuery) await new Promise((resolve) => setTimeout(resolve, 1));
+    while (!settleHungQuery) await betweenPolls(1);
     const concurrent = fetch(`${baseUrl}/api/system/status`);
     expect((await fetch(`${baseUrl}/api/health`)).status).toBe(200);
     expect(calls).toBe(1);

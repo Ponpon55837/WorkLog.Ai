@@ -8,6 +8,7 @@ import { apiRoutes } from "../../apps/server/src/routes/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { withoutForkMark } from "../helpers/without-fork-mark.js";
+import { clockAdvances } from "../helpers/waits.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore; root: string }> = [];
 
@@ -158,7 +159,7 @@ describe("every REST answer that names a rule of an undecided fork", () => {
     });
     buildProjections(store);
     // A Session after the rule was recorded puts it in doubt.
-    await new Promise((resolve) => setTimeout(resolve, 5));
+    await clockAdvances();
     const doubted = await call("/api/work/finalize", {
       projectRoot: root,
       idempotencyKey: "pruning again",

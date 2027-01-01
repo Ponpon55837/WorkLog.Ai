@@ -9,6 +9,7 @@ import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { spawnBounded } from "./bounded-process.js";
+import { temporaryDirectoryEnvironment } from "./temporary-environment.js";
 
 const SESSION_ID = "hook-sandbox-session";
 const WORK_INTELLIGENCE_LOCATIONS = new Set([
@@ -35,7 +36,7 @@ export interface HookSandbox {
 }
 
 export function hookSandbox(): HookSandbox {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "wi-hook-sandbox-")));
+  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-hook-sandbox-")));
   const temporary = join(base, "tmp");
   const project = join(base, "project");
   for (const directory of [temporary, join(project, "src")]) mkdirSync(directory, { recursive: true });
@@ -90,9 +91,7 @@ export function hookSandbox(): HookSandbox {
       WORK_INTELLIGENCE_DB: database,
       CODEX_HOME: join(base, ".codex"),
       CLAUDE_CONFIG_DIR: join(base, ".claude"),
-      TMPDIR: temporary,
-      TEMP: temporary,
-      TMP: temporary,
+      ...temporaryDirectoryEnvironment(temporary),
     };
   };
   const listed = (directory: string): string[] => {

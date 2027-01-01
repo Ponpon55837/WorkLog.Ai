@@ -5,6 +5,7 @@ import { useOutstandingItemsStore } from "../../../apps/web/src/stores/outstandi
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/store-harness.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import { letPass } from "../../helpers/waits.js";
 
 const requestRecord = {
   id: "cleanup-1",
@@ -224,7 +225,7 @@ describe("outstanding cleanup store", () => {
         return responder(input);
       running += 1;
       peak = Math.max(peak, running);
-      await new Promise((resolve) => setTimeout(resolve, 5));
+      await letPass(5, "the requests overlap, so their peak can be counted");
       running -= 1;
       if (input.url.searchParams.get("projectId") === "project-1") return jsonResponse({ error: "Boom." }, 500);
       return { outcome: "outstanding_items", items: [], pageInfo: { ...pageInfo, total: 3 } };

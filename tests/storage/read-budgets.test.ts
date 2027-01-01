@@ -39,6 +39,7 @@ import {
   stepsNotJudged,
   type BudgetRead,
 } from "../helpers/read-budget-answers.js";
+import { insertProject } from "../helpers/project-rows.js";
 
 /**
  * The growth that was excused until phase 3 ended. A ledger (scripts/check-work-baseline.mjs), so its entries stay, each
@@ -414,12 +415,9 @@ describe(`read budgets${NOT_CHECKED}`, () => {
            VALUES (?, ?, 'p1', 'knowledge', ?, ?, ?, 'confirm', 'applied', 'synthetic', ?, ?, ?)`,
         );
         raw.exec("BEGIN");
-        raw
-          .prepare(
-            `INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-             VALUES ('p1', 'P', '/wi-fixture/superseded', 'tracked', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`,
-          )
-          .run();
+        const made = "2026-01-01T00:00:00.000Z";
+        const project = { id: "p1", name: "P", root_path: "/wi-fixture/superseded", status: "tracked" };
+        insertProject(raw, { ...project, created_at: made, updated_at: made });
         request.run("r-standing", "r-standing");
         const BASE = 10_000_000;
         // Standing verdict i at BASE + 1,000 i seconds: the newest is i = STANDING - 1.

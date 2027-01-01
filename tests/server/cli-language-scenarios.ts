@@ -27,7 +27,7 @@ export function removeCliScenarioRoots(): void {
 }
 
 function temporaryRoot(): string {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "wi-cli-language-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-cli-language-")));
   temporaryRoots.push(root);
   return root;
 }

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
@@ -10,6 +11,7 @@ import { createDatabaseFile } from "../../packages/storage/src/database-file-per
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { BarrierSandbox } from "../helpers/old-writer-barrier.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { projectInsertSql } from "../helpers/project-rows.js";
 
 /*
  * #659 M-r2, exit invariant 1 (one product process at a time changes a database's name or side files), advice-p1x5.
@@ -80,15 +82,27 @@ function storeElsewhereLater(sandbox: BarrierSandbox, path: string, project?: st
     child.on("exit", () => resolve(JSON.parse(out.trim().split("\n").pop() ?? "{}"))),
   );
 }
+/** The statement a process runs just before it is killed, so the row is only in the WAL. */
+function onlyInWal(): string {
+  const at = "2026-12-01T00:00:00.000Z";
+  const project = { id: "00000000-0000-4000-8000-0000000000aa", name: "OnlyInWal", root_path: "/synthetic/wal" };
+  return projectInsertSql({ ...project, status: "tracked", created_at: at, updated_at: at });
+}
+
+function writtenProject(name: string): string {
+  const at = "2026-12-01T00:00:00.000Z";
+  const project = { id: randomUUID(), name, root_path: `/synthetic/${name}`, status: "tracked" };
+  return projectInsertSql({ ...project, created_at: at, updated_at: at });
+}
+
 /** A connection of another process that wrote in WAL mode and stays open; `ask` runs SQL there. */
 function writer(sandbox: BarrierSandbox, path: string) {
   const script = `
     const { DatabaseSync } = require("node:sqlite");
     const db = new DatabaseSync(${JSON.stringify(path)}, { timeout: 5000 });
-    const add = (name) => db.prepare("INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES (?, ?, ?, 'tracked', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')").run(crypto.randomUUID(), name, "/synthetic/" + name);
-    add("FirstWrite");
+    db.exec(${JSON.stringify(writtenProject("FirstWrite"))});
     process.stdout.write("ready\\n");
-    process.stdin.on("data", () => { add("AfterCleanup"); process.stdout.write(JSON.stringify(db.prepare("SELECT name FROM projects ORDER BY name").all().map((r) => r.name)) + "\\n"); });`;
+    process.stdin.on("data", () => { db.exec(${JSON.stringify(writtenProject("AfterCleanup"))}); process.stdout.write(JSON.stringify(db.prepare("SELECT name FROM projects ORDER BY name").all().map((r) => r.name)) + "\\n"); });`;
   const child = spawn(process.execPath, ["-e", script], { stdio: ["pipe", "pipe", "inherit"] });
   children.push(child);
   return child;
@@ -223,7 +237,7 @@ describe("#659 M-r2: one product process at a time changes a name (advice-p1x5 N
       `
       const { DatabaseSync } = require("node:sqlite");
       const db = new DatabaseSync(${JSON.stringify(path)}, { timeout: 5000 });
-      db.exec("INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('00000000-0000-4000-8000-0000000000aa', 'OnlyInWal', '/synthetic/wal', 'tracked', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')");
+      db.exec(${JSON.stringify(onlyInWal())});
       process.kill(process.pid, "SIGKILL");`,
     ]);
     symlinkSync(path, link);

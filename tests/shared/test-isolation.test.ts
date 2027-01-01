@@ -1,11 +1,28 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import net from "node:net";
 import os from "node:os";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
-import { fingerprint, FORBIDDEN_PORT, isolatedEnvironment, SENTINEL_PORT } from "../helpers/isolated-environment.js";
+import {
+  fingerprint,
+  FORBIDDEN_PORT,
+  isolatedEnvironment,
+  openFilesUnder,
+  SENTINEL_PORT,
+} from "../helpers/isolated-environment.js";
 import { isolatedEnvironmentSetup } from "../helpers/isolated-environment-setup.js";
 
 const repositoryRoot = resolve(import.meta.dirname, "../..");
@@ -28,6 +45,20 @@ function isInside(parent: string, child: string): boolean {
   const path = relative(parent, child);
   return path !== "" && !path.startsWith("..") && !isAbsolute(path);
 }
+
+describe.runIf(process.platform === "linux")("the files a test leaves open", () => {
+  it("names a held file, removed or not, and neither a closed one nor a removed .spill", () => {
+    const folder = realpathSync.native(mkdtempSync(join(os.tmpdir(), "wi-open-files-")));
+    const [kept, removed, spill] = ["kept.db", "removed.db", "removed.spill"].map((name) => join(folder, name));
+    const held = [kept!, removed!, spill!].map((path) => openSync(path, "w"));
+    rmSync(removed!);
+    rmSync(spill!);
+    expect(openFilesUnder(folder).sort()).toEqual([kept, `${removed} (deleted)`]);
+    held.forEach((descriptor) => closeSync(descriptor));
+    expect(openFilesUnder(folder)).toEqual([]);
+    rmSync(folder, { recursive: true });
+  });
+});
 
 describe("test isolation guard (runtime)", () => {
   it("points the home directory at a fresh temp directory instead of the real home", () => {

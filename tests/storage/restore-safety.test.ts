@@ -167,7 +167,9 @@ vi.mock("node:sqlite", async (importOriginal) => {
       // SQLite reports the file's full path with links resolved (macOS's temporary directory is one), so both sides are.
       const location = this.isOpen ? this.location() : null;
       return (
-        waits.database !== undefined && location !== null && realpathSync(location) === realpathSync(waits.database)
+        waits.database !== undefined &&
+        location !== null &&
+        realpathSync.native(location) === realpathSync.native(waits.database)
       );
     }
 

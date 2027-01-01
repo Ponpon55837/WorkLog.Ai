@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 async function connect() {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-receipt-flow-")));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-receipt-flow-")));
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject("Receipt flows", root);
   store.updateProject(project.id, { status: "tracked" });

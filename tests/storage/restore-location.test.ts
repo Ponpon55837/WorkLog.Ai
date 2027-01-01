@@ -24,6 +24,7 @@ import { inspectDatabaseBackup, restoreDatabase } from "../../packages/storage/s
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { DATABASE_NAME, initializeStaging } from "../helpers/restore-world.js";
+import { appendToRootSql } from "../helpers/project-rows.js";
 
 /*
  * #666: refused <=> U(backup) and T(p) != a, where a is the name the caller found, at that moment, that a database may
@@ -160,7 +161,7 @@ describe("a restore and the location it would upgrade at", () => {
   it("a backup of this version whose opening only tidies a project folder is no upgrade", () => {
     const { databasePath, current } = place();
     const db = new DatabaseSync(current);
-    db.exec("UPDATE projects SET root_path = root_path || '/'");
+    db.exec(appendToRootSql("/"));
     db.close();
     expect(inspectDatabaseBackup(current)).toMatchObject({ needsMigration: false });
     expect(restore(current, databasePath, null).projects).toBe(1);

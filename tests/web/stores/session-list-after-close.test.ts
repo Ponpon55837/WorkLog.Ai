@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
+import { letPass } from "../../helpers/waits.js";
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 const ids = Array.from({ length: 60 }, (_, i) => `s${i + 1}`);
 let harness: any;
@@ -54,7 +55,7 @@ it("keeps the search and Agent the user picks right after closing", async () => 
   s.searchTerm = "deploy";
   s.selectedAgent = "codex";
   held.splice(0).forEach((r) => r());
-  await new Promise((r) => setTimeout(r, 50));
+  await letPass(50, "the released answers are applied, and nothing changes");
   expect({ q: s.searchTerm, a: s.selectedAgent }).toEqual({ q: "deploy", a: "codex" });
 });
 it("keeps the length the user loads right after closing", async () => {
@@ -64,7 +65,7 @@ it("keeps the length the user loads right after closing", async () => {
   await vi.waitFor(() => expect(held.length).toBeGreaterThan(0));
   void s.loadMoreSessions();
   held.splice(0).forEach((r) => r());
-  await new Promise((r) => setTimeout(r, 50));
+  await letPass(50, "the released answers are applied, and nothing changes");
   expect(s.sessionRows).toBe(100);
 });
 it("fast presses then close: no panel, the length that holds the shown one", async () => {
@@ -73,9 +74,9 @@ it("fast presses then close: no panel, the length that holds the shown one", asy
   s.openAdjacentSession(1);
   s.openAdjacentSession(1);
   s.closeSessionDetail();
-  await new Promise((r) => setTimeout(r, 20));
+  await letPass(20, "the presses have sent their requests");
   held.splice(0).forEach((r) => r());
-  await new Promise((r) => setTimeout(r, 50));
+  await letPass(50, "the released answers are applied, and nothing changes");
   expect(s.selectedDetail).toBeFalsy();
   expect(s.sessionRows).toBe(50);
 });
