@@ -82,7 +82,7 @@ describe("static bounds", () => {
         invalid_sources: 9_937,
         invalid_review_token: 202,
         invalid_cursor: 202,
-        idempotency_conflict: 176,
+        idempotency_conflict: 198,
         section_not_found: 311,
         stored_value_unreadable: 459,
         page_limit_exceeded: 365,

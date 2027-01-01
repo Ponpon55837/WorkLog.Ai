@@ -82,7 +82,7 @@ describe("static bounds", () => {
       },
       work_record_knowledge: {
         knowledge_recorded: 1031,
-        idempotency_conflict: 176,
+        idempotency_conflict: 198,
         not_found: 233,
         rejected: 684,
         skipped: 253,

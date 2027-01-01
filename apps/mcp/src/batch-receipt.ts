@@ -544,7 +544,11 @@ const CANDIDATE_SHAPES = {
   knowledge_candidates_submitted: {
     outcome: oneOf("knowledge_candidates_submitted"),
     duplicate: BOOL,
-    request: { status: oneOf(...KNOWLEDGE_CANDIDATE_REQUEST_STATUSES), candidateCount: COUNT },
+    request: {
+      status: oneOf(...KNOWLEDGE_CANDIDATE_REQUEST_STATUSES),
+      candidateCount: COUNT,
+      unreadable: subsetOf("sourceSessionIds"),
+    },
     candidates: byPosition(BATCH_LIMITS.candidates, CANDIDATE),
     skippedCandidates: groupsOf(
       everyCode<SkippedKnowledgeCandidate["outcome"]>({ skipped_source_voided: true }),
@@ -651,6 +655,7 @@ export function toKnowledgeCandidatesReceipt(
   receipt.put("duplicate", result.duplicate === true);
   receipt.put("request.status", result.request.status);
   receipt.put("request.candidateCount", count(result.request.candidateCount));
+  receipt.put("request.unreadable", result.request.unreadable);
   let overlapsOmitted = 0;
   const skipped = result.skippedCandidates ?? [];
   const skippedAt = new Set(skipped.map(({ candidateIndex }) => candidateIndex));

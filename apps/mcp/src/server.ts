@@ -535,12 +535,20 @@ function backfillPreviewAnswer(page: {
 function backfillContextAnswer<Request>(page: {
   outcome: "metadata_backfill_context";
   request: Request;
+  notice?: string;
   items: BackfillRowItem[];
   completeness: Completeness;
   notCollected?: number;
 }) {
-  const { outcome, request, items, completeness, notCollected } = page;
-  return { outcome, request, items, completeness, ...(notCollected === undefined ? {} : { notCollected }) };
+  const { outcome, request, notice, items, completeness, notCollected } = page;
+  return {
+    outcome,
+    request,
+    ...(notice === undefined ? {} : { notice }),
+    items,
+    completeness,
+    ...(notCollected === undefined ? {} : { notCollected }),
+  };
 }
 
 /** A context as it is sent (`fitAnswer`); its own `truncated` also tells of a frame that was cut. */
@@ -2103,10 +2111,11 @@ export function createWorkIntelligenceMcpServer(
     run: (input, { serverStatus: server }) => {
       const { budget, row } = fittedBudget({
         capacity: AGENT_ANSWER_CHARACTERS,
-        frame: (frame: { request: MetadataBackfillRequest }) =>
+        frame: (frame: { request: MetadataBackfillRequest; notice?: string }) =>
           answerFrameLength(
             backfillContextAnswer({
               outcome: "metadata_backfill_context",
+              ...frame,
               request: countedSources(frame.request),
               items: [],
               completeness: widestCompleteness(KEYSET_CURSOR_SHAPES.backfillContext),

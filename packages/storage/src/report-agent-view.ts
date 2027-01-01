@@ -556,7 +556,7 @@ const CONTEXT_OMITTED = ["request.sourceSessionIds", "report.completedWork", "se
 
 /** The frame of a context page: request, the first page's bounded block and coverage, empty sources. */
 function contextFrame(
-  { request, report, coverage }: ReportSynthesisContextFrame,
+  { request, notice, report, coverage }: ReportSynthesisContextFrame,
   maxCharacters: number,
   sources: SessionSources,
   extra: object,
@@ -566,6 +566,7 @@ function contextFrame(
     ...extra,
     outcome: "report_context" as const,
     request: agentRequest(request),
+    ...(notice === undefined ? {} : { notice }),
     ...(block ? { report: block } : {}),
     ...(coverage ? { coverage } : {}),
     sessions: [],

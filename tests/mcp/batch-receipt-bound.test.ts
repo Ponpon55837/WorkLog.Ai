@@ -163,7 +163,7 @@ describe("static bounds", () => {
     expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_665);
     expect(BATCH_RECEIPT_BOUNDS[CLEANUP].rejected).toBe(7_778);
     expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_908);
-    expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_885);
+    expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_919);
     expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
       backfill_applied: 5_295,
       metadata_backfill_request_not_ready: 395,
@@ -975,7 +975,7 @@ describe(CANDIDATES, () => {
     expect(spare).toBe(
       30 * 4 * mark +
         `,"requestIdOmitted":"too_wide"`.length +
-        `,"unreadable":["sourceSessionIds"]`.length +
+        2 * `,"unreadable":["sourceSessionIds"]`.length +
         `,"unreadableRequests":9999999`.length +
         `,"overlapsOmitted":9999999`.length +
         90 * ("overlaps_archived".length - "possible_duplicate".length + 1) +

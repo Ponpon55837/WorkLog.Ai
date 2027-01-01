@@ -163,6 +163,24 @@ describe("a page whose sections nobody can read", () => {
     expect(listed()).toEqual([id]);
   });
 
+  it.each([
+    ["what the key saved", "version = 2", "upsertSections"],
+    ["what the key saved", "version = 2", "sections"],
+    ["the version the key updated", "version = 1", "upsertSections"],
+  ] as const)("does not call a save sent again another one where %s cannot be read (%s, %s)", (_what, which, by) => {
+    const sent = {
+      projectRoot: a.root,
+      slug: SLUG,
+      idempotencyKey: "twice",
+      reviewToken: a.read().reviewToken,
+      [by]: a.sections("More"),
+    };
+    expect(a.store.saveKnowledgePage(sent)).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect(a.store.saveKnowledgePage(sent)).toMatchObject({ duplicate: true });
+    a.store.databaseHandle.prepare(`UPDATE knowledge_page_versions SET sections_json = ? WHERE ${which}`).run(DAMAGED);
+    expect(a.store.saveKnowledgePage(sent)).toMatchObject({ outcome: "idempotency_conflict", cause: "unconfirmed" });
+  });
+
   it.each(IMPORT_PATHS)("takes no place of a file whose page says the same version (%s)", (path) => {
     const { id } = finish("work").session;
     const b = a.twin();
