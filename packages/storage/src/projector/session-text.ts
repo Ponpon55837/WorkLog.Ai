@@ -132,7 +132,7 @@ function forgetProject(db: DatabaseSync): void {
 
 export const SESSION_TEXT: ProjectionDefinition = {
   name: "session_text",
-  version: 2,
+  version: 3,
   entityTypes: ["session"],
   tables: ["session_texts"],
   aggregates: ["session_text_fts"],

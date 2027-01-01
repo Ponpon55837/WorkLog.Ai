@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { ownCaseSearches } from "../helpers/case-fold-scan.js";
 
 /*
- * Every search folds upper and lower case in one place, `foldForSearch` (#659): a second fold anywhere finds what the
+ * Every search folds upper and lower case, and the two widths, in one place, `foldForSearch` (#659): a second fold anywhere finds what the
  * list beside it does not. In product source no function may look for a text in another by a fold of its own, but these.
  */
 const ALLOWED: ReadonlyArray<{ file: string; functions: readonly string[]; why: string }> = [
@@ -13,11 +13,6 @@ const ALLOWED: ReadonlyArray<{ file: string; functions: readonly string[]; why: 
     file: "packages/storage/src/knowledge-page-search.ts",
     functions: ["possibleWords"],
     why: "sorts out pages before the words of its own index are compared, and leaves every word with a sigma to them",
-  },
-  {
-    file: "packages/storage/src/search-text.ts",
-    functions: ["excerptAround"],
-    why: "places the excerpt of a hit around the words of that same index; it finds nothing",
   },
   {
     file: "packages/storage/src/search-repository.ts",

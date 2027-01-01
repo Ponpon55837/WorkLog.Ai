@@ -162,17 +162,18 @@ describe("the words of a search", () => {
     ["ΟΔΟΣ", "οδος"],
     ["Éclair", "ÉCLAIR"],
     ["閘門２號", "閘門２號"],
+    ["閘門２號", "閘門2號"],
+    ["Gate7", "ＧＡＴＥ７"],
   ])("find %s by %s everywhere", async (word, query) => {
     expect(await found(word, query)).toEqual(ALL);
   });
 
-  // P4-1: the lists fold case only, the search index the width and the composition too.
+  // The lists read one character at a time, so that a piece of a text is always found in it; the search index composes
+  // the whole text first. A half-width kana with its mark, or a letter with a mark apart, is two characters to a list.
   it.fails.each([
-    ["閘門２號", "閘門2號"],
-    ["Gate7", "ＧＡＴＥ７"],
     ["ｶﾞｽ管", "ガス管"],
     ["Éclair", "E\u0301clair"],
-  ])("P4-1: find %s by %s everywhere", async (word, query) => {
+  ])("KNOWN LIMITATION: find %s by %s everywhere", async (word, query) => {
     expect(await found(word, query)).toEqual(ALL);
   });
 });

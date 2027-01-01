@@ -3,6 +3,7 @@ import {
   CHANGED_FILE_CHANGE_STATUSES,
   COMPLETE,
   combineCompleteness,
+  foldForSearch,
   KEYSET_CURSOR_SHAPES,
   pathExact,
   pathKey,
@@ -39,6 +40,7 @@ import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { windowScan } from "./query/scan-window.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import type { ProjectionDefinition, ProjectionRead } from "./projector/projector.js";
+import { holdsWordSql } from "./search-fold.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
 import { CHANGED_PATHS, pathHash, renameEnds, SESSION_PATHS } from "./projector/session-paths.js";
 import {
@@ -476,11 +478,9 @@ export class HotspotRepository {
    */
   private sessionRows(options: HotspotOptions, key: string): { sql: string; parameters: string[] } {
     const { projectId, outcomes = true } = options;
-    const q = options.q === undefined ? undefined : pathNeedle(options.q);
+    const q = options.q === undefined ? undefined : foldForSearch(pathNeedle(options.q));
     const period = rangeClauses("s.completed_at", options.range);
     const given = projectId !== undefined;
-    // Only a sigma can be sought in the wrong form, so other filters read the key as it is.
-    const sought = q?.includes("\u03c3") ? `replace(${key}, char(962), char(963))` : key;
     const state = outcomes ? `, ${SESSION_VERIFICATION_SQL("s")} AS status` : "";
     return {
       sql: `SELECT live.project_id, ${key} AS path_key, sp.completed_at, sp.session_walk_seq,
@@ -491,7 +491,7 @@ export class HotspotRepository {
                   ${outcomes ? "LIMIT -1" : ""}) live
             CROSS JOIN ${byRowid("session_paths", "sp")} ON ${pathsOfSession("live.walk_seq")}
             WHERE sp.counted = 1 ${finishedSql(options.finishedOnly)}
-              ${q === undefined ? "" : `AND instr(${sought}, ?) > 0`}`,
+              ${q === undefined ? "" : `AND ${holdsWordSql(key)}`}`,
       parameters: [...(given ? [projectId] : []), ...period.parameters, ...(q === undefined ? [] : [q])],
     };
   }

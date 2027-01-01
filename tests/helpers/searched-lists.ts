@@ -1,18 +1,16 @@
 // One store in which every place a word search reads holds its own texts, and every list that searches them (#659). The
-// rule has a writing of its own here, sharing nothing with the product: fold one character at a time.
+// rule has a writing of its own, `foldedCharacters`, sharing nothing with the product.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { SESSION_TEXT } from "../../packages/storage/src/projector/session-text.js";
+import { foldedCharacters } from "./fold-truth.js";
 import { closeStore, openStore, settle } from "./session-paths-world.js";
 
 /** The title of whatever is made only to carry a text elsewhere: no text or word of a test holds it. */
 const OTHER = "\u3007";
 const DAY = "2030-01-10";
 
-const foldedCharacters = (text: string): string =>
-  Array.from(text, (character) => ("Σς".includes(character) ? "σ" : character.toLowerCase())).join("");
-
-/** Whether each word stands in the text, whatever the case of either. */
+/** Whether each word stands in the text, whatever the case and the width of either. */
 export const holdsEvery = (text: string, words: readonly string[]): boolean =>
   words.every((word) => foldedCharacters(text).includes(foldedCharacters(word)));
 
