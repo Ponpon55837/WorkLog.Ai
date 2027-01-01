@@ -21,10 +21,10 @@ import {
 const text = z.string();
 const anyList = z.array(z.unknown());
 
-/** Entries: `pathLikeWords`, `parseStringArray` of the search and the source list of `ReportPresentationService.base`. */
+/** Entries: `pathLikeWords`, the search and the source list of `ReportPresentationService.base`. */
 const textListSchema = z.array(text);
 
-/** `sessions.changed_files_json`: `parseChangedFiles` keeps the texts of any list, and reads anything else as no file. */
+/** `sessions.changed_files_json`: `readChangedFiles` keeps the texts of any list, and says of anything else that nobody can read it. */
 const changedFilesSchema = anyList;
 
 /** `path` and `references`: `mergeChangedFiles`; `sources`: that and the labels of `ChangedFileList.vue`. */
@@ -36,7 +36,7 @@ const changedFilesProvenanceSchema = z.array(
 const changedFileChangesSchema = z.array(z.looseObject({ path: text, previousPath: text.nullish() }));
 
 const summarySectionSchema = textListSchema.nullish();
-/** `parseWorkSummarySections` reads any other section as missing. `{}` is a Session without a summary. */
+/** `readSections` takes the whole summary or none of it. `{}` is a Session without a summary. */
 const workSummarySchema = z.looseObject({
   outcomes: summarySectionSchema,
   scope: summarySectionSchema,
@@ -80,14 +80,14 @@ const conventionWithdrawalSchema = z.looseObject({
 /** The history shows a snapshot field by field as it is stored; `toKnowledgeAudit` would show a list as an empty one. */
 const knowledgeSnapshotSchema = z.record(z.string(), z.unknown());
 
-/** Texts: `changedSectionHeadings`, the search and `KnowledgePagePanel.vue`; Sessions: every reader of a page's sources. */
+/** Texts: `changedSectionHeadings`, the search and `KnowledgePageReader.vue`; Sessions: every reader of a page's sources. */
 const knowledgePageSectionsSchema = z.array(
   z.looseObject({ heading: text, content: text, sourceSessionIds: textListSchema.nullish() }),
 );
 
 const reviewPageListSchema = z.array(z.looseObject({ slug: text, title: text, reasons: anyList }));
 
-/** `parseStoredPages` reads any other value as not stored. A version before 1.8.0 stored the list alone. */
+/** `storedPages` reads both. A version before 1.8.0 stored the list alone. */
 const agentReviewPagesSchema = z.union([
   reviewPageListSchema,
   z.looseObject({ total: z.int(), items: reviewPageListSchema }).refine(({ total, items }) => total >= items.length),

@@ -3492,10 +3492,10 @@ export interface MetadataBackfillItem extends Unreadable<Exclude<SessionCellFiel
   gaps: MetadataBackfillGap[];
 }
 
-/** The Agent's read of the Sessions with gaps, by cursor only (see `MetadataBackfillPreviewCursorResult`). */
 /** `MetadataBackfillItem` as an Agent is given it: REST keeps the other. */
 export type AgentMetadataBackfillItem = MetadataBackfillItem & { checkout: SessionSource };
 
+/** The Agent's read of the Sessions with gaps, by cursor only (see `MetadataBackfillPreviewCursorResult`). */
 export interface MetadataBackfillPreviewCursorQuery {
   projectRoot?: string;
   cursor?: string;

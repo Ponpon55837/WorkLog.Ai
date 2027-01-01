@@ -132,12 +132,13 @@ export function readAuditPage(
   );
 }
 
+const CHANGED_FIELDS_SQL = storedEntriesSql("a.changed_fields_json", CELLS.knowledge_audit.changed_fields_json);
+
 /**
  * `snapshot`'s values of the row's changed fields, taken in SQL so that the fields left as they were stay there. `->`
  * gives each value's own JSON text. A field name is compared with the snapshot's keys and never written as a JSON path:
  * an imported one may be any text.
  */
-const CHANGED_FIELDS_SQL = storedEntriesSql("a.changed_fields_json", CELLS.knowledge_audit.changed_fields_json);
 function changedValuesSql(snapshot: "a.before_json" | "a.after_json"): string {
   return `(SELECT json_group_object(part.key, ${snapshot} -> part.fullkey)
            FROM json_each(${snapshot}) AS part WHERE part.key IN (SELECT value FROM json_each(${CHANGED_FIELDS_SQL})))`;

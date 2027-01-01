@@ -53,7 +53,7 @@ const FACTS_AT_ONCE = 5_000;
 
 declare const serverFactBrand: unique symbol;
 
-/** An event the server wrote: made only by `serverFact`, and the only kind `insertServerFact` takes. */
+/** An event the server wrote: made only by `serverFact`, and the only kind `insertServerFacts` takes. */
 export type ServerFact = ServerEvent & { readonly [serverFactBrand]: true };
 
 const made = new WeakSet<object>();

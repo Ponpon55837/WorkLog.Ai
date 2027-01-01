@@ -40,8 +40,9 @@ export type SessionEditorSaveInput = SaveSessionEditsInput;
 /**
  * What previous and next move through: the Sessions list under the filters the panel was opened from, however much of it
  * is on screen, or a fixed list of ids (Sessions a page shows, a report's sources), which no filter can read again.
+ * `lead`: what stands before the Sessions in the same list and is not a Session, while there is any; such a list has no
+ * total.
  */
-/** `lead`: what stands before the Sessions in the same list and is not a Session, while there is any; such a list has no total. */
 export type SessionOrigin =
   | { kind: "filter"; filter: SessionListFilter }
   | { kind: "list"; ids: readonly string[]; lead?: { any: () => boolean; back: () => void } };

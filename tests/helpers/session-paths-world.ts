@@ -539,7 +539,6 @@ export function runHistories(bits: 3 | 48): { checks: number; missing: string[] 
   return { checks, missing: KINDS.filter((kind) => !counts[kind]) };
 }
 
-/** `count` histories of `steps` steps from `seed` on, with `reads` called after each step and once settled. */
 /** A project whose three to five Sessions all changed `files`, settled: random steps seldom leave one without a gap. */
 export function addSharedFiles({ store, db, directory }: Opened, next: (n: number) => number, files: string[]) {
   const root = join(directory, "shared-files");
@@ -561,6 +560,7 @@ export function addSharedFiles({ store, db, directory }: Opened, next: (n: numbe
   return { id, root, sessions };
 }
 
+/** `count` histories of `steps` steps from `seed` on, with `reads` called after each step and once settled. */
 export function runReadHistories(
   { seed, count, steps }: { seed: number; count: number; steps: number },
   reads: (opened: Opened, next: (n: number) => number, settled: boolean) => void,

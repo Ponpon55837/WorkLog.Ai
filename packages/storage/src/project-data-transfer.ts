@@ -393,7 +393,6 @@ const VERSIONS_PER_WRITE = 1_000;
 const NO_IDS: ReadonlySet<string> = new Set();
 const NO_SIDES: ReadonlyMap<string, RowSide> = new Map();
 const CONFLICT_GROUP_SAMPLE_LIMIT = 5;
-/** Added to what a conflict says of an item that more than one other replaces once the file is in. */
 
 /**
  * Refuses an import request whose file has a version outside `[OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION,

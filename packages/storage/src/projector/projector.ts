@@ -54,15 +54,15 @@ export interface OwnerBatch {
   readonly next: string | null;
 }
 
+/** Why a column that is there has no value for a projection: nobody can read it, or it says null where none may. */
+export const skipReasonOf = (text: string | null): SkipReason =>
+  text?.trim() === "null" ? "json_null" : "invalid_json";
+
 /**
  * Why `derive` could not read something of an owner; `derive_failed` is the framework's, for a `derive` that threw.
  *
  * @internal test-only until a product projection is written.
  */
-/** Why a column that is there has no value for a projection: nobody can read it, or it says null where none may. */
-export const skipReasonOf = (text: string | null): SkipReason =>
-  text?.trim() === "null" ? "json_null" : "invalid_json";
-
 export type SkipReason =
   "invalid_json" | "json_null" | "oversized" | "invalid_instant" | "invalid_path" | "derive_failed";
 

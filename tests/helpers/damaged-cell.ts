@@ -74,7 +74,7 @@ export const MARK = "damaged-7f3a";
 export const DAMAGES = ["not JSON", "null", "a text", "the other container", "members of another type"] as const;
 export type Damage = (typeof DAMAGES)[number];
 
-/** The columns that may hold no value and whose JSON `null` an import reads as that (`NULL_COLUMNS` there). */
+/** The columns that may hold no value and whose JSON `null` an import reads as that (`withoutJsonNulls` there). */
 const NULL_IS_NONE: ReadonlySet<Column> = new Set([
   "agent_review_requests.completion_pages_json",
   "knowledge.convention_withdrawal_json",

@@ -50,8 +50,8 @@ type ReportRow = ReportGroup & NamedReportRow & { created_at: string; cites: num
 
 const VOID_IMPACT_LIST_LIMIT = 50;
 
-// NOT INDEXED on purpose: in file order the cold read is several times faster than through the project index.
 const SOURCES = CELLS.report_summaries.source_session_ids_json;
+// NOT INDEXED on purpose: in file order the cold read is several times faster than through the project index.
 const PROJECT_REPORTS_SQL = `SELECT r.id, r.project_id, r.period, r.range_from, r.range_to, r.calendar_key, r.created_at, r.title,
     ${citesSessionsSql("r.source_session_ids_json", SOURCES)} AS cites,
     ${storedCaseSql("r.source_session_ids_json", SOURCES, { value: "0", absent: "0", unreadable: "1" })} AS unreadable
