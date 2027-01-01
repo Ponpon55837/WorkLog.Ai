@@ -124,13 +124,13 @@ export function keepReplacedCells(db: DatabaseSync, cells: readonly ReplacedCell
   return rest;
 }
 
-/** A permanent deletion leaves none of them: those of a project, or of one page or report. */
+/** A permanent deletion leaves none of them: those of a project, or of one page. */
 export function forgetReplacedCells(db: DatabaseSync, of: "projectId" | "owner", id: string): void {
   db.prepare(
     `UPDATE project_data_import_audits
-        SET remapped_paths_json = json_set(remapped_paths_json, '$.replacedUnreadable', (
+        SET remapped_paths_json = json_set(remapped_paths_json, '$.replacedUnreadable', json((
               SELECT json_group_array(json(value)) FROM json_each(remapped_paths_json, '$.replacedUnreadable')
-               WHERE value ->> ? IS NOT ?))
+               WHERE value ->> ? IS NOT ?)))
       WHERE CASE WHEN json_valid(remapped_paths_json)
                  THEN json_type(remapped_paths_json, '$.replacedUnreadable') = 'array' END`,
   ).run(of, id);
