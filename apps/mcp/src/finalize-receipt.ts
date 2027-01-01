@@ -548,6 +548,12 @@ function sameList(left: readonly string[], right: readonly string[]): boolean {
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
+/** changedFilesDiffer ⟺ ¬Equal(submitted, persisted), in order, O(k); nothing is said of a list nobody can read. */
+function filesDiffer(sent: readonly string[] | undefined, { changedFiles, unreadable }: FinalizedResult["session"]) {
+  if (!sent || unreadable?.includes("changedFiles") || sameList(sent, changedFiles)) return undefined;
+  return true;
+}
+
 /** One of each list in turn, each list in its own order (round-robin): a cut leaves something of every list. O(n). */
 function inTurn<T>(lists: ReadonlyArray<readonly T[]>): T[] {
   const longest = Math.max(...lists.map((list) => list.length));
@@ -647,15 +653,13 @@ function finalizedReceipt(
   if (session.startedAt && !input.startedAt && result.startedAtSource !== "reported") {
     receipt.put("session.startedAtSource", result.startedAtSource);
   }
-  // changedFilesCount = |persisted|, where it can be read; changedFilesDiffer ⟺ ¬Equal(submitted, persisted), in order, O(k).
+  // changedFilesCount = |persisted|, where it can be read.
   const { changedFilesCount, unreadable } = readableParts(session);
   receipt.put("session.verificationStatus", session.verification?.status);
   receipt.put("session.partiallyVerified", recordedVerification(session.verification).partiallyVerified);
   receipt.put("session.changedFilesCount", changedFilesCount);
   receipt.put("session.unreadable", unreadable);
-  if (changedFilesCount !== undefined && input.changedFiles && !sameList(input.changedFiles, session.changedFiles)) {
-    receipt.put("session.changedFilesDiffer", true);
-  }
+  receipt.put("session.changedFilesDiffer", filesDiffer(input.changedFiles, session));
   receipt.put("position", result.position);
   receipt.put("gitOmitted", result.gitOmitted);
   receipt.put("session.checkout", checkoutKind(session.checkout));

@@ -34,6 +34,13 @@ describe("MCP result contract", () => {
     expect(result.structuredContent).toMatchObject({ sessionId: "session-1", changedFilesCount: 2 });
   });
 
+  it("counts no files of a Session whose list nobody can read, instead of 0", () => {
+    const session = { id: "session-1", changedFiles: [] };
+    expect(toStructuredContent({ outcome: "session", session })).toMatchObject({ changedFilesCount: 0 });
+    const damaged = { ...session, unreadable: ["changedFiles"] };
+    expect(toStructuredContent({ outcome: "session", session: damaged })).not.toHaveProperty("changedFilesCount");
+  });
+
   it("keeps the legacy helper conservative for non-session results", () => {
     expect(toStructuredContent({ outcome: "skipped", projectStatus: "paused" })).toBeUndefined();
     expect(toStructuredContent(null)).toBeUndefined();

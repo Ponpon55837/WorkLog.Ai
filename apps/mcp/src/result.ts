@@ -4,19 +4,17 @@ function isRecord(value: unknown): value is StructuredContent {
   return Boolean(value) && typeof value === "object" && !Array.isArray(value);
 }
 
+/** The number of changed files, where the answer holds one: a list nobody can read has none, not 0. */
+function changedFilesCountOf(value: StructuredContent, session: StructuredContent | undefined): StructuredContent {
+  const told = [value.changedFilesCount, session?.changedFilesCount].find((count) => typeof count === "number");
+  if (told !== undefined) return { changedFilesCount: told };
+  if (Array.isArray(session?.unreadable) && session.unreadable.includes("changedFiles")) return {};
+  const changedFiles = session?.changedFiles ?? value.changedFiles;
+  return { changedFilesCount: Array.isArray(changedFiles) ? changedFiles.length : 0 };
+}
+
 function buildSessionStructuredContent(value: StructuredContent): StructuredContent {
   const session = isRecord(value.session) ? value.session : undefined;
-  const changedFiles = session?.changedFiles ?? value.changedFiles;
-  const changedFilesCount =
-    typeof value.changedFilesCount === "number"
-      ? value.changedFilesCount
-      : typeof session?.changedFilesCount === "number"
-        ? session.changedFilesCount
-        : Array.isArray(changedFiles)
-          ? changedFiles.length
-          : session?.unreadable
-            ? undefined
-            : 0;
   const verification =
     session?.verification ??
     value.verification ??
@@ -30,7 +28,7 @@ function buildSessionStructuredContent(value: StructuredContent): StructuredCont
     ...(isRecord(verification) && verification.status === "in_progress"
       ? {}
       : { executionStatus: typeof session?.executionStatus === "string" ? session.executionStatus : "completed" }),
-    ...(changedFilesCount === undefined ? {} : { changedFilesCount }),
+    ...changedFilesCountOf(value, session),
     verification,
   };
 }
