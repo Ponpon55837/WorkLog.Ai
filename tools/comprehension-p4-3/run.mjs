@@ -1,5 +1,5 @@
 // `node run.mjs <trees> <worlds> <raw> <results.jsonl> <models, least capable first, empty to leave a tier out>
-// [questions] [version new|old|a|b] [repeats]`. The worlds are what comprehension-rw/seed.mjs wrote, in a folder per
+// [questions] [version new|old|a|b|c] [repeats]`. The worlds are what comprehension-rw/seed.mjs wrote, in a folder per
 // suite (suites.mjs). Finished trials are not run again. A record names a model by its tier.
 import process from "node:process";
 import { createHash } from "node:crypto";

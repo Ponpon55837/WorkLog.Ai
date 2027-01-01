@@ -12,7 +12,7 @@ import { DRAFTS } from "./drafts.mjs";
 import { QUESTIONS, gradeOf } from "./grade.mjs";
 import { stateOf } from "./state.mjs";
 import { TASKS } from "./tasks.mjs";
-import { treeOf } from "./trees.mjs";
+import { WHOLE, treeOf } from "./trees.mjs";
 
 const AGAIN = {
   p4: ["q1a", "q1b", "q2", "q3", "q8", "q9", "q10", "q11", "q12", "q14", "q16", "q17"],
@@ -43,10 +43,10 @@ export const GRADERS = {
 };
 export const ASKED_QUESTIONS = Object.keys(ASKED);
 
-/** The worlds of the old version are in a folder of their own beside the suites'. */
+/** The worlds of a version with a tree of its own are in a folder of its name beside the suites'. */
 const scenarioOf = (worlds, name, version) => {
   const [suite, question] = name.split("-");
-  return join(worlds, version === "old" ? "old" : "", suite, scenarioFolder(question));
+  return join(worlds, WHOLE.includes(version) ? version : "", suite, scenarioFolder(question));
 };
 export const worldOf = (worlds, name, version) =>
   JSON.parse(readFileSync(join(scenarioOf(worlds, name, version), "world.json"), "utf8"));
