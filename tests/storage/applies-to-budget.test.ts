@@ -415,7 +415,8 @@ describe("stored appliesTo above the write-time limits", () => {
       cleanups.push(() => destination.close());
       expect(destination.importProjectData({ bundle, remap: [] }).additions.knowledge).toBe(1);
       destination.updateProject(project.id, { status: "tracked" });
-      const [item] = destination.searchKnowledge({ projectRoot: root, limit: 10 }).items;
+      const found = destination.searchKnowledge({ projectRoot: root, limit: 10 });
+      const item = "items" in found ? found.items[0] : undefined;
       if (isRead) {
         expect(item).toMatchObject({ appliesTo: crafted });
         expect(item).not.toHaveProperty("unreadable");
