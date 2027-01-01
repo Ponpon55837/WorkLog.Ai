@@ -69,7 +69,7 @@ function holdRebuilding(store, name) {
   );
 }
 
-const held = (name) => (store, world) => {
+export const held = (name) => (store, world) => {
   world.buildIndexes(store);
   holdRebuilding(store, name);
 };
