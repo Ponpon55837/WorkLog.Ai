@@ -103,7 +103,7 @@ export const KNOWLEDGE_WRITES: Readonly<Record<string, WriteEntry>> = {
     }),
   },
   work_mark_knowledge_page_checked: {
-    given: (w) => {
+    copied: (w) => {
       const read = w.user.getKnowledgePageContext({ projectRoot: w.root, slug: "gates" });
       if (!("sessions" in read)) throw new Error(read.outcome);
       return { token: read.reviewToken!, last: read.sessions.at(-1)!.id };
@@ -127,7 +127,7 @@ export const REQUEST_WRITES: Readonly<Record<string, WriteEntry>> = {
   "work_get_agent_review_context of a folder": { input: ({ root }) => ({ projectRoot: root }) },
   work_submit_agent_review_verdicts: {
     supplements: ["completion"],
-    given: ({ user, ids }) => {
+    copied: ({ user, ids }) => {
       const read = user.getAgentReviewContext({ requestId: ids.review });
       if (read.outcome !== "agent_review_context") throw new Error(read.outcome);
       return { seen: read.items.find(({ id }) => id === ids.decision)!.seen! };

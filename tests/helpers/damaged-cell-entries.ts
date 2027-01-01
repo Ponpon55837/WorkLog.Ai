@@ -186,6 +186,36 @@ const stored = <Result extends { outcome: string }>(result: Result, outcome: str
   if (result.outcome !== outcome) throw new Error(result.outcome);
 };
 
+/** A finished Session that says a page still holds: it moves the place up to which the page is checked. */
+export const MCP_PAGE_CONFIRMED: Entries = {
+  "work_finalize_session that confirms a page": {
+    // The page covers the newest Session, so the one the call records is the next.
+    given: ({ user, root, ids }) => {
+      const sections = [{ heading: "All", content: "Shut.", sourceSessionIds: [ids.first!, ids.gap!] }];
+      const page = { projectRoot: root, slug: "gates" };
+      const read = user.getKnowledgePageContext(page);
+      if (!("sessions" in read)) throw new Error(read.outcome);
+      const saved = user.saveKnowledgePage({
+        ...page,
+        idempotencyKey: "covers",
+        reviewToken: read.reviewToken!,
+        sections,
+      });
+      stored(saved, "knowledge_page_saved");
+    },
+    input: ({ root }) => ({
+      projectRoot: root,
+      idempotencyKey: "confirms",
+      title: "Gate kept",
+      summary: "Kept.",
+      workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] },
+      verification: { status: "passed" },
+      changedFiles: [],
+      maintainedKnowledgePages: ["gates"],
+    }),
+  },
+};
+
 /** Writes that were stored and are sent once more, since their answer never came: it is made from what they left. */
 export const MCP_SENT_AGAIN: Entries = {
   "work_record_knowledge sent again": {

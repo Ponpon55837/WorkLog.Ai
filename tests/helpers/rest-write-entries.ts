@@ -90,7 +90,7 @@ export const SESSION_WRITES: Readonly<Record<string, RestEntry>> = {
     input: ({ ids }) => ({ params: { sessionId: ids.first }, body: { changedFiles: ["src/other.ts"] } }),
   },
   "PUT /api/sessions/:sessionId/edits": {
-    given: ({ user, ids }) => ({ version: user.getSessionDetail(ids.first!)!.session.writeRevision! }),
+    copied: ({ user, ids }) => ({ version: user.getSessionDetail(ids.first!)!.session.writeRevision! }),
     input: ({ ids, found }) => ({
       params: { sessionId: ids.first },
       body: { idempotencyKey: "e", title: "Changed", summary: "Changed.", baseVersion: found.version },
@@ -162,7 +162,7 @@ export const KNOWLEDGE_WRITES: Readonly<Record<string, RestEntry>> = {
     }),
   },
   "POST /api/knowledge/:knowledgeId/overturn": {
-    given: ({ user, root }) => {
+    copied: ({ user, root }) => {
       const list = user.listAgentReviewedKnowledge({ projectRoot: root });
       if (list.outcome !== "agent_reviewed_knowledge") throw new Error(list.outcome);
       return { revision: list.items[0]!.knowledgeRevision };

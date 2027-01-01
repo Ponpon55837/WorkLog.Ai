@@ -46,6 +46,8 @@ export interface WriteWorld extends Seeded {
 /** One way to write: what the seed lacks for it, then what is sent. */
 export interface WriteEntry {
   readonly given?: (w: WriteWorld) => Record<string, string> | void;
+  /** What the input repeats from a read, as the proof that it was read. */
+  readonly copied?: (w: WriteWorld) => Record<string, string>;
   readonly input: (w: WriteWorld) => object;
   /** The fields of the answer that only a read after the commit fills: another process may leave them out or behind. */
   readonly supplements?: readonly string[];
@@ -327,7 +329,7 @@ export class WriteWorlds {
     vi.setSystemTime(NOW + 60 * MINUTE);
     const store = this.openStore();
     const world = { ...this.seeded, store, user: isAlone ? store : this.openStore(), found: {} };
-    const w = { ...world, found: entry.given?.(world) ?? {} };
+    const w = { ...world, found: { ...entry.given?.(world), ...entry.copied?.(world) } };
     vi.setSystemTime(NOW + 61 * MINUTE);
     this.nextId = 0x2_0000;
     return w;

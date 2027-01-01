@@ -34,9 +34,9 @@ import {
   type Hit,
 } from "./damaged-cell.js";
 import { plain, tryCells, type Cell, type Row } from "./damaged-cell-known.js";
-import { unsaid } from "./damaged-cell-told.js";
+import { unreadableIn, unsaid } from "./damaged-cell-told.js";
 import { changesBetween, COUNTED, rowsOf, type Rows } from "./row-changes.js";
-import { DERIVED, type Answer, type Call, type WriteEntry } from "./write-world.js";
+import { DERIVED, type Answer, type Call, type WriteEntry, type WriteWorld } from "./write-world.js";
 
 /** Texts a write replaces whatever they say: the service makes them again, or the call names new files. */
 const REPLACED: ReadonlySet<Column> = new Set([
@@ -158,23 +158,38 @@ function saidWrongly({ answer, own, row }: Outcome, whole: Outcome, empty: Outco
 }
 
 /** What a call left otherwise than it does beside a good text, and whether the bad one is still to be found. */
-function leftWrongly({ answer, left, isLost, replaced }: Outcome, whole: Outcome, column: Column): string[] {
+function leftWrongly({ answer, before, left, isLost, replaced }: Outcome, whole: Outcome, column: Column): string[] {
   const own = withoutKept(left, replaced);
   // The Sessions of a request nobody can read are not known to be covered: they are asked about again, and it is said.
   const isAskedAgain = (change: string) =>
     change === "knowledge_candidate_requests +" && /"unreadableRequests":[1-9]/u.test(saidBy(answer));
+  // A page nobody can read is not said to be checked: it stays as it was, and it is said.
+  const isHeld = (change: string) =>
+    change.startsWith("knowledge_pages ") &&
+    /"sections_unreadable"/u.test(saidBy(answer)) &&
+    isDeepStrictEqual(left.get("knowledge_pages"), before.get("knowledge_pages"));
   const moved = changesBetween(withoutKept(whole.left).left, own.left).filter(
     (change) =>
       change !== parts(column).join(" ") &&
       !COUNTED.test(change) &&
       !RIGHTLY_ANOTHER.test(change) &&
-      !isAskedAgain(change),
+      !isAskedAgain(change) &&
+      !isHeld(change),
   );
   return [
     ...(moved.length > 0 ? [`leaves another ${moved.join(", ")}`] : []),
     ...(isLost || (replaced !== undefined && own.kept === 0) ? ["loses the bad text"] : []),
     ...(own.kept > 1 ? [`keeps the bad text ${own.kept} times`] : []),
   ];
+}
+
+/** The world with what the entry copies from a read made now, or what that read answers instead. */
+function readAgain(w: WriteWorld, { copied }: WriteEntry): WriteWorld | string {
+  try {
+    return { ...w, found: { ...w.found, ...copied?.(w) } };
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
 }
 
 /** One entry on the seeded database, whole and with one bad text. */
@@ -185,6 +200,8 @@ class Subject {
     private readonly worlds: DamagedWorlds,
     private readonly entry: WriteEntry,
     private readonly call: Call,
+    /** Whether what the input repeats from a read is read once the text is bad. */
+    private readonly isReadAfter = false,
   ) {}
 
   /** The JSON columns the call reads or writes. */
@@ -228,8 +245,9 @@ class Subject {
     const db = w.user.databaseHandle;
     const hit = cell && damageCell(db, cell.column, cell.damage, cell.row);
     if (cell && !hit) return undefined;
+    const asked = this.isReadAfter ? readAgain(w, this.entry) : w;
     const before = rowsOf(db);
-    const answer = await this.call(w, this.entry);
+    const answer = typeof asked === "string" ? { failed: true, body: asked } : await this.call(asked, this.entry);
     return {
       answer,
       before,
@@ -262,15 +280,20 @@ export function tryDamagedCells(entries: Readonly<Record<string, WriteEntry>>, c
   });
   afterAll(() => worlds.close());
 
-  it.for(Object.entries(entries).map(([name, entry], index) => ({ name, entry, index })))(
-    "$name with one bad text",
+  const tried = Object.entries(entries).flatMap(([name, entry]) => [
+    { title: name, name, entry, isReadAfter: false },
+    ...(entry.copied ? [{ title: `${name}, read once the text is bad`, name, entry, isReadAfter: true }] : []),
+  ]);
+  it.for(tried.map((each, index) => ({ ...each, index })))(
+    "$title with one bad text",
     { timeout: 1_200_000 },
-    async ({ name, entry, index }) => {
-      const subject = new Subject(worlds, entry, callOf(name));
+    async ({ title, name, entry, isReadAfter, index }) => {
+      const subject = new Subject(worlds, entry, callOf(name), isReadAfter);
       const { answer } = await subject.onWhole();
-      expect(unnamedFailure(answer), JSON.stringify(answer.body)).toBe("");
+      expect(answer.failed, JSON.stringify(answer.body)).toBe(false);
+      expect(unreadableIn(answer.body), JSON.stringify(answer.body)).toBe(0);
       const which = { rows: ["first", "last"], start: index } as const;
-      await tryCells(name, await subject.columns(), which, (cell) => subject.resultOf(cell));
+      await tryCells(title, await subject.columns(), which, (cell) => subject.resultOf(cell));
     },
   );
 }
