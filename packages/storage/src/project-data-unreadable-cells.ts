@@ -127,14 +127,23 @@ export function keepReplacedCells(db: DatabaseSync, cells: readonly ReplacedCell
   return rest;
 }
 
-/** A permanent deletion leaves none of them: those of a project, or of one page. */
+/**
+ * A permanent deletion leaves none of them: those of a project, or of one page. A record that nobody can read cannot lose
+ * one of them, so it loses its text, and `null` is one nobody can read either.
+ */
 export function forgetReplacedCells(db: DatabaseSync, of: "projectId" | "owner", id: string): void {
   db.prepare(
     `UPDATE project_data_import_audits
-        SET remapped_paths_json = json_set(remapped_paths_json, '$.replacedUnreadable', json((
-              SELECT json_group_array(json(value)) FROM json_each(remapped_paths_json, '$.replacedUnreadable')
-               WHERE value ->> ? IS NOT ?)))
-      WHERE CASE WHEN json_valid(remapped_paths_json)
-                 THEN json_type(remapped_paths_json, '$.replacedUnreadable') = 'array' END`,
-  ).run(of, id);
+        SET remapped_paths_json = CASE
+              WHEN json_valid(remapped_paths_json) AND json_type(remapped_paths_json) = 'object'
+              THEN json_set(remapped_paths_json, '$.replacedUnreadable', json((
+                SELECT json_group_array(json(value)) FROM json_each(remapped_paths_json, '$.replacedUnreadable')
+                 WHERE type = 'object' AND value ->> @of IS NOT @id)))
+              ELSE 'null' END
+      WHERE instr(remapped_paths_json, @id) > 0
+        AND CASE WHEN NOT json_valid(remapped_paths_json) THEN 1
+                 WHEN json_type(remapped_paths_json) = 'object'
+                 THEN json_type(remapped_paths_json, '$.replacedUnreadable') IS NOT NULL
+                 ELSE json_type(remapped_paths_json) <> 'array' END`,
+  ).run({ of, id });
 }
