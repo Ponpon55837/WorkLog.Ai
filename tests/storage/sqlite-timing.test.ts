@@ -129,7 +129,8 @@ describe("sqlite timing hook", () => {
 
     const databaseLabel = `${basename(directory)}/timing.sqlite`;
     expect(begin).toMatchObject({ db: databaseLabel, at: expect.any(Number) });
-    expect(Math.abs((begin?.at as number) - Date.now())).toBeLessThan(60_000);
+    // By `performance`, as the hook reads it: one job of CI runs with `Date` years ahead.
+    expect(Math.abs((begin?.at as number) - performance.timeOrigin - performance.now())).toBeLessThan(60_000);
     const transactions = records.filter((record) => record.kind === "transaction");
     expect(transactions).toHaveLength(4);
     expect(transactions[0]).toMatchObject({ op: "transaction", sql: "COMMIT", db: databaseLabel, write: true });

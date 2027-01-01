@@ -2,7 +2,8 @@
 // each registered limit.
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { afterAll, describe, expect, it } from "vitest";
 import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
@@ -10,6 +11,8 @@ import { buildProjections } from "../helpers/build-projections.js";
 import { at, copyRows, fixture } from "../helpers/repro-fixture.js";
 import { packageProgram, responseLists, type ResponseLists } from "../helpers/response-lists.js";
 import named from "./fixtures/response-lists-without-total.json" with { type: "json" };
+
+const REPOSITORY = fileURLToPath(new URL("../../", import.meta.url));
 
 type Named = Pick<typeof named, "whole"> & { countedBy: Record<string, string>; picked: Record<string, string> };
 
@@ -40,8 +43,8 @@ function problems({ lists, properties }: ResponseLists, { countedBy, picked, who
 describe("the lists of the answers", () => {
   it("each say how many there are or how to read on, or are named with a reason", () => {
     const answers = responseLists(
-      packageProgram(resolve("."), "packages/storage"),
-      resolve("packages/storage/src/store.ts"),
+      packageProgram(REPOSITORY, "packages/storage"),
+      join(REPOSITORY, "packages/storage/src/store.ts"),
       "WorkIntelligenceStore",
       ["UsageScanResponse"],
     );
@@ -199,7 +202,7 @@ describe("the registered limits", () => {
     const crossed = [...Object.keys(OVER_THE_LIMIT), ...Object.keys(CROSSED_ELSEWHERE)];
     expect(cutting.map(({ id }) => id).sort()).toEqual(crossed.sort());
     for (const [file, name] of Object.values(CROSSED_ELSEWHERE)) {
-      expect(readFileSync(resolve(`tests/storage/${file}.test.ts`), "utf8")).toContain(name);
+      expect(readFileSync(new URL(`./${file}.test.ts`, import.meta.url), "utf8")).toContain(name);
     }
   });
 
