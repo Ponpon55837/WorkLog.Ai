@@ -346,6 +346,23 @@ jobs:
         run: node packages/storage/bench/upgrade-scale.bench.mjs --tier=S --variants=W --runs=1
         timeout-minutes: 8
 
+      # Benches that no suite covers, run so that one that no longer starts is seen (docs/testing.md, "bench 在哪裡跑").
+      # The first two hold a relation of VM steps and replay with the image's own Python; the third only has to finish.
+      - name: Timeline page under a hub of ineligible neighbours
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: pnpm run bench:timeline-links-vmsteps
+        timeout-minutes: 3
+
+      - name: Timeline month in a long history
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: pnpm run bench:timeline-range-in-history-vmsteps
+        timeout-minutes: 3
+
+      - name: Recall among 1,000 alike Sessions
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: pnpm run bench:recall-scale 1000
+        timeout-minutes: 3
+
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

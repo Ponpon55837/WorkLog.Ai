@@ -2,7 +2,7 @@ import { mkdirSync, renameSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
-import { generateScaleDatabase } from "../lib/synthetic-scale.mjs";
+import { generateScaleDatabase, listTheirOwnRows } from "../lib/synthetic-scale.mjs";
 import { FIXTURE_ROOT, pinFixtureInputs } from "../lib/upgrade-fixture.mjs";
 
 /*
@@ -18,11 +18,10 @@ if (!root || !tier || !file) throw new Error("facts.mjs <root> <tier> <file>");
 pinFixtureInputs();
 rmSync(FIXTURE_ROOT, { recursive: true, force: true });
 mkdirSync(FIXTURE_ROOT);
-const { store, databasePath } = await generateScaleDatabase({
-  tier,
-  directory: FIXTURE_ROOT,
-  repositoryRoot: resolve(root),
-});
+const repositoryRoot = resolve(root);
+const generated = await generateScaleDatabase({ tier, directory: FIXTURE_ROOT, repositoryRoot });
+await listTheirOwnRows({ ...generated, repositoryRoot });
+const { store, databasePath } = generated;
 store.close();
 const db = new DatabaseSync(databasePath);
 for (const [word, every] of Object.entries(MARKED)) {
