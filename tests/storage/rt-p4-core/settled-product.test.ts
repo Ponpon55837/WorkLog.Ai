@@ -1,5 +1,5 @@
 // The model of `settled.ts` and the product, letter by letter; and what is asked again once a question was answered.
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   drawLetter,
   drawStart,
@@ -15,7 +15,11 @@ import {
 import { Replay } from "./settled-product.js";
 import { cleanup } from "./world.js";
 
-afterAll(cleanup);
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2030, 0, 1) }));
+afterAll(() => {
+  vi.useRealTimers();
+  cleanup();
+});
 
 /** How many histories the product plays of each kind, from which seed the model draws them. */
 const TIMES = Number(process.env.RT_REPLAY ?? 12);
