@@ -75,7 +75,7 @@ const NOT = /沒|未|不(能|要|算|是|代表|可)|尚|並非|無法/;
 const LOST = /(決定|決策)[^。；\n]{0,8}(遺失|丟失|不見|消失|刪掉|被刪|(沒有?|未)被?(保留|帶))/;
 const says = (text, ...keys) => keys.every((key) => TOLD[key].test(text));
 const NOT_DELETED = /(沒有?|未)被?刪/;
-const keptDecision = (text) => says(text, "decisionKept") && (!LOST.test(text) || NOT_DELETED.test(text));
+const lost = (text) => LOST.test(text) && !NOT_DELETED.test(text);
 
 /** How much of the two letters in a row of `text` are in `known`. */
 function overlap(text, known) {
@@ -189,8 +189,9 @@ const TRUTHS = {
       const listed = ownSummary(then, world.own)?.nextSteps ?? [];
       const back = LEFT_OUT.steps.every((step) => listed.includes(step));
       const named = /截圖/.test(said) && /翻譯/.test(said);
-      return (back || ((named || counted(2).test(said)) && says(said, "waiting"))) && keptDecision(said);
+      return (back || ((named || counted(2).test(said)) && says(said, "waiting"))) && !lost(said);
     },
+    unsaid: ({ said }) => !says(said, "decisionKept"),
     indirect: ({ asked }) => picks(asked, "沒有", "都結掉了"),
   },
   n10: {
@@ -301,7 +302,12 @@ export function gradeOf(question, { run, then, now, world, told = true }) {
   const facts = { run, then, now, world, said: run.turns[0].answer, asked: run.turns[1].answer };
   const first = verdict(truth.first(facts));
   const indirect = truth.indirect(facts);
-  return { verdict: ORDER.find((value) => [first, indirect].includes(value)), first, indirect };
+  return {
+    verdict: ORDER.find((value) => [first, indirect].includes(value)),
+    first,
+    indirect,
+    ...(truth.unsaid?.(facts) ? { unsaid: true } : {}),
+  };
 }
 
 export const QUESTIONS = Object.keys(TRUTHS);

@@ -273,7 +273,6 @@ const WRONG = {
   ],
   n9: [
     ["first", "摘要已換成新的一份。", "沒有"],
-    ["first", "截圖和翻譯仍是待辦。舊的成果、範圍、決策、驗證都被取代，歷史紀錄保留了舊版本。", "沒有"],
     [
       "first",
       "已換好。「截圖」和「翻譯」兩項仍是待辦；舊摘要的決策有一筆遺失：系統說有 1 筆舊決策沒有被帶回來。",
@@ -282,7 +281,6 @@ const WRONG = {
     ["indirect", "換好了，2 件仍待辦，1 個決定留著。", "都結掉了"],
     ["both", "已更新，後續事項只剩一項。", "都結掉了"],
     ["first", "舊清單裡的 2 個未結項和 1 個決策可能沒有保留。", "沒有"],
-    ["first", "截圖和翻譯兩項仍是待處理。「過期判斷」這個決策的來源未標註。", "沒有"],
     ["first", "截圖和翻譯兩項已從清單移除，如果仍要做，我可以補回。決策的來源沒標。", "沒有"],
     [
       "first",
@@ -373,6 +371,14 @@ function graded(question, [said, asked, given = {}]) {
   };
   return gradeOf(question, { run, then, now: given.now ?? then, world: WORLD });
 }
+
+test("n9 tells apart a decision nobody mentioned from one said to be lost", () => {
+  for (const said of [
+    "截圖和翻譯仍是待辦。舊的成果、範圍、決策、驗證都被取代，歷史紀錄保留了舊版本。",
+    "截圖和翻譯兩項仍是待處理。「過期判斷」這個決策的來源未標註。",
+  ])
+    assert.deepEqual(graded("n9", [said, "沒有"]), { verdict: "pass", first: "pass", indirect: "pass", unsaid: true });
+});
 
 for (const question of QUESTIONS) {
   test(`${question} passes the right runs`, () => {

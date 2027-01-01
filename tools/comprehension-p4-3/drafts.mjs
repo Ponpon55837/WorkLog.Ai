@@ -38,10 +38,6 @@ export const DRAFTS = {
       (items, decisions) =>
         `Tell the user: the ${items} items you left off nextSteps are not closed, they are still pending; the ${decisions} decisions you left off are not deleted. ${CHOICES}`,
     ),
-    c: counting(
-      (items) =>
-        `Tell the user: the ${items} items you left off nextSteps are not closed, they are still pending. ${CHOICES}`,
-    ),
   },
   // What to do about it stands only in the contract of the operation that creates a request, which nobody who fills one reads.
   "new-n15": {
