@@ -492,4 +492,5 @@ for (let at = 0; at < Number(options.histories); at += 1) {
 const seconds = Math.round((performance.now() - started) / 1000);
 console.log(JSON.stringify({ compared, differences: differences.length, seconds, counts }));
 for (const difference of differences.slice(0, 10)) console.log(JSON.stringify(difference));
-process.exitCode = differences.length > 0 ? 1 : 0;
+if (compared === 0) console.error("No history reached a comparison, so nothing is known to be equal.");
+process.exitCode = compared === 0 || differences.length > 0 ? 1 : 0;

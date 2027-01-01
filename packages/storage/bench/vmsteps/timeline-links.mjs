@@ -174,6 +174,10 @@ try {
         `${group}: ${entry.size} neighbours: executions ${entry.node.executions}, rows ${entry.node.rows}, bytes ${entry.node.bytes}; page ${entry.page.sessions.length} Sessions, ${entry.page.links} links, ${entry.page.completeness}`,
       );
     const reference = measured[0];
+    if (reference.page.sessions.length === 0 || reference.node.rows === 0) {
+      console.log(`FAIL: ${group}: the page lists nothing to compare`);
+      failed = true;
+    }
     if (
       measured.some(
         (entry) =>

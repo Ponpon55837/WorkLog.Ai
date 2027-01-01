@@ -175,6 +175,7 @@ describe("path-search truth and verdicts", () => {
     expect(summary.partialCauses).toEqual({ candidates: 1, index: 1, both: 1 });
     expect(summary.outcomes.partialMissing).toBe(3);
     expect(summary.partialRate).toBe(1);
+    expect(violationsOf({ group: summary })).toEqual(["no answer is complete, so none is compared with the truth"]);
   });
 
   it("counts an answer slower than the limit as timed out", () => {
