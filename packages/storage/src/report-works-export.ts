@@ -93,6 +93,7 @@ function topDecisionLines(report: WorksReport): string[] {
 }
 
 function runningLines({ t, facts: { running } }: WorksReport): string[] {
+  if (running === "unreadable") return ["", t.runningUnreadable];
   if (!running?.total) return [];
   const more = running.total - running.titles.length;
   return [

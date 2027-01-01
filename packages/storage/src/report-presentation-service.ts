@@ -189,15 +189,16 @@ export class ReportPresentationService {
     if (!ids) return { unreadable: ["works"] };
     if (ids.length > REPORT_SOURCE_SESSION_LIMIT) throw new ReportPresentationError("not_found");
     // A request from before stored calendars does not say which instants its days are.
-    const calendar = forExport ? storedCalendar(request) : undefined;
+    const calendar = forExport ? storedCalendar(request) : ({ kind: "absent" } as const);
     const works = readReportWorks(this.db, summary, {
       sourceSessionIds: ids,
       readRevision: request.read_revision,
-      ...(calendar ? { running: reportPeriodsFromCalendar(calendar).range } : {}),
+      ...(calendar.kind === "value" ? { running: reportPeriodsFromCalendar(calendar.value).range } : {}),
     });
     if (!forExport) return { works };
     const requestedNotices = reportSourceNotices(this.db, summary.requestId, readReportSourceRows(this.db, ids));
-    return { works: { ...works, requestedNotices } };
+    const unread = calendar.kind === "unreadable" ? { running: "unreadable" as const } : {};
+    return { works: { ...works, ...unread, requestedNotices } };
   }
 
   private read(summaryId: string, { sources, ...marks }: PresentedSources): ReportPresentation {

@@ -40,6 +40,7 @@ import {
   storedCalendarRange,
   type CalendarRangeIssue,
   type ClosedCalendarRange,
+  type Read,
   type ReportCalendarParts,
   type UnreadableReportSessions,
 } from "@work-intelligence/core";
@@ -80,7 +81,7 @@ import {
 } from "./query/spanning-sessions.js";
 import { refusal } from "./policy-helper.js";
 import { CELLS, WHOLE_CHANGED_FILES } from "./stored-cells.js";
-import { withoutWord } from "./stored-json.js";
+import { mapRead } from "./stored-json.js";
 import { storedCellSql, storedCountSql } from "./stored-cell-sql.js";
 
 /** A report's period: its days and the period before, and the calendar both are read from. */
@@ -100,7 +101,7 @@ export interface StoredReportCalendar {
   instants: readonly number[];
 }
 
-/** A request's stored calendar; undefined for a request from before stored calendars, and where nobody can read it. */
+/** A request's stored calendar; absent for a request from before stored calendars. */
 export function storedCalendar(row: {
   id: string;
   time_zone: string | null;
@@ -108,16 +109,16 @@ export function storedCalendar(row: {
   range_from: string;
   range_to: string;
   calendar_json: string | null;
-}): StoredReportCalendar | undefined {
-  const instants = withoutWord(decode(CELLS.report_synthesis_requests.calendar_json, row.calendar_json), "beside");
-  if (!instants) return undefined;
-  if (row.time_zone === null) throw new Error(`Report synthesis request ${row.id} has a calendar without its zone.`);
-  return {
-    timeZone: row.time_zone,
-    period: row.period,
-    range: { from: row.range_from, to: row.range_to },
-    instants,
-  };
+}): Read<StoredReportCalendar> {
+  return mapRead(decode(CELLS.report_synthesis_requests.calendar_json, row.calendar_json), (instants) => {
+    if (row.time_zone === null) throw new Error(`Report synthesis request ${row.id} has a calendar without its zone.`);
+    return {
+      timeZone: row.time_zone,
+      period: row.period,
+      range: { from: row.range_from, to: row.range_to },
+      instants,
+    };
+  });
 }
 
 /** A report's periods read from a calendar: the range and the previous range end at its instants. */

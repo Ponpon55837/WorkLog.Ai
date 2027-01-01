@@ -42,6 +42,8 @@ export const REASON_ZH = {
   synthesisCancelled: "這次報告提煉已取消；請建立新的提煉請求後再取得報告 Context。",
   synthesisWithoutCalendar:
     "這次報告提煉在記錄日曆之前建立，無法得知它的日子；請重試（retry）建立新的提煉請求後再取得報告 Context。",
+  synthesisCalendarUnreadable:
+    "這次報告提煉存下的日曆讀不懂，無法得知它的日子；請先取消（cancel）再重試（retry），建立新的提煉請求後再取得報告 Context。",
   keyNamesSeveralRecords:
     "這個 idempotencyKey 在這個專案已有別的電腦記的紀錄，或不只一筆紀錄用過，無法確認這次是哪一件工作，這次沒有寫入任何內容。candidates 裡有這次的同一件工作時，用那一筆的 idempotencyKey（record:…）重送；都不是同一件時，改用新的 idempotencyKey 另記一筆。",
   keyNamesRecordElsewhere:
@@ -126,6 +128,8 @@ export const REASON_EN: Readonly<Record<ReasonName, string>> = {
     "This report synthesis was cancelled. Create a new synthesis request before reading the report context.",
   synthesisWithoutCalendar:
     "This report synthesis was created before calendars were recorded, so its days are unknown. Retry it to create a new synthesis request before reading the report context.",
+  synthesisCalendarUnreadable:
+    "The calendar stored for this report synthesis cannot be read, so its days are unknown. Cancel it, then retry it to create a new synthesis request before reading the report context.",
   keyNamesSeveralRecords:
     "In this project a record made on another computer, or more than one record, already used this idempotencyKey, so it is unclear which work this is. Nothing was written. If candidates lists this same work, send it again with that record's idempotencyKey (record:…); if none is the same work, record it with a new idempotencyKey.",
   keyNamesRecordElsewhere:
@@ -201,7 +205,7 @@ export const REASONS_OF_OUTCOME: Readonly<Record<string, readonly ReasonName[]>>
   metadata_backfill_request_not_ready: ["backfillCancelledBeforeRead", "backfillCancelledBeforeWrite"],
   report_summary_request_not_ready: ["summaryVersionGone"],
   report_synthesis_cancel_rejected: ["synthesisNotCancellable"],
-  report_synthesis_request_not_ready: ["synthesisCancelled", "synthesisWithoutCalendar"],
+  report_synthesis_request_not_ready: ["synthesisCancelled", "synthesisWithoutCalendar", "synthesisCalendarUnreadable"],
   report_synthesis_retry_rejected: ["synthesisRetryRejected"],
   session_edits_idempotency_conflict: ["editsKeyTaken", "updateKeyUnconfirmed"],
   // The other reasons of `skipped` are the policy's, in English.

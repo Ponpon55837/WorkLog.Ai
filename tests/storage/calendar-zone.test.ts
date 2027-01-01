@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
+import { REASON_ZH } from "../../packages/storage/src/result-reason-text.js";
 import { LEGACY_OPEN_REQUEST_REASON } from "../../packages/storage/src/report-versions.js";
 import { fixture } from "../helpers/repro-fixture.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
@@ -148,6 +149,31 @@ describe("calendar dates are days of the reading zone", () => {
     const context = f.store.getReportSynthesisContext({ requestId: retried.request.id });
     if (context.outcome !== "report_context") throw new Error("Expected a context.");
     expect(context.report?.timezone).toBe("Asia/Taipei");
+  });
+
+  it("says that nobody can read the calendar of a request, and retries it in the zone it was made in", () => {
+    const { f } = seeded();
+    const created = f.store.createReportSynthesisRequest({
+      period: "day",
+      date: "2026-01-02",
+      timeZone: "Asia/Taipei",
+    });
+    if (created.outcome !== "report_synthesis_request") throw new Error("Expected a request.");
+    const { calendar_json: calendar } = f.db.prepare("SELECT calendar_json FROM report_synthesis_requests").get() as {
+      calendar_json: string;
+    };
+    f.db.prepare("UPDATE report_synthesis_requests SET calendar_json = '[1'").run();
+    expect(f.store.getReportSynthesisContext({ requestId: created.request.id })).toMatchObject({
+      outcome: "report_synthesis_request_not_ready",
+      reason: REASON_ZH.synthesisCalendarUnreadable,
+    });
+    f.store.cancelReportSynthesisRequest(created.request.id);
+    const retried = f.store.retryReportSynthesisRequest(created.request.id, { timeZone: "Europe/Paris" });
+    if (retried.outcome !== "report_synthesis_request_retried") throw new Error("Expected a retried request.");
+    expect(retried.request.timeZone).toBe("Asia/Taipei");
+    expect(
+      f.db.prepare("SELECT calendar_json FROM report_synthesis_requests WHERE id = ?").get(retried.request.id),
+    ).toEqual({ calendar_json: calendar });
   });
 
   it("dates recall in the server's zone for Agents and echoes the zone only when a range was given", () => {

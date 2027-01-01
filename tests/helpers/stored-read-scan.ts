@@ -188,3 +188,47 @@ export function scanDirectReads(sources: readonly Source[]): Record<"parse" | "s
   }
   return { parse, sql };
 }
+
+/** The readers that give one answer for nothing stored and for what nobody can read. */
+const ONE_ANSWER = new Set(["withoutWord", "knownSections", "citingSections", "filesIn"]);
+/** The readers whose answer tells the two apart. */
+const THREE_ANSWERS = new Set([
+  "decode",
+  "parseStoredSections",
+  "readEventDetails",
+  "readSections",
+  "readVerification",
+]);
+/** The word a function has for what nobody can read. */
+const TOLD = /unreadable/iu;
+
+/** Whether a call of `readChangedFiles` takes the files and leaves out whether they are all. */
+function isFilesAlone(node: ts.Node): boolean {
+  const { parent } = node;
+  if (ts.isPropertyAccessExpression(parent)) return parent.name.text === "files";
+  return (
+    ts.isVariableDeclaration(parent) && ts.isObjectBindingPattern(parent.name) && !TOLD.test(parent.name.getText())
+  );
+}
+
+/** Where a text that nobody can read stops being told from none, by file and function with how often. */
+export function scanSilentReads(sources: readonly Source[]): Map<string, number> {
+  const found = new Map<string, number>();
+  for (const source of sources) {
+    const file = source.file.replace("packages/storage/src/", "");
+    const texts = new Map<string, string>();
+    walk(source, (node, owner) => {
+      const key = `${file} ${owner}`;
+      if (nameOf(node) !== undefined && !ts.isClassDeclaration(node)) texts.set(key, node.getText());
+      const called = calledName(node);
+      if (called === undefined) return;
+      const isHanded = ts.isCallExpression(node.parent) && ONE_ANSWER.has(calledName(node.parent) ?? "");
+      const isSilent =
+        ONE_ANSWER.has(called) ||
+        (called === "readChangedFiles" && isFilesAlone(node)) ||
+        (THREE_ANSWERS.has(called) && !isHanded && !TOLD.test(texts.get(key) ?? ""));
+      if (isSilent) found.set(key, (found.get(key) ?? 0) + 1);
+    });
+  }
+  return found;
+}
