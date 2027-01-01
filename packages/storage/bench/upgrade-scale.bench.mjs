@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import console from "node:console";
 import {
   copyFileSync,
@@ -21,6 +21,13 @@ import { setTimeout } from "node:timers";
 import { DatabaseSync, StatementSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { projectionSettler } from "./lib/settle-projections.mjs";
+import {
+  compareHits,
+  compareWithRebuild,
+  digestProblems,
+  firstSearchProblems,
+  hashHolderProblems,
+} from "./lib/upgrade-checks.mjs";
 import {
   FIXTURE_EPOCH_MS,
   FIXTURE_ROOT,
@@ -84,76 +91,6 @@ async function copyMismatches(db) {
   const { TIME_COLUMN_COPIES } = await coreModule();
   const { timeColumnCopyMismatchSql } = await storageModule();
   return TIME_COLUMN_COPIES.map((copy) => db.prepare(timeColumnCopyMismatchSql(copy)).get().n);
-}
-
-/** One hash over the rows of several reads, and which of the reads had none: two empty sides are equal and prove nothing. */
-function hashedReads(db) {
-  const hash = createHash("sha256");
-  const empty = [];
-  let rows = 0;
-  return {
-    add(name, sql) {
-      const before = rows;
-      for (const row of db.prepare(sql).iterate()) {
-        hash.update(JSON.stringify(row));
-        rows += 1;
-      }
-      if (rows === before) empty.push(name);
-    },
-    digest: () => ({ sha256: hash.digest("hex"), rows, empty }),
-  };
-}
-
-/** What a comparison of two digests says, as it is printed and judged. */
-function comparedDigests(name, upgraded, rebuilt) {
-  return { name, rows: rebuilt.rows, empty: rebuilt.empty, equal: upgraded.sha256 === rebuilt.sha256 };
-}
-
-/**
- * Where each term of an FTS table stands: its text is not stored, so reading its rows gives only empty columns. One row
- * per term, its places joined in the engine, because reading a place per row takes four times as long.
- */
-function addTermPlaces(db, table, reads) {
-  db.exec(`CREATE VIRTUAL TABLE temp.bench_terms USING fts5vocab(main, '${table}', 'instance')`);
-  reads.add(
-    `${table} terms`,
-    "SELECT term, group_concat(doc || ' ' || col || ' ' || offset) AS places FROM temp.bench_terms GROUP BY term ORDER BY term",
-  );
-  db.exec("DROP TABLE temp.bench_terms");
-}
-
-/** The index tables (per document in id order, without ids) and where each term of the FTS table stands, hashed. */
-function indexDigest(db) {
-  const reads = hashedReads(db);
-  reads.add(
-    "search_documents",
-    `SELECT doc_type, doc_id, project, doc_date, file_weight, hex(chunks) AS chunks, hex(paths) AS paths
-     FROM search_documents ORDER BY doc_type, doc_id`,
-  );
-  reads.add(
-    "search_path_refs",
-    `SELECT ref.knowledge, ref.project, ref.walk_seq, sp.path
-     FROM search_path_refs ref JOIN search_paths sp USING (project, path_hash, n) ORDER BY 1, 2, 3, 4`,
-  );
-  addTermPlaces(db, "search_fts", reads);
-  return reads.digest();
-}
-
-/** The tables and aggregates of one projection, hashed row by row in the order of their columns. */
-function projectionDigest(db, projection) {
-  const reads = hashedReads(db);
-  const isFullText = db.prepare("SELECT 1 FROM sqlite_schema WHERE name = ? AND sql LIKE '%USING fts5(%'");
-  for (const table of [...projection.tables, ...(projection.aggregates ?? [])]) {
-    if (isFullText.get(table)) {
-      reads.add(table, `SELECT rowid FROM "${table}" ORDER BY rowid`);
-      addTermPlaces(db, table, reads);
-      continue;
-    }
-    const columns = db.prepare("SELECT name FROM pragma_table_info(?)").all(table);
-    const order = columns.map((column) => `"${column.name}"`).join(", ");
-    reads.add(table, `SELECT * FROM "${table}" ORDER BY ${order}`);
-  }
-  return reads.digest();
 }
 
 function round(value, digits = 1) {
@@ -495,22 +432,13 @@ async function runChild() {
   if (mode === "digest") {
     // The acceptance (S-1, F-1): the index after the upgrade equals a full rebuild.
     const { rebuildProjectionOn } = await storageModule(join("projector", "maintenance.js"));
-    const { SEARCH } = await storageModule(join("projector", "search.js"));
     const { PROJECTIONS } = await storageModule();
-    // Every other projection of this build, so that one added later is compared without being named here.
-    const others = PROJECTIONS.filter((projection) => projection.name !== SEARCH.name);
     const settle = await projectionSettler(repositoryRoot);
     const writer = await openAsProduct(databasePath, { busyTimeoutMs: 60_000 });
     const mismatchesAfterUpgrade = await copyMismatches(writer);
     settle({ databaseHandle: writer });
-    const afterUpgrade = indexDigest(writer);
-    const projectedAfterUpgrade = others.map((projection) => projectionDigest(writer, projection));
-    for (const projection of others) rebuildProjectionOn(writer, projection);
-    const projections = others.map((projection, index) =>
-      comparedDigests(projection.name, projectedAfterUpgrade[index], projectionDigest(writer, projection)),
-    );
-    rebuildProjectionOn(writer, SEARCH);
-    projections.unshift(comparedDigests(SEARCH.name, afterUpgrade, indexDigest(writer)));
+    // Every projection of this build, so that one added later is compared without being named here.
+    const projections = compareWithRebuild(writer, PROJECTIONS, rebuildProjectionOn);
     const mismatchesAfterRebuild = await copyMismatches(writer);
     writer.close();
     digest = {
@@ -912,10 +840,8 @@ async function runDesktop(source, workspace, term) {
     db.close();
     const fullRebuildMs = performance.now() - rebuildStarted;
     const store = new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } });
-    const baseline = JSON.stringify(store.searchForAgent(term).hits);
+    const rebuilt = store.searchForAgent(term).hits;
     store.close();
-    const results = JSON.parse(first.text).hits;
-    const firstResult = JSON.stringify(results);
     return {
       coldCache,
       term,
@@ -929,9 +855,8 @@ async function runDesktop(source, workspace, term) {
       totalWaitMs: round(first.at),
       dirtyAtReady: { search: dirtyAtReady.search },
       dirtyAfterFirstSearch: { search: dirtyAfterSearch.search },
-      resultCount: results.length,
       fullRebuildMs: round(fullRebuildMs),
-      matchesFullRebuild: firstResult === baseline,
+      ...compareHits(JSON.parse(first.text).hits, rebuilt),
     };
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
@@ -1039,6 +964,9 @@ async function runParent() {
       variants: {},
     };
     for (const variant of variants) {
+      const stopOn = (problems) => {
+        if (problems.length > 0) throw new Error(`variant ${variant}: ${problems.join("; ")}.`);
+      };
       const every = respellEvery(variant);
       const { file, sha256, values, respelled, indexCopies, hashHolders, temporaryBytesCounted } =
         fixture.variants[variant];
@@ -1059,26 +987,18 @@ async function runParent() {
           (mode === "plain" ? plainRuns : stagedRuns).push(result);
         }
       }
-      if (hashHolders.carried.includes(0))
-        throw new Error(`variant ${variant}: a kind of hash holder has none to carry, so nothing is compared of it.`);
       const carried = plainRuns.map((result) => result.hashes.currentAfterUpgrade);
       console.error(
         `variant ${variant}: hashes current after the upgrade ${carried.map((run) => run.join("/")).join(", ")}`,
       );
-      if (carried.some((run) => run.some((count, index) => count !== hashHolders.carried[index])))
-        throw new Error(`variant ${variant}: the hashes current after the upgrade are not the ones it carries.`);
+      stopOn(hashHolderProblems(hashHolders.carried, carried));
       const digest = runUpgrade(file, workspace, "digest").digest;
       console.error(
         `variant ${variant}: copies differing from their source ${digest.mismatchesAfterUpgrade.join("/")}`,
       );
-      if (digest.mismatchesAfterUpgrade.some((count) => count !== 0))
-        throw new Error(`variant ${variant}: a copy differs from its source after the upgrade.`);
-      for (const { name, rows, empty, equal } of digest.projections) {
+      for (const { name, rows, equal } of digest.projections)
         console.error(`variant ${variant}: projection ${name}, ${rows} rows, equals a full rebuild: ${equal}`);
-        if (empty.length > 0)
-          throw new Error(`variant ${variant}: projection ${name} has no rows to compare in ${empty.join(", ")}.`);
-        if (!equal) throw new Error(`variant ${variant}: projection ${name} differs from a full rebuild.`);
-      }
+      stopOn(digestProblems(digest));
       const { databaseBytes, attempts, folderUnchangedByRetry } = runUpgrade(file, workspace, "retry");
       console.error(
         `variant ${variant}: backup stage of a failed upgrade and of its retry, file of ${databaseBytes} bytes: ` +
@@ -1092,10 +1012,7 @@ async function runParent() {
           `whole wait ${desktop.totalWaitMs} ms, ${desktop.resultCount} hits for "${desktop.term}", ` +
           `matches a full rebuild: ${desktop.matchesFullRebuild}`,
       );
-      if (desktop.resultCount === 0)
-        throw new Error(`variant ${variant}: the first search found nothing, so it compares nothing.`);
-      if (!desktop.matchesFullRebuild)
-        throw new Error(`variant ${variant}: the first search after the upgrade differs from a full rebuild.`);
+      stopOn(firstSearchProblems(desktop));
       rmSync(file, { force: true });
       const plain = plainRuns[0];
       report.variants[variant] = {
