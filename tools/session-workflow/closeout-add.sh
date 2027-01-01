@@ -11,4 +11,5 @@ if grep -q "任務書版本：" "$b" 2>/dev/null; then
   want=$(git -C "$S/w-gs" log -1 --format=%H -- "tools/session-workflow/briefs/${1#rep-}.md"); said=$(grep -oE '任務書版本：[^0-9a-f]*[0-9a-f]{40}' "$S/redesign/cloud/$1.md" | grep -oE '[0-9a-f]{40}' | head -1)
   { [ -n "$said" ] && [ "$(git -C "$S/w-gs" log -1 --format=%H "$said" -- "tools/session-workflow/briefs/${1#rep-}.md" 2>/dev/null)" = "$want" ]; } || { echo "擋：報告照的任務書版本是「${said:-沒寫}」，最新是 $want"; exit 1; }
 fi
+case "$1" in *comprehension*) python3 "$S/comprehension-check.py" report "$S/redesign/cloud/$1.md" || exit 1 ;; esac
 grep -q "^$1	" "$S/closeout.tsv" || printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$S/closeout.tsv"; echo "收尾登記：$1"

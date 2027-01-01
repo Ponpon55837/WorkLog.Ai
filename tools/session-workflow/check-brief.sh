@@ -242,4 +242,6 @@ if [[ "$kind" == prompt-impl-* ]] && grep -qE 'storage.{0,40}全套' "$f"; then
   grep -qF '24.24.0' "$f" && grep -qF '26.15.1' "$f" || { echo "擋（Node 版本）：storage 全套要在 24.24.0 與 26.15.1 各跑一次（24 沒有 VM 步數，只略過步數斷言）"; fail=1; }; fi
 # v30（12-28 使用者：後端系統的四問，補上規則）：有產品改動、而且會碰後端的實作任務書，要先寫不變式並附後端四問全文；純介面的不用。
 case "$kind" in prompt-impl-ui-*) : ;; prompt-impl-*) if [ "${p_item:-}" = "有" ]; then bash "$d0/check-backend.sh" brief "$f" || fail=1; fi ;; esac
+# v31（01-01 使用者：「所以應用在我們的工作流嗎」）：理解測試的任務書要重考舊題、有間接題、逐題看。
+case "$(basename "$f")" in prompt-*comprehension*) python3 "$(dirname "$0")/comprehension-check.py" brief "$f" || fail=1 ;; esac
 [ $fail = 0 ] && echo "通過：$f"; exit $fail
