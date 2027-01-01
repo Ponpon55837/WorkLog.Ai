@@ -654,7 +654,8 @@ export function sessionCheckout(value: string | null | undefined): SessionChecko
   return (value ?? undefined) as SessionCheckout | undefined;
 }
 
-export function toSession(row: SessionRow): WorkSessionRecord {
+/** What the JSON columns of a Session say, and which of them nobody can read. */
+function sessionCells(row: SessionRow) {
   const { values, marks } = readFields("sessions", row, [
     "workSummary",
     "changedFilesProvenance",
@@ -663,6 +664,18 @@ export function toSession(row: SessionRow): WorkSessionRecord {
   ]);
   const changed = readChangedFiles(row.changed_files_json);
   return {
+    workSummary: values.workSummary && sectionsOf(values.workSummary),
+    changedFiles: changed.files,
+    changedFilesProvenance: (values.changedFilesProvenance ?? []) as ChangedFileProvenance[],
+    changedFileChanges: (values.changedFileChanges ?? []) as ChangedFileChange[],
+    verification: values.verification && verificationOf(values.verification),
+    marks: joinMarks<SessionCellField>(marks, changed.unreadable ? { unreadable: ["changedFiles"] } : {}),
+  };
+}
+
+export function toSession(row: SessionRow): WorkSessionRecord {
+  const cells = sessionCells(row);
+  return {
     id: row.id,
     projectId: row.project_id,
     projectName: row.project_name ?? undefined,
@@ -670,7 +683,7 @@ export function toSession(row: SessionRow): WorkSessionRecord {
     idempotencyKey: row.idempotency_key,
     title: row.title,
     summary: row.summary,
-    workSummary: values.workSummary && sectionsOf(values.workSummary),
+    workSummary: cells.workSummary,
     redactionCount: row.redaction_count ?? 0,
     status: row.status,
     executionStatus: row.execution_status ?? "completed",
@@ -681,14 +694,14 @@ export function toSession(row: SessionRow): WorkSessionRecord {
     commitSha: row.commit_sha ?? undefined,
     gitBranch: row.git_branch ?? undefined,
     ...(row.checkout ? { checkout: sessionCheckout(row.checkout) } : {}),
-    changedFiles: changed.files,
-    changedFilesProvenance: (values.changedFilesProvenance ?? []) as ChangedFileProvenance[],
-    changedFileChanges: (values.changedFileChanges ?? []) as ChangedFileChange[],
-    verification: values.verification && verificationOf(values.verification),
+    changedFiles: cells.changedFiles,
+    changedFilesProvenance: cells.changedFilesProvenance,
+    changedFileChanges: cells.changedFileChanges,
+    verification: cells.verification,
     ...(row.agent_client ? { agentClient: row.agent_client } : {}),
     ...(row.agent_model ? { agentModel: row.agent_model } : {}),
     ...(row.voided_at ? { voided: { at: row.voided_at, reason: row.void_reason ?? "" } } : {}),
-    ...joinMarks<SessionCellField>(marks, changed.unreadable ? { unreadable: ["changedFiles"] } : {}),
+    ...cells.marks,
   };
 }
 

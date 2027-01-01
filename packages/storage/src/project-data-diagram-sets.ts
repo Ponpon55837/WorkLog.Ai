@@ -34,6 +34,10 @@ const NONE: Drawings = new Map();
 const without = (ids: readonly string[], others: readonly string[]) => ids.filter((id) => !others.includes(id));
 const idsOf = (drawings: Drawings) => [...drawings.values()].map(({ id }) => String(id));
 
+/** Whether the import writes the file's list of this Session. */
+const fileWritten = ({ disposition, copies }: PlannedSession): boolean =>
+  disposition === "add" || (disposition === "update" && (copies?.base ?? "file") === "file");
+
 /** Its title, after a tab that it is voided, and why on a line of its own. */
 const drawingLine = ({ title, voided_at: voidedAt, void_reason: reason }: ProjectDataRow): string =>
   `${String(title)}${voidedAt ? "\tvoided" : ""}${reason ? `\n${String(reason)}` : ""}`;
@@ -168,19 +172,18 @@ export class DiagramSets {
     issueOf: (row: ProjectDataRow) => string | undefined,
   ): DiagramSetPlan {
     const plan = noDiagramSets();
-    for (const { row: session, disposition, taken, copies } of sessions) {
-      const sessionId = String(session.id);
+    for (const session of sessions) {
+      const sessionId = String(session.row.id);
       const [file, here] = [this.file.get(sessionId) ?? NONE, this.here.get(sessionId) ?? NONE];
       const [theirs, ours] = [idsOf(file), idsOf(here)];
       if (theirs.length + ours.length === 0) continue;
       if ([...file.values()].some((row) => issueOf({ ...row }) !== undefined)) continue;
       const alike = this.alike(sessionId);
-      const comes =
-        !alike && (disposition === "add" || (disposition === "update" && (copies?.base ?? "file") === "file"));
+      const comes = !alike && fileWritten(session);
       const apart = alike ? without(theirs, ours) : theirs;
       for (const id of apart) (comes ? plan.taken : plan.keepIds).add(id);
       if (comes) for (const id of without(ours, theirs)) plan.removed.add(id);
-      if (taken === "local") for (const id of theirs) plan.answered.add(id);
+      if (session.taken === "local") for (const id of theirs) plan.answered.add(id);
     }
     return plan;
   }

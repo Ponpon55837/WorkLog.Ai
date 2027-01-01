@@ -82,6 +82,7 @@ type CleanupResult = ReturnType<AgentStore["submitOutstandingCleanupProposals"]>
 type VerdictsResult = ReturnType<AgentStore["submitAgentReviewVerdicts"]>;
 type Completion = NonNullable<Extract<VerdictsResult, { outcome: "agent_review_verdicts_submitted" }>["completion"]>;
 type CandidatesResult = ReturnType<AgentStore["submitKnowledgeCandidates"]>;
+type SubmittedCandidates = Extract<CandidatesResult, { outcome: "knowledge_candidates_submitted" }>;
 type BackfillApplyResult = ReturnType<AgentStore["applyMetadataBackfill"]>;
 type HandoffImportResult = ReturnType<AgentStore["importHandoffs"]>;
 
@@ -607,6 +608,16 @@ function putCandidate(receipt: SubmittedReceipt, index: number, candidate: Knowl
   return Math.max(0, overlaps.length - BATCH_LIMITS.overlapsPerCandidate);
 }
 
+/** The next request of a run, and what is left after it. */
+function putNextRequest(receipt: SubmittedReceipt, next: NonNullable<SubmittedCandidates["next"]>): void {
+  const requestId = within(next.requestId, ID);
+  receipt.put("next.requestId", requestId);
+  if (!requestId) receipt.put("next.requestIdOmitted", "too_wide");
+  if (next.sourceSessions === undefined) receipt.put("next.unreadable", ["sourceSessionIds"]);
+  else receipt.put("next.sourceSessions", count(next.sourceSessions));
+  putBacklog(receipt, "next.remaining", next.remaining);
+}
+
 /** No title: overlapped Knowledge is read with work_get_knowledge_history, candidate titles are in the next context's existingKnowledge. */
 export function toKnowledgeCandidatesReceipt(
   result: CandidatesResult,
@@ -662,14 +673,7 @@ export function toKnowledgeCandidatesReceipt(
     }
   }
   putRedactions(receipt, result.redactions);
-  if (next) {
-    const requestId = within(next.requestId, ID);
-    receipt.put("next.requestId", requestId);
-    if (!requestId) receipt.put("next.requestIdOmitted", "too_wide");
-    if (next.sourceSessions === undefined) receipt.put("next.unreadable", ["sourceSessionIds"]);
-    else receipt.put("next.sourceSessions", count(next.sourceSessions));
-    putBacklog(receipt, "next.remaining", next.remaining);
-  }
+  if (next) putNextRequest(receipt, next);
   putServer(receipt, around.server);
   return receipt.value;
 }

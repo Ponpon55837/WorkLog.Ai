@@ -617,7 +617,7 @@ function addRedaction(summary: RedactionSummary, kind: SensitiveDataKind): void 
   summary.byKind[kind] = (summary.byKind[kind] ?? 0) + 1;
 }
 
-function combineRedactions(target: RedactionSummary, source: RedactionSummary): void {
+export function combineRedactions(target: RedactionSummary, source: RedactionSummary): void {
   target.total += source.total;
   for (const [kind, count] of Object.entries(source.byKind) as Array<[SensitiveDataKind, number]>) {
     target.byKind[kind] = (target.byKind[kind] ?? 0) + count;

@@ -437,6 +437,17 @@ function printImportResult(
   }
 }
 
+function printRewritten(
+  print: (message: string) => void,
+  { rewritten, unreadable }: StoredTimeRepairResult,
+  language: DisplayLanguage,
+): void {
+  const counts = Object.entries(rewritten ?? {});
+  if (counts.length > 0) print(CLI_TEXT.rewrittenHeading[language]());
+  for (const [column, count] of counts) print(`  ${column} ${count}`);
+  if (unreadable) print(CLI_TEXT.rewrittenUnreadable[language]());
+}
+
 /** What an import does beyond its rows: a sentence each, under the preview's own name for the count. */
 const IMPORT_NOTES = [
   "conventionsWithdrawn",
@@ -732,12 +743,7 @@ export async function runDatabaseCli(
       if ("error" in readings) fail(`${readings.error}\n${usage}`);
       const result = runStoredTimeRepair(readings);
       if (result.upgraded) {
-        const rewritten = Object.entries(result.rewritten ?? {});
-        if (rewritten.length > 0) {
-          print(CLI_TEXT.rewrittenHeading[language]());
-          for (const [column, count] of rewritten) print(`  ${column} ${count}`);
-        }
-        if (result.unreadable) print(CLI_TEXT.rewrittenUnreadable[language]());
+        printRewritten(print, result, language);
         for (const warning of result.warnings) print(storedTimeReadingWarningLine(warning, language));
         print(CLI_TEXT.upgraded[language]());
       } else if (result.remaining.length === 0) {

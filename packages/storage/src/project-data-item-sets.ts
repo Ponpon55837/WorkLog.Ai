@@ -212,6 +212,16 @@ interface PlacedSessions {
   localSessions: ReadonlyMap<string, { id: string; work_summary_json: string | null }>;
 }
 
+const DECIDED: ReadonlySet<PlannedSession["disposition"]> = new Set(["add", "update", "keep"]);
+
+/** The file's row where its list is written, null where the local one stays, undefined where neither is known. */
+function sourceOf(session: PlannedSession): ProjectDataRow | null | undefined {
+  const { row, disposition } = session;
+  if (disposition === "add") return row;
+  if (disposition === "update") return listSideOf(session) === "file" ? row : null;
+  return disposition === "skip" || disposition === "keep" || staysReadable(session) ? null : undefined;
+}
+
 function placedSessions(
   db: DatabaseSync,
   sessions: readonly PlannedSession[],
@@ -222,15 +232,12 @@ function placedSessions(
   const fileSessions = new Map<string, ProjectDataRow>();
   const decided = new Set<string>();
   for (const session of sessions) {
-    const { row, disposition } = session;
-    const id = String(row.id);
-    fileSessions.set(id, session.copies?.sent ?? row);
-    const written = disposition === "add" || disposition === "update";
-    if (written || disposition === "keep") decided.add(id);
-    if (written && (disposition === "add" || listSideOf(session) === "file")) sources.set(id, row);
-    else if (written || disposition === "skip" || disposition === "keep" || staysReadable(session))
-      sources.set(id, null);
-    else plan.unplanned.add(id);
+    const id = String(session.row.id);
+    fileSessions.set(id, session.copies?.sent ?? session.row);
+    if (DECIDED.has(session.disposition)) decided.add(id);
+    const source = sourceOf(session);
+    if (source === undefined) plan.unplanned.add(id);
+    else sources.set(id, source);
   }
   const localSessions = new Map(
     (

@@ -243,6 +243,12 @@ export function readReportWorks(
     ...others.map(({ row }) => row.project_id),
   ]);
 
+  const sinceOf = (last: ReportWorkRow, reported: ReportWorkRow) => ({
+    title: titles.get(last.id)!,
+    when: whenOf(last),
+    ...(whenOf(reported) === "before" && reported.verification !== "unreadable" ? { then: reported.verification } : {}),
+  });
+
   const omitted = new Map<string, { projectName: string; count: number; unfinished: number }>();
   for (const { row, state } of others.slice(OTHER_SOURCE_LINES)) {
     const projectName = projects.get(row.project_id)!;
@@ -270,17 +276,7 @@ export function readReportWorks(
         ...(last ? { completedAt: last.completed_at } : {}),
         leftCount: draft.leftCount,
         laterUnread: !complete,
-        ...(reported
-          ? {
-              since: {
-                title: titles.get(last!.id)!,
-                when: whenOf(last!),
-                ...(whenOf(reported) === "before" && reported.verification !== "unreadable"
-                  ? { then: reported.verification }
-                  : {}),
-              },
-            }
-          : {}),
+        ...(reported ? { since: sinceOf(last!, reported) } : {}),
         ...(continuedIn === undefined ? {} : { continuedIn }),
         later: outside.slice(0, LATER_RECORD_LINES).map((row) => ({
           sessionId: row.id,

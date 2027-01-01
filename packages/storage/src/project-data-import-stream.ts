@@ -25,7 +25,7 @@ import { TRANSFER_REFUSAL, TRANSFER_REFUSAL_OF } from "./import-refusal-text.js"
 import { invalidFile, invalidFileText, issueWords, projectDataRowTooLarge } from "./project-data-file-issue.js";
 import { ProjectDataSpill } from "./project-data-spill.js";
 import { importedRow, type SessionLists } from "./project-data-stored-lists.js";
-import { combineRedactionSummaries } from "./secret-redaction.js";
+import { combineRedactions, combineRedactionSummaries } from "./secret-redaction.js";
 import {
   ProjectDataTransferError,
   ValidatedProjectDataImport,
@@ -622,14 +622,7 @@ class ProjectDataImportStreamReader {
     if (imported.lists) state.lists.set(String(imported.row.id), imported.lists);
     if (imported.unread) state.unread.set(rowKey(frame.table, imported.row), imported.unread);
     const rowCount = imported.redactions.total;
-    if (rowCount > 0) {
-      const totals = state.redactions;
-      totals.total += rowCount;
-      for (const [kind, count] of Object.entries(imported.redactions.byKind)) {
-        const key = kind as keyof typeof totals.byKind;
-        totals.byKind[key] = (totals.byKind[key] ?? 0) + (count ?? 0);
-      }
-    }
+    combineRedactions(state.redactions, imported.redactions);
     const keep = plannerColumns(frame.table);
     const light = this.spill.split(
       frame.table,

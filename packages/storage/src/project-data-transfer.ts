@@ -1869,6 +1869,17 @@ function planVersionedRow(
     rules.addPlan(table, row, "conflict", ...refused);
     return;
   }
+  planAnswer(db, table, { current, row, full, copies }, verdict, rules);
+}
+
+/** Plans the side that the counts or a person chose. */
+function planAnswer(
+  db: DatabaseSync,
+  table: VersionedTable,
+  { current, row, full, copies }: Record<"current" | "row" | "full", ProjectDataRow> & { copies: SettledCopies },
+  verdict: RowVerdict,
+  rules: RowRules,
+): void {
   const answer = settled(verdict, rules);
   if (answer === "undecided") rules.addPlan(table, row, answer);
   else if (answer.take) {
