@@ -7,7 +7,7 @@ import { ownStatusSql } from "./knowledge-own-status.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { recordKeyOf } from "./record-key.js";
 import { CELLS } from "./stored-cells.js";
-import { storedCellSql, storedEntriesSql } from "./stored-cell-sql.js";
+import { storedCaseSql, storedEntriesSql } from "./stored-cell-sql.js";
 
 /**
  * One Agent verdict is one `agent_review_request_items` row, and the Knowledge audit row (and confirmation report) its
@@ -27,10 +27,20 @@ interface Change {
 }
 
 const AUDIT = CELLS.knowledge_audit;
+/** The changed fields of `a`; where nobody can read them the text may be one. */
+const CHANGED_OR_ALL_SQL = storedCaseSql("a.changed_fields_json", AUDIT.changed_fields_json, {
+  value: "a.changed_fields_json",
+  absent: "'[]'",
+  unreadable: `'["body"]'`,
+});
 
 /** A snapshot nobody can read holds no version and no status: its write is not on the path back. */
 const snapshotValueSql = (snapshot: string, field: "updatedAt" | "status") =>
-  `CASE WHEN ${storedCellSql(snapshot, AUDIT.before_json).certain} THEN json_extract(${snapshot}, '$.${field}') END`;
+  storedCaseSql(snapshot, AUDIT.before_json, {
+    value: `json_extract(${snapshot}, '$.${field}')`,
+    absent: "NULL",
+    unreadable: "NULL",
+  });
 
 /**
  * The status changes behind the row a Knowledge record has now, newest first. Each audit row names the row version it
@@ -99,7 +109,7 @@ export function markWithdrawnBy(db: DatabaseSync, archive: { id: string }): With
       `SELECT json_extract(before_json, '$.conventionConfirmedAt') AS confirmedAt,
               json_extract(before_json, '$.title') AS title, json_extract(before_json, '$.body') AS body
        FROM knowledge_audit
-       WHERE id = ? AND ${storedCellSql("before_json", AUDIT.before_json).certain} = 1
+       WHERE id = ? AND ${storedCaseSql("before_json", AUDIT.before_json, { value: "1", absent: "0", unreadable: "0" })}
          AND EXISTS (SELECT 1 FROM json_each(${storedEntriesSql("changed_fields_json", AUDIT.changed_fields_json)}) WHERE value = 'convention')`,
     )
     .get(archive.id) as WithdrawnMark | undefined;
@@ -159,9 +169,7 @@ export function takenOver(db: DatabaseSync, knowledgeId: string): boolean {
            AND NOT EXISTS (SELECT 1 FROM agent_review_request_items i WHERE i.id = a.id)
            AND (a.action IN ('archived', 'restored')
                 OR (a.action = 'updated'
-                    AND EXISTS (SELECT 1 FROM json_each(
-                                  CASE WHEN ${storedCellSql("a.changed_fields_json", AUDIT.changed_fields_json).certain}
-                                       THEN a.changed_fields_json ELSE '["body"]' END)
+                    AND EXISTS (SELECT 1 FROM json_each(${CHANGED_OR_ALL_SQL})
                                 WHERE value IN ('title', 'body'))))
          LIMIT 1`,
       )

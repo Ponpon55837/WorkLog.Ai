@@ -69,27 +69,19 @@ function insideSql(place: Place, { types, values, whole, inside }: Asked): strin
 /**
  * SQL: one of `answers` for the stored text of `column`, as `decode` answers for `cell`. Made from the cell, so the two
  * ask the same; only the condition of a `whereCell` and the inside of an `eitherCell` are not asked here. The outer CASE
- * keeps the JSON functions off a text they would fail on.
+ * keeps the JSON functions off a text they would fail on. `value` is in it once, so it may hold a parameter. There is no
+ * question with two answers here: "not a value" and "not unreadable" both hold the third, and say nothing of it.
  */
 export function storedCaseSql(column: string, cell: Cell<unknown>, { value, absent, unreadable }: Answers): string {
   const place = { json: column, path: "$", type: `json_type(${column})`, depth: 0 };
   const inside = insideSql(place, cell);
   const types = cell.types.filter((type) => type !== "null");
   const whole = inside === "" ? value : `CASE WHEN ${inside} THEN ${value} ELSE ${unreadable} END`;
-  const ofType = types.map((type) => `WHEN '${type}' THEN ${whole}`).join(" ");
-  return `(CASE WHEN json_valid(${column}) THEN CASE json_type(${column}) ${ofType}
-      ${cell.types.includes("null") ? `WHEN 'null' THEN ${absent} ` : ""}ELSE ${unreadable} END
+  const ofNull = cell.types.includes("null") ? `WHEN json_type(${column}) = 'null' THEN ${absent} ` : "";
+  return `(CASE WHEN json_valid(${column}) THEN CASE WHEN json_type(${column}) IN (${quoted(types)}) THEN ${whole}
+      ${ofNull}ELSE ${unreadable} END
     WHEN COALESCE(${column}, '') = '' THEN ${absent} ELSE ${unreadable} END)`;
 }
-
-/**
- * Two questions about the stored text of `column`, each answered 0 or 1 and never NULL: is it a value, and is it
- * unreadable. Both 0 is absent.
- */
-export const storedCellSql = (column: string, cell: Cell<unknown>): { certain: string; unreadable: string } => ({
-  certain: storedCaseSql(column, cell, { value: "1", absent: "0", unreadable: "0" }),
-  unreadable: storedCaseSql(column, cell, { value: "0", absent: "0", unreadable: "1" }),
-});
 
 /** SQL: the stored list of `column` for a `json_each`, empty unless it is a list of what the cell takes. */
 export const storedEntriesSql = (column: string, cell: Cell<unknown>): string =>

@@ -33,7 +33,7 @@ import { LIVE_FEEDBACK_SQL, SESSION_STANDS_SQL, SOURCE_STATE_SQL, sessionStands 
 import { CELLS } from "./stored-cells.js";
 import { readFields } from "./stored-fields.js";
 import { withoutWord } from "./stored-json.js";
-import { storedCellSql, storedEntriesSql } from "./stored-cell-sql.js";
+import { storedCaseSql, storedEntriesSql } from "./stored-cell-sql.js";
 
 const DERIVED_KNOWLEDGE_COLUMNS = ["last_confirmed_at", "last_confirmed_session_id", "review_json"] as const;
 
@@ -399,11 +399,17 @@ export function conventionsInDoubt(db: DatabaseSync, knowledgeIds: readonly stri
   ).map(({ id }) => id);
 }
 
-/** Whether the mark of a convention was taken away by a doubt, or by what nobody can read, and is not set again. */
+/**
+ * Whether the mark of a convention was taken away by a doubt, or by what nobody can read, and is not set again. One that
+ * never was a convention lost nothing.
+ */
 export const CONVENTION_LOST_SQL = (knowledge: string) =>
   `(COALESCE(${knowledge}.convention_confirmed_at, '') = ''
-    AND CASE WHEN ${storedCellSql(`${knowledge}.convention_withdrawal_json`, CELLS.knowledge.convention_withdrawal_json).certain}
-             THEN json_extract(${knowledge}.convention_withdrawal_json, '$.reason') = 'needs_review' ELSE 1 END)`;
+    AND ${storedCaseSql(`${knowledge}.convention_withdrawal_json`, CELLS.knowledge.convention_withdrawal_json, {
+      value: `json_extract(${knowledge}.convention_withdrawal_json, '$.reason') = 'needs_review'`,
+      absent: "0",
+      unreadable: "1",
+    })})`;
 
 /** The Knowledge that the Session contradicts, whose convention mark a doubt took away: voiding brings none back. */
 export function lostConventionsOf(db: DatabaseSync, sessionId: string): string[] {
@@ -527,15 +533,19 @@ const SAW_NOTHING = "[]";
  * holds its id says from then on what it said before, that nothing was seen.
  */
 export function forgetSeenSession(db: DatabaseSync, projectId: string, sessionId: string): void {
-  const { unreadable } = storedCellSql("f.seen_json", SEEN);
   db.prepare(
-    `UPDATE knowledge_feedback SET seen_json = CASE WHEN ${storedCellSql("seen_json", SEEN).certain}
-       THEN (SELECT json_group_array(value) FROM json_each(knowledge_feedback.seen_json) WHERE value <> @sessionId)
-       ELSE '${SAW_NOTHING}' END
+    `UPDATE knowledge_feedback SET seen_json = ${storedCaseSql("seen_json", SEEN, {
+      value: "(SELECT json_group_array(value) FROM json_each(knowledge_feedback.seen_json) WHERE value <> @sessionId)",
+      absent: "seen_json",
+      unreadable: `'${SAW_NOTHING}'`,
+    })}
      WHERE id IN (SELECT f.id FROM ${throughIndex("idx_knowledge_feedback_project_occurred_walk", "f")}
                   WHERE f.project_id = @projectId AND instr(f.seen_json, @sessionId) > 0
-                    AND (${unreadable} OR EXISTS (SELECT 1 FROM json_each(${storedEntriesSql("f.seen_json", SEEN)})
-                                                  WHERE value = @sessionId)))`,
+                    AND ${storedCaseSql("f.seen_json", SEEN, {
+                      value: "EXISTS (SELECT 1 FROM json_each(f.seen_json) WHERE value = @sessionId)",
+                      absent: "0",
+                      unreadable: "1",
+                    })})`,
   ).run({ projectId, sessionId });
 }
 

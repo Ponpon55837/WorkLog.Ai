@@ -3,7 +3,7 @@ import { byIdList, idListJson, TRACKED_PROJECT_SQL } from "./query/single-candid
 import { STORED_VERIFICATION_SQL } from "./query/validity.js";
 import type { StoredVerificationState } from "./session-verification.js";
 import { CELLS } from "./stored-cells.js";
-import { storedCellSql } from "./stored-cell-sql.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 
 export interface ReportWorkRow {
   id: string;
@@ -30,13 +30,19 @@ export interface ReportWorkItem {
   text: string;
 }
 
+/** Whether the verification names gaps; of one nobody can read, `verification` says so. */
+const GAPS_SQL = storedCaseSql("s.verification_json", CELLS.sessions.verification_json, {
+  value: "IFNULL(json_array_length(s.verification_json, '$.gaps'), 0) > 0",
+  absent: "0",
+  unreadable: "0",
+});
+
 export function readReportWorkRows(db: DatabaseSync, ids: Iterable<string>): ReportWorkRow[] {
   return db
     .prepare(
       `SELECT s.id, s.project_id, ${TRACKED_PROJECT_SQL("s")} AS tracked, s.voided_at IS NOT NULL AS voided,
          s.walk_seq, s.content_seq, s.completed_at, ${STORED_VERIFICATION_SQL("s")} AS verification,
-         CASE WHEN ${storedCellSql("s.verification_json", CELLS.sessions.verification_json).certain} THEN IFNULL(json_array_length(s.verification_json, '$.gaps'), 0) > 0
-           ELSE 0 END AS gaps
+         ${GAPS_SQL} AS gaps
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
     )
     .all(idListJson(ids)) as unknown as ReportWorkRow[];

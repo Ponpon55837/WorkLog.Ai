@@ -82,7 +82,7 @@ import {
 import { refusal } from "./policy-helper.js";
 import { CELLS, WHOLE_CHANGED_FILES } from "./stored-cells.js";
 import { mapRead } from "./stored-json.js";
-import { storedCellSql, storedCountSql } from "./stored-cell-sql.js";
+import { storedCaseSql, storedCountSql } from "./stored-cell-sql.js";
 
 /** A report's period: its days and the period before, and the calendar both are read from. */
 interface ReportPeriods {
@@ -242,16 +242,22 @@ type ReportProjectMetricsRow = {
   timeline: string;
 };
 
-const CHANGED_FILES = storedCellSql("s.changed_files_json", CELLS.sessions.changed_files_json);
 const FILES_SQL = storedCountSql("s.changed_files_json", WHOLE_CHANGED_FILES);
 /** 1 for a Session `s` without a raw handoff snapshot. */
 export const NO_HANDOFF_SQL = `NOT EXISTS (SELECT 1 FROM ${throughIndex("idx_snapshots_session_captured", "rs")} WHERE rs.session_id = s.id)`;
 /** 1 for a Session `s` whose changed files nobody can read. */
-export const FILES_UNREADABLE_SQL = CHANGED_FILES.unreadable;
+export const FILES_UNREADABLE_SQL = storedCaseSql("s.changed_files_json", CELLS.sessions.changed_files_json, {
+  value: "0",
+  absent: "0",
+  unreadable: "1",
+});
 /** 1 for a Session `s` that names a changed file. A first entry of text, the usual one, answers without the walk. */
-export const HAS_FILES_SQL = `CASE WHEN NOT ${CHANGED_FILES.certain} THEN 0
-                  WHEN json_type(s.changed_files_json, '$[0]') = 'text' THEN 1
-                  ELSE EXISTS (SELECT 1 FROM json_each(s.changed_files_json) WHERE type = 'text') END`;
+export const HAS_FILES_SQL = storedCaseSql("s.changed_files_json", CELLS.sessions.changed_files_json, {
+  value: `CASE WHEN json_type(s.changed_files_json, '$[0]') = 'text' THEN 1
+    ELSE EXISTS (SELECT 1 FROM json_each(s.changed_files_json) WHERE type = 'text') END`,
+  absent: "0",
+  unreadable: "0",
+});
 /** What a period's read adds to its totals: nothing, the data risks and each Session, or each Session by its id. */
 const PERIOD_DETAIL_SQL = `TOTAL(files = 0) AS no_files, SUM(no_handoff) AS no_handoff,
                 json_group_array(json_array(completed_at, events)) AS timeline`;

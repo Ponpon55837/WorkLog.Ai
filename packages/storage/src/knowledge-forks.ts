@@ -9,7 +9,7 @@ import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./q
 import { compareSqlText } from "./sql-text-order.js";
 import { CELLS } from "./stored-cells.js";
 import { withoutWord } from "./stored-json.js";
-import { storedCellSql } from "./stored-cell-sql.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 
 /**
  * What the replacements of one Knowledge item p say about it, all of it computed from `supersedes_id` and the audit:
@@ -141,9 +141,13 @@ const REPLACED_SQL = `SELECT p.id, p.title, p.walk_seq, ${PROJECT_NAME_SQL("p")}
 const RECORDED_AT_SQL = `SELECT k.id, k.created_at
   FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`;
 
-/** A snapshot that is not JSON decides nothing. */
+/** A snapshot that is not there, or that nobody can read, decides nothing. */
 const KEPT_SQL = `SELECT a.id AS auditId, a.knowledge_id AS id,
-    CASE WHEN ${storedCellSql("a.after_json", CELLS.knowledge_audit.after_json).certain} THEN a.after_json -> '${KEPT_BRANCHES_FIELD}' END AS kept
+    ${storedCaseSql("a.after_json", CELLS.knowledge_audit.after_json, {
+      value: `a.after_json -> '${KEPT_BRANCHES_FIELD}'`,
+      absent: "NULL",
+      unreadable: "NULL",
+    })} AS kept
   FROM ${byIdList("idx_knowledge_audit_knowledge_occurred", "a")} ON a.knowledge_id = ids.value
   WHERE a.changed_fields_json = ?`;
 

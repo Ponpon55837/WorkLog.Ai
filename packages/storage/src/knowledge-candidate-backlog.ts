@@ -6,7 +6,7 @@ import { perTrackedProject } from "./query/single-candidate.js";
 import { uncoveringStatusSql } from "./request-statuses.js";
 import { CELLS, SUMMARY_DECISIONS } from "./stored-cells.js";
 import { type KnowledgeCandidateBacklog, type KnowledgeCandidateBacklogCounts } from "@work-intelligence/core";
-import { storedCaseSql, storedCellSql, storedEntriesSql } from "./stored-cell-sql.js";
+import { storedCaseSql, storedEntriesSql } from "./stored-cell-sql.js";
 
 /** @internal test-only */
 export const BACKLOG_SCORE_WEIGHTS = {
@@ -160,7 +160,7 @@ export function countUnreadableRequests(db: DatabaseSync, projectId?: string): R
       `SELECT r.project_id AS projectId, COUNT(*) AS count
        FROM ${projectId ? throughIndex("idx_knowledge_candidate_requests_project", "r") : "knowledge_candidate_requests r NOT INDEXED"}
        WHERE ${projectId ? "r.project_id = ? AND" : ""} r.status NOT IN ${uncoveringStatusSql("knowledge_candidate_requests")}
-         AND ${storedCellSql("r.source_session_ids_json", SOURCE_CELL).unreadable} = 1
+         AND ${storedCaseSql("r.source_session_ids_json", SOURCE_CELL, { value: "0", absent: "0", unreadable: "1" })}
        GROUP BY r.project_id`,
     )
     .all(...(projectId ? [projectId] : [])) as Array<{ projectId: string; count: number }>;

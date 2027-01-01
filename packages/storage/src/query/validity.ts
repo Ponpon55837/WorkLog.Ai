@@ -13,7 +13,7 @@ import {
   verificationStateSql,
 } from "./session-index-sql.js";
 import { CELLS } from "../stored-cells.js";
-import { storedCaseSql, storedCellSql } from "../stored-cell-sql.js";
+import { storedCaseSql } from "../stored-cell-sql.js";
 
 type StateValue = string | number | null | undefined;
 
@@ -186,9 +186,12 @@ export function storedVerificationSql(json: string): string {
  */
 export function SESSION_GAPS_SQL(alias: string): string {
   const json = `${alias}.verification_json`;
-  return `CASE WHEN ${storedCellSql(json, CELLS.sessions.verification_json).certain} THEN CASE
-  WHEN json_type(${json}, '$.gaps') = 'array' AND ${SESSION_VERIFICATION_SQL(alias)} <> 'not_supplied'
-  THEN json_extract(${json}, '$.gaps') END END`;
+  return storedCaseSql(json, VERIFICATION, {
+    value: `CASE WHEN json_type(${json}, '$.gaps') = 'array' AND ${SESSION_VERIFICATION_SQL(alias)} <> 'not_supplied'
+  THEN json_extract(${json}, '$.gaps') END`,
+    absent: "NULL",
+    unreadable: "NULL",
+  });
 }
 
 /** The non-blank strings of what `SESSION_GAPS_SQL` answered. */

@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 import { decode, type Cell } from "../../packages/core/src/index.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
-import { storedCellSql } from "../../packages/storage/src/stored-cell-sql.js";
+import { storedCaseSql } from "../../packages/storage/src/stored-cell-sql.js";
 import { CELLS, cellOf } from "../../packages/storage/src/stored-cells.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { DAMAGED_TEXTS } from "../helpers/damaged-texts.js";
@@ -164,8 +164,12 @@ const describeCell = ({ types, values, inside }: Cell<unknown>): string =>
 
 describe("SQL and TypeScript", () => {
   const ask = (cell: Cell<unknown>, text: string | null) => {
-    const { certain, unreadable } = storedCellSql("t.value", cell);
-    return db.prepare(`SELECT ${certain} AS certain, ${unreadable} AS unreadable FROM (SELECT ? AS value) t`).get(text);
+    const answer = storedCaseSql("t.value", cell, {
+      value: "'value'",
+      absent: "'absent'",
+      unreadable: "'unreadable'",
+    });
+    return (db.prepare(`SELECT ${answer} AS answer FROM (SELECT ? AS value) t`).get(text) as { answer: string }).answer;
   };
   const BY_BOTH = EVERY_CELL.map(({ table, column, cell }) => ({ name: `${table}.${column}`, cell })).filter(
     ({ name }) => !ASKED_BY_TYPESCRIPT.includes(name),
@@ -177,10 +181,7 @@ describe("SQL and TypeScript", () => {
     for (const text of texts) {
       const { kind } = decode(cell, text);
       answers[kind] += 1;
-      expect(ask(cell, text), JSON.stringify(text)).toEqual({
-        certain: kind === "value" ? 1 : 0,
-        unreadable: kind === "unreadable" ? 1 : 0,
-      });
+      expect(ask(cell, text), JSON.stringify(text)).toBe(kind);
     }
     expect(answers.value).toBeGreaterThan(0);
   });
@@ -198,8 +199,7 @@ describe("SQL and TypeScript", () => {
         const text = textOf(asked % 3 === 0 ? value : oneOffAtRandom(random, value));
         const { kind } = decode(cell, text);
         answers[kind] += 1;
-        const { certain, unreadable } = ask(cell, text)!;
-        const inSql = certain ? "value" : unreadable ? "unreadable" : "absent";
+        const inSql = ask(cell, text);
         if (inSql !== kind) wrong.push(`${describeCell(cell)} ${text}: TypeScript ${kind}, SQL ${inSql}`);
       }
     }

@@ -14,7 +14,7 @@ import { projectionReadState } from "../projector/read-gate.js";
 import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../projector/session-paths.js";
 import { shownState, type StoredVerificationState } from "../session-verification.js";
 import { NEWEST_FIRST_SQL, pathsOfSession, rowsOfSpelling, spellingTag } from "../session-path-rows.js";
-import { storedCellSql } from "../stored-cell-sql.js";
+import { storedCaseSql } from "../stored-cell-sql.js";
 import { CELLS } from "../stored-cells.js";
 import { joinMarks, readFields } from "../stored-fields.js";
 import { readChangedFiles, withoutWord } from "../stored-json.js";
@@ -103,13 +103,18 @@ interface CountedRow {
   unread: string;
 }
 
-const NAMES = storedCellSql("sp.stored_as", CELLS.session_paths.stored_as);
+const STORED_AS = CELLS.session_paths.stored_as;
+/** The names a path holds: its own alone, those of its list, or nobody can say. */
+const NAMES_SQL = storedCaseSql("sp.stored_as", STORED_AS, {
+  value: "json_array_length(sp.stored_as)",
+  absent: "1",
+  unreadable: "NULL",
+});
+const NAMES_UNREADABLE_SQL = storedCaseSql("sp.stored_as", STORED_AS, { value: "0", absent: "0", unreadable: "1" });
 const ofChangedPathsSql = (value: string) =>
   `(SELECT ${value} FROM ${byRowid("session_paths", "sp")} WHERE ${pathsOfSession("s.walk_seq")} AND sp.changed = 1)`;
-const HELD_NAMES_SQL = ofChangedPathsSql(
-  `COALESCE(SUM(CASE WHEN sp.stored_as IS NULL THEN 1 WHEN ${NAMES.certain} THEN json_array_length(sp.stored_as) END), 0)`,
-);
-const UNREAD_PATHS_SQL = ofChangedPathsSql(`json_group_array(sp.path_exact) FILTER (WHERE ${NAMES.unreadable})`);
+const HELD_NAMES_SQL = ofChangedPathsSql(`COALESCE(SUM(${NAMES_SQL}), 0)`);
+const UNREAD_PATHS_SQL = ofChangedPathsSql(`json_group_array(sp.path_exact) FILTER (WHERE ${NAMES_UNREADABLE_SQL})`);
 
 /** The live Sessions of the projects that the path projection passed over, whole or in part. */
 function skippedSessions(db: DatabaseSync, projectList: string): Iterable<CountedRow> {

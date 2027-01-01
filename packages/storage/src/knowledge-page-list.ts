@@ -26,7 +26,7 @@ import type { ProjectsAsked } from "./projector/projector.js";
 import { runKeyset, type KeysetRefusal, type KeysetSpec } from "./query/keyset.js";
 import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
-import { storedCellSql } from "./stored-cell-sql.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 import { CELLS } from "./stored-cells.js";
 
 /** How many pages that need an update a context names, beside the total of all of them. */
@@ -90,7 +90,7 @@ const PAGES_BY_SAVED: KeysetSpec<SummaryRow> = {
 };
 
 /** Only a page that needs a source check is asked: one whose sections nobody can read always does. */
-const SECTIONS_UNREADABLE = `(st.stale = 1 AND ${storedCellSql("k.sections_json", CELLS.knowledge_pages.sections_json).unreadable})`;
+const SECTIONS_UNREADABLE = `(st.stale = 1 AND ${storedCaseSql("k.sections_json", CELLS.knowledge_pages.sections_json, { value: "0", absent: "0", unreadable: "1" })})`;
 // The columns before the sections in the row, and the rest from the state.
 const PAGE_NAME_COLUMNS = "k.id, k.project_id, k.slug, k.title, k.version";
 const SUMMARY_COLUMNS = `${PAGE_NAME_COLUMNS}, ${NEWEST_REQUEST_SQL("k.id")} AS update_requested_at`;

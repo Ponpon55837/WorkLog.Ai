@@ -2,13 +2,15 @@ import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
 import { CELLS } from "./stored-cells.js";
-import { storedCellSql } from "./stored-cell-sql.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 
 /** A state that cannot be read may hold some. */
 export const holdsOverridesSql = (json: string): string =>
-  `CASE WHEN ${storedCellSql(json, CELLS.report_presentations.state_json).certain}
-    THEN CASE json_type(${json}, '$.overrides') WHEN 'array' THEN json_array_length(${json}, '$.overrides') > 0 ELSE 1 END
-    ELSE 1 END`;
+  storedCaseSql(json, CELLS.report_presentations.state_json, {
+    value: `json_array_length(${json}, '$.overrides') > 0`,
+    absent: "0",
+    unreadable: "1",
+  });
 
 /**
  * Whether a version of the report that `summaryId` took the place of holds words the user wrote over the Agent's

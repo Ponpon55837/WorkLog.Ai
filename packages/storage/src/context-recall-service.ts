@@ -101,10 +101,15 @@ import type { KnowledgePageList } from "./knowledge-page-list.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { SessionSources } from "./session-source.js";
 import { CELLS } from "./stored-cells.js";
-import { storedCellSql } from "./stored-cell-sql.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 
 const RECENT_DECISION_LIMIT = 12;
-const WORK_SUMMARY_CELL = storedCellSql("s.work_summary_json", CELLS.sessions.work_summary_json);
+/** A Session with decisions, or one that may have some, so that the answer names it. */
+const MAY_HAVE_DECISIONS_SQL = storedCaseSql("s.work_summary_json", CELLS.sessions.work_summary_json, {
+  value: "json_array_length(s.work_summary_json, '$.decisions') > 0",
+  absent: "0",
+  unreadable: "1",
+});
 const RECENT_KNOWLEDGE_LIMIT = 12;
 const RELEVANT_LIMIT = 5;
 // Chinese tasks have no word breaks, so pages match on character pairs; one shared pair is common wording.
@@ -2378,8 +2383,7 @@ export class ContextRecallService {
         columns: `s.id, s.title, s.completed_at, s.walk_seq, s.work_summary_json`,
         tests: {
           sql: `${projectId ? `${GIVEN_PROJECT_TRACKED_SQL} AND` : ""}
-            CASE WHEN ${WORK_SUMMARY_CELL.certain} THEN json_array_length(s.work_summary_json, '$.decisions') > 0
-              ELSE ${WORK_SUMMARY_CELL.unreadable} END`,
+            ${MAY_HAVE_DECISIONS_SQL}`,
           parameters: projectId ? [projectId] : [],
         },
         limit: RECENT_DECISION_LIMIT,

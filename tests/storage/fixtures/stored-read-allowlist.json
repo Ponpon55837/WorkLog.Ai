@@ -417,7 +417,7 @@
         "count": 1,
         "reason": "stored sections, marks, review token and Session summaries of page reads and saves"
       },
-      "KnowledgePageService.savedUnderKey.holds": {
+      "KnowledgePageService.savedVersionAnswer": {
         "count": 1,
         "reason": "stored sections, marks, review token and Session summaries of page reads and saves"
       },
@@ -662,6 +662,10 @@
       "correctionsInFile": {
         "count": 1,
         "reason": "corrections and page text of the records in an import file"
+      },
+      "isFinishedRow": {
+        "count": 1,
+        "reason": "import validation and normalisation of stored JSON"
       },
       "isInProgressRow": {
         "count": 1,
@@ -1045,6 +1049,10 @@
       }
     },
     "packages/storage/src/agent-verdicts.ts": {
+      "CHANGED_OR_ALL_SQL": {
+        "count": 1,
+        "reason": "audit before and after values that say whether a verdict was taken over; guarded or server-written"
+      },
       "markWithdrawnBy": {
         "count": 6,
         "reason": "audit before and after values that say whether a verdict was taken over; guarded"
@@ -1054,7 +1062,7 @@
         "reason": "audit before and after values that say whether a verdict was taken over; guarded by json_valid"
       },
       "takenOver": {
-        "count": 2,
+        "count": 1,
         "reason": "audit before and after values that say whether a verdict was taken over; guarded or server-written"
       }
     },
@@ -1087,17 +1095,13 @@
       }
     },
     "packages/storage/src/context-recall-service.ts": {
-      "ContextRecallService.getRecentDecisions": {
-        "count": 1,
-        "reason": "decisions and stored lists shown in a context block"
-      },
-      "WORK_SUMMARY_CELL": {
-        "count": 1,
+      "MAY_HAVE_DECISIONS_SQL": {
+        "count": 2,
         "reason": "decisions and stored lists shown in a context block"
       }
     },
     "packages/storage/src/decision-left.ts": {
-      "storeDecisionsLeft": {
+      "NAMES_EVERY_ITEM_SQL": {
         "count": 4,
         "reason": "SQL unpacks a bound list of decisions, and what each left is read guarded"
       }
@@ -1144,7 +1148,7 @@
         "reason": "SQL over the seen Session ids of feedback rows"
       },
       "forgetSeenSession": {
-        "count": 3,
+        "count": 4,
         "reason": "SQL over the seen Session ids of feedback rows"
       },
       "onceAs": {
@@ -1163,11 +1167,15 @@
       }
     },
     "packages/storage/src/knowledge-history-pages.ts": {
-      "AFTER": {
+      "AFTER_SQL": {
         "count": 1,
         "reason": "audit before and after values of one history page"
       },
-      "BEFORE": {
+      "BEFORE_SQL": {
+        "count": 1,
+        "reason": "audit before and after values of one history page"
+      },
+      "BEFORE_UNREADABLE_SQL": {
         "count": 1,
         "reason": "audit before and after values of one history page"
       },
@@ -1216,7 +1224,7 @@
     },
     "packages/storage/src/project-data-unreadable-cells.ts": {
       "forgetReplacedCells": {
-        "count": 4,
+        "count": 8,
         "reason": "a deletion takes its own entries out of an import's record, guarded by json_valid"
       }
     },
@@ -1259,27 +1267,17 @@
         "count": 1,
         "reason": "guarded: what a decision left, and what its event details say"
       },
+      "isLeftUnreadableSql": {
+        "count": 1,
+        "reason": "guarded: what a decision left, and what its event details say"
+      },
       "partsOf": {
         "count": 1,
         "reason": "guarded: what a decision left, and what its event details say"
       },
       "readsLeftSql": {
-        "count": 2,
-        "reason": "guarded: what a decision left, and what its event details say"
-      },
-      "saysLeftSql": {
-        "count": 2,
-        "reason": "guarded: what a decision left, and what its event details say"
-      }
-    },
-    "packages/storage/src/query/graph-files.ts": {
-      "HELD_NAMES_SQL": {
         "count": 1,
-        "reason": "the number of spellings the graph projection stored for a path"
-      },
-      "NAMES": {
-        "count": 1,
-        "reason": "the number of spellings the graph projection stored for a path"
+        "reason": "guarded: what a decision left, and what its event details say"
       }
     },
     "packages/storage/src/query/page-anchors.ts": {
@@ -1331,7 +1329,7 @@
         "count": 3,
         "reason": "guarded verification gaps of one Session"
       },
-      "STORED_VERIFICATION_SQL": {
+      "storedVerificationSql": {
         "count": 1,
         "reason": "guarded verification gaps of one Session"
       }
@@ -1344,7 +1342,7 @@
     },
     "packages/storage/src/replaced-text.ts": {
       "dropTextMarks": {
-        "count": 2,
+        "count": 3,
         "reason": "guarded: the event details that note a replaced value"
       },
       "moveImportedMarks": {
@@ -1358,26 +1356,26 @@
     },
     "packages/storage/src/report-manual-text.ts": {
       "holdsOverridesSql": {
-        "count": 3,
+        "count": 2,
         "reason": "guarded: whether a presentation holds words of a person"
       }
     },
     "packages/storage/src/report-service.ts": {
-      "CHANGED_FILES": {
-        "count": 1,
-        "reason": "guarded test for a Session that lists no files"
-      },
       "FILES_SQL": {
         "count": 1,
         "reason": "guarded test for a Session that lists no files"
       },
+      "FILES_UNREADABLE_SQL": {
+        "count": 1,
+        "reason": "guarded test for a Session that lists no files"
+      },
       "HAS_FILES_SQL": {
-        "count": 2,
+        "count": 3,
         "reason": "guarded test for a Session that lists no files"
       }
     },
     "packages/storage/src/report-works-repository.ts": {
-      "readReportWorkRows": {
+      "GAPS_SQL": {
         "count": 2,
         "reason": "guarded verification gap count of report works"
       }
@@ -1409,10 +1407,6 @@
       }
     },
     "packages/storage/src/server-facts.ts": {
-      "DETAILS": {
-        "count": 1,
-        "reason": "local facts stored in event details, guarded"
-      },
       "DETAIL_FIELD_SQL": {
         "count": 1,
         "reason": "local facts stored in event details, guarded"
@@ -1428,6 +1422,10 @@
       "deleteReplacedEvents": {
         "count": 1,
         "reason": "event details that keep server facts, and a bound list of events to insert"
+      },
+      "detailsCaseSql": {
+        "count": 1,
+        "reason": "local facts stored in event details, guarded"
       },
       "insertServerFacts": {
         "count": 7,
@@ -1451,12 +1449,12 @@
         "count": 2,
         "reason": "guarded changed files and summary lines a text filter reads"
       },
-      "SUMMARY": {
-        "count": 1,
-        "reason": "guarded changed files and summary lines a text filter reads"
-      },
       "SUMMARY_LINES_SQL": {
         "count": 2,
+        "reason": "guarded changed files and summary lines a text filter reads"
+      },
+      "SUMMARY_SQL": {
+        "count": 1,
         "reason": "guarded changed files and summary lines a text filter reads"
       }
     },
@@ -1469,20 +1467,12 @@
         "count": 2,
         "reason": "the one expression that reads a stored cell in SQL, made from its shape"
       },
-      "fitsSql": {
-        "count": 1,
-        "reason": "the one expression that reads a stored cell in SQL, made from its shape"
-      },
       "insideSql": {
-        "count": 2,
-        "reason": "the one expression that reads a stored cell in SQL, made from its shape"
-      },
-      "storedCaseSql": {
         "count": 3,
         "reason": "the one expression that reads a stored cell in SQL, made from its shape"
       },
-      "storedCellSql": {
-        "count": 2,
+      "storedCaseSql": {
+        "count": 4,
         "reason": "the one expression that reads a stored cell in SQL, made from its shape"
       },
       "storedCountSql": {
@@ -1514,6 +1504,22 @@
       "undeterminedReports": {
         "count": 1,
         "reason": "guarded: the reports that cite a voided Session, and those nobody can tell"
+      }
+    },
+    "packages/storage/src/knowledge-page-list.ts": {
+      "SECTIONS_UNREADABLE": {
+        "count": 1,
+        "reason": "whether the sections of a page in the list read, which the item says"
+      }
+    },
+    "packages/storage/src/query/graph-files.ts": {
+      "NAMES_SQL": {
+        "count": 2,
+        "reason": "the number of spellings the graph projection stored for a path"
+      },
+      "NAMES_UNREADABLE_SQL": {
+        "count": 1,
+        "reason": "the number of spellings the graph projection stored for a path"
       }
     }
   },

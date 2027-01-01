@@ -10,7 +10,7 @@ import { CLEANUP_SOURCE_STATE_SQL } from "./cleanup-evidence.js";
 import { CLOSER_GONE_SQL, CLOSERS_JOIN_SQL, currentEventSql, ofCloser } from "./closing-event.js";
 import { SOURCE_STATE_SQL } from "./validity.js";
 import { CELLS } from "../stored-cells.js";
-import { storedCellSql } from "../stored-cell-sql.js";
+import { storedCaseSql } from "../stored-cell-sql.js";
 
 /**
  * How far a part of a decision is from done, in the order in which the largest part answers for the decision. `closed`
@@ -25,17 +25,12 @@ const STATE_OF_LEVEL: readonly DecisionFollowUpState[] = ["done", "done", "not_n
 
 const LEFT = CELLS.session_decisions.left_json;
 
-/** Whether what a decision left is certainly an object with its list of items. */
-const readsLeftSql = (json: string) =>
-  `(CASE WHEN ${storedCellSql(json, LEFT).certain} THEN json_type(${json}, '$.items') IS 'array' ELSE 0 END)`;
-
-/** Whether anything is stored of what a decision left. */
-const saysLeftSql = (json: string) =>
-  `(${storedCellSql(json, LEFT).certain} OR ${storedCellSql(json, LEFT).unreadable})`;
+/** Whether what a decision left is stored and can be read. */
+const readsLeftSql = (json: string) => storedCaseSql(json, LEFT, { value: "1", absent: "0", unreadable: "0" });
 
 /** Whether something is stored of what decision `d` left and nobody can read it; its level is then that of `unknown`. */
 export const isLeftUnreadableSql = (d: string): string =>
-  `(${saysLeftSql(`${d}.left_json`)} AND NOT ${readsLeftSql(`${d}.left_json`)})`;
+  storedCaseSql(`${d}.left_json`, LEFT, { value: "0", absent: "0", unreadable: "1" });
 
 /** A decision nobody spoke for is one part nobody spoke for; so is one of which nobody can read what it left. */
 const NEVER_SAID = `'{"items":[null]}'`;

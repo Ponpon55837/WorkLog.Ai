@@ -12,14 +12,14 @@ import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { redactStoredValue } from "./secret-redaction.js";
-import { DETAIL_FIELD_SQL, DETAILS, HISTORY_EVENT_SQL, insertEvent, serverFact } from "./server-facts.js";
+import { DETAIL_FIELD_SQL, detailsCaseSql, HISTORY_EVENT_SQL, insertEvent, serverFact } from "./server-facts.js";
 import { sameVerification } from "./session-record-codecs.js";
 import { readUpdateLogEntry, updateLogEntryOf } from "./session-text-writes.js";
 import { isTexts, readSections, readVerification, withoutWord } from "./stored-json.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { keptCopy } from "./stored-value-limits.js";
 import { CELLS } from "./stored-cells.js";
-import { storedCellSql } from "./stored-cell-sql.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 
 /*
  * What a person wrote in a Session outlives the write of an Agent that replaces it (#747). A field is its items: those
@@ -204,11 +204,18 @@ function moveTextMarks(
  * may hold one and proves no repeat, so it goes as a whole.
  */
 export function dropTextMarks(db: DatabaseSync, sessionId: string): void {
-  const { certain } = storedCellSql("request_fingerprint", CELLS.sessions.request_fingerprint);
+  const cell = CELLS.sessions.request_fingerprint;
   db.prepare(
-    `UPDATE sessions SET request_fingerprint = CASE WHEN ${certain} THEN json_remove(request_fingerprint, '$.marks') END
-     WHERE id = ? AND CASE WHEN ${certain} THEN json_type(request_fingerprint, '$.marks') = 'object'
-       ELSE request_fingerprint IS NOT NULL END`,
+    `UPDATE sessions SET request_fingerprint = ${storedCaseSql("request_fingerprint", cell, {
+      value: "json_remove(request_fingerprint, '$.marks')",
+      absent: "request_fingerprint",
+      unreadable: "NULL",
+    })}
+     WHERE id = ? AND ${storedCaseSql("request_fingerprint", cell, {
+       value: "json_type(request_fingerprint, '$.marks') = 'object'",
+       absent: "0",
+       unreadable: "1",
+     })}`,
   ).run(sessionId);
 }
 
@@ -283,7 +290,11 @@ export function moveImportedMarks(db: DatabaseSync, sessionIds: Iterable<string>
     .prepare(
       `SELECT s.id, s.title, s.summary, s.work_summary_json, s.verification_json, s.request_fingerprint
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
-       WHERE CASE WHEN ${storedCellSql("s.request_fingerprint", CELLS.sessions.request_fingerprint).certain} THEN json_type(s.request_fingerprint, '$.marks') END = 'object'`,
+       WHERE ${storedCaseSql("s.request_fingerprint", CELLS.sessions.request_fingerprint, {
+         value: "json_type(s.request_fingerprint, '$.marks') = 'object'",
+         absent: "0",
+         unreadable: "0",
+       })}`,
     )
     .all(idListJson(sessionIds)) as unknown as StoredTexts[];
   for (const row of rows) {
@@ -320,9 +331,12 @@ function replacedLast(db: DatabaseSync, sessionId: string): string[] | undefined
     `SELECT ${DETAIL_FIELD_SQL} AS field
      FROM ${throughIndex("idx_events_session_occurred", "e")}
      WHERE e.session_id = ? AND e.occurred_at = (SELECT updated_at FROM sessions WHERE id = ?)
-       AND e.origin IS NOT NULL AND e.details_json IS NOT NULL
-       AND CASE WHEN ${DETAILS.certain}
-             THEN ${HISTORY_EVENT_SQL} AND json_extract(e.details_json, '$.source') = 'agent' ELSE 1 END`,
+       AND e.origin IS NOT NULL
+       AND ${detailsCaseSql({
+         value: `(${HISTORY_EVENT_SQL} AND json_extract(e.details_json, '$.source') = 'agent')`,
+         absent: "0",
+         unreadable: "1",
+       })}`,
   ).all(sessionId, sessionId) as Array<{ field: unknown }>;
   const fields = rows.map(({ field }) => field);
   return isTexts(fields) ? fields : undefined;
