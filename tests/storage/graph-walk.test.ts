@@ -552,8 +552,9 @@ describe("the plans of a graph page", () => {
     expect([...reference.values()].join("\n")).toMatch(/idx_knowledge_project_unattached/);
     expect([...reference.values()].join("\n")).toMatch(/idx_sessions_project_voided_walk/);
     expect([...reference.values()].join("\n")).toMatch(/sqlite_autoindex_sessions_1/);
-    // Every Knowledge item cites a Session of its own project or none (migration 61), so no read decides which.
-    expect([...reference.keys()].join("\n")).not.toMatch(/NOT EXISTS/);
+    // Every Knowledge item cites a Session of its own project or none (migration 61), so no read decides which. What
+    // tells a damaged verification asks the entries of its own text.
+    expect([...reference.keys()].join("\n")).not.toMatch(/NOT EXISTS \(\s*SELECT 1\s+FROM\s+(?!json_each\()/);
   });
 });
 

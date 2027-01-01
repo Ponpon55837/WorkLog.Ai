@@ -235,10 +235,14 @@ function isTold(place: Place, names: readonly string[], row: string | undefined)
   );
 }
 
-/** Of a request for what Sessions lack, or of its preview, which Sessions it is about: one nobody can read is among them, since it may lack it. */
+/**
+ * Of a request for what Sessions lack, or of its preview, which Sessions it is about, and so whether a page is its last:
+ * one nobody can read is among them, since it may lack it.
+ */
 const isAskedFor = ({ path, around }: Place, column: Column): boolean =>
   (/^\.request\.sourceSession(?:Count|Ids)\b/u.test(path) ||
-    (path === ".total" && around[0]?.[0].outcome === "backfill_preview")) &&
+    (/(?:^|\.)(?:total|completeness\b.*)$/u.test(path) &&
+      around.some(([here]) => here.outcome === "backfill_preview"))) &&
   (column === "sessions.changed_files_json" || column === "sessions.verification_json");
 
 /** Marks say which sources are checked, so a page without any that read needs a check: that is the word for them. */
@@ -260,7 +264,7 @@ const outcomeOf = (answer: unknown) => (answer as { outcome?: unknown } | null)?
 
 /** Whether `said` is the whole record where the other was told that it holds it already; the plain read judges that one. */
 const isReadAnew = (whole: unknown, said: unknown): boolean =>
-  outcomeOf(whole) === "session_unchanged" && outcomeOf(said) === undefined;
+  outcomeOf(whole) === "session_unchanged" && (outcomeOf(said) ?? "session_detail") === "session_detail";
 
 /** The places of `said` that lack something without a word of it. */
 export function unsaid(whole: unknown, said: unknown, column: Column, row: unknown): string[] {

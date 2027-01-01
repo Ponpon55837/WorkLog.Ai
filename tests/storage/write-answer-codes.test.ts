@@ -101,7 +101,10 @@ describe("codes beside the sentences of a write's answer", () => {
     const unconfirmed = { cause: "unconfirmed", reason: expect.stringContaining("無法確認") };
     expect(summary("One.")).toMatchObject({ outcome: "summary_update_idempotency_conflict", ...unconfirmed });
     expect(work("One.")).toMatchObject({ outcome: "work_summary_update_idempotency_conflict", ...unconfirmed });
-    // The row is a summary update's: a save is another request, whatever the row kept.
+    // Nobody can read what the row is of, so it can be this save.
+    expect(edits()).toMatchObject({ outcome: "session_edits_idempotency_conflict", ...unconfirmed });
+    // Only a summary update of an earlier version kept copies: a save is another request.
+    db.prepare("UPDATE session_summary_updates SET resulting_summary = 'One.'").run();
     expect(edits()).toMatchObject({ outcome: "session_edits_idempotency_conflict", ...differs });
   });
 

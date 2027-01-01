@@ -98,9 +98,12 @@ describe.skipIf(process.platform !== "linux")("pages the timeline's totals read"
     expect(long).toBeGreaterThan(20 * windows);
     expect(count(completed, at(E), at(FIRST + 2000 * DAY))).toBeGreaterThan(5 * n);
 
+    // Each Session counted has its verification read from its own row, to tell a damaged one from one that passed: a
+    // page a row, and the inner pages of the table once.
+    const inner = count("SELECT COUNT(*) AS n FROM dbstat WHERE name = 'sessions' AND pagetype = 'internal'");
     const dailyPages = coldPages(file, daily);
     const latePages = coldPages(file, late);
-    expect(dailyPages).toBeLessThanOrEqual(8 + 3 * P + (1.5 * n) / e);
+    expect(dailyPages).toBeLessThanOrEqual(8 + 3 * P + (1.5 * n) / e + n + inner);
     // No term grows with the long Sessions after the period as a whole.
     expect(latePages).toBeLessThanOrEqual(
       8 + 4 * P + (1.5 * near) / e + windows / perPage("idx_sessions_long_completed") + 2 * crossing,
