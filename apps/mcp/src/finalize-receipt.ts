@@ -105,7 +105,7 @@ const WIDEST_NEXT = NEXT_CODES.filter((code) => code !== "gaps_without_next_step
 
 /** What each non-zero `counts` key says, for the same table; the detail is one read away. */
 const COUNT_MEANINGS = {
-  redacted: "values masked",
+  redacted: "sensitive values masked",
   notNeeded: "items closed as not_needed",
   held: "see notes",
   changeStatusMissing: "files without status",
@@ -127,7 +127,7 @@ const TIME_WARNINGS = {
 const TIME_WARNING_CODES = Object.keys(TIME_WARNINGS) as FinalizeTimeWarningCode[];
 
 /** What to do about a `git.commitSha` the server could not resolve: one text for the three codes, which name why. */
-export const COMMIT_ACTION = "git.commitSha names no one commit here: full id, or omit it";
+export const COMMIT_ACTION = "git.commitSha did not name one commit here: send the full id or omit it";
 
 /** Every reason the store gives for storing no Git facts when the request sent none (the receipt's `gitOmitted`). */
 type GitOmittedCode = NonNullable<FinalizedResult["gitOmitted"]>;
@@ -156,7 +156,7 @@ const KEY_QUESTION_ACTIONS = {
   record_deleted: "the user deleted it for good: never record it again; other work: a new key",
 } as const satisfies Record<FinalizeKeyQuestion, string>;
 
-const ONE_LIST = "keep an id in one list of its kind";
+const ONE_LIST = "an id is in both lists of its kind: keep it in one";
 /** A rejected request wrote nothing: what to change before sending it again with the same idempotencyKey. */
 const REJECTION_ACTIONS = {
   both_lists: ONE_LIST,
@@ -204,7 +204,7 @@ const ITEM_ACTIONS = {
   other_project: NOTHING_TO_DO,
   already_completed: NOTHING_TO_DO,
   already_not_needed: "if this work did it, tell the user",
-  reopened: "by the user: ask first",
+  reopened: "the user reopened it: ask first",
   source_voided: NOTHING_TO_DO,
   held_by_cleanup:
     "answer its request (requestId) via work_submit_outstanding_cleanup_proposals or ask the user to cancel it",
