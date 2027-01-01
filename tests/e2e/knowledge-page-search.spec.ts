@@ -187,18 +187,37 @@ test("the menu says how many pages and sections it left out, and which page has 
   expect(overflowing).toBe(0);
 });
 
-/** Keeps the requests whose address matches from the server until they are released, and counts them. */
-async function holdRequests(page: Page, address: RegExp): Promise<{ count: () => number; release: () => void }> {
-  let count = 0;
-  let release = (): void => undefined;
-  const released = new Promise<void>((resolve) => (release = resolve));
+/** Lets the requests whose address matches through until it is shut, then keeps them from the server until it opens. */
+async function gateRequests(page: Page, address: RegExp) {
+  let held = 0;
+  let passing = 0;
+  let isShut = false;
+  let open = (): void => undefined;
+  const opened = new Promise<void>((resolve) => (open = resolve));
   await page.route(address, async (route) => {
-    count += 1;
-    await released;
-    // One the App has cancelled meanwhile has nobody to answer.
-    await route.continue().catch(() => undefined);
+    // The App may cancel a request meanwhile, and then nobody waits for its answer.
+    const cancelled = () => undefined;
+    if (isShut) {
+      held += 1;
+      await opened;
+      return route.continue().catch(cancelled);
+    }
+    passing += 1;
+    await route
+      .fetch()
+      .then((response) => route.fulfill({ response }))
+      .catch(cancelled);
+    passing -= 1;
   });
-  return { count: () => count, release };
+  return {
+    held: () => held,
+    open,
+    /** Returns once what was let through has its answer: one on its way could still bring what is written next. */
+    shut: async () => {
+      isShut = true;
+      await expect.poll(() => passing).toBe(0);
+    },
+  };
 }
 
 /** A tracked project with one page whose Winter section alone holds the word searched for, and the steps of the tests. */
@@ -322,25 +341,30 @@ test("the open menu follows a page that changes, and Enter opens the section it 
 test("Enter opens the section when the version is read again before the list of pages", async ({ page, request }) => {
   const { winter, others, save, row, listed, openDashboard } = await seedHarbour(page, request);
   const panel = page.getByTestId("knowledge-page-reader");
+  const lists = await gateRequests(page, /\/api\/knowledge-pages\?/);
+  const shown = await gateRequests(page, /\/api\/knowledge-pages\/[^/]+\/versions\/[^/?]+/);
   await openDashboard();
   await listed();
   await page.keyboard.press("Enter");
   await expect(panel.getByRole("heading", { name: "Winter" })).toBeFocused();
   const palette = await listed();
 
-  const lists = await holdRequests(page, /\/api\/knowledge-pages\?/);
-  const shown = await holdRequests(page, /\/api\/knowledge-pages\/[^/]+\/versions\/[^/?]+/);
+  await lists.shut();
+  await shown.shut();
   await save([...others, { heading: "Cold season", content: winter.content }]);
   await expect(row(palette, "Cold season")).toHaveAttribute("aria-selected", "true");
-  await expect.poll(lists.count).toBe(1);
-  await expect.poll(shown.count).toBe(1);
+  await expect.poll(lists.held).toBeGreaterThan(0);
+  await expect.poll(shown.held).toBeGreaterThan(0);
+  // Compared and not counted from 1: what other tests write at the same time is announced here too.
+  const beforeEnter = lists.held();
   await page.keyboard.press("Enter");
-  await expect.poll(lists.count).toBe(2);
+  await expect.poll(lists.held).toBeGreaterThan(beforeEnter);
 
   // The version says it is no longer the newest, so the list is asked for again in the place of the read before it.
-  shown.release();
-  await expect.poll(lists.count).toBe(3);
-  lists.release();
+  const beforeVersion = lists.held();
+  shown.open();
+  await expect.poll(lists.held).toBeGreaterThan(beforeVersion);
+  lists.open();
 
   await expect(panel.getByRole("heading", { name: "Cold season" })).toBeFocused();
   await expect(page.getByText(textIn("zh-TW", "format.knowledgePageSectionMoved"))).toHaveCount(0);
