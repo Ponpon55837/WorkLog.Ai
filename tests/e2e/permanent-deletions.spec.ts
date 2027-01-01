@@ -141,3 +141,19 @@ for (const deletion of DELETIONS) {
     });
   });
 }
+
+test("the second click of a double click does not confirm", async ({ page }) => {
+  const held = await holdDeletions(page);
+  await (await DELETIONS[0]!.open(page)).click();
+  const question = page.getByRole("dialog");
+  const confirm = question.getByRole("button", { name: tt("session.deletePermanently"), exact: true });
+  await expect(confirm).toBeVisible();
+  // Where the question opens under the pointer, the press that is left of a double click lands on this button.
+  await confirm.dispatchEvent("click", { detail: 2 });
+  await expect(question).toBeVisible();
+  expect(held.sent()).toBe(0);
+  await confirm.click();
+  await expect.poll(held.sent).toBe(1);
+  held.release((route) => route.continue());
+  await expect(question).toHaveCount(0);
+});
