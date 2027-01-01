@@ -44,8 +44,8 @@ describe.each(KINDS)("a %s record whose version cannot be read", (name, kind) =>
   });
 });
 
-// P4-2: `parseStoredSections` takes any JSON for a list, so one damaged cell stops every read that passes the page.
-it.fails("P4-2: one page whose sections are no list leaves the other reads of the project standing", async () => {
+// P4-2: one damaged cell stopped every read that passes the page.
+it("P4-2: one page whose sections are no list leaves the other reads of the project standing", async () => {
   const c = await entryComputer();
   const id = await kinds.page.make(c);
   c.store.databaseHandle.prepare("UPDATE knowledge_pages SET sections_json = '{}' WHERE id = ?").run(id);

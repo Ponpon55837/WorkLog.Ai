@@ -479,6 +479,21 @@ export const DEPENDS: Readonly<Record<string, Dependent>> = {
     present: ({ user, root }) => void user.requestOutstandingCleanup({ projectRoot: root, idempotencyKey: "again" }),
     ...held(`Paint the ${PROJECT_TEXT}`, "held_for_review"),
   },
+  "work_update_session_work_summary over a summary nobody can read": {
+    entry: {
+      given: released,
+      input: ({ ids }) => ({
+        sessionId: ids.first,
+        idempotencyKey: "whole",
+        mode: "replace",
+        workSummary: { ...sections, nextSteps: ["New step"] },
+      }),
+    },
+    present: ({ user, ids }) =>
+      void user.databaseHandle.prepare("UPDATE sessions SET work_summary_json = '{' WHERE id = ?").run(ids.first!),
+    ...held(`Paint the ${PROJECT_TEXT}`, "list_was_unreadable"),
+    changes: { work_events: "+" }, // It keeps the text that was replaced.
+  },
   "work_request_knowledge_page_update of a page that is here": {
     entry: KNOWLEDGE_WRITES.work_request_knowledge_page_update!,
     present: ({ user, root }) =>

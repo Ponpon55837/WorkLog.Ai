@@ -218,7 +218,7 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
           "continued": 208,
           "knowledgeToReview": 73,
           "nextStepsFlags": 50,
-          "notes": 568,
+          "notes": 627,
           "originUnsaid": 92,
           "placesAllChanged": 92,
           "related": 208,
