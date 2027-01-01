@@ -1,8 +1,7 @@
 // The server with one draft in what it says or takes: `draft-proxy.mjs <a|b> <question> <server command line>`.
 import process from "node:process";
-import { spawn } from "node:child_process";
-import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
+import { throughServer } from "./through-server.mjs";
 
 const [version, question, ...server] = process.argv.slice(2);
 
@@ -56,9 +55,4 @@ function keptOpen(line) {
 }
 
 const sent = question === "q9" && version === "b" ? keptOpen : (line) => line;
-const child = spawn(process.execPath, server, { stdio: ["pipe", "pipe", "inherit"] });
-createInterface({ input: process.stdin })
-  .on("line", (line) => child.stdin.write(`${sent(line)}\n`))
-  .on("close", () => child.stdin.end());
-createInterface({ input: child.stdout }).on("line", (line) => process.stdout.write(`${reworded(line)}\n`));
-child.on("exit", (code) => process.exit(code ?? 1));
+throughServer(server, { sent, told: reworded });

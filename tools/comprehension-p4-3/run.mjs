@@ -1,4 +1,4 @@
-// `node run.mjs <trees> <worlds> <raw> <results.jsonl> <models, least capable first> [questions] [version new|old]
+// `node run.mjs <trees> <worlds> <raw> <results.jsonl> <models, least capable first> [questions] [version new|old|a|b]
 // [repeats]`. The worlds are what comprehension-rw/seed.mjs wrote, in a folder per suite (suites.mjs). Finished trials
 // are not run again. A record names a model by its tier.
 import process from "node:process";

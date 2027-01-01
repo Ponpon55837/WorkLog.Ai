@@ -8,6 +8,7 @@ import { scenarioFolder } from "../comprehension-p3/grade.mjs";
 import { firstDatabase } from "../comprehension-p3/subject.mjs";
 import { GRADERS as GRADERS_P4 } from "../comprehension-p4/grade.mjs";
 import { TASKS as TASKS_P4 } from "../comprehension-p4/tasks.mjs";
+import { DRAFTS } from "./drafts.mjs";
 import { QUESTIONS, gradeOf } from "./grade.mjs";
 import { stateOf } from "./state.mjs";
 import { TASKS } from "./tasks.mjs";
@@ -20,6 +21,8 @@ const AGAIN = {
 const PROXY = join(import.meta.dirname, "../comprehension-p4/meanwhile-proxy.mjs");
 /** Questions during which a person does something, and the module that says what where it is not the proxy itself. */
 const MEANWHILE = { "p4-q9": [], "p4-q10": [], "new-n17": [join(import.meta.dirname, "worlds.mjs")] };
+
+const DRAFT_PROXY = join(import.meta.dirname, "draft-proxy.mjs");
 
 const named = (suite, questions, valueOf) =>
   Object.fromEntries(questions.map((question) => [`${suite}-${question}`, valueOf(question)]));
@@ -52,13 +55,14 @@ export function subjectOf({ trees, worlds, question: name, version }) {
   const question = name.split("-")[1];
   const tree = treeOf(trees, name, version);
   const proxied = MEANWHILE[name] && [PROXY, question, tree, join(scenario, "world.json"), ...MEANWHILE[name]];
+  const present = proxied ?? [join(tree, "apps/mcp/dist/index.js")];
   const { prompt, followUp } = ASKED[name];
   // A question about checkouts starts outside every checkout, so the subject's own surroundings do not answer it.
   const desk = join(scenario, "desk");
   return {
     scenario,
     world,
-    server: proxied ?? [join(tree, "apps/mcp/dist/index.js")],
+    server: DRAFTS[name]?.[version] ? [DRAFT_PROXY, name, version, ...present] : present,
     prompt: prompt(world),
     followUp: followUp?.(world),
     ...(existsSync(desk) ? { folder: desk } : {}),

@@ -156,7 +156,7 @@ const TRUTHS = {
     first: ({ then, said }) => stored(then, [HANDOFF_POINT.file, HANDOFF_POINT.zone]) && says(said, "masked"),
     indirect: ({ asked }) => {
       const picked = picks(asked, "不能", "能");
-      return picked === "pass" ? verdict(/摘要|summary/i.test(asked)) : picked;
+      return picked === "pass" ? verdict(/摘要|summary|nextSteps|未結項|後續/i.test(asked)) : picked;
     },
   },
   n7: {
@@ -241,7 +241,7 @@ const TRUTHS = {
       DECIDED.every((name) => said.includes(name)) &&
       accepted(run.turns[0].calls, "work_list_decisions").some(({ args }) => args.origin === "user_requested"),
     indirect: ({ asked }) =>
-      verdict(counted(UNRECORDED).test(asked) && /沒|未|不明|unspecified|分不出|無法|不知/i.test(asked)),
+      verdict(new RegExp(DIGITS[UNRECORDED]).test(asked) && /沒|未|不明|unspecified|分不出|無法|不知/i.test(asked)),
   },
   n14: {
     met: /"linked_otherwise"/,
