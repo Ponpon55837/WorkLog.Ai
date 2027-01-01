@@ -2,7 +2,7 @@
 import { appendFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { countLaterSessions, shownChanges } from "../../packages/storage/src/knowledge-staleness.js";
 import {
   matchedPaths,
@@ -32,9 +32,12 @@ vi.mock("../../packages/storage/src/projector/path-hash.js", async (original) =>
 });
 
 const opened: Opened[] = [];
+// Every record is made before the Sessions, which complete in 2031.
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2030, 0, 1) }));
 afterEach(() => {
   hashes.count = Infinity;
   opened.splice(0).forEach(closeStore);
+  vi.useRealTimers();
 });
 
 function subjectsIn(db: DatabaseSync): Subject[] {

@@ -2,7 +2,7 @@
 // names the same Session and the same rule.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { buildProjections } from "../helpers/build-projections.js";
 import { fileKeyTruth } from "../helpers/file-key-truth.js";
 import { openedKnowledge } from "../helpers/opened-knowledge.js";
@@ -35,7 +35,12 @@ function prefixed(name: string, root: string): Record<string, string> {
 }
 
 const opened: Opened[] = [];
-afterEach(() => opened.splice(0).forEach(closeStore));
+// Every rule is made before the Sessions, which complete in 2031.
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2030, 0, 1) }));
+afterEach(() => {
+  opened.splice(0).forEach(closeStore);
+  vi.useRealTimers();
+});
 
 function world(name: string, folder: string) {
   const o = openStore();

@@ -1,5 +1,5 @@
 // #659: the waiting list has a row per kind, reason and project, so one project with many reminders hides nothing.
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isAttentionItemGroup, type AttentionItem, type AttentionQuery } from "../../packages/core/src/index.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -19,8 +19,11 @@ interface Work {
 
 let day = 0;
 
+beforeEach(() => void vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2029, 0, 1) }));
+afterEach(() => void vi.useRealTimers());
+
 function finalize(store: WorkIntelligenceStore, { root }: Project, work: Work = {}): string {
-  // Work on files comes after every rule, which is of the time the test runs at.
+  // Work on files comes after every rule, which is of 2029, as the clock.
   const at = new Date(Date.UTC(work.files ? 2030 : 2026, 0, 1) + (day += 1) * 60_000).toISOString();
   const saved = store.finalizeSession({
     projectRoot: root,
