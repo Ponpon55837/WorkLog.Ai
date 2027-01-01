@@ -53,7 +53,7 @@ interface Side {
 interface Choice {
   record: string;
   asked: boolean;
-  take: ImportTake;
+  take: Exclude<ImportTake, "newer">;
 }
 interface Copies {
   here: ReadonlyMap<string, string>;
@@ -81,11 +81,11 @@ const picked = (row: Row, columns: readonly string[]) => JSON.stringify(columns.
 const wordsIn = (text: string): string[] => text.match(/HUMAN\d+x/g) ?? [];
 
 /** By record: when what it says last changed on this computer. */
-const changeTimes = (pc: Pc): Map<string, unknown> =>
+const changeTimes = (pc: Pc): Map<string, string> =>
   new Map(
     Object.keys(DECIDED).flatMap((table) =>
       rowsOf(pc, table).map(
-        (row) => [`${table} ${row.id}`, row.content_updated_at ?? row.reviewed_at ?? row.updated_at] as const,
+        (row) => [`${table} ${row.id}`, String(row.content_updated_at ?? row.reviewed_at ?? row.updated_at)] as const,
       ),
     ),
   );
@@ -97,11 +97,13 @@ const stepsIn = (copy: string): string[] => {
 };
 
 type Copy = string | undefined;
-function rightCopies(row: { mine: Copy; other: Copy; take: ImportTake; asked: boolean; newer: boolean }): Copy[] {
-  const { mine, other } = row;
-  if (!row.asked) return [row.newer ? other : mine];
-  return { local: [mine], undecided: [mine], file: [other], newer: [mine, other] }[row.take];
+function rightCopy(row: { mine: Copy; other: Copy; take: Choice["take"]; asked: boolean; newer: boolean }): Copy {
+  const file = row.mine === undefined || (row.asked ? row.take === "file" : row.newer);
+  return file ? row.other : row.mine;
 }
+
+const newerSide = (here = "", there = ""): Choice["take"] =>
+  here === there ? "undecided" : here < there ? "file" : "local";
 
 const seenOf = (record: KnowledgeRecord): NonNullable<KnowledgePersonWrite["basedOn"]> => ({
   ...knowledgeContentOf(record),
@@ -537,8 +539,8 @@ export class Mix {
     this.seen.asked = (this.seen.asked ?? 0) + chosen.size;
     const copies = { here, file, now: this.copies(to) };
     for (const record of file.keys()) {
-      const tied = take === "newer" && changedHere.get(record) === changedThere.get(record);
-      this.settle(to, from, copies, { record, asked: chosen.has(record), take: tied ? "undecided" : take });
+      const newer = newerSide(changedHere.get(record), changedThere.get(record));
+      this.settle(to, from, copies, { record, asked: chosen.has(record), take: take === "newer" ? newer : take });
     }
     this.carried(to, from, copies);
   }
@@ -565,9 +567,9 @@ export class Mix {
     const news = [...theirs].some((change) => !ours.has(change));
     const own = [...ours].some((change) => !theirs.has(change));
     const [mine, other, is] = [copies.here, copies.file, copies.now].map((copy) => copy.get(record));
-    const right = mine === undefined ? [other] : rightCopies({ mine, other, take, asked, newer: news && !own });
+    const right = rightCopy({ mine, other, take, asked, newer: news && !own });
     const unasked = news && own && !asked && mine !== other;
-    if (unasked || !right.includes(is)) this.notRight(from, copies, choice, `${is} for ${right.join()}`);
+    if (unasked || is !== right) this.notRight(from, copies, choice, `${is} for ${right}`);
     if (asked && take === "undecided") return;
     if (news || asked) to.changes.set(record, new Set([...ours, ...theirs]));
     if (![mine, other].includes(is)) this.changed(to, record);
