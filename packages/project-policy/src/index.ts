@@ -67,9 +67,9 @@ export function isPathWithinProject(
   platform: NodeJS.Platform = process.platform,
 ): boolean {
   const pathApi = platform === "win32" ? win32 : posix;
-  const root = pathApi.resolve(projectRoot);
-  const path = pathApi.relative(root, pathApi.resolve(root, candidatePath));
-  return path !== ".." && !/^\.\.[\\/]/.test(path) && !pathApi.isAbsolute(path) && !path.includes(":\\");
+  const from = pathApi.resolve(projectRoot);
+  const way = pathApi.relative(from, pathApi.resolve(from, candidatePath));
+  return way !== ".." && !/^\.\.[\\/]/.test(way) && !pathApi.isAbsolute(way) && !way.includes(":\\");
 }
 
 /**
