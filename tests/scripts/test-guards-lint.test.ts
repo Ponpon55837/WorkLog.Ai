@@ -16,7 +16,7 @@ async function hits(code: string, filePath = "tests/storage/synthetic.test.ts"):
 }
 
 /** For each rule: what is refused, and what is accepted in its place. */
-const EXAMPLES: Record<string, { refused: string[]; accepted: string[] }> = {
+const EXAMPLES: Record<string, { file?: string; refused: string[]; accepted: string[] }> = {
   "projects.root_path is written through the helper": {
     refused: [
       `db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(root, id);`,
@@ -81,22 +81,41 @@ const EXAMPLES: Record<string, { refused: string[]; accepted: string[] }> = {
     ],
   },
   "a bound on a wait only ends a hang": {
+    file: "tests/e2e/synthetic.spec.ts",
     refused: [
-      `await vi.waitFor(check, 4_000);`,
-      `await vi.waitFor(check, { timeout: 5_000, interval: 50 });`,
+      `await row.waitFor({ timeout: 5_000 });`,
+      `await row.waitFor({ state: "detached", timeout: 5_000 });`,
       `await expect.poll(read, { timeout: 10_000 }).toBe(true);`,
     ],
-    accepted: [`await vi.waitFor(check, 20_000);`, `await vi.waitFor(check, { interval: 1 });`],
+    accepted: [
+      `await row.waitFor({ timeout: 20_000 });`,
+      `await row.waitFor();`,
+      `await expect.poll(read).toBe(true);`,
+    ],
+  },
+  "a wait for a condition has the time of its test": {
+    refused: [
+      `await vi.waitFor(check);`,
+      `await vi.waitFor(check, 4_000);`,
+      `await vi.waitFor(check, { interval: 1 });`,
+      `await vi.waitUntil(() => done);`,
+      `await expect.poll(read).toBe(true);`,
+    ],
+    accepted: [
+      `await eventually(check);`,
+      `await eventually(check, { interval: 1 });`,
+      `await child.waitFor("ready");`,
+    ],
   },
 };
 
-describe.each(Object.entries(EXAMPLES))("%s", (_rule, { refused, accepted }) => {
+describe.each(Object.entries(EXAMPLES))("%s", (_rule, { file, refused, accepted }) => {
   it.each(refused)("refuses %s", async (code) => {
-    expect(await hits(code)).toBeGreaterThan(0);
+    expect(await hits(code, file)).toBeGreaterThan(0);
   });
 
   it.each(accepted)("accepts %s", async (code) => {
-    expect(await hits(code)).toBe(0);
+    expect(await hits(code, file)).toBe(0);
   });
 });
 
@@ -104,6 +123,7 @@ describe("a helper that holds what the others may not write", () => {
   it.each([
     ["tests/helpers/project-rows.ts", `db.exec("UPDATE projects SET root_path = '/a'");`],
     ["tests/helpers/temporary-directory.ts", `const made = mkdtempSync(join(parent, prefix));`],
+    ["tests/helpers/eventually.ts", `await vi.waitFor(check, { timeout, interval });`],
   ])("%s is the one file that may", async (helper, write) => {
     expect(await hits(write, helper)).toBe(0);
     expect(await hits(write, "tests/helpers/other.ts")).toBeGreaterThan(0);

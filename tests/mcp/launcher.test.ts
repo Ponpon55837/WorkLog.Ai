@@ -19,6 +19,7 @@ import {
 } from "../../apps/mcp/src/supervision.js";
 import { letPass } from "../helpers/waits.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { eventually } from "../helpers/eventually.js";
 
 type Message = Record<string, unknown> & { id?: unknown; method?: unknown; result?: Record<string, unknown> };
 
@@ -181,7 +182,7 @@ describe("McpSupervisor", () => {
     await test.supervisor.start();
     await test.initialize();
     test.publish("B");
-    await expect.poll(() => test.supervisor.runningBuildId(), { timeout: 20_000 }).toBe("B");
+    await eventually(() => expect(test.supervisor.runningBuildId()).toBe("B"));
   });
 
   it("finishes requests in flight on the old build before switching, and loses none", async () => {

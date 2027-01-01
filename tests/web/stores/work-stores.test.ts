@@ -7,6 +7,7 @@ import { useSessionDecisionsStore } from "../../../apps/web/src/stores/session-d
 import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
 import { OPEN_NEXT_STEP, useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const toastMocks = vi.hoisted(() => ({ showToast: vi.fn() }));
 
@@ -77,7 +78,7 @@ describe("work data stores", () => {
   it("requests the first 50 Sessions by default", async () => {
     const store = useSessionsStore();
     store.setSessionsListActive(true);
-    await vi.waitFor(() => expect(harness.count("/api/sessions")).toBe(1));
+    await eventually(() => expect(harness.count("/api/sessions")).toBe(1));
 
     expect(harness.calls.find(({ url }) => url.pathname === "/api/sessions")?.url.searchParams.get("pageSize")).toBe(
       "50",
@@ -87,27 +88,27 @@ describe("work data stores", () => {
   it("reads each Session's created Knowledge from the list's own response, under any filter", async () => {
     const store = useSessionsStore();
     store.setSessionsListActive(true);
-    await vi.waitFor(() => expect(harness.count("/api/sessions")).toBe(1));
+    await eventually(() => expect(harness.count("/api/sessions")).toBe(1));
     expect(store.sessionsCreatedKnowledge).toEqual({});
     store.searchTerm = "relay";
     await store.loadSessions();
-    await vi.waitFor(() => expect(store.sessionsCreatedKnowledge).toEqual({ source: 3 }));
+    await eventually(() => expect(store.sessionsCreatedKnowledge).toEqual({ source: 3 }));
     expect(harness.count("/api/insights/timeline")).toBe(0);
   });
 
   it("asks for the chosen verification and Knowledge upkeep filters, and clears the former", async () => {
     const sessions = useSessionsStore();
     sessions.setSessionsListActive(true);
-    await vi.waitFor(() => expect(harness.count("/api/sessions")).toBe(1));
+    await eventually(() => expect(harness.count("/api/sessions")).toBe(1));
     const lastQuery = (path: string) =>
       harness.calls.filter(({ url }) => url.pathname === path).at(-1)?.url.searchParams;
 
     sessions.verificationFilter = "not_run";
-    await vi.waitFor(() => expect(lastQuery("/api/sessions")?.get("verification")).toBe("not_run"));
+    await eventually(() => expect(lastQuery("/api/sessions")?.get("verification")).toBe("not_run"));
     expect(sessions.hasSessionFilters).toBe(true);
     // The work with an open next step stands in the same menu, but is another question to the server.
     sessions.verificationFilter = OPEN_NEXT_STEP;
-    await vi.waitFor(() => expect(lastQuery("/api/sessions")?.get("openItems")).toBe("only"));
+    await eventually(() => expect(lastQuery("/api/sessions")?.get("openItems")).toBe("only"));
     expect(lastQuery("/api/sessions")?.has("verification")).toBe(false);
     expect(sessions.hasSessionFilters).toBe(true);
     sessions.clearSessionFilters();
@@ -119,7 +120,7 @@ describe("work data stores", () => {
     knowledge.knowledgePossiblyStale = "only";
     knowledge.knowledgeUnreported = "only";
     // The kind counts read the same path without these two, so the list's request is found by them.
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(
         harness.calls.some(
           ({ url }) =>
@@ -128,13 +129,13 @@ describe("work data stores", () => {
       ).toBe(true),
     );
     // A narrowed list also asks for the total without the conditions.
-    await vi.waitFor(() => expect(lastQuery("/api/knowledge")?.get("pageSize")).toBe("1"));
+    await eventually(() => expect(lastQuery("/api/knowledge")?.get("pageSize")).toBe("1"));
   });
 
   it("keys Session list requests by every active filter, and grows it by its first rows", async () => {
     const store = useSessionsStore();
     store.setSessionsListActive(true);
-    await vi.waitFor(() => expect(harness.count("/api/sessions")).toBe(1));
+    await eventually(() => expect(harness.count("/api/sessions")).toBe(1));
 
     store.searchTerm = "  compiler  ";
     store.selectedProjectId = "project-1";
@@ -143,7 +144,7 @@ describe("work data stores", () => {
     store.voidedFilter = "include";
     store.loadSessions();
 
-    await vi.waitFor(() => expect(harness.count("/api/sessions")).toBe(2));
+    await eventually(() => expect(harness.count("/api/sessions")).toBe(2));
     const filteredRequest = harness.calls.filter(({ url }) => url.pathname === "/api/sessions")[1];
     expect(filteredRequest?.url.searchParams.get("q")).toBe("compiler");
     expect(filteredRequest?.url.searchParams.get("projectId")).toBe("project-1");
@@ -154,7 +155,7 @@ describe("work data stores", () => {
     expect(filteredRequest?.url.searchParams.get("pageSize")).toBe("50");
 
     store.sessionRows = 100;
-    await vi.waitFor(() => expect(harness.count("/api/sessions")).toBe(3));
+    await eventually(() => expect(harness.count("/api/sessions")).toBe(3));
     const longer = harness.calls.filter(({ url }) => url.pathname === "/api/sessions")[2]?.url.searchParams;
     expect(longer?.get("page")).toBe("1");
     expect(longer?.get("pageSize")).toBe("100");
@@ -173,13 +174,13 @@ describe("work data stores", () => {
 
     store.clearSessionFilters();
     await store.loadSessions();
-    await vi.waitFor(() => expect(store.sessionsLoaded).toBe(true));
+    await eventually(() => expect(store.sessionsLoaded).toBe(true));
     expect(store.sessionsLoaded).toBe(true);
     expect(harness.count("/api/sessions")).toBe(1);
     await store.openSessionDetail("session-1", { origin: { kind: "list", ids: ["session-1", "session-2"] } });
     expect(store.position).toEqual({ index: 0, total: 2 });
     store.openAdjacentSession(1);
-    await vi.waitFor(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
+    await eventually(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
 
     await store.saveSessionEdits({
       sessionId: "session-1",
@@ -187,7 +188,7 @@ describe("work data stores", () => {
       baseVersion: "db.1",
       summary: "Updated",
     });
-    await vi.waitFor(() => expect(harness.count("/api/sessions")).toBeGreaterThan(1));
+    await eventually(() => expect(harness.count("/api/sessions")).toBeGreaterThan(1));
     expect(harness.count("/api/sessions/session-1/edits", "PUT")).toBe(1);
     store.closeSessionDetail();
     expect(store.selectedDetail).toBeNull();
@@ -252,13 +253,13 @@ describe("work data stores", () => {
     store.setSessionsListActive(true);
     await store.loadSessions();
 
-    await vi.waitFor(() => expect(store.sessionsError).toBe(t("sessions.couldNotLoadWorkHistory")));
+    await eventually(() => expect(store.sessionsError).toBe(t("sessions.couldNotLoadWorkHistory")));
     expect(store.sessionsLoaded).toBe(false);
     expect(store.sessions).toEqual([]);
 
     harness.setResponder(workResponder);
     await store.retrySessions();
-    await vi.waitFor(() => expect(store.sessionsLoaded).toBe(true));
+    await eventually(() => expect(store.sessionsLoaded).toBe(true));
     expect(store.sessionsError).toBe("");
   });
 
@@ -282,7 +283,7 @@ describe("work data stores", () => {
         : workResponder({ url, method: "GET", body: undefined, signal: undefined }),
     );
     store.loadReport();
-    await vi.waitFor(() => expect(store.reportError).toBe(t("format.theServiceIsTemporarilyUnavailable")));
+    await eventually(() => expect(store.reportError).toBe(t("format.theServiceIsTemporarilyUnavailable")));
     expect(store.reportError).toBe(t("format.theServiceIsTemporarilyUnavailable"));
     expect(store.report).toBeNull();
     expect(store.reportComparisons).toEqual([]);
@@ -295,10 +296,10 @@ describe("work data stores", () => {
     const store = useSessionsStore();
     await store.loadSessions();
     store.openLinkCandidates("source", " candidate ");
-    await vi.waitFor(() => expect(store.linkCandidates).toHaveLength(1));
+    await eventually(() => expect(store.linkCandidates).toHaveLength(1));
     expect(store.linkCandidates[0]?.id).toBe("candidate");
     store.searchLinkCandidates("updated");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(harness.calls.filter(({ url }) => url.pathname === "/api/sessions").length).toBeGreaterThan(2),
     );
     store.closeLinkCandidates();
@@ -353,7 +354,7 @@ describe("the previous and next list of an open Session", () => {
     expect(store.selectedDetail?.session.id).toBe("session-1");
     expect(store.position).toEqual({ index: 0, total: 2 });
     store.openAdjacentSession(1);
-    await vi.waitFor(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
+    await eventually(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
     expect(store.position).toEqual({ index: 1, total: 2 });
   });
 
@@ -361,7 +362,7 @@ describe("the previous and next list of an open Session", () => {
     const store = useSessionsStore();
     await store.openSessionDetail("session-1", { origin: { kind: "list", ids: ["session-1", "bad", "session-2"] } });
     store.openAdjacentSession(1);
-    await vi.waitFor(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
+    await eventually(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
     expect(store.position).toEqual({ index: 1, total: 2 });
     expect(toastMocks.showToast).not.toHaveBeenCalled();
   });
@@ -381,7 +382,7 @@ describe("the previous and next list of an open Session", () => {
     const store = useSessionsStore();
     await store.openSessionDetail("session-1", { origin: { kind: "list", ids: ["session-1", "bad"] } });
     store.openAdjacentSession(1);
-    await vi.waitFor(() => expect(store.position).toEqual({ index: 0, total: 1 }));
+    await eventually(() => expect(store.position).toEqual({ index: 0, total: 1 }));
     expect(store.selectedDetail?.session.id).toBe("session-1");
     expect(toastMocks.showToast).not.toHaveBeenCalled();
   });
@@ -411,7 +412,7 @@ describe("the attachment a report selected", () => {
     await store.openSessionDetail("bad", { evidenceId: "evidence-9" });
     expect(store.evidenceFocus).toMatchObject({ evidenceId: "evidence-1" });
     store.openAdjacentSession(1);
-    await vi.waitFor(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
+    await eventually(() => expect(store.selectedDetail?.session.id).toBe("session-2"));
     expect(store.evidenceFocus).toBeNull();
 
     await store.openSessionDetail("session-1", { evidenceId: "evidence-1" });
@@ -459,7 +460,7 @@ describe("a Session's links pages", () => {
     });
     const store = useSessionsStore();
     await store.openSessionDetail("hub");
-    await vi.waitFor(() => expect(store.linksHaveMore).toBe(true));
+    await eventually(() => expect(store.linksHaveMore).toBe(true));
 
     for (const sent of [1, 2]) {
       await store.loadMoreLinks();
@@ -499,7 +500,7 @@ describe("a Session's links pages that do not move", () => {
     });
     const store = useSessionsStore();
     await store.openSessionDetail("hub");
-    await vi.waitFor(() => expect(store.linksHaveMore).toBe(true));
+    await eventually(() => expect(store.linksHaveMore).toBe(true));
     await store.loadMoreLinks();
     expect(harness.count("/api/sessions/hub/links")).toBe(1);
     expect(store.linksError).toBe(t("session.couldNotLoadLinks"));
@@ -514,7 +515,7 @@ describe("a Session's links pages that do not move", () => {
     });
     const store = useSessionsStore();
     await store.openSessionDetail("hub");
-    await vi.waitFor(() => expect(store.linksHaveMore).toBe(true));
+    await eventually(() => expect(store.linksHaveMore).toBe(true));
     expect(store.linksCheckedNothing).toBe(true);
     expect(harness.count("/api/sessions/hub/links")).toBe(0);
     await store.loadMoreLinks();

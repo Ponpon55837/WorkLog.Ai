@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { OutstandingCleanupProposal } from "@work-intelligence/core";
 import { useOutstandingCleanupStore } from "../../../apps/web/src/stores/outstanding-cleanup.js";
 import { useOutstandingItemsStore } from "../../../apps/web/src/stores/outstanding-items.js";
@@ -6,6 +6,7 @@ import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/store-harness.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { letPass } from "../../helpers/waits.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const requestRecord = {
   id: "cleanup-1",
@@ -73,7 +74,7 @@ describe("outstanding cleanup store", () => {
     const store = useOutstandingCleanupStore();
     expect(store.requestsLoaded).toBe(false);
     store.setActive(true);
-    await vi.waitFor(() => expect(store.requestsLoaded).toBe(true));
+    await eventually(() => expect(store.requestsLoaded).toBe(true));
     let releaseRead: (value: unknown) => void = () => undefined;
     harness.setResponder((input) =>
       input.url.pathname === "/api/outstanding-cleanup/requests" && !input.url.searchParams.has("status")
@@ -83,15 +84,15 @@ describe("outstanding cleanup store", () => {
         : responder(input),
     );
     const refresh = store.reload();
-    await vi.waitFor(() => expect(store.loading).toBe(true));
+    await eventually(() => expect(store.loading).toBe(true));
     expect(store.requestsLoaded).toBe(true);
     expect(store.requests[0]?.id).toBe("cleanup-1");
     releaseRead(responder(harness.calls.at(-1)!));
     await refresh;
     items.projectId = "project-2";
-    await vi.waitFor(() => expect(store.requestsLoaded).toBe(false));
+    await eventually(() => expect(store.requestsLoaded).toBe(false));
     releaseRead({ outcome: "outstanding_cleanup_requests", requests: [], pageInfo });
-    await vi.waitFor(() => expect(store.requestsLoaded).toBe(true));
+    await eventually(() => expect(store.requestsLoaded).toBe(true));
     expect(store.requests).toEqual([]);
   });
   it("exposes the request waiting for the Agent and cancels it by id", async () => {
@@ -111,7 +112,7 @@ describe("outstanding cleanup store", () => {
     items.projectId = "project-1";
     const store = useOutstandingCleanupStore();
     store.setActive(true);
-    await vi.waitFor(() => expect(store.activeRequest?.id).toBe("cleanup-2"));
+    await eventually(() => expect(store.activeRequest?.id).toBe("cleanup-2"));
     expect(harness.calls.some((call) => call.url.searchParams.get("status") === "pending")).toBe(true);
 
     await store.cancelRequest("cleanup-2");
@@ -129,13 +130,13 @@ describe("outstanding cleanup store", () => {
     store.requestId = "cleanup-1";
     store.requestPageSize = "all";
     store.proposalPageSize = "all";
-    await vi.waitFor(() => expect(store.requestPageInfo.truncated).toBe(true));
-    await vi.waitFor(() => expect(store.proposalPageInfo.truncated).toBe(true));
+    await eventually(() => expect(store.requestPageInfo.truncated).toBe(true));
+    await eventually(() => expect(store.proposalPageInfo.truncated).toBe(true));
     const latest = () => [...harness.calls].reverse().find((call) => call.url.pathname.endsWith("/proposals"));
     expect(latest()?.url.searchParams.get("pageSize")).toBe("100");
     expect(latest()?.url.searchParams.get("reviewStatus")).toBe("accepted");
     store.proposalPage = 2;
-    await vi.waitFor(() => expect(latest()?.url.searchParams.get("page")).toBe("2"));
+    await eventually(() => expect(latest()?.url.searchParams.get("page")).toBe("2"));
     const beforeItems = harness.count("/api/outstanding-items");
     const beforeProposals = harness.count("/api/outstanding-cleanup/requests/cleanup-1/proposals");
     await expect(store.reopen(["item-1", "item-2"].map(closedProposal))).resolves.toEqual({
@@ -152,7 +153,7 @@ describe("outstanding cleanup store", () => {
       expectedStatus: "completed",
       versions: { "item-1": "v-item-1", "item-2": "v-item-2" },
     });
-    await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(beforeItems));
+    await eventually(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(beforeItems));
     expect(harness.count("/api/outstanding-cleanup/requests/cleanup-1/proposals")).toBeGreaterThan(beforeProposals);
   });
 
@@ -161,7 +162,7 @@ describe("outstanding cleanup store", () => {
     useOutstandingItemsStore().projectId = "project-1";
     store.requestId = "cleanup-1";
     store.setActive(true);
-    await vi.waitFor(() => expect(store.selectedRequest?.id).toBe("cleanup-1"));
+    await eventually(() => expect(store.selectedRequest?.id).toBe("cleanup-1"));
     harness.setResponder((input) =>
       input.url.pathname === "/api/outstanding-items/batch"
         ? jsonResponse({ code: "conflict", error: "Conflict" }, 409)
@@ -170,11 +171,11 @@ describe("outstanding cleanup store", () => {
     const before = harness.count("/api/outstanding-cleanup/requests/cleanup-1/proposals");
     const failed = await store.reopen([closedProposal("item-1")]);
     expect(failed).toMatchObject({ reopened: 0, failure: { code: "conflict" } });
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(harness.count("/api/outstanding-cleanup/requests/cleanup-1/proposals")).toBeGreaterThan(before),
     );
     useOutstandingItemsStore().projectId = "project-2";
-    await vi.waitFor(() => expect(store.proposalError).toBe(t("outstanding.thisRequestBelongsToAnother")));
+    await eventually(() => expect(store.proposalError).toBe(t("outstanding.thisRequestBelongsToAnother")));
     expect(store.proposals).toEqual([]);
   });
 
@@ -200,7 +201,7 @@ describe("outstanding cleanup store", () => {
     const store = useOutstandingCleanupStore();
     store.setActive(true);
 
-    await vi.waitFor(() => expect(store.pendingProjectsLoaded).toBe(true));
+    await eventually(() => expect(store.pendingProjectsLoaded).toBe(true));
 
     expect(store.pendingProjects).toEqual([
       { projectId: "project-1", projectName: "Orchard", pendingCount: 4 },
@@ -237,7 +238,7 @@ describe("outstanding cleanup store", () => {
     expect(projectReads()).toBe(0);
 
     await useProjectsStore().loadProjects();
-    await vi.waitFor(() => expect(store.pendingProjectsLoaded).toBe(true));
+    await eventually(() => expect(store.pendingProjectsLoaded).toBe(true));
 
     expect(peak).toBe(4);
     expect(store.pendingProjects).toHaveLength(9);

@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
@@ -12,6 +12,7 @@ import { describeFinalizeRetries, type Entry, type Reply } from "../helpers/fina
 import { RetryBase, SHAPES } from "../helpers/finalize-retry-world.js";
 import { BarrierSandbox, REPOSITORY_ROOT } from "../helpers/old-writer-barrier.js";
 import { factsOf, factsWithoutIdsAndTimes } from "../helpers/retry-facts.js";
+import { eventually } from "../helpers/eventually.js";
 
 const MCP_ENTRY = join(REPOSITORY_ROOT, "tests/helpers/old-writer-barrier-mcp-entry.ts");
 const CLIENT = { name: "finalize-retry", version: "1.0.0" };
@@ -147,7 +148,7 @@ describe.concurrent("a finalize sent to a running MCP process", () => {
           await expect(finalize(client, input, GIVEN_UP_AFTER_MS)).rejects.toThrow(/timed out/i);
         });
         // The call the client gave up on still ends in the server.
-        await vi.waitFor(() => expect(factsOf(store)).not.toEqual(untouched), { timeout: 30_000, interval: 50 });
+        await eventually(() => expect(factsOf(store)).not.toEqual(untouched));
         const stored = factsOf(store);
 
         if (process === "started again") await stop();

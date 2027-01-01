@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { ViewContext } from "../../apps/desktop/src/renderer/repair/context.js";
 import { maintenanceMessages } from "../../packages/desktop-core/src/shell/maintenance-i18n.js";
 import { shellMessages } from "../../packages/desktop-core/src/index.js";
+import { eventually } from "../helpers/eventually.js";
 
 interface Node {
   readonly id?: string;
@@ -82,7 +83,7 @@ describe("the maintenance card", () => {
     const answered = vi.fn();
     const run = vi.fn(async () => Promise.reject(new Error("synthetic")));
     button(render("ok", run, answered), "maintenance-run")?.onClick?.();
-    await vi.waitFor(() => expect(answered).toHaveBeenCalledTimes(2));
+    await eventually(() => expect(answered).toHaveBeenCalledTimes(2));
     const answer = render("ok").find((node) => node.dataset.id === "maintenance-answer")?.text;
     expect(answer).toBe(maintenanceMessages("zh-TW").failed);
   });

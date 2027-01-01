@@ -23,6 +23,7 @@ import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { LAST_RELEASED_SCHEMA_VERSION } from "../helpers/schema-versions.js";
 import { everyProjectIn } from "../helpers/every-project.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { eventually } from "../helpers/eventually.js";
 
 const roots: string[] = [];
 
@@ -280,7 +281,7 @@ describe("backup worker", () => {
       const firstPid = workerState.lifetime?.child.pid;
       expect(firstPid).toBeDefined();
       // Wait for the worker to exit (that clears the lifetime) instead of a fixed time, which a slow runner can exceed.
-      await vi.waitFor(() => expect(workerState.lifetime).toBeUndefined(), { timeout: 20_000, interval: 25 });
+      await eventually(() => expect(workerState.lifetime).toBeUndefined(), { interval: 25 });
 
       await exportedText(worker, root);
       expect(workerState.lifetime?.child.pid).not.toBe(firstPid);
@@ -487,7 +488,7 @@ describe("backup worker watchdog", () => {
       expect(failure).toBeInstanceOf(BackupWorkerTimeoutError);
       expect((failure as Error).message).not.toContain(root);
       const stopped = state.lifetime?.child;
-      await vi.waitFor(() => expect(state.lifetime?.child === stopped).toBe(false));
+      await eventually(() => expect(state.lifetime?.child === stopped).toBe(false));
 
       (worker as unknown as { options: { operationTimeoutMs?: number } }).options.operationTimeoutMs = undefined;
       expect((await exportedText(worker, root)).bytes).toBeGreaterThan(0);

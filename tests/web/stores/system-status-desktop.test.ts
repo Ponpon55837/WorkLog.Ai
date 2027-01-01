@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useSystemStatusStore } from "../../../apps/web/src/stores/system-status.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn() }));
 
@@ -34,7 +35,7 @@ describe("system status store, desktop App", () => {
     );
     const store = useSystemStatusStore();
     store.setSystemStatusActive(true);
-    await vi.waitFor(() => expect(store.systemStatus).not.toBeNull());
+    await eventually(() => expect(store.systemStatus).not.toBeNull());
     expect(store.systemStatus?.desktop).toEqual({ managed: true, legacyService: LEGACY });
     store.setSystemStatusActive(false);
   });
@@ -67,7 +68,7 @@ describe("system status store, desktop App", () => {
     );
     const store = useSystemStatusStore();
     store.setSystemStatusActive(true);
-    await vi.waitFor(() => expect(store.systemStatus).not.toBeNull());
+    await eventually(() => expect(store.systemStatus).not.toBeNull());
     expect(store.systemStatus?.desktop).toEqual(desktop);
     store.setSystemStatusActive(false);
   });

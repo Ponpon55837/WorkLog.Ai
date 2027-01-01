@@ -9,6 +9,7 @@ import { createApiHandler } from "../../apps/server/src/server.js";
 import { registerGracefulShutdown, type ShutdownSignalSource } from "../../apps/server/src/shutdown.js";
 import { letPass } from "../helpers/waits.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { eventually } from "../helpers/eventually.js";
 
 const roots: string[] = [];
 
@@ -318,7 +319,7 @@ describe("shutdown steps that throw", () => {
     const { order, signals } = await register({ stopBackgroundWork: throwing, closeEventStreams: throwing });
 
     signals.emit("SIGTERM");
-    await vi.waitFor(() => expect(order).toContain("database"));
+    await eventually(() => expect(order).toContain("database"));
     await letPass(10, "an unhandled rejection is reported on a later turn");
     process.off("unhandledRejection", unhandled);
 

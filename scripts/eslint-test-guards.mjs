@@ -64,3 +64,13 @@ export const temporaryDirectoryGuards = ["callee.name", "callee.property.name"].
   message:
     "Use makeTemporaryDirectory (tests/helpers/temporary-directory.ts): the temporary directory of macOS is behind a link, so a path that a child process, a stack frame or import.meta.url reports never equals the one mkdtempSync returned.",
 }));
+
+/** For the tests Vitest runs: Playwright's `expect.poll` takes the limit of playwright.config.ts instead. */
+export const unboundedWaitGuards = [
+  "MemberExpression[object.name='vi'][property.name=/^(waitFor|waitUntil)$/]",
+  "MemberExpression[object.name='expect'][property.name='poll']",
+].map((selector) => ({
+  selector,
+  message:
+    "Use eventually (tests/helpers/eventually.ts): by itself this gives up after 1 s, which a loaded runner outlasts.",
+}));

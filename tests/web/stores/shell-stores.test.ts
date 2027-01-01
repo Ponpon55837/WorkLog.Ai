@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useAppStore } from "../../../apps/web/src/stores/app.js";
@@ -6,6 +6,7 @@ import { useCommandPaletteStore } from "../../../apps/web/src/stores/command-pal
 import { useDashboardStore } from "../../../apps/web/src/stores/dashboard.js";
 import { useSystemStatusStore } from "../../../apps/web/src/stores/system-status.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import { eventually } from "../../helpers/eventually.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 let systemStatusError: boolean;
@@ -93,7 +94,7 @@ describe("shell stores", () => {
         }),
     );
     const loading = store.loadHealth();
-    await vi.waitFor(() => expect(harness.count("/api/health")).toBe(3));
+    await eventually(() => expect(harness.count("/api/health")).toBe(3));
     store.abortPendingRequests();
     await loading;
     expect(aborted).toBe(true);
@@ -107,7 +108,7 @@ describe("shell stores", () => {
     expect(harness.calls).toHaveLength(0);
 
     store.setSearchTerm("  fix  ");
-    await vi.waitFor(() => expect(harness.calls).toHaveLength(3));
+    await eventually(() => expect(harness.calls).toHaveLength(3));
     // The page search is sent last, after the other two have answered.
     expect(
       harness.calls
@@ -137,7 +138,7 @@ describe("shell stores", () => {
     });
     store.setOpen(true);
     store.setSearchTerm("first");
-    await vi.waitFor(() => expect(harness.calls).toHaveLength(3));
+    await eventually(() => expect(harness.calls).toHaveLength(3));
     expect(store.sessions).toHaveLength(1);
     expect(store.knowledge).toEqual([]);
 
@@ -147,7 +148,7 @@ describe("shell stores", () => {
         : shellResponder({ url, method: "GET", body: undefined, signal: undefined }),
     );
     store.setSearchTerm("second");
-    await vi.waitFor(() => expect(harness.calls).toHaveLength(6));
+    await eventually(() => expect(harness.calls).toHaveLength(6));
     expect(store.sessions).toEqual([]);
     expect(store.knowledge).toEqual([]);
   });
@@ -159,7 +160,7 @@ describe("shell stores", () => {
     await store.loadDashboardData();
     expect(harness.calls.map(({ url }) => url.pathname)).toEqual(["/api/attention"]);
     store.setCycleActive(true);
-    await vi.waitFor(() => expect(store.weekReportLoaded).toBe(true));
+    await eventually(() => expect(store.weekReportLoaded).toBe(true));
     expect(harness.count("/api/reports")).toBe(1);
     expect(harness.calls.find(({ url }) => url.pathname === "/api/reports")?.url.searchParams.has("date")).toBe(false);
     expect(store.weekReport).toBeNull();
@@ -243,10 +244,10 @@ describe("shell stores", () => {
         }),
     );
     const refresh = store.refreshSystemStatus();
-    await vi.waitFor(() => expect(harness.count("/api/system/status")).toBe(2));
+    await eventually(() => expect(harness.count("/api/system/status")).toBe(2));
     store.setSystemStatusActive(false);
     await refresh;
-    await vi.waitFor(() => expect(aborted).toBe(true));
+    await eventually(() => expect(aborted).toBe(true));
 
     systemStatusError = true;
     harness.setResponder(shellResponder);
@@ -266,14 +267,14 @@ describe("command palette terms", () => {
     const store = useCommandPaletteStore();
     store.setOpen(true);
     store.setSearchTerm("alpha");
-    await vi.waitFor(() => expect(answers.has("alpha")).toBe(true));
+    await eventually(() => expect(answers.has("alpha")).toBe(true));
     expect(store.resultsTerm).toBe("alpha");
     expect(store.searching).toBe(true);
 
     store.setSearchTerm("bravo");
-    await vi.waitFor(() => expect(answers.has("bravo")).toBe(true));
+    await eventually(() => expect(answers.has("bravo")).toBe(true));
     answers.get("bravo")!();
-    await vi.waitFor(() => expect(store.searching).toBe(false));
+    await eventually(() => expect(store.searching).toBe(false));
     answers.get("alpha")!();
     await new Promise((resolve) => setTimeout(resolve));
 
@@ -290,9 +291,9 @@ describe("command palette terms", () => {
     const store = useCommandPaletteStore();
     store.setOpen(true);
     store.setSearchTerm("alpha");
-    await vi.waitFor(() => expect(harness.calls.length).toBeGreaterThan(0));
+    await eventually(() => expect(harness.calls.length).toBeGreaterThan(0));
 
-    await vi.waitFor(() => expect(store.searching).toBe(false));
+    await eventually(() => expect(store.searching).toBe(false));
     expect(store.sessions).toEqual([]);
   });
 });

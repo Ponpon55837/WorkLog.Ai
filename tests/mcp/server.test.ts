@@ -28,6 +28,7 @@ import { KnowledgeService } from "../../packages/storage/src/knowledge-service.j
 import { refusal } from "../../packages/storage/src/policy-helper.js";
 import { clockAdvances } from "../helpers/waits.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { eventually } from "../helpers/eventually.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 const TOOL_CONTRACT_RESOURCE_URI = "work-intelligence://agent/tool-contracts";
@@ -3562,11 +3563,11 @@ describe("Work Intelligence MCP server", () => {
       });
     expect(await findPath()).toMatchObject({ found: false, completeness: { state: "pending", reason: "rebuilding" } });
     store.startProjectionSweep();
-    const path = await vi.waitFor(async () => {
+    const path = await eventually(async () => {
       const answer = await findPath();
       expect(answer.completeness).toBeUndefined();
       return answer;
-    }, 20_000);
+    });
     expect(path.found).toBe(true);
     expect(path.steps.at(-1)?.reason).toBe("Session「Build」修改了 src/build.ts");
 

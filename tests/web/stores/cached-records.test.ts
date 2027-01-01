@@ -1,10 +1,11 @@
 // #659: the version a page holds is never older than the one its own last save was answered with.
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { useAttentionStore } from "../../../apps/web/src/stores/attention.js";
 import { useKnowledgePagesStore } from "../../../apps/web/src/stores/knowledge-pages.js";
 import { useReportPresentationStore } from "../../../apps/web/src/stores/report-presentation.js";
 import { useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 type Case = {
   name: string;
@@ -113,18 +114,18 @@ describe("a save's own answer in the cache", () => {
     it(`${name}: shows the answer while the re-read is unanswered`, async () => {
       harness = createStoreHarness(() => reading(1));
       await show();
-      await vi.waitFor(() => expect(shown()).toBe(1));
+      await eventually(() => expect(shown()).toBe(1));
       harness.setResponder(({ method }) => (method === "GET" ? never : answer(2)));
 
       void save();
 
-      await vi.waitFor(() => expect(shown()).toBe(2));
+      await eventually(() => expect(shown()).toBe(2));
     });
 
     it(`${name}: keeps a newer version that was read before the answer arrived`, async () => {
       harness = createStoreHarness(() => reading(1));
       await show();
-      await vi.waitFor(() => expect(shown()).toBe(1));
+      await eventually(() => expect(shown()).toBe(1));
       let release: (value: unknown) => void = () => undefined;
       let reads = (): unknown => reading(3);
       harness.setResponder(({ method }) =>
@@ -132,7 +133,7 @@ describe("a save's own answer in the cache", () => {
       );
       void save();
       await harness.invalidateAll();
-      await vi.waitFor(() => expect(shown()).toBe(3));
+      await eventually(() => expect(shown()).toBe(3));
       let reread = false;
       reads = () => {
         reread = true;
@@ -141,7 +142,7 @@ describe("a save's own answer in the cache", () => {
 
       release(answer(2));
 
-      await vi.waitFor(() => expect(reread).toBe(true));
+      await eventually(() => expect(reread).toBe(true));
       expect(shown()).toBe(3);
     });
   }
@@ -204,7 +205,7 @@ describe("the next step statuses of a saved Session", () => {
         summary: "x",
       });
 
-      await vi.waitFor(() => expect(sessionShown()).toBe("db.2"));
+      await eventually(() => expect(sessionShown()).toBe("db.2"));
       expect(useSessionsStore().selectedDetail?.nextStepStatuses).toEqual(expected);
     });
   }

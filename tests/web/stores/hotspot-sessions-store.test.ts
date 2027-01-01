@@ -3,6 +3,7 @@ import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useHotspotSessionsStore } from "../../../apps/web/src/stores/hotspot-sessions.js";
 import { letPass } from "../../helpers/waits.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const PATH = "/api/insights/hotspots/sessions";
 let harness: ReturnType<typeof createStoreHarness>;
@@ -58,7 +59,7 @@ describe("hotspot Sessions store", () => {
     expect(harness.count(PATH)).toBe(0);
 
     store.open(target);
-    await vi.waitFor(() => expect(store.sessions.map((item) => item.id)).toEqual(["a"]));
+    await eventually(() => expect(store.sessions.map((item) => item.id)).toEqual(["a"]));
     // Days later the list is still of the same dates.
     vi.setSystemTime(new Date(2030, 6, 9, 12));
     await store.loadMore();
@@ -77,7 +78,7 @@ describe("hotspot Sessions store", () => {
     pages = { "": [listed(["a"], more("c1"))], c1: [listed([], pending("newer_version", "c1")), listed(["b"])] };
     const store = useHotspotSessionsStore();
     store.open(target);
-    await vi.waitFor(() => expect(store.hasMore).toBe(true));
+    await eventually(() => expect(store.hasMore).toBe(true));
     await store.loadMore();
     expect([store.pending, store.pageError, store.hasMore]).toEqual(["newer_version", "", true]);
     await store.loadMore();
@@ -89,16 +90,16 @@ describe("hotspot Sessions store", () => {
     pages = { "": [listed([], pending("rebuilding")), listed(["a"])] };
     const store = useHotspotSessionsStore();
     store.open(target);
-    await vi.waitFor(() => expect(store.pending).toBe("rebuilding"));
+    await eventually(() => expect(store.pending).toBe("rebuilding"));
     await letPass(2_500, "longer than any timer the store could ask again by");
     expect(harness.count(PATH)).toBe(1);
     await harness.invalidateAll();
-    await vi.waitFor(() => expect(store.sessions).toHaveLength(1));
+    await eventually(() => expect(store.sessions).toHaveLength(1));
     expect(store.pending).toBeUndefined();
 
     pages = { "": [listed([], pending("behind"))] };
     store.open({ ...target, path: "src/b.ts" });
-    await vi.waitFor(() => expect(store.pending).toBe("behind"));
+    await eventually(() => expect(store.pending).toBe("behind"));
     store.close();
     const asked = harness.count(PATH);
     await harness.invalidateAll();
@@ -109,13 +110,13 @@ describe("hotspot Sessions store", () => {
     pages = { "": [listed(["a"], more("c1"))], c1: [listed(["b"], pending("behind")), listed(["b"])] };
     const store = useHotspotSessionsStore();
     store.open(target);
-    await vi.waitFor(() => expect(store.hasMore).toBe(true));
+    await eventually(() => expect(store.hasMore).toBe(true));
     await store.loadMore();
     expect([store.pending, store.sessions.length]).toEqual(["behind", 2]);
     for (let event = 0; event < 3; event += 1) {
       await harness.invalidateAll();
-      await vi.waitFor(() => expect(store.pending).toBeUndefined());
-      await vi.waitFor(() => expect(store.loadingMore).toBe(false));
+      await eventually(() => expect(store.pending).toBeUndefined());
+      await eventually(() => expect(store.loadingMore).toBe(false));
       expect(store.sessions.map((item) => item.id)).toEqual(["a", "b"]);
     }
   });
@@ -128,12 +129,12 @@ describe("hotspot Sessions store", () => {
     );
     const store = useHotspotSessionsStore();
     store.open(target);
-    await vi.waitFor(() => expect(store.hasMore).toBe(true));
+    await eventually(() => expect(store.hasMore).toBe(true));
     const reading = store.loadMore();
-    await vi.waitFor(() => expect(later).toHaveLength(1));
+    await eventually(() => expect(later).toHaveLength(1));
     store.reload();
     // The page asked for meanwhile is asked for again from the new first page.
-    await vi.waitFor(() => expect(later).toHaveLength(2));
+    await eventually(() => expect(later).toHaveLength(2));
     later[0]!(listed(["b"], pending("behind")));
     await letPass(20, "the answer that came too late would have been applied");
     expect([store.pending, store.sessions.length]).toEqual([undefined, 1]);
@@ -147,10 +148,10 @@ describe("hotspot Sessions store", () => {
     pages = { "": [listed(["a"], pending("behind"))] };
     const store = useHotspotSessionsStore();
     store.open(target);
-    await vi.waitFor(() => expect(store.pending).toBe("behind"));
+    await eventually(() => expect(store.pending).toBe("behind"));
     harness.setResponder(() => jsonResponse({ error: "Fictional outage" }, 503));
     await harness.invalidateAll();
-    await vi.waitFor(() => expect(store.error).not.toBe(""));
+    await eventually(() => expect(store.error).not.toBe(""));
     expect(store.pending).toBeUndefined();
   });
 
@@ -158,7 +159,7 @@ describe("hotspot Sessions store", () => {
     pages = { "": [{ outcome: "skipped", reason: "此專案已暫停記錄。" }] };
     const store = useHotspotSessionsStore();
     store.open(target);
-    await vi.waitFor(() => expect(store.error).toBe("此專案已暫停記錄。"));
+    await eventually(() => expect(store.error).toBe("此專案已暫停記錄。"));
     expect(store.sessions).toEqual([]);
   });
 
@@ -166,7 +167,7 @@ describe("hotspot Sessions store", () => {
     pages = { "": [listed(["b", "c"], more("c1"))], c1: [listed(["d"])] };
     const store = useHotspotSessionsStore();
     store.open(target);
-    await vi.waitFor(() => expect(store.sessions).toHaveLength(2));
+    await eventually(() => expect(store.sessions).toHaveLength(2));
     await store.loadMore();
     const ids = () => store.sessions.map((item) => item.id);
     expect(ids()).toEqual(["b", "c", "d"]);
@@ -180,9 +181,9 @@ describe("hotspot Sessions store", () => {
       return responder(request);
     });
     store.reload();
-    await vi.waitFor(() => expect(harness.count(PATH)).toBe(4));
+    await eventually(() => expect(harness.count(PATH)).toBe(4));
     expect(ids()).toEqual(["b", "c", "d"]);
     release();
-    await vi.waitFor(() => expect(ids()).toEqual(["a", "b", "c", "d"]));
+    await eventually(() => expect(ids()).toEqual(["a", "b", "c", "d"]));
   });
 });

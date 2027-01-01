@@ -34,6 +34,7 @@ import {
 } from "../helpers/projector-toy.js";
 import { letPass } from "../helpers/waits.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { eventually } from "../helpers/eventually.js";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const WORKER = join(ROOT, "tests/helpers/sweep-worker.ts");
@@ -357,7 +358,7 @@ describe("sweep over a database", () => {
     expect(performance.now() - started).toBeLessThan(5_000);
     expect(isProjectionCurrent(db, F)).toBe(false);
     holder.exec("ROLLBACK");
-    await vi.waitFor(() => expect(done(db)).toBe(true), { timeout: 20_000, interval: 50 });
+    await eventually(() => expect(done(db)).toBe(true));
   });
 
   it("a commit of another connection that leaves is applied within T of an idle sweep", () => {
@@ -634,7 +635,7 @@ describe("sweep across processes", () => {
     expect(done(db)).toBe(false);
     doomed.child.kill("SIGKILL");
     await doomed.exited;
-    await vi.waitFor(() => expect(done(db)).toBe(true), { timeout: 20_000, interval: 50 });
+    await eventually(() => expect(done(db)).toBe(true));
   });
 
   it("processes: a running sweep does not keep its process alive", async () => {

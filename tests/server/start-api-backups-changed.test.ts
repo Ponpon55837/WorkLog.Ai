@@ -6,6 +6,7 @@ import { preflightDatabase } from "../../apps/server/src/database-preflight.js";
 import { startApi, type StartedApi } from "../../apps/server/src/start-api.js";
 import { freePort } from "../helpers/old-writer-barrier.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { eventually } from "../helpers/eventually.js";
 
 const directories: string[] = [];
 const started: StartedApi[] = [];
@@ -55,7 +56,7 @@ describe("startApi onBackupsChanged", () => {
     });
     expect(created.status).toBeLessThan(300);
     await created.arrayBuffer();
-    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(changed).toHaveBeenCalledTimes(1));
   });
 
   it("never lets a throwing listener disturb the response", async () => {

@@ -17,6 +17,7 @@ import { mountComposable } from "../helpers/mount-composable.js";
 import { openSession, sessionDetailResponder } from "../helpers/open-session.js";
 import { stubWindow } from "../helpers/fake-window.js";
 import { nextTask } from "../../helpers/waits.js";
+import { eventually } from "../../helpers/eventually.js";
 
 vi.mock("../../../apps/web/src/router", async () => {
   const { createTestRouter } = await import("../helpers/memory-router.js");
@@ -135,12 +136,12 @@ describe("useSessionAddress", () => {
     await router.replace("/sessions?session=s1&evidence=e1");
     mount(useSessionAddress);
     const sessions = useSessionsStore();
-    await vi.waitFor(() => expect(sessions.selectedDetail?.session.id).toBe("s1"));
+    await eventually(() => expect(sessions.selectedDetail?.session.id).toBe("s1"));
     expect(sessions.evidenceFocus?.evidenceId).toBe("e1");
     await openSession("s2");
-    await vi.waitFor(() => expect(router.currentRoute.value.query).toEqual({ session: "s2" }));
+    await eventually(() => expect(router.currentRoute.value.query).toEqual({ session: "s2" }));
     await router.replace("/sessions");
-    await vi.waitFor(() => expect(sessions.selectedDetail).toBeNull());
+    await eventually(() => expect(sessions.selectedDetail).toBeNull());
   });
 
   it("does not write a previewed Session into the address", async () => {
@@ -156,18 +157,18 @@ describe("useSessionAddress", () => {
   ] as const)("says why a %s address cannot open, and drops it", async (id, message) => {
     await router.replace(`/sessions?session=${id}`);
     mount(useSessionAddress);
-    await vi.waitFor(() => expect(useSessionsStore().refusal).toBe(t(message)));
-    await vi.waitFor(() => expect(router.currentRoute.value.query).toEqual({}));
+    await eventually(() => expect(useSessionsStore().refusal).toBe(t(message)));
+    await eventually(() => expect(router.currentRoute.value.query).toEqual({}));
     await router.replace("/reports");
-    await vi.waitFor(() => expect(useSessionsStore().refusal).toBe(""));
+    await eventually(() => expect(useSessionsStore().refusal).toBe(""));
   });
 
   it("goes back to the Session still shown when the next address cannot open", async () => {
     mount(useSessionAddress);
     await openSession("s1");
-    await vi.waitFor(() => expect(router.currentRoute.value.query).toEqual({ session: "s1" }));
+    await eventually(() => expect(router.currentRoute.value.query).toEqual({ session: "s1" }));
     await router.replace("/sessions?session=gone");
-    await vi.waitFor(() => expect(router.currentRoute.value.query).toEqual({ session: "s1" }));
+    await eventually(() => expect(router.currentRoute.value.query).toEqual({ session: "s1" }));
     expect(useSessionsStore().refusal).toBe("");
   });
 });

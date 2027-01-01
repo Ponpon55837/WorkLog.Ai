@@ -6,6 +6,7 @@ import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
 import { EMPTY_REPORT_LISTS } from "../helpers/report-page.js";
 import { createStoreHarness, type StoreRequest } from "../helpers/store-harness.js";
 import { letPass } from "../../helpers/waits.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const catalog = vi.hoisted(() => ({ offline: false }));
 vi.mock("../../../apps/web/src/i18n/locales/en-US.json", async (original) => {
@@ -60,7 +61,7 @@ it("keeps the report in the language on screen when the picked language's catalo
   locale.value = "zh-TW";
   const store = useReportsStore();
   store.loadReport();
-  await vi.waitFor(() => expect(store.report?.periodSummary).toBe("zh-TW"));
+  await eventually(() => expect(store.report?.periodSummary).toBe("zh-TW"));
 
   locale.value = "en-US";
   await localeReady();
@@ -79,14 +80,14 @@ it("asks for the report in the new language, shows the old one until it arrives,
   };
   const store = useReportsStore();
   store.loadReport();
-  await vi.waitFor(() => expect(harness.count("/api/reports/summaries")).toBe(1));
+  await eventually(() => expect(harness.count("/api/reports/summaries")).toBe(1));
   const before = harness.calls.length;
 
   locale.value = "en-US";
-  await vi.waitFor(() => expect(harness.count("/api/reports")).toBe(2));
+  await eventually(() => expect(harness.count("/api/reports")).toBe(2));
   expect(store.report?.periodSummary).toBe("zh-TW");
   release();
-  await vi.waitFor(() => expect(store.report?.periodSummary).toBe("en-US"));
+  await eventually(() => expect(store.report?.periodSummary).toBe("en-US"));
   expect(harness.calls.slice(before).map(({ url }) => url.pathname)).toEqual(["/api/reports"]);
 });
 
@@ -100,11 +101,11 @@ it("keeps the picked language when the App reports its own late", async () => {
   };
   const store = useDesktopLanguageStore();
   store.loadStatus();
-  await vi.waitFor(() => expect(harness.count("/api/system/status")).toBe(1));
+  await eventually(() => expect(harness.count("/api/system/status")).toBe(1));
   await store.changeLocale("en-US");
-  await vi.waitFor(() => expect(app).toBe("en"));
+  await eventually(() => expect(app).toBe("en"));
   await store.changeLocale("zh-TW");
-  await vi.waitFor(() => expect(app).toBe("zh-TW"));
+  await eventually(() => expect(app).toBe("zh-TW"));
   await letPass(20, "a late answer of the first switch would have been applied");
   expect(locale.value).toBe("zh-TW");
 });

@@ -10,6 +10,7 @@ import { useRelatedWorkStore } from "../../../apps/web/src/stores/related-work.j
 import { updateApiConnection, useApiConnection } from "../../../apps/web/src/composables/useApiConnection.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { letPass } from "../../helpers/waits.js";
+import { eventually } from "../../helpers/eventually.js";
 
 class EventSourceMock {
   public static readonly CONNECTING = 0;
@@ -163,7 +164,7 @@ describe("one read that cannot reach the API while the others do", () => {
     updateApiConnection(false);
     await nextTick();
     updateApiConnection(true);
-    await vi.waitFor(() => expect(harness.count("/api/projects")).toBe(1));
+    await eventually(() => expect(harness.count("/api/projects")).toBe(1));
     expect(harness.calls).toHaveLength(1);
   });
 });
@@ -186,7 +187,7 @@ describe("an outage of the whole API during which the data changed", () => {
     EventSourceMock.instance!.open();
     const related = useRelatedWorkStore();
     related.setSource("s1");
-    await vi.waitFor(() => expect(related.data?.coverage.partial).toBe(false));
+    await eventually(() => expect(related.data?.coverage.partial).toBe(false));
     harness.calls.length = 0;
     return { api, harness, related };
   }
@@ -199,7 +200,7 @@ describe("an outage of the whole API during which the data changed", () => {
     expect(harness.calls).toHaveLength(0);
     api.down = false;
     EventSourceMock.instance!.open();
-    await vi.waitFor(() => expect(related.data?.coverage.partial).toBe(true));
+    await eventually(() => expect(related.data?.coverage.partial).toBe(true));
     expect(harness.calls).toHaveLength(1);
   });
 
@@ -211,7 +212,7 @@ describe("an outage of the whole API during which the data changed", () => {
     await nextTick();
     api.down = false;
     updateApiConnection(true);
-    await vi.waitFor(() => expect(related.data?.coverage.partial).toBe(true));
+    await eventually(() => expect(related.data?.coverage.partial).toBe(true));
   });
 
   it.each(["before the page was hidden", "while the page was hidden"])(
@@ -227,7 +228,7 @@ describe("an outage of the whole API during which the data changed", () => {
       expect(related.data?.coverage.partial).toBe(false);
       setVisibility("visible");
       EventSourceMock.instance!.open();
-      await vi.waitFor(() => expect(related.data?.coverage.partial).toBe(true));
+      await eventually(() => expect(related.data?.coverage.partial).toBe(true));
     },
   );
 });
@@ -355,10 +356,10 @@ describe("App refresh button", () => {
     cleanup = harness.cleanup;
     const related = useRelatedWorkStore();
     related.setSource("s1");
-    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    await eventually(() => expect(answers).toHaveLength(1));
 
     const refreshed = invalidateActiveQueries();
-    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    await eventually(() => expect(answers).toHaveLength(2));
     answers[1]!(false);
     answers[0]!(true);
     await refreshed;

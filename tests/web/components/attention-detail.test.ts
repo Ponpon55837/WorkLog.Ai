@@ -1,13 +1,14 @@
 import { createSSRApp, defineComponent, h } from "vue";
 import { renderToString } from "vue/server-renderer";
 import { getActivePinia } from "pinia";
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { AttentionItem } from "../../../packages/core/src/index.js";
 import AttentionReader from "../../../apps/web/src/components/domain/AttentionReader.vue";
 import { useAttentionDetailStore } from "../../../apps/web/src/stores/attention-detail.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const RouterLinkStub = defineComponent({
   props: { to: { type: Object, required: true } },
@@ -60,7 +61,7 @@ async function read(item: AttentionItem, status: "active" | "archived"): Promise
   await useProjectsStore().loadProjects();
   const store = useAttentionDetailStore();
   store.show(item);
-  await vi.waitFor(() => expect(store.answer).toBeDefined());
+  await eventually(() => expect(store.answer).toBeDefined());
   const app = createSSRApp({
     render: () =>
       h(AttentionReader, {

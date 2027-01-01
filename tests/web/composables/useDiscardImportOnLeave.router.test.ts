@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useDiscardImportOnLeave } from "../../../apps/web/src/composables/useDiscardImportOnLeave.js";
 import { useProjectDataTransferStore } from "../../../apps/web/src/stores/project-data-transfer.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 type HostNode = { type: string; children: HostNode[]; parent?: HostNode };
 
@@ -78,7 +79,7 @@ describe("useDiscardImportOnLeave with a real router", () => {
     expect(harness.calls.filter((call) => call.method === "DELETE")).toEqual([]);
 
     await router.push("/sessions");
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(harness.calls.filter((call) => call.method === "DELETE").map((call) => call.url.pathname)).toEqual([
         "/api/import/staged/stage-1",
       ]),

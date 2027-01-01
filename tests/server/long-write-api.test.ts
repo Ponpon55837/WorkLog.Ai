@@ -10,6 +10,7 @@ import { ANSWERS_WITHIN_MS, holdLongWrite } from "../helpers/held-by-long-write.
 import { LongWriteWorld } from "../helpers/long-write.js";
 import { freePort } from "../helpers/old-writer-barrier.js";
 import { letPass } from "../helpers/waits.js";
+import { eventually } from "../helpers/eventually.js";
 
 const worlds: LongWriteWorld[] = [];
 
@@ -47,7 +48,7 @@ describe("the API and long writes", () => {
     const client = worker(world);
     const catchUp = new DeletionCatchUp(world.open(), client);
     catchUp.start();
-    await vi.waitFor(() => expect(owes(world)).toBe(false), 20_000);
+    await eventually(() => expect(owes(world)).toBe(false));
     const { lifetime } = client as unknown as { lifetime?: { child: { pid: number } } };
     const pid = lifetime!.child.pid;
     expect(() => process.kill(pid, 0)).not.toThrow();
@@ -156,13 +157,13 @@ describe("the API and long writes", () => {
     const catchUp = new DeletionCatchUp(world.open(), worker(world));
     const holder = await world.worker({ type: "hold", announced: true });
     catchUp.start();
-    await vi.waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringContaining("still has to be")), 20_000);
+    await eventually(() => expect(said).toHaveBeenCalledWith(expect.stringContaining("still has to be")));
     expect(owes(world)).toBe(true);
     holder.go();
     await holder.exited;
 
     catchUp.start();
-    await vi.waitFor(() => expect(said).toHaveBeenCalledWith(expect.stringContaining("was rewritten")), 20_000);
+    await eventually(() => expect(said).toHaveBeenCalledWith(expect.stringContaining("was rewritten")));
     expect(owes(world)).toBe(false);
     await catchUp.stop();
   }, 60_000);

@@ -10,6 +10,7 @@ import {
   usageProblemMessage,
 } from "../../../apps/web/src/utils/usage.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const mocks = vi.hoisted(() => ({ copyWithToast: vi.fn() }));
 
@@ -105,7 +106,7 @@ describe("usage store", () => {
     harness = createStoreHarness(({ url }) => (url.pathname === "/api/usage/projects" ? PROJECTS : SCAN));
     const store = useUsageStore();
     store.setUsageActive(true);
-    await vi.waitFor(() => expect(store.projectsLoaded).toBe(true));
+    await eventually(() => expect(store.projectsLoaded).toBe(true));
     expect(store.projects.map((project) => project.name)).toEqual(["Alpha", "Beta"]);
 
     await store.runScan({ projectIds: ["p1"], range: "7d" });

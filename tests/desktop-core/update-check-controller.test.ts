@@ -4,6 +4,7 @@ import { updateApiOriginOverride, updateTarget } from "../../apps/desktop/src/ma
 import { createUpdateController } from "../../apps/desktop/src/main/update-check.js";
 import type { UpdateFetch, UpdateResponse } from "../../packages/desktop-core/src/index.js";
 import { letPass } from "../helpers/waits.js";
+import { eventually } from "../helpers/eventually.js";
 
 const ORIGIN_VARIABLE = "WORK_INTELLIGENCE_DESKTOP_TEST_UPDATE_API_ORIGIN";
 const PLATFORM_VARIABLE = "WORK_INTELLIGENCE_DESKTOP_TEST_UPDATE_PLATFORM";
@@ -143,7 +144,7 @@ describe("the update controller", () => {
     expect(fetch).toHaveBeenCalledTimes(1);
     expect(controller.section()).toEqual({ currentVersion: "1.6.52", checking: true, result: null });
     release();
-    await vi.waitFor(() => expect(controller.section().checking).toBe(false));
+    await eventually(() => expect(controller.section().checking).toBe(false));
     expect(controller.section().result).toMatchObject({ kind: "newer", version: "1.6.53" });
     expect(changes).toEqual(["started", "finished"]);
   });
@@ -152,7 +153,7 @@ describe("the update controller", () => {
     const fetch = vi.fn<UpdateFetch>(async () => listResponse());
     const { controller } = setup(fetch);
     controller.requestFromTray();
-    await vi.waitFor(() => expect(controller.section().checking).toBe(false));
+    await eventually(() => expect(controller.section().checking).toBe(false));
     expect(fetch).toHaveBeenCalledTimes(1);
     for (let read = 0; read < 5; read += 1) expect(controller.section().result).toMatchObject({ kind: "newer" });
     await letPass(20, "nothing signals that a request was not made");

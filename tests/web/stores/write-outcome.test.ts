@@ -10,6 +10,7 @@ import { useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
 import { useHandoffImportStore } from "../../../apps/web/src/stores/handoff-import.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 import { nextTask } from "../../helpers/waits.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn() }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
@@ -192,7 +193,7 @@ describe("a write that succeeded is reported as succeeded when the reload after 
       return respond(request);
     });
     const early = useQueryCache().invalidateQueries({ key: queryKeys.projects.list, exact: true });
-    await vi.waitFor(() => expect(held).toBe(1));
+    await eventually(() => expect(held).toBe(1));
 
     await store.updateProjectGitSource(project, { followWorktrees: true });
     release();
@@ -221,7 +222,7 @@ describe("a write that succeeded is reported as succeeded when the reload after 
     requestStatus = status;
     const store = useReportsStore();
     store.loadReport();
-    await vi.waitFor(() => expect(store.reportSynthesisLoaded).toBe(true));
+    await eventually(() => expect(store.reportSynthesisLoaded).toBe(true));
     readsFail = true;
 
     await write(store);

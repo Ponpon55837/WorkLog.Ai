@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { useRelatedWorkStore } from "../../../apps/web/src/stores/related-work.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 afterEach(async () => harness?.cleanup());
@@ -22,9 +23,9 @@ describe("related work scoped query", () => {
     );
     const store = useRelatedWorkStore();
     store.setSource("first");
-    await vi.waitFor(() => expect(harness.count("/api/sessions/first/related")).toBe(1));
+    await eventually(() => expect(harness.count("/api/sessions/first/related")).toBe(1));
     store.setSource("second");
-    await vi.waitFor(() => expect(store.data?.sessionId).toBe("second"));
+    await eventually(() => expect(store.data?.sessionId).toBe("second"));
     release({ outcome: "related_work", sessionId: "first", state: "ready", items: [{ id: "private-old" }] });
     await Promise.resolve();
     expect(store.data?.sessionId).toBe("second");
@@ -36,7 +37,7 @@ describe("related work scoped query", () => {
     harness = createStoreHarness(() => jsonResponse({ code: "internal_error" }, 500));
     const store = useRelatedWorkStore();
     store.setSource("fixture");
-    await vi.waitFor(() => expect(store.error).toBe(true));
+    await eventually(() => expect(store.error).toBe(true));
     expect(store.data).toBeUndefined();
     harness.setResponder(() => ({
       outcome: "related_work",

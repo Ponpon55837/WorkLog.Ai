@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
 import { letPass } from "../../helpers/waits.js";
+import { eventually } from "../../helpers/eventually.js";
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: vi.fn() }) }));
 const ids = Array.from({ length: 60 }, (_, i) => `s${i + 1}`);
 let harness: any;
@@ -35,7 +36,7 @@ async function open(id: string) {
   const s = useSessionsStore();
   s.searchTerm = "review";
   s.setSessionsListActive(true);
-  await vi.waitFor(() => expect(s.sessions).toHaveLength(50));
+  await eventually(() => expect(s.sessions).toHaveLength(50));
   await s.openListedSession(id);
   return s;
 }
@@ -51,7 +52,7 @@ it("keeps the search and Agent the user picks right after closing", async () => 
   const s = await open("s50");
   const held = hold();
   s.closeSessionDetail();
-  await vi.waitFor(() => expect(held.length).toBeGreaterThan(0));
+  await eventually(() => expect(held.length).toBeGreaterThan(0));
   s.searchTerm = "deploy";
   s.selectedAgent = "codex";
   held.splice(0).forEach((r) => r());
@@ -62,7 +63,7 @@ it("keeps the length the user loads right after closing", async () => {
   const s = await open("s1");
   const held = hold();
   s.closeSessionDetail();
-  await vi.waitFor(() => expect(held.length).toBeGreaterThan(0));
+  await eventually(() => expect(held.length).toBeGreaterThan(0));
   void s.loadMoreSessions();
   held.splice(0).forEach((r) => r());
   await letPass(50, "the released answers are applied, and nothing changes");

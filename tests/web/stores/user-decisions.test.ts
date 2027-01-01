@@ -1,7 +1,8 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useUserDecisionsStore } from "../../../apps/web/src/stores/user-decisions.js";
 import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/store-harness.js";
 import { letPass } from "../../helpers/waits.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const COUNTS = { open: 3, unknown: 1000, done: 2, not_needed: 1, rule: 4, doneSelfReported: 1 };
 const UNMARKED = 37;
@@ -42,7 +43,7 @@ describe("the store of the user's decisions", () => {
   it("counts what the server counted, never the rows it gave", async () => {
     const store = open();
     store.state = "unknown";
-    await vi.waitFor(() => expect(store.foot).toMatchObject({ shown: 50, total: 1000, hasMore: true }));
+    await eventually(() => expect(store.foot).toMatchObject({ shown: 50, total: 1000, hasMore: true }));
     const { all, unspecified, doneSelfReported, ...states } = store.counts!;
     expect(states).toEqual({ open: 3, unknown: 1000, done: 2, not_needed: 1, rule: 4 });
     expect([all, unspecified, doneSelfReported]).toEqual([1010, UNMARKED, 1]);
@@ -51,16 +52,16 @@ describe("the store of the user's decisions", () => {
   it("grows to 500 of a thousand with one total, and another state starts at its first batch", async () => {
     const store = open();
     store.state = "unknown";
-    await vi.waitFor(() => expect(store.foot.shown).toBe(50));
+    await eventually(() => expect(store.foot.shown).toBe(50));
     for (let shown = 100; shown <= 500; shown += 50) {
       await store.loadMore();
-      await vi.waitFor(() => expect(store.foot).toMatchObject({ shown, total: 1000 }));
+      await eventually(() => expect(store.foot).toMatchObject({ shown, total: 1000 }));
     }
     expect(store.foot).toMatchObject({ hasMore: false, capped: true });
     expect(new Set(store.decisions.map(({ id }) => id)).size).toBe(500);
     store.state = "all";
     expect(store.rows).toBe(50);
-    await vi.waitFor(() => expect(store.foot).toMatchObject({ shown: 50, total: 1010 }));
+    await eventually(() => expect(store.foot).toMatchObject({ shown: 50, total: 1010 }));
   });
 
   it("asks for each choice by its own name, with the project and the days", async () => {
@@ -70,7 +71,7 @@ describe("the store of the user's decisions", () => {
     store.to = "2030-01-31";
     const asked = async (state: typeof store.state) => {
       store.state = state;
-      await vi.waitFor(() => expect(store.settled).toBe(true));
+      await eventually(() => expect(store.settled).toBe(true));
       const { timeZone, ...rest } = Object.fromEntries(
         harness.calls.filter(({ url }) => url.searchParams.get("limit") !== "1").at(-1)!.url.searchParams,
       );
@@ -86,13 +87,13 @@ describe("the store of the user's decisions", () => {
   it("counts the states beside the decisions without a source too, which have none", async () => {
     const store = open();
     store.state = "unspecified";
-    await vi.waitFor(() => expect(store.foot.total).toBe(UNMARKED));
-    await vi.waitFor(() => expect(store.counts).toMatchObject({ ...COUNTS, all: 1010, unspecified: UNMARKED }));
+    await eventually(() => expect(store.foot.total).toBe(UNMARKED));
+    await eventually(() => expect(store.counts).toMatchObject({ ...COUNTS, all: 1010, unspecified: UNMARKED }));
   });
 
   it("keeps the counts while another state is read, and drops them with another project", async () => {
     const store = open();
-    await vi.waitFor(() => expect(store.counts?.open).toBe(3));
+    await eventually(() => expect(store.counts?.open).toBe(3));
     harness.setResponder(() => new Promise(() => undefined));
     store.state = "done";
     expect(store.counts?.done).toBe(2);
@@ -110,10 +111,10 @@ describe("the store of the user's decisions", () => {
     const store = open();
     for (const state of ["open", "done", "rule"] as const) {
       store.state = state;
-      await vi.waitFor(() => expect(late[state]).toBeTruthy());
+      await eventually(() => expect(late[state]).toBeTruthy());
     }
     late.rule!();
-    await vi.waitFor(() => expect(first(store)).toBe("rule-1"));
+    await eventually(() => expect(first(store)).toBe("rule-1"));
     late.done!();
     late.open!();
     await letPass(20, "the late answers are applied, and nothing changes");
@@ -124,13 +125,13 @@ describe("the store of the user's decisions", () => {
   it("says that a read failed and gives no counts, rather than that there is nothing", async () => {
     harness.setResponder(() => jsonResponse({ error: { message: "Down", code: "internal" } }, 500));
     const store = open();
-    await vi.waitFor(() => expect(store.error).not.toBe(""));
+    await eventually(() => expect(store.error).not.toBe(""));
     expect(store.loaded).toBe(false);
     expect(store.counts).toBeUndefined();
 
     harness.setResponder(answer);
     await store.reload();
-    await vi.waitFor(() => expect(store.foot.total).toBe(3));
+    await eventually(() => expect(store.foot.total).toBe(3));
     expect(store.error).toBe("");
   });
 
@@ -140,6 +141,6 @@ describe("the store of the user's decisions", () => {
   ])("words a refusal (%s) itself, not with the server's reason", async (outcome, words) => {
     harness.setResponder(() => ({ outcome, reason: "An English reason", projectStatus: "excluded" }));
     const store = open();
-    await vi.waitFor(() => expect(store.error).toBe(words));
+    await eventually(() => expect(store.error).toBe(words));
   });
 });

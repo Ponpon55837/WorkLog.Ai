@@ -17,6 +17,7 @@ import {
 import { StartApiError, type ApiListening, type StartedApi } from "../../apps/server/src/start-api.js";
 import { betweenPolls, letPass } from "../helpers/waits.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { eventually } from "../helpers/eventually.js";
 
 const RUN_ID = "synthetic-run-id-0123456789abcdef-child";
 const IDENTITY = { realPath: "/synthetic/work.sqlite", fileId: { device: "1", inode: "2" }, lineageId: "b".repeat(64) };
@@ -591,7 +592,7 @@ describe("DesktopChild", () => {
     await child.handle(START);
 
     handlers.disconnect?.();
-    await vi.waitFor(() => expect(exits).toEqual([0]));
+    await eventually(() => expect(exits).toEqual([0]));
 
     expect(shutdown).toHaveBeenCalledTimes(1);
     expect(sent.map((message) => message.type)).toEqual(["hello", "ready"]);
@@ -678,7 +679,7 @@ describe("DesktopChild stop and failure races", () => {
     interrupt(harness);
     probe.resolve({ free: true });
     await starting;
-    await vi.waitFor(() => expect(harness.exits).toEqual([0]));
+    await eventually(() => expect(harness.exits).toEqual([0]));
 
     expect(harness.startApi).not.toHaveBeenCalled();
     expect(harness.sent.map((message) => message.type)).toEqual(["hello"]);
@@ -849,7 +850,7 @@ describe("the test hold before the store is opened", () => {
     let released = false;
     const held = hold?.(() => true).then(() => (released = true));
 
-    await vi.waitFor(() => expect(existsSync(`${release}.held`)).toBe(true));
+    await eventually(() => expect(existsSync(`${release}.held`)).toBe(true));
     expect(readFileSync(`${release}.held`, "utf8")).toBe(String(process.pid));
     expect(released).toBe(false);
     writeFileSync(release, "");
@@ -863,7 +864,7 @@ describe("the test hold before the store is opened", () => {
     let starting = true;
     const held = hold?.(() => starting);
 
-    await vi.waitFor(() => expect(existsSync(`${release}.held`)).toBe(true));
+    await eventually(() => expect(existsSync(`${release}.held`)).toBe(true));
     starting = false;
     await held;
     expect(existsSync(release)).toBe(false);
@@ -875,7 +876,7 @@ describe("the test hold before the store is opened", () => {
     const { child, sent, startApi } = setup({ holdBeforeOpen });
 
     const starting = child.handle(START);
-    await vi.waitFor(() => expect(holdBeforeOpen).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(holdBeforeOpen).toHaveBeenCalledTimes(1));
     expect(startApi).not.toHaveBeenCalled();
     release();
     await starting;
@@ -891,7 +892,7 @@ describe("the test hold before the store is opened", () => {
     const { child, sent, startApi, exits } = setup({ holdBeforeOpen });
 
     const starting = child.handle(START);
-    await vi.waitFor(() => expect(holdBeforeOpen).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(holdBeforeOpen).toHaveBeenCalledTimes(1));
     await child.handle({ type: "shutdown" });
     await starting;
 

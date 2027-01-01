@@ -3,7 +3,12 @@ import tseslint from "typescript-eslint";
 import vue from "eslint-plugin-vue";
 import vueParser from "vue-eslint-parser";
 import scriptPath from "./scripts/eslint-script-path.mjs";
-import { portabilityGuards, projectRowGuards, temporaryDirectoryGuards } from "./scripts/eslint-test-guards.mjs";
+import {
+  portabilityGuards,
+  projectRowGuards,
+  temporaryDirectoryGuards,
+  unboundedWaitGuards,
+} from "./scripts/eslint-test-guards.mjs";
 
 // Declare before use: a const/let referenced above its declaration throws at runtime (temporal dead zone).
 // Function declarations are hoisted, so they may sit below the code that calls them.
@@ -57,6 +62,19 @@ const rootPathComparison = {
   message:
     "Do not compare rootPath with a raw path: storage canonicalizes roots per OS. Look projects up by id or name.",
 };
+
+const testGuards = [projectRowGuards, temporaryDirectoryGuards, unboundedWaitGuards, portabilityGuards];
+/** The refused spellings of the tests in `files`, without the groups in `except`; a later entry replaces an earlier one. */
+const testSyntax = (files, except) => ({
+  files,
+  rules: {
+    "no-restricted-syntax": [
+      "error",
+      rootPathComparison,
+      ...testGuards.filter((group) => !except.includes(group)).flat(),
+    ],
+  },
+});
 
 export default [
   {
@@ -114,29 +132,12 @@ export default [
     ),
     rules: { "@typescript-eslint/no-explicit-any": "error" },
   },
-  {
-    files: [`tests/**/*.{${lintedExtensions.join(",")}}`],
-    rules: {
-      "no-restricted-syntax": [
-        "error",
-        rootPathComparison,
-        ...projectRowGuards,
-        ...temporaryDirectoryGuards,
-        ...portabilityGuards,
-      ],
-    },
-  },
-  {
-    // The helper that holds the statements, and the test of the rule, which quotes them.
-    files: ["tests/helpers/project-rows.ts", "tests/scripts/test-guards-lint.test.ts"],
-    rules: {
-      "no-restricted-syntax": ["error", rootPathComparison, ...temporaryDirectoryGuards, ...portabilityGuards],
-    },
-  },
-  {
-    files: ["tests/helpers/temporary-directory.ts"],
-    rules: { "no-restricted-syntax": ["error", rootPathComparison, ...projectRowGuards, ...portabilityGuards] },
-  },
+  testSyntax([`tests/**/*.{${lintedExtensions.join(",")}}`], []),
+  testSyntax(["tests/e2e/**"], [unboundedWaitGuards]),
+  // Each helper that holds what the other tests may not write, and the test of the rules, which quotes the statements.
+  testSyntax(["tests/helpers/project-rows.ts", "tests/scripts/test-guards-lint.test.ts"], [projectRowGuards]),
+  testSyntax(["tests/helpers/temporary-directory.ts"], [temporaryDirectoryGuards]),
+  testSyntax(["tests/helpers/eventually.ts"], [unboundedWaitGuards]),
   {
     files: [`apps/desktop/tests/**/*.{${lintedExtensions.join(",")}}`],
     rules: { "no-restricted-syntax": ["error", ...temporaryDirectoryGuards] },

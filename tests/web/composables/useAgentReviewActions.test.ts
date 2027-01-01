@@ -5,6 +5,7 @@ import { useConfirmStore } from "../../../apps/web/src/stores/confirm.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const showToast = vi.hoisted(() => vi.fn());
 
@@ -17,7 +18,7 @@ function overturnCalls() {
 }
 
 async function overturnConfirmed(run: Promise<void>): Promise<void> {
-  await vi.waitFor(() => expect(useConfirmStore().pending).not.toBeNull());
+  await eventually(() => expect(useConfirmStore().pending).not.toBeNull());
   useConfirmStore().settle(true);
   await run;
 }
