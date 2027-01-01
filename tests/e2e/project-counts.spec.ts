@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { addWork, read, send } from "./click-a/shop.js";
-import { tt } from "./helpers/i18n.js";
+import { textIn, tt } from "./helpers/i18n.js";
 import { startOwnServer, type OwnServer } from "./helpers/own-server.js";
 
 const STATUSES = ["tracked", "paused", "ignored", "unregistered"] as const;
@@ -91,6 +91,34 @@ for (const status of ["tracked", "paused"] as const) {
     expect(deletedCounts.sessions).toBe(0);
   });
 }
+
+test("on a phone in English the hint of a paused project leaves the number on one line", async ({ page, request }) => {
+  const { id } = await send<{ id: string }>(request, "post", `${server.url}/api/projects`, {
+    name: "Harbour shop",
+    rootPath: root,
+  });
+  await send(request, "patch", `${server.url}/api/projects/${id}`, { status: "tracked" });
+  await addWork(request, { server, id, root }, "Paint the door");
+  await addWork(request, { server, id, root }, "Oil the hinge");
+  await send(request, "patch", `${server.url}/api/projects/${id}`, { status: "paused" });
+  await page.addInitScript(() => window.localStorage.setItem("work-intelligence:locale", "en-US"));
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${server.url}/projects?project=${id}`);
+  await page.getByRole("button", { name: "Harbour shop", exact: true }).click();
+  const work = page.getByTestId("project-work");
+  const count = work.getByText(textIn("en-US", "manage.workCount", { n: 2 }), { exact: true });
+  const hint = work.getByText(textIn("en-US", "manage.workShownOnceRecorded"), { exact: true });
+  await expect(hint).toBeVisible();
+  for (const text of [count, hint]) {
+    const lines = await text.evaluate((node) => {
+      const range = document.createRange();
+      range.selectNodeContents(node);
+      return new Set([...range.getClientRects()].map(({ top }) => top)).size;
+    });
+    expect(lines).toBe(1);
+  }
+  expect(await work.evaluate((row) => row.scrollWidth - row.clientWidth)).toBe(0);
+});
 
 test("counts that cannot be read are said to be unconfirmed until a read succeeds", async ({ page, request }) => {
   const { id } = await send<{ id: string }>(request, "post", `${server.url}/api/projects`, {

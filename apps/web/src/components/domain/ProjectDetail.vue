@@ -242,6 +242,11 @@ onBeforeUnmount(() => (projectsStore.countedProjectId = ""));
   min-width: 0;
 }
 
+/* Words beside it go to a line of their own where both do not fit, instead of squeezing it. */
+.project-detail__copy:has(+ .project-detail__sub) {
+  flex-basis: auto;
+}
+
 .project-detail__sub {
   color: var(--fg-muted);
   font-size: var(--text-sm);
