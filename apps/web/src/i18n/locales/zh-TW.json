@@ -3074,6 +3074,7 @@
     "deletedCounts": "這次刪除了多少筆的紀錄讀不出來。這不代表沒有刪除。",
     "decisionLeft": "存檔時留下的交代已經損壞，讀不出來",
     "reportFiles": "另有 {count} 個 Session 的檔案清單讀不出來，未計入",
+    "reportFilesBefore": "上一期有 {count} 個 Session 的檔案清單讀不出來，未計入",
     "files": "檔案清單讀不出來",
     "verification": "驗證紀錄讀不出來",
     "pages": "另有 {count} 頁存著的內容已經損壞，讀不出來，沒有找過",

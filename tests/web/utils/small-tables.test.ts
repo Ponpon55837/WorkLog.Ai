@@ -19,7 +19,15 @@ describe("hotspotKey", () => {
 
 describe("verifyMarks", () => {
   it("draws the four results in the order they stack, in the words of the report", () => {
-    expect(verifyMarks().map(({ key }) => key)).toEqual(["passed", "partial", "failed", "none"]);
-    expect(verifyMarks().at(-1)!.label).toBe(t("reports.notChecked"));
+    const counts = { passed: 1, partial: 0, failed: 0, none: 0, unreadable: 0 };
+    expect(verifyMarks([counts, null]).map(({ key }) => key)).toEqual(["passed", "partial", "failed", "none"]);
+    expect(verifyMarks([]).at(-1)!.label).toBe(t("reports.notChecked"));
+    expect(verifyMarks([counts, { ...counts, unreadable: 2 }]).map(({ key }) => key)).toEqual([
+      "passed",
+      "partial",
+      "failed",
+      "none",
+      "unreadable",
+    ]);
   });
 });

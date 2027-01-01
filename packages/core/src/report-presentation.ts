@@ -31,7 +31,7 @@ export interface ReportSourceNotice {
   sessionId: string;
   reason: ReportSourceReason;
 }
-export interface ReportPresentation extends Unreadable<"state" | "works"> {
+export interface ReportPresentation extends Unreadable<"state" | "works" | "sources"> {
   outcome: "report_presentation";
   summaryId: string;
   revision: number;
@@ -39,7 +39,10 @@ export interface ReportPresentation extends Unreadable<"state" | "works"> {
   updatedAt?: string;
   /** The newest revisions; `history.completeness.nextCursor` reads older ones through the history read. */
   history: ReportPresentationHistoryPage;
-  /** One entry per source not confirmed unchanged, in the report's order; empty means none changed. */
+  /**
+   * One entry per source not confirmed unchanged, in the report's order; empty means none changed, unless `unreadable`
+   * names `sources`: then nobody can read which they are.
+   */
   sources: ReportSourceNotice[];
   /** Only for a report written by work: each work and the other sources as the records stand now. */
   works?: ReportWorks;

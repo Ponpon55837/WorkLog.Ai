@@ -109,7 +109,7 @@ export class ReportBuilder {
       lines.push("");
     }
 
-    const { verification, passedWithGaps } = report.totals;
+    const { verification, passedWithGaps, unreadableSessions } = report.totals;
     lines.push(
       `## ${t("verificationHeading")}`,
       "",
@@ -121,6 +121,7 @@ export class ReportBuilder {
           [t("failed"), verification.failed],
           [t("notRun"), verification.not_run],
           [t("notSupplied"), verification.not_supplied],
+          ...(unreadableSessions?.verification ? [[t("unreadableVerification"), unreadableSessions.verification]] : []),
         ],
       ),
       "",

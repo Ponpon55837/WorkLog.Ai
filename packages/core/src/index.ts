@@ -2282,6 +2282,8 @@ export interface GraphResult {
   totalNodes?: number;
   totalEdges?: number;
   totalNodesByKind?: GraphNodeTotals;
+  /** First page only: Sessions whose list of files nobody can read, so the totals lack what it names; none where all can. */
+  unreadableSessions?: { changedFiles: number };
   sourceProjectIds: string[];
   sourceSessionIds: string[];
   /** Either flag is set exactly when `completeness` is partial: the walk continues on a later page. */
@@ -2350,7 +2352,8 @@ export interface ReportMetricComparison {
 export interface ReportComparison {
   sessions: ReportMetricComparison;
   events: ReportMetricComparison;
-  changedFiles: ReportMetricComparison;
+  /** `previousUnreadable`: Sessions of the period before whose files nobody can read, so `previous` counts none of them. */
+  changedFiles: ReportMetricComparison & { previousUnreadable?: number };
 }
 
 export interface ReportTrendPoint {
@@ -2843,7 +2846,7 @@ export interface ReportSynthesisContextHandoff {
 }
 
 /** A source Session as an Agent report read previews it: read the full Session with work_get_session. */
-export interface ReportSourcePreview extends RecordedVerification {
+export interface ReportSourcePreview extends RecordedVerification, Unreadable<"verification"> {
   id: string;
   title: string;
   summary: string;

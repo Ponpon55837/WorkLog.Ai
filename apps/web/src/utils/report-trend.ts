@@ -10,6 +10,8 @@ export interface TrendCounts {
   partial: number;
   failed: number;
   none: number;
+  /** Results nobody can read, which are none of the others. */
+  unreadable: number;
 }
 
 export interface TrendBar extends TrendPeriod {
@@ -22,6 +24,10 @@ const TREND_PERIODS = 8;
 const TIMELINE_DAYS = 366;
 const DAY = 86_400_000;
 const calendarMonths = { month: 1, quarter: 3, year: 12 } as const;
+
+export function trendTotal(counts: TrendCounts | null): number {
+  return counts ? Object.values(counts).reduce((sum: number, count: number) => sum + count, 0) : 0;
+}
 
 // Calendar dates, so UTC arithmetic: a local one would shift them across a clock change.
 function timeOf(date: string): number {
@@ -77,7 +83,7 @@ export function trendBars(
   const unread = requests.filter((_, index) => !answers[index]);
   return periods.map(({ from, to }) => {
     if (unread.some((request) => request.from <= to && from <= request.to)) return { from, to, counts: null };
-    const counts: TrendCounts = { passed: 0, partial: 0, failed: 0, none: 0 };
+    const counts: TrendCounts = { passed: 0, partial: 0, failed: 0, none: 0, unreadable: 0 };
     for (const day of days) {
       if (day.date < from || day.date > to) continue;
       // `passed` also counts the partly verified; `failed` does not.
@@ -85,7 +91,9 @@ export function trendBars(
       counts.partial += day.partial;
       counts.failed += day.failed;
       // Work still in progress is not finished, so it is in no column, as in the report's own days.
-      counts.none += day.sessions - day.passed - day.failed - (day.inProgress ?? 0);
+      const unreadable = day.unreadable ?? 0;
+      counts.none += day.sessions - day.passed - day.failed - unreadable - (day.inProgress ?? 0);
+      counts.unreadable += unreadable;
     }
     return { from, to, counts };
   });

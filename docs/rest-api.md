@@ -552,8 +552,9 @@ Knowledge 的提醒 `reason` 是 `review`、原因是來源 Session 已作廢（
 - 沒有送的欄位一個字元都不動。
 - 報告的 `totals.unreadableSessions` 是 `{ changedFiles?, verification? }`：變更檔案清單或驗證讀不懂的 Session 各有幾筆。它們算在 Session 數裡，但沒有算進變更檔案數與 `verification` 的任何一桶，所以那兩個數字是少算的；沒有這種 Session 時不帶。
 - 其他讀取也照同一個規則：那一筆照列，`unreadable` 列出讀不懂的欄位，其他欄位照給。例如時間軸、工作串、常改檔案、圖的節點與結案的工作帶 `["verification"]`（這時 `verificationStatus` 或 `verification` 是 `not_supplied`，不代表沒有回報），檔案清單是 `["changedFiles"]`，圖表是 `["source"]`，搜尋與回想找到的 Session 是 `["workSummary"]`。
-- 數量說出少算了多少，沒有少算時不帶：Session 清單用 `verification` 篩選時的 `unreadableSessions.verification`、檔案歷史 `totals.unreadableSessions.workSummary`、時間軸每日的 `unreadable`、metadata 缺口的 `totals.changedFilesUnreadable` 與 `totals.verificationUnreadable`（不在 `changedFilesMissing`、`verificationMissing` 裡）、知識頁搜尋的 `unreadablePages`（段落讀不懂、標題也沒符合的頁數）。
+- 數量說出少算了多少，沒有少算時不帶：Session 清單用 `verification` 篩選時的 `unreadableSessions.verification`、檔案歷史的 `totals.unreadableSessions`（`workSummary?`、`verification?`）、關聯圖第一頁的 `unreadableSessions.changedFiles`（節點與邊的總數可能少算那些清單裡的檔案）、報告 `comparison.changedFiles.previousUnreadable`（上一期沒有算進去的 Session 數）與 `days[].unreadable`（那一天驗證讀不懂的 Session 數，不在當天任何一種驗證狀態裡）、時間軸每日的 `unreadable`、metadata 缺口的 `totals.changedFilesUnreadable` 與 `totals.verificationUnreadable`（不在 `changedFilesMissing`、`verificationMissing` 裡）、知識頁搜尋的 `unreadablePages`（段落讀不懂、標題也沒符合的頁數）。
 - 報告裡最後一次驗證讀不懂的工作，`state` 是 `unknown`，不帶 `verification`；任何一筆驗證讀不懂的工作都不會是 `done`。
+- 報告呈現的來源清單讀不懂時帶 `unreadable: ["sources"]`，`sources` 是空陣列，不代表沒有來源；報告呈現與一般報告匯出成檔案時，文字裡也會寫明讀不出來的部分。
 - 相關工作的檔案清單讀不懂時，`reason` 是 `files_unreadable`。
 - 候選請求與報告彙整請求的來源清單讀不懂時，請求帶 `unreadable: ["sourceSessionIds"]`，`sourceSessionIds` 是空陣列，不代表沒有來源。
 - 知識的 `tags`、`references`、`appliesTo` 讀不懂時，修改歷史的 `before`、`after` 裡那個欄位是 `{ unreadable: "原文" }`，不是空清單。

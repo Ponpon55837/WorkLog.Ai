@@ -540,10 +540,14 @@ export class ReportReadService {
     const sources = rows === "page" ? [] : sessions;
     const evidenceRows = readEvidenceRows(this.db, sources);
 
+    const filesUnreadableBefore = previousMetrics.unreadableSessions.changedFiles;
     const comparison = {
       sessions: compareReportMetric(currentMetrics.sessions, previousMetrics.sessions),
       events: compareReportMetric(currentMetrics.events, previousMetrics.events),
-      changedFiles: compareReportMetric(currentMetrics.changedFiles, previousMetrics.changedFiles),
+      changedFiles: {
+        ...compareReportMetric(currentMetrics.changedFiles, previousMetrics.changedFiles),
+        ...(filesUnreadableBefore > 0 ? { previousUnreadable: filesUnreadableBefore } : {}),
+      },
     };
     const inProgress = this.getReportInProgress(range, project?.id, names, first(REPORT_IN_PROGRESS_LIMIT));
 

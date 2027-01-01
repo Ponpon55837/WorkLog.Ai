@@ -12,6 +12,7 @@ const partNames: Record<string, string> = translatedRecord({
   references: "knowledge.references",
   review: "unreadable.review",
   sourceSessionIds: "unreadable.sourceSessionIds",
+  sources: "unreadable.sourceSessionIds",
   state: "unreadable.reportEdits",
   tags: "knowledge.tags",
   verification: "common.verification",

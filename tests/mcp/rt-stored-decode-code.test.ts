@@ -234,7 +234,7 @@ describe("a row of a list names what nobody can read", () => {
     return { c, id };
   }
 
-  it.fails("M2: the history of a file, which counts it as not reported", async () => {
+  it("M2: the history of a file, which counts it as not reported", async () => {
     const { c, id } = await damaged("sessions.verification_json");
     const { files } = await c.agent("work_get_file_history", { projectRoot: c.root, paths: [FILE] });
     const row = (files[0].recent.items as Answered[]).find((item) => item.id === id)!;
@@ -242,7 +242,7 @@ describe("a row of a list names what nobody can read", () => {
     expect(row.unreadable).toEqual(["verification"]);
   });
 
-  it.fails("M3: a Session of the report an Agent reads", async () => {
+  it("M3: a Session of the report an Agent reads", async () => {
     const { c, id } = await damaged("sessions.verification_json");
     const report = await c.agent("work_get_report", { period: "month", date: "2030-01-01" });
     const row = (report.sessions as Answered[]).find((item) => item.id === id)!;
@@ -250,7 +250,7 @@ describe("a row of a list names what nobody can read", () => {
     expect(row.unreadable).toEqual(["verification"]);
   });
 
-  it.fails("L1: a day of the report, whose passed Sessions are fewer", async () => {
+  it("L1: a day of the report, whose passed Sessions are fewer", async () => {
     const { c } = await damaged("sessions.verification_json");
     const { days } = await c.person("GET", `/reports?${MONTH}`);
     const day = (days as Answered[]).find((item) => item.sessions === 2)!;
@@ -258,7 +258,7 @@ describe("a row of a list names what nobody can read", () => {
     expect(JSON.stringify(day)).toMatch(/unreadable/iu);
   });
 
-  it.fails("L3: the comparison with the period before", async () => {
+  it("L3: the comparison with the period before", async () => {
     const { c } = await damaged("sessions.changed_files_json");
     const report = await c.person("GET", "/reports?period=month&date=2030-02-01&timeZone=UTC");
     expect(report.comparison.changedFiles.previous).toBe(1);
@@ -273,7 +273,7 @@ describe("a row of a list names what nobody can read", () => {
   });
 });
 
-it.fails("M4: what a decision left is taken from the file that holds it whole", async () => {
+it("M4: what a decision left is taken from the file that holds it whole", async () => {
   const a = await entryComputer();
   const decision = { text: "Paint it", origin: "user_requested", places: [{ place: "the gate", nextStep: 0 }] };
   await a.finalize("work", workSummary({ decisions: [decision], nextSteps: ["Paint the gate"] }));

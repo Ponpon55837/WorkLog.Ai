@@ -37,6 +37,6 @@ it("counts a day with a start record still in progress the same way in both char
   const own = trendBars(days, [], [answer.days]).map((bar) => bar.counts);
   const trend = trendBars(days, [range], [page.totals!.days]).map((bar) => bar.counts);
   expect(answer.inProgress.total).toBe(2);
-  expect(own[1]).toEqual({ passed: 1, partial: 1, failed: 1, none: 1 });
+  expect(own[1]).toEqual({ passed: 1, partial: 1, failed: 1, none: 1, unreadable: 0 });
   expect(trend).toEqual(own);
 });

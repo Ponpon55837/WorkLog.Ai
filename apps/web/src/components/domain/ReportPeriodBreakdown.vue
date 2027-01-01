@@ -14,7 +14,7 @@ import {
 } from "../../utils/report";
 import ReportSection from "./ReportSection.vue";
 import { formatPeriodRange, localDate, weekdayLabel } from "../../utils/format";
-import { trendBars } from "../../utils/report-trend";
+import { trendBars, type TrendCounts } from "../../utils/report-trend";
 import { verifyMarks } from "../../utils/verify-marks";
 import { t } from "../../i18n";
 
@@ -38,11 +38,11 @@ const busiest = computed(() =>
     null,
   ),
 );
-const marks = computed(verifyMarks);
 const counted = computed(() => {
   const ranges = buckets.value.map((bucket) => ({ from: bucket.date, to: bucket.to }));
   return trendBars(ranges, [], [props.report.days]);
 });
+const marks = computed(() => verifyMarks(counted.value.map(({ counts }) => counts)));
 const columns = computed(() =>
   buckets.value.map((bucket, index) => ({
     key: bucket.key,
@@ -76,7 +76,7 @@ function shareDetail(share: (typeof shares.value)[number]): string {
   return t("reports.shareDetail", { percent: share.percent, events });
 }
 
-function total(column: (typeof columns.value)[number], key: "passed" | "partial" | "failed" | "none"): string {
+function total(column: (typeof columns.value)[number], key: keyof TrendCounts): string {
   return column.counts ? String(column.counts[key]) : t("reports.periodUnread");
 }
 

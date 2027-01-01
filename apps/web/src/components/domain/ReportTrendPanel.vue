@@ -18,7 +18,7 @@ import { useActivityStore } from "../../stores/activity";
 import { useReportsStore } from "../../stores/reports";
 import { formatPeriodRange, formatReportTrendLabel, localDate } from "../../utils/format";
 import { verifyMarks } from "../../utils/verify-marks";
-import { trendBars, type TrendBar } from "../../utils/report-trend";
+import { trendBars, trendTotal, type TrendBar } from "../../utils/report-trend";
 import ReportSection from "./ReportSection.vue";
 import { intlLocale, t } from "../../i18n";
 
@@ -29,7 +29,6 @@ const { reportTrendBars } = storeToRefs(reportsStore);
 const activity = useActivityStore();
 const { days, activityLoaded, activityError } = storeToRefs(activity);
 
-const marks = computed(verifyMarks);
 const periods = computed(() =>
   (reportTrendBars.value ?? []).map((bar) => ({
     key: bar.from,
@@ -56,6 +55,7 @@ const points = computed(() => {
     counts: bars[index]?.counts ?? null,
   }));
 });
+const marks = computed(() => verifyMarks([...periods.value, ...points.value].map(({ counts }) => counts)));
 const dailySessionBuckets = computed(() =>
   report.timeSlots.map((slot) => {
     const end = String(slot.startHour + 3).padStart(2, "0");
@@ -77,10 +77,6 @@ function periodName(bar: TrendBar): string {
   if (report.period !== "month" && report.period !== "year") return formatPeriodRange(bar);
   const parts = report.period === "year" ? {} : { month: "long" as const };
   return new Intl.DateTimeFormat(intlLocale(), { year: "numeric", ...parts }).format(localDate(bar.from));
-}
-
-function total(bar: TrendBar["counts"]): number {
-  return bar ? bar.passed + bar.partial + bar.failed + bar.none : 0;
 }
 
 function openPeriod(index: number): void {
@@ -130,7 +126,7 @@ onBeforeUnmount(() => {
                   <th scope="row">{{ bar.name }}</th>
                   <td v-if="!bar.counts" :colspan="marks.length + 2">{{ t("reports.periodUnread") }}</td>
                   <template v-else>
-                    <td>{{ total(bar.counts) }}</td>
+                    <td>{{ trendTotal(bar.counts) }}</td>
                     <td>{{ bar.current ? report.totals.events : "—" }}</td>
                     <td v-for="mark in marks" :key="mark.key">{{ bar.counts[mark.key] }}</td>
                   </template>

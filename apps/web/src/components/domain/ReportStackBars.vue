@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { verifyMarks } from "../../utils/verify-marks";
-import type { TrendCounts } from "../../utils/report-trend";
+import { trendTotal, type TrendCounts } from "../../utils/report-trend";
 import { t } from "../../i18n";
 
 /** One column per period, its work stacked by verification; a column opens that period. */
@@ -17,19 +17,15 @@ const emit = defineEmits<{ select: [index: number] }>();
 /** Past this many columns only every so often is one labelled; each still says its period when read. */
 const labelLimit = 12;
 
-const marks = computed(verifyMarks);
+const marks = computed(() => verifyMarks(props.bars.map((bar) => bar.counts)));
 const every = computed(() => Math.ceil(props.bars.length / labelLimit));
-const most = computed(() => Math.max(1, ...props.bars.map((bar) => total(bar.counts))));
-
-function total(counts: TrendCounts | null): number {
-  return counts ? counts.passed + counts.partial + counts.failed + counts.none : 0;
-}
+const most = computed(() => Math.max(1, ...props.bars.map((bar) => trendTotal(bar.counts))));
 
 /** Starts with the text drawn on the column, so what is read out matches what is seen. */
 function describe(bar: { short: string; name: string; counts: TrendCounts | null }): string {
   if (!bar.counts)
     return `${t("reports.periodUnread")} ${bar.short} · ${t("reports.trendPeriodUnread", { name: bar.name })}`;
-  const values = { name: bar.name, count: total(bar.counts), failed: bar.counts.failed };
+  const values = { name: bar.name, count: trendTotal(bar.counts), failed: bar.counts.failed };
   return `${bar.short} · ${t(bar.counts.failed ? "reports.trendPeriodFailed" : "reports.trendPeriod", values)}`;
 }
 

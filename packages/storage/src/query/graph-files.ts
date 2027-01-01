@@ -79,17 +79,19 @@ export interface GraphFileTotals {
   readonly files: number;
   /** `changed_file` edges: the entries of those lists. */
   readonly edges: number;
+  /** Sessions whose list nobody can read, so that what it names is in neither. */
+  readonly unreadable: number;
 }
 
 /** From the totals the path projection keeps: one row per project. */
-function keptFileTotals(db: DatabaseSync, projectList: string): GraphFileTotals {
+function keptFileTotals(db: DatabaseSync, projectList: string): Omit<GraphFileTotals, "unreadable"> {
   return db
     .prepare(
       `SELECT COALESCE(SUM(g.files), 0) AS files, COALESCE(SUM(g.edges), 0) AS edges
        FROM ${byIdList("sqlite_autoindex_projects_1", "p")} ON p.id = ids.value
        CROSS JOIN ${byRowid("graph_file_totals", "g")} ON g.project = p.walk_seq`,
     )
-    .get(projectList) as unknown as GraphFileTotals;
+    .get(projectList) as { files: number; edges: number };
 }
 
 /** A live Session with its list as text, also when the row holds a blob, and N(s), the names the kept counts have of it. */
@@ -142,9 +144,11 @@ function listedTotals(
   const names = new Set<string>();
   let files = 0;
   let edges = 0;
+  let unreadable = 0;
   for (const { project_id: projectId, files: json, held, unread } of sessions) {
     // Whatever the list holds is counted, a name or not.
     const list = withoutWord(decode(CELLS.sessions.changed_files_json, json), "beside") ?? [];
+    if (readChangedFiles(json).unreadable) unreadable += 1;
     const unreadPaths = new Set(JSON.parse(unread) as string[]);
     const heldUnread = list.filter((item) => typeof item === "string" && unreadPaths.has(pathExact(item) ?? ""));
     edges += list.length - held - heldUnread.length;
@@ -155,7 +159,7 @@ function listedTotals(
       if (typeof item !== "string" || !isKept(projectId, item)) files += 1;
     }
   }
-  return { files, edges };
+  return { files, edges, unreadable };
 }
 
 /** A file of a project by the numbers its index rows hold. */
@@ -272,13 +276,13 @@ export function graphFileTotals(db: DatabaseSync, projectIds: readonly string[])
     return listedTotals(liveSessions(db, projectList), () => false);
   }
   const kept = keptFileTotals(db, projectList);
-  if (completeness.state === "complete") return kept;
+  if (completeness.state === "complete") return { ...kept, unreadable: 0 };
   const entries = new FileEntries(db);
   const more = listedTotals(
     skippedSessions(db, projectList),
     (projectId, name) => entries.count(projectId, name, 1) > 0,
   );
-  return { files: kept.files + more.files, edges: kept.edges + more.edges };
+  return { files: kept.files + more.files, edges: kept.edges + more.edges, unreadable: more.unreadable };
 }
 
 /** A Session a file's index entry names: a relation only when it is live, of the project and lists the file so. */

@@ -3074,6 +3074,7 @@
     "deletedCounts": "How much this deletion removed cannot be read. That does not mean nothing was removed.",
     "decisionLeft": "What was said when the work was saved is damaged and cannot be read",
     "reportFiles": "the file list of {count} more Session cannot be read and is not counted|the file lists of {count} more Sessions cannot be read and are not counted",
+    "reportFilesBefore": "the period before leaves out {count} Session whose file list cannot be read|the period before leaves out {count} Sessions whose file lists cannot be read",
     "files": "File list cannot be read",
     "verification": "Verification cannot be read",
     "pages": "{count} more page is damaged and cannot be read, so it was not searched|{count} more pages are damaged and cannot be read, so they were not searched",
