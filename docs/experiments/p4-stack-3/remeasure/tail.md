@@ -82,6 +82,21 @@ agentReview.pending：候選的索引沒有來源工作，知道作廢與否一�
 
 「newest notes of the period」已照 18854ba30 改寫後的句子重推並提交，見本節前面的表。
 
+### GitHub 在 5883a751b 上的規模紀錄（執行 53117276841、53117278894）
+
+S、M 級的紅和上面完全相同，衍生儲存的 S、M、L 級也和第 2 節逐列相同。L 級另外紅的如下，都不是答案不對：
+
+| L 級的關卡 | 數值 | 原因與提交 — 分類 |
+|---|---|---|
+| knowledgePage.versions：成長、聚合、預算 | 步數 166→1,184、聚合列 0→200、列 255（限 58） | 一頁列不完時另數總數，3×200＋11 步（967b4774d），就是上面待寫的公式；S 級的頁一次列得完，所以不紅 — 必要 |
+| knowledge.history：預算 | 列 263（限 112） | 多的 151 列是稽核 150 列加回報 1 列的總數（aa7c18687、9f2419c43），S、M、L 都一樣 — 必要 |
+| hotspots（全期間）：成長、聚合 | 步數 189,887→914,220，聚合列 60,448→301,163；L 級在 GitHub 上的時間，加總數之前 1.18、之後 12.28 毫秒 | 數全部檔案，每個檔案 3 步，只走索引；隨檔案數線性增加（aa7c18687）。S→M 的 2.51 倍是檔案數 60,448→155,638 的 2.57 倍 — 必要，還要寫公式 |
+| report（年）：執行次數 | 28→38（M）→68（L） | 待審決定的第一頁每個專案各問一次（`report-decisions.ts` 的 `pending`），專案數是 10、20、50。每次最多讀一頁再多一筆，L 級 50 次共 2,550 步（18854ba30） — 必要，還要寫公式 |
+| report（年）：公式以外的步數（**紀錄沒有印出來**） | S 91,238→M 177,856→L 632,416，超過 1.25 倍＋500 | 關卡先比執行次數，紅了就不再印步數，所以執行次數那條解決後這條才會出現。多的是兩個真正總數：已定的決定 23,804→472,726 步、待審的決定 4,501→87,377 步（18854ba30），佔 L 級整份報告 1.8% — 必要，還要寫兩條公式 |
+| recall：公式以外的步數 | 1,531→2,511（限 2,413） | 前 8 筆裡的 Knowledge，S 級 2 筆、L 級 7 筆；每筆多答來源狀態，約多 36 步（c35567dcc、70d187c42）。最多 8 筆，不隨資料量成長。基準 L 級是 2,250，原本就接近上限 — 必要，還要寫公式 |
+| attention 的 contradicted Knowledge of a shown project | 四種專案組合多 53～91 步 | 和 count of contradicted 同一原因：只靠作廢來源的 Knowledge 改記在「有疑問」這一組（推論，沒有單獨量） — 事實要補 |
+| session.detail：預算 | 不再紅 | 0ffbd3907 在 GitHub 上是紅的，這次通過 — 變好 |
+
 **這些公式在 GitHub 何時判定。** 「多掃整張事件表」的錯版只有 M 級會紅，S 級看不出來。`scale-bench.yml` 的 `Scale tiers S and M` 每次執行都跑 S 和 M，不能只挑部分案例，也沒有會被跳過的條件。它在這三種情況執行：每個 PR、整合線 `claude/backend-redesign-1.8`（含 `-*`）的每次推送、手動執行。**只推送 `claude/phase4-stack-3` 不會跑**，要手動啟動。這條分支最近一次是 0ffbd3907（手動，2026-12-30），M 級有判定 session.detail；公式是之後的 f2217a79f 才加入，所以還沒有在 GitHub 上判定過，本機 M 級通過。
 
 **scale-known-violations.json**
@@ -129,7 +144,26 @@ S 級在 @EQ@ 上跑；W、M 級與最後一版還要重跑。forbidden 為 0；
 | report、(week)、(month) | risks 的 label | 預期。風險名稱由「熱點：檔案」改為「常改的檔案：檔案」（#730，介面用字分支）；筆數與順序不變 |
 | getKnowledgePageContext、(review only) | notListed、completeness 取代 truncated | 預期。寫明沒列出幾筆 |
 
-核准後要寫進兩份帳本的是上面兩張表的項目；目前都沒寫。
+### W、M 級（5883a751b；GitHub 執行 53117280623，本機重跑逐行相同）
+forbidden 都是 0；不合的案例 W 級 35 個、S 級 32 個、M 級 33 個。S 級與上面的表逐行相同。W、M 級另外用基準 036b0724c 對同一份資料作答，逐欄比過：沒有一項是答案不對。
+
+| 級 | 案例 | 不同在哪 | 判定與依據 |
+|---|---|---|---|
+| M | attention、(grouped) | 5,526→5,537；沒有一則消失，多的 11 則與原因改掉的 29 則（可能過時→要確認）來源都已作廢；其餘的順序相同 | 預期，同 S 級（a7ed6cfe9） |
+| M | candidates.pending、agentReview.pending | 258→254；少的是 kc-0-53、103、203、253，和 S 級同樣 4 筆 | 預期（bb219ef41） |
+| M | knowledge.list | 7 筆多了 sourceState 與 review，其餘與順序相同 | 預期（a7ed6cfe9） |
+| M | report 三種 | decisions 共 456、38、7 筆；原來那 8 筆就是 notes 的前 8 筆 | 預期（18854ba30） |
+| M | getKnowledgePageContext | 多列 4 個 Session（48→52），前 48 個相同 | 預期，同 S 級 |
+| M | hotspots 三種、listSessionDecisions | 列出的項目與順序相同，多了總數 | 預期（aa7c18687） |
+| W | exportReportPresentation | 匯出文字不再逐一寫出 Session ID，改寫「根據 1 筆工作記錄」與變動的筆數 | 預期（bca7ac221）；只有 W 級有這個案例 |
+| W | report.presentationHistory | 多了總數 31 | 預期（aa7c18687） |
+| W | 其餘和 S 級同名的案例 | 只有新欄位與文字，同 S 級 | 預期 |
+| W（基準就有） | agentReview.reviewedKnowledge、candidates.pending、candidates.rejected、fileHistory (hot)、graph、knowledge.history、knowledgePage.versions、listSessionsForAgent、searchKnowledgeCompactForAgent、sessions.list（全部專案）、timeline (window) | 下一頁游標最後的編號多 1，所以摘要換新；列出的項目相同 | 預期。fc1f329ab 在 GitHub 上是 0 項，用它對同一份資料作答比出來的；是哪個提交多寫一列**不明** |
+| W（基準就有） | attention、(grouped) | sourceRevision 換新 | 預期。只供送回時核對 |
+
+同一次執行裡，`--determinism` 與「Issue reproductions」都**沒有跑**：前者用 `&&` 接在比對後面，後者是下一個步驟，比對一紅就略過。登記核准寫入後要再跑一次才算數。
+
+核准後要寫進兩份帳本的是上面三張表的項目；目前都沒寫。
 
 ## 7. 測試裡的允許清單與固定值（已提交，仍請核准）
 | 檔名 | 舊→新 | 原因 — 分類 |

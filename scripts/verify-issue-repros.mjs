@@ -6,6 +6,7 @@ import { dirname, join, relative, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
 import { prepareBase } from "../packages/storage/bench/equivalence/prepare-base.mjs";
+import { supportFiles } from "./repro-support-files.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const args = process.argv.slice(2);
@@ -20,22 +21,6 @@ const NOT_AN_ASSERTION =
 // eslint-disable-next-line no-control-regex -- Playwright colours its error messages
 const ANSI = /\u001b\[[0-9;]*m/g;
 const escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * Files a test or its config imports, or a config names with `new URL(...)` (its setup files), from tests/helpers or
- * tests/fixtures that the base ref does not have are copied along with it.
- */
-function supportFiles(files, baseRoot) {
-  return files.flatMap((file) => {
-    const source = readFileSync(join(root, file), "utf8");
-    const found = [...source.matchAll(/(?:from |new URL\()"(\.[^"]*\/(?:helpers|fixtures)\/[^"]+)"/g)].map(
-      (match) => match[1],
-    );
-    return found
-      .map((specifier) => join(dirname(file), specifier).replace(/\.js$/, ".ts"))
-      .filter((path) => existsSync(join(root, path)) && !existsSync(join(baseRoot, path)));
-  });
-}
 
 const ROOT_CONFIG = "vitest.config.ts";
 const STORAGE_CONFIG = "packages/storage/vitest.config.ts";
@@ -205,7 +190,7 @@ function verify(entry, baseRoot, workspace, projectOf) {
   // copied, and only into paths the base does not have, so removing them afterwards leaves the base as it was.
   if (config && existsSync(join(baseRoot, entry.file)))
     return { base: "-", branch: "-", verdict: "NOT PROVEN: the base has its own file at this path; use a new file" };
-  const copied = config ? [entry.file, ...supportFiles([entry.file, config], baseRoot)] : [];
+  const copied = config ? [entry.file, ...supportFiles([entry.file, config], root, baseRoot)] : [];
   for (const path of copied) {
     mkdirSync(dirname(join(baseRoot, path)), { recursive: true });
     copyFileSync(join(root, path), join(baseRoot, path));

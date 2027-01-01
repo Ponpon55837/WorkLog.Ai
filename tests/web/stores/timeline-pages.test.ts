@@ -8,7 +8,6 @@ import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { invalidateActiveQueries, refresh } from "../../../apps/web/src/composables/useAppRefresh.js";
 import { useTimelineStore } from "../../../apps/web/src/stores/timeline.js";
-import { timelineEntryTotal } from "../../../apps/web/src/utils/timeline-entries.js";
 import { eventually } from "../../helpers/eventually.js";
 
 const TIMELINE = "/api/insights/timeline";
@@ -83,9 +82,10 @@ describe("the total of the period", () => {
       c2: page([session("b", "2031-03-18T00:00:00.000Z")], "c3", [], 4),
     });
     const store = await openTimeline();
-    expect(timelineEntryTotal(store.timeline!.totals)).toBe(3);
+    const total = () => store.timeline!.totals.days[0]!.sessions;
+    expect(total()).toBe(3);
     await store.loadMoreTimeline();
-    expect(timelineEntryTotal(store.timeline!.totals)).toBe(4);
+    expect(total()).toBe(4);
   });
 });
 

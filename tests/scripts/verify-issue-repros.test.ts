@@ -4,10 +4,11 @@
 // anything is built, so it is judged here on a manifest and a ledger the test writes itself: with none open the real
 // command goes on to build the base version, which is no smoke test, and the repository's own manifest may have none.
 import { cpSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { phaseEnded } from "../../packages/storage/bench/lib/work-gates.mjs";
+import { supportFiles } from "../../scripts/repro-support-files.mjs";
 import { spawnBounded } from "../helpers/bounded-process.js";
 import { commands } from "../helpers/process-limit.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
@@ -47,12 +48,12 @@ describe("verify-issue-repros --phase-end", () => {
     mkdirSync(join(root, "scripts"));
     mkdirSync(join(root, "packages/storage/bench/equivalence"), { recursive: true });
     mkdirSync(join(root, "tests/redesign"), { recursive: true });
-    copyFileSync(join(repository, "scripts/verify-issue-repros.mjs"), join(root, "scripts/verify-issue-repros.mjs"));
+    for (const script of ["verify-issue-repros.mjs", "repro-support-files.mjs", "main-module.mjs"])
+      copyFileSync(join(repository, "scripts", script), join(root, "scripts", script));
     copyFileSync(
       join(repository, "packages/storage/bench/equivalence/prepare-base.mjs"),
       join(root, "packages/storage/bench/equivalence/prepare-base.mjs"),
     );
-    copyFileSync(join(repository, "scripts/main-module.mjs"), join(root, "scripts/main-module.mjs"));
     writeFileSync(join(root, "tests/redesign/issue-repros.json"), JSON.stringify(manifest));
     return spawnBounded(process.execPath, [
       join(root, "scripts/verify-issue-repros.mjs"),
@@ -72,6 +73,40 @@ describe("verify-issue-repros --phase-end", () => {
     expect(second.status).toBe(1);
     expect(second.stdout).toBe("#101: still open\n#102: still open\n");
     expect(second.stderr).toBe("Phase 2 cannot end: 2 reproductions are still open.\n");
+  });
+});
+
+describe("the support files a reproduction takes to the base", () => {
+  const write = (root: string, files: Record<string, string>) => {
+    for (const [path, source] of Object.entries(files)) {
+      mkdirSync(dirname(join(root, path)), { recursive: true });
+      writeFileSync(join(root, path), source);
+    }
+    return root;
+  };
+  const test = "tests/redesign/fixed/issue-1.test.ts";
+
+  it("follows imports through one another, once each, and leaves what the base has or keeps elsewhere", () => {
+    const root = write(temporaryRoot(), {
+      [test]: 'import { a } from "../../helpers/a.js";\nimport { s } from "../../../packages/storage/src/new.js";\n',
+      "tests/helpers/a.ts": 'import { b } from "./b.js";\nimport { k } from "./known.js";\nimport "node:fs";\n',
+      "tests/helpers/b.ts": 'export { a } from "./a.js";\nexport { c } from "../fixtures/c.js";\n',
+      "tests/fixtures/c.ts": "export const c = 1;\n",
+      "tests/helpers/known.ts": 'import { d } from "./d.js";\n',
+      "tests/helpers/d.ts": "export const d = 1;\n",
+      "packages/storage/src/new.ts": "export const s = 1;\n",
+      "packages/storage/vitest.config.ts": 'new URL("../../tests/helpers/setup.ts", import.meta.url);\n',
+      "tests/helpers/setup.ts": 'import { e } from "./e.js";\n',
+      "tests/helpers/e.ts": "export const e = 1;\n",
+    });
+    const base = write(temporaryRoot(), { "tests/helpers/known.ts": "export const k = 1;\n" });
+    expect(supportFiles([test, "packages/storage/vitest.config.ts"], root, base).sort()).toEqual([
+      "tests/fixtures/c.ts",
+      "tests/helpers/a.ts",
+      "tests/helpers/b.ts",
+      "tests/helpers/e.ts",
+      "tests/helpers/setup.ts",
+    ]);
   });
 });
 

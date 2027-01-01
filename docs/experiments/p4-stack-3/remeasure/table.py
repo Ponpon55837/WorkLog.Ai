@@ -73,7 +73,7 @@ for c,st,res in B:
     else: nores+=1
 p(f'\n另有 {nores} 個案例只有「結果摘要」要換新，數字都沒變：'+'、'.join(c for c,st,_ in B if not st)+'。')
 print(len(A),len(B),nores)
-p('\n## 2. packages/storage/bench/scale-derived-storage.json');p(f'量測：{at("scale")}。單位位元組。基準 0 項過期。整體 ±數頁，原因是新資料表與編號順序改變後索引分頁不同（推論）。分類：必要（變大的屬放寬）。\n');p('| 級 | 名稱 | 舊→新 | 差 |');p('|---|---|---|---|')
+p('\n## 2. packages/storage/bench/scale-derived-storage.json');p(f'量測：{at("scale")}。單位位元組。基準 0 項過期。record_changes 與它的索引少一半以上：沒有投影會讀的九種變更不再排進去，S 級 13,223→6,140 列（實測，a69176921） — 變好。其餘 ±數頁，原因是新資料表與編號順序改變後索引分頁不同（推論） — 必要（變大的屬放寬）。\n');p('| 級 | 名稱 | 舊→新 | 差 |');p('|---|---|---|---|')
 for l in [*open(S+'scale.log'),*(l for l in open(S+'scale-l.log') if ' at L: ' in l)]:
     m=re.match(r'FAIL derived storage at (\w): (\S+) takes (\d+) bytes, registered as (\d+)',l)
     if m: n,q=int(m[3]),int(m[4]);p(f"| {m[1]} | {m[2]} | {q}→{n} | {(n-q)/q*100:+.1f}% |")
