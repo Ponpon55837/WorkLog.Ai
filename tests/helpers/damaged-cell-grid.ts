@@ -1,6 +1,6 @@
 /*
  * The grid column × damage × row × entry. An entry is tried only on the columns SQLite says it touches. By default that is
- * one damage of one row for each of those pairs, the next pair the next damage, and every cell of the known faults;
+ * one damage of one row for each of those pairs, the next pair the next damage, and every cell with a known fault;
  * `DAMAGED_CELLS=every` tries all five damages of the first row and of the last.
  *
  * Three answers to a bad text differ from those to a good one, and each is right only while the whole of this holds:
@@ -58,8 +58,12 @@ const isReadInPart = ({ column, damage }: Cell<Damage | Compared>) =>
   column === "sessions.changed_files_json" && damage === "members of another type";
 /** Columns whose missing text is "not known" to every reader already, which is the right answer for a bad one too. */
 const NOT_KNOWN: ReadonlySet<Column> = new Set(["knowledge_pages.review_basis_json", "sessions.request_fingerprint"]);
-/** What differs rightly: the print of what a request asks about, and the Sessions it asks about because a list is missing. */
-const RIGHTLY_ANOTHER = / (source_)?fingerprint$|^metadata_backfill_requests source_session_ids_json$/u;
+/**
+ * What differs rightly: the print of what a request asks about, the Sessions it asks about because a list is missing,
+ * and the basis of a page, which says that it lacks the files of a source (`lack`), so that no Session is passed over.
+ */
+const RIGHTLY_ANOTHER =
+  / (source_)?fingerprint$|^metadata_backfill_requests source_session_ids_json$|^knowledge_pages review_basis_json$/u;
 const isReplaced = (column: Column) =>
   REPLACED.has(column) || KEPT_AS_EVENT.has(column) || column.endsWith(".vv") || DERIVED.test(column);
 
@@ -92,8 +96,9 @@ const saidBy = ({ body }: Answer) =>
     .replace(/("writeRevision":"[0-9a-f]+)\.\d+"/gu, '$1"')
     .replace(/"reviewToken":"[^"]+"/gu, '"reviewToken":""');
 
-/** The outcomes that refuse a record because of a part nobody can read. */
-const NAMED_REFUSAL = /"stored_value_unreadable"|"outcome":"report_synthesis_request_not_ready"/u;
+/** The outcomes that refuse a record because of a part nobody can read, a key under which nothing can be compared among them. */
+const NAMED_REFUSAL =
+  /"stored_value_unreadable"|"outcome":"report_synthesis_request_not_ready"|"cause":"unconfirmed"|讀不懂，無法確認/u;
 
 type Left = ReadonlyMap<string, Rows>;
 
@@ -125,18 +130,19 @@ interface Outcome {
 const isDeclined = ({ failed, refused, body }: Answer) =>
   failed || refused || JSON.stringify(body).includes('"progress_stale"');
 
-/** How often an answer says that it lacks something. */
-const TELLS = /unreadable\w*"(?!:(?:0|false|null))|cannot be read|"state":"(?:pending|partial)"|"partial":true/giu;
+/** How often an answer says that it lacks something, or that a text it wrote over may be the user's: nothing shows whose. */
+const TELLS =
+  /unreadable\w*"(?!:(?:0|false|null))|cannot be read|"state":"(?:pending|partial)"|"partial":true|Truncated":true|"text_replaced"/giu;
 const tellsMore = (said: string, whole: string) => (said.match(TELLS)?.length ?? 0) > (whole.match(TELLS)?.length ?? 0);
 
-/** What is wrong in an answer beside a bad text. */
-function saidWrongly({ answer, own }: Outcome, whole: Outcome, empty: Outcome): string[] {
+/** What is wrong in an answer beside a bad text. A derived table with one is made again, and the answer says it is behind. */
+function saidWrongly({ answer, own }: Outcome, whole: Outcome, empty: Outcome, column: Column): string[] {
   const said = saidBy(answer);
   if (said === saidBy(whole.answer)) return [];
   const isTold = tellsMore(said, saidBy(whole.answer));
   const named = idsIn(answer.body);
   // What only the bad text leads to is out of reach; an answer that says so misses no more than beside an empty one.
-  const reachable = idsIn((isTold ? empty : whole).answer.body);
+  const reachable = isTold && DERIVED.test(column) ? new Set() : idsIn((isTold ? empty : whole).answer.body);
   const missed = [...idsIn(whole.answer.body)].filter((id) => reachable.has(id) && !named.has(id) && !own.has(id));
   return [
     ...(missed.length > 0 ? [`misses ${missed.length} other records`] : []),
@@ -146,10 +152,17 @@ function saidWrongly({ answer, own }: Outcome, whole: Outcome, empty: Outcome): 
 }
 
 /** What a call left otherwise than it does beside a good text, and whether the bad one is still to be found. */
-function leftWrongly({ left, isLost, replaced }: Outcome, whole: Outcome, column: Column): string[] {
+function leftWrongly({ answer, left, isLost, replaced }: Outcome, whole: Outcome, column: Column): string[] {
   const own = withoutKept(left, replaced);
+  // The Sessions of a request nobody can read are not known to be covered: they are asked about again, and it is said.
+  const isAskedAgain = (change: string) =>
+    change === "knowledge_candidate_requests +" && /"unreadableRequests":[1-9]/u.test(saidBy(answer));
   const moved = changesBetween(withoutKept(whole.left).left, own.left).filter(
-    (change) => change !== parts(column).join(" ") && !COUNTED.test(change) && !RIGHTLY_ANOTHER.test(change),
+    (change) =>
+      change !== parts(column).join(" ") &&
+      !COUNTED.test(change) &&
+      !RIGHTLY_ANOTHER.test(change) &&
+      !isAskedAgain(change),
   );
   return [
     ...(moved.length > 0 ? [`leaves another ${moved.join(", ")}`] : []),
@@ -189,7 +202,7 @@ class Subject {
     if (isDeclined(outcome.answer) || isNone(column, damage) || NOT_KNOWN.has(column)) return "";
     const whole = await this.on("respelled", column, row);
     return [
-      ...saidWrongly(outcome, whole, await this.on("empty", column, row)),
+      ...saidWrongly(outcome, whole, await this.on("empty", column, row), column),
       ...leftWrongly(outcome, whole, column),
     ].join("; ");
   }

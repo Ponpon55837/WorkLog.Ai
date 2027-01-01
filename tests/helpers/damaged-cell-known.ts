@@ -1,7 +1,7 @@
 /*
  * What one bad text breaks today: a line of `tests/fixtures/damaged-cell-known.jsonl` for each column, damage and entry,
- * with the wrong result that is seen. Every run tries these cells, and is red for a line whose result is another now:
- * the line of a fault that was mended goes. No line is ever added. Only `DAMAGED_CELLS=every` is sure to try the cell of
+ * with the wrong result that is seen. It is empty: every fault was mended, and no line is ever added. Every run tries the
+ * cells of its lines, and is red for a line whose result is another now. Only `DAMAGED_CELLS=every` is sure to try the cell of
  * a line that went, so run its test file so once.
  *
  *   H1  a stored text is used as the type it should have, and a call about other records too throws
