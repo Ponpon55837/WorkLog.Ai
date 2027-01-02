@@ -18,7 +18,7 @@ import type {
   KnowledgeForkQueryResult,
 } from "@work-intelligence/core";
 import type { KnowledgeRequest } from "./types";
-import { appendQuery, type ApiTransport } from "./transport";
+import { appendQuery, flag, type ApiTransport } from "./transport";
 
 type CandidatePageOptions = { limit?: number; cursor?: string };
 
@@ -84,7 +84,7 @@ export function createKnowledgeApi(client: ApiTransport): KnowledgeApi {
       page?: CandidatePageOptions,
     ): Promise<KnowledgeCandidateListResult> {
       return client.request<KnowledgeCandidateListResult>(
-        appendQuery("/api/knowledge/candidates", { projectRoot, reviewedBy, limit: page?.limit, cursor: page?.cursor }),
+        appendQuery("/api/knowledge/candidates", { projectRoot, reviewedBy, ...page }),
         { signal },
       );
     },
@@ -125,18 +125,15 @@ export function createKnowledgeApi(client: ApiTransport): KnowledgeApi {
     },
 
     searchKnowledge(options: KnowledgeRequest = {}, signal?: AbortSignal): Promise<KnowledgeSearchResult> {
+      const { query: words, convention, possiblyStale, unreported, pageSize, ...query } = options;
       return client.request<KnowledgeSearchResult>(
         appendQuery("/api/knowledge", {
-          projectId: options.projectId,
-          q: options.q ?? options.query,
-          kind: options.kind,
-          status: options.status,
-          convention: options.convention ? "true" : undefined,
-          possiblyStale: options.possiblyStale ? "true" : undefined,
-          unreported: options.unreported ? "true" : undefined,
-          page: options.page,
-          pageSize: options.pageSize === "all" ? 0 : options.pageSize,
-          limit: options.limit,
+          ...query,
+          q: query.q ?? words,
+          convention: flag(convention),
+          possiblyStale: flag(possiblyStale),
+          unreported: flag(unreported),
+          pageSize: pageSize === "all" ? 0 : pageSize,
         }),
         { signal },
       );

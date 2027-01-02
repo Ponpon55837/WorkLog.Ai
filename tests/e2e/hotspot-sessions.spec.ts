@@ -61,6 +61,48 @@ test("lists every Session of a file hotspot and opens one", async ({ page }) => 
   await expect(row).toContainText(ttPattern("graph.changeCount"));
 });
 
+test("finds a file by its name, and lets go of the search over all time", async ({ page, request }) => {
+  const response = await request.post("/api/work/finalize", {
+    data: {
+      projectRoot: root,
+      idempotencyKey: `hotspot-find-${root}`,
+      title: "Find fictional work",
+      summary: "Fictional evidence.",
+      changedFiles: ["src/orchard.ts", "docs/harvest.md"],
+      verification: { status: "passed" },
+    },
+  });
+  expect(response.ok()).toBeTruthy();
+  await page.goto(`/graph/hotspots?project=${projectId}`);
+  const board = page.getByTestId("graph-hotspots");
+  const files = board.getByTestId("hotspot");
+  const orchard = files.filter({ hasText: "src/orchard.ts" });
+  const harvest = files.filter({ hasText: "docs/harvest.md" });
+  const search = board.getByRole("searchbox", { name: tt("graph.findFileName") });
+  await expect(orchard).toBeVisible();
+
+  await search.fill("HARVEST");
+  await expect(orchard).toHaveCount(0);
+  await expect(harvest).toBeVisible();
+  await expect(files).toHaveCount(1);
+
+  await search.fill("");
+  await expect(orchard).toBeVisible();
+
+  await search.fill("lighthouse");
+  await expect(board.getByText(tt("graph.noFileMatches", { text: "lighthouse" }))).toBeVisible();
+  await board.getByRole("button", { name: tt("graph.clearSearch") }).click();
+  await expect(orchard).toBeVisible();
+
+  await search.fill("harvest");
+  await expect(orchard).toHaveCount(0);
+  await board.getByRole("combobox", { name: tt("graph.chooseHotspotPeriod") }).selectOption("all");
+  await expect(search).toBeDisabled();
+  await expect(search).toHaveValue("");
+  await expect(orchard).toBeVisible();
+  await expect(board.getByRole("alert")).toHaveCount(0);
+});
+
 test("splits a file's changes into failed, never run and everything else @cross-browser", async ({ page, request }) => {
   const results = [
     { status: "passed" },

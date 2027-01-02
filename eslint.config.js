@@ -33,6 +33,11 @@ const nativeAutofocus = {
   message: "Use `data-autofocus`, which useFocusTrap reads: the browser acts on `autofocus` by itself, frames later.",
 };
 
+const copiedQueryKeys = ["MemberExpression.value", "ChainExpression.value > MemberExpression"].map((value) => ({
+  selector: `CallExpression[callee.name='appendQuery'] > ObjectExpression > Property > ${value}`,
+  message: "Name what the query leaves out or changes in a destructuring, and pass the rest with `...query`.",
+}));
+
 // Whether a script was started, or only imported, is answered in exactly two places. `isMainModule(import.meta)`
 // (scripts/main-module.mjs, i.e. `import.meta.main`) in a script nobody bundles; and no question at all in a bundled or
 // packaged entry, which is a thin file that calls its process function unconditionally. A comparison of path strings
@@ -214,6 +219,10 @@ export default [
     },
     // Some scripts import `process` explicitly; that must not clash with the declared global.
     rules: { "no-redeclare": ["error", { builtinGlobals: false }] },
+  },
+  {
+    files: ["apps/web/src/**/*.ts"],
+    rules: { "no-restricted-syntax": ["error", ...copiedQueryKeys] },
   },
   {
     files: ["**/*.vue"],

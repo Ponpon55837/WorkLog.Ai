@@ -28,7 +28,7 @@ import type {
 } from "@work-intelligence/core";
 import type { SessionListFilter, SessionListRequest } from "./types";
 import { appendQuery, type ApiTransport } from "./transport";
-import { viewerTimeZone } from "../utils/time-zone";
+import { datesTimeZone } from "../utils/time-zone";
 
 export interface SessionsApi {
   getRelatedWork(sessionId: string, signal?: AbortSignal): Promise<RelatedWorkResult>;
@@ -71,17 +71,8 @@ export interface SessionsApi {
 }
 
 function filterQuery(filter: SessionListFilter) {
-  return {
-    q: filter.q,
-    projectId: filter.projectId,
-    agent: filter.agent,
-    voided: filter.voided === "exclude" ? undefined : filter.voided,
-    verification: filter.verification,
-    openItems: filter.openItems,
-    from: filter.from,
-    to: filter.to,
-    timeZone: filter.from || filter.to ? viewerTimeZone() : undefined,
-  };
+  const { voided, ...query } = filter;
+  return { ...query, voided: voided === "exclude" ? undefined : voided, timeZone: datesTimeZone(query) };
 }
 
 export function createSessionsApi(client: ApiTransport): SessionsApi {
@@ -89,12 +80,9 @@ export function createSessionsApi(client: ApiTransport): SessionsApi {
     getRelatedWork: (sessionId, signal) =>
       client.request<RelatedWorkResult>(`/api/sessions/${encodeURIComponent(sessionId)}/related`, { signal }),
     listSessions(options: SessionListRequest = {}, signal?: AbortSignal): Promise<SessionListResult> {
+      const { page, pageSize, ...filter } = options;
       return client.request<SessionListResult>(
-        appendQuery("/api/sessions", {
-          ...filterQuery(options),
-          page: options.page,
-          pageSize: options.pageSize === "all" ? 0 : options.pageSize,
-        }),
+        appendQuery("/api/sessions", { ...filterQuery(filter), page, pageSize: pageSize === "all" ? 0 : pageSize }),
         { signal },
       );
     },

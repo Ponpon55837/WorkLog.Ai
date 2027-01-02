@@ -9,7 +9,7 @@ import type {
 } from "@work-intelligence/core";
 import type { OutstandingItemsRequest } from "./types";
 import { appendQuery, type ApiTransport } from "./transport";
-import { viewerTimeZone } from "../utils/time-zone";
+import { datesTimeZone } from "../utils/time-zone";
 
 export interface OutstandingItemsApi {
   batchUpdateOutstandingItemStatus(
@@ -30,34 +30,25 @@ export interface OutstandingItemsApi {
 export function createOutstandingItemsApi(client: ApiTransport): OutstandingItemsApi {
   return {
     listOutstandingItems(options: OutstandingItemsRequest = {}, signal?: AbortSignal) {
+      const { closedBy, pageSize, ...query } = options;
       return client.request<OutstandingItemListQueryResult>(
         appendQuery("/api/outstanding-items", {
-          projectId: options.projectId,
-          status: options.status,
-          closedBy: options.closedBy?.join(","),
-          q: options.q,
-          page: options.page,
-          pageSize: options.pageSize === "all" ? 0 : options.pageSize,
-          from: options.from,
-          to: options.to,
-          timeZone: options.from || options.to ? viewerTimeZone() : undefined,
+          ...query,
+          closedBy: closedBy?.join(","),
+          pageSize: pageSize === "all" ? 0 : pageSize,
+          timeZone: datesTimeZone(query),
         }),
         { signal },
       );
     },
 
     listOutstandingItemIds(input: ListOutstandingItemIdsInput, signal?: AbortSignal) {
+      const { closedBy, ...query } = input;
       return client.request<OutstandingItemIdsResult>(
         appendQuery("/api/outstanding-items/ids", {
-          projectId: input.projectId,
-          status: input.status,
-          closedBy: input.closedBy?.join(","),
-          q: input.q,
-          from: input.from,
-          to: input.to,
-          timeZone: input.from || input.to ? viewerTimeZone() : undefined,
-          cursor: input.cursor,
-          limit: input.limit,
+          ...query,
+          closedBy: closedBy?.join(","),
+          timeZone: datesTimeZone(query),
         }),
         { signal },
       );

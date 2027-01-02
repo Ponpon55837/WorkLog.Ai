@@ -60,7 +60,11 @@ export class ApiError extends Error {
   }
 }
 
-export function appendQuery(path: string, values: Record<string, boolean | string | number | undefined>): string {
+export function flag(on: boolean | undefined): "true" | undefined {
+  return on ? "true" : undefined;
+}
+
+export function appendQuery(path: string, values: Record<string, string | number | undefined>): string {
   const query = new URLSearchParams();
   for (const [key, value] of Object.entries(values)) {
     if (value !== undefined && value !== "") query.set(key, String(value));

@@ -80,6 +80,20 @@ const EXAMPLES: Record<string, { file?: string; refused: string[]; accepted: str
       `const timer = setTimeout(() => reject(new Error("no answer")), 5_000);`,
     ],
   },
+  "a query passes its filters on whole": {
+    file: "apps/web/src/api/synthetic.ts",
+    refused: [
+      `appendQuery("/api/a", { from: options.from });`,
+      `appendQuery("/api/a", { projectRoot, limit: page?.limit });`,
+      `appendQuery("/api/a", { ...query, agent: options.agentClient });`,
+    ],
+    accepted: [
+      `appendQuery("/api/a", { ...query, q: words, timeZone: viewerTimeZone() });`,
+      `appendQuery("/api/a", { ...query, closedBy: closedBy?.join(","), includeDerived: flag(includeDerived) });`,
+      `appendQuery("/api/a", { projectRoot, cursor });`,
+      `client.write("/api/a", "POST", { projectRoot: input.projectRoot });`,
+    ],
+  },
   "a bound on a wait only ends a hang": {
     file: "tests/e2e/synthetic.spec.ts",
     refused: [

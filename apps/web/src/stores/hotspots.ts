@@ -31,11 +31,12 @@ export const useHotspotsStore = defineStore("hotspots", () => {
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   function scope(): HotspotQuery {
+    const from = periodStart(period.value, todayStore.today);
     return {
       projectId: projectId.value || undefined,
       groupBy: groupBy.value,
-      from: periodStart(period.value, todayStore.today),
-      q: search.value || undefined,
+      from,
+      q: from && (search.value || undefined),
       limit: 50,
     };
   }

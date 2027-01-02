@@ -59,6 +59,23 @@ describe("hotspots store", () => {
     expect(store.hotspots).toEqual([]);
   });
 
+  it("asks for the typed file name only beside a start date", async () => {
+    const store = useHotspotsStore();
+    store.setActive(true);
+    await eventually(() => expect(store.hotspots).toHaveLength(1));
+    store.setSearch(" shelf ");
+    await eventually(() => expect(harness.calls.at(-1)!.url.searchParams.get("q")).toBe("shelf"));
+
+    store.period = "all";
+    await eventually(() => expect(harness.calls.at(-1)!.url.searchParams.has("from")).toBe(false));
+    const unbounded = harness.calls.filter(({ url }) => !url.searchParams.has("from"));
+    expect(unbounded.filter(({ url }) => url.searchParams.has("q"))).toEqual([]);
+
+    store.period = "30";
+    await eventually(() => expect(harness.calls.at(-1)!.url.searchParams.has("from")).toBe(true));
+    expect(harness.calls.at(-1)!.url.searchParams.has("q")).toBe(false);
+  });
+
   it("asks again on the server's change event only, whatever the reason, and only while shown", async () => {
     states = [pending("rebuilding"), pending("behind"), { state: "complete" }];
     const store = useHotspotsStore();

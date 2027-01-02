@@ -16,7 +16,7 @@ import type {
   RetryReportSynthesisRequestResult,
 } from "@work-intelligence/core";
 import type { ReportRequest } from "./types";
-import { appendQuery, type ApiTransport } from "./transport";
+import { appendQuery, flag, type ApiTransport } from "./transport";
 import { viewerTimeZone } from "../utils/time-zone";
 
 export interface ReportsApi {
@@ -72,7 +72,7 @@ export interface ReportsApi {
   cancelReportSynthesisRequest(requestId: string, signal?: AbortSignal): Promise<CancelReportSynthesisRequestResult>;
   deleteReportSummary(summaryId: string, signal?: AbortSignal): Promise<DeleteReportSummaryResult>;
   exportReport(
-    options: ReportRequest & { format: ReportExportFormat },
+    options: Omit<ReportRequest, "knowledgeCounts"> & { format: ReportExportFormat },
     signal?: AbortSignal,
   ): Promise<ReportExportResult>;
 }
@@ -80,40 +80,20 @@ export interface ReportsApi {
 export function createReportsApi(client: ApiTransport): ReportsApi {
   return {
     getReport(options: ReportRequest, signal?: AbortSignal): Promise<ReportPageResult> {
+      const { knowledgeCounts, ...query } = options;
       return client.request<ReportPageResult>(
-        appendQuery("/api/reports", {
-          period: options.period,
-          date: options.date,
-          from: options.from,
-          to: options.to,
-          timeZone: viewerTimeZone(),
-          projectId: options.projectId,
-          evidenceKind: options.evidenceKind,
-          evidenceQuery: options.evidenceQuery,
-          knowledgeCounts: options.knowledgeCounts,
-          locale: options.locale,
-        }),
+        appendQuery("/api/reports", { ...query, knowledgeCounts: flag(knowledgeCounts), timeZone: viewerTimeZone() }),
         { signal },
       );
     },
 
     getReportList<Name extends ReportListName>(
       list: Name,
-      options: Omit<ReportRequest, "knowledgeCounts" | "locale"> & { cursor?: string },
+      query: Omit<ReportRequest, "knowledgeCounts" | "locale"> & { cursor?: string },
       signal?: AbortSignal,
     ): Promise<ReportListResult<Name>> {
       return client.request<ReportListResult<Name>>(
-        appendQuery(`/api/reports/lists/${list}`, {
-          period: options.period,
-          date: options.date,
-          from: options.from,
-          to: options.to,
-          timeZone: viewerTimeZone(),
-          projectId: options.projectId,
-          evidenceKind: options.evidenceKind,
-          evidenceQuery: options.evidenceQuery,
-          cursor: options.cursor,
-        }),
+        appendQuery(`/api/reports/lists/${list}`, { ...query, timeZone: viewerTimeZone() }),
         { signal },
       );
     },
@@ -131,32 +111,17 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
       signal?: AbortSignal,
     ): Promise<ReportSynthesisRequestListQueryResult> {
       return client.request<ReportSynthesisRequestListQueryResult>(
-        appendQuery("/api/reports/synthesis-requests", {
-          period: options.period,
-          date: options.date,
-          from: options.from,
-          to: options.to,
-          projectId: options.projectId,
-          scopeType: options.scopeType,
-          limit: options.limit,
-        }),
+        appendQuery("/api/reports/synthesis-requests", options),
         { signal },
       );
     },
 
     getReportSynthesisState(
-      options: { period: WorkReportPeriod; date?: string; from?: string; to?: string; projectId?: string },
+      query: { period: WorkReportPeriod; date?: string; from?: string; to?: string; projectId?: string },
       signal?: AbortSignal,
     ): Promise<ReportSynthesisStateQueryResult> {
       return client.request<ReportSynthesisStateQueryResult>(
-        appendQuery("/api/reports/synthesis-state", {
-          period: options.period,
-          date: options.date,
-          from: options.from,
-          to: options.to,
-          timeZone: viewerTimeZone(),
-          projectId: options.projectId,
-        }),
+        appendQuery("/api/reports/synthesis-state", { ...query, timeZone: viewerTimeZone() }),
         { signal },
       );
     },
@@ -174,17 +139,9 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
       } = {},
       signal?: AbortSignal,
     ): Promise<ReportSummaryQueryResult> {
+      const { currentOnly, ...query } = options;
       return client.request<ReportSummaryQueryResult>(
-        appendQuery("/api/reports/summaries", {
-          period: options.period,
-          date: options.date,
-          from: options.from,
-          to: options.to,
-          projectId: options.projectId,
-          scopeType: options.scopeType,
-          currentOnly: options.currentOnly,
-          cursor: options.cursor,
-        }),
+        appendQuery("/api/reports/summaries", { ...query, currentOnly: currentOnly?.toString() }),
         { signal },
       );
     },
@@ -243,22 +200,11 @@ export function createReportsApi(client: ApiTransport): ReportsApi {
     },
 
     exportReport(
-      options: ReportRequest & { format: ReportExportFormat },
+      query: Omit<ReportRequest, "knowledgeCounts"> & { format: ReportExportFormat },
       signal?: AbortSignal,
     ): Promise<ReportExportResult> {
       return client.request<ReportExportResult>(
-        appendQuery("/api/reports/export", {
-          period: options.period,
-          date: options.date,
-          from: options.from,
-          to: options.to,
-          timeZone: viewerTimeZone(),
-          projectId: options.projectId,
-          format: options.format,
-          evidenceKind: options.evidenceKind,
-          evidenceQuery: options.evidenceQuery,
-          locale: options.locale,
-        }),
+        appendQuery("/api/reports/export", { ...query, timeZone: viewerTimeZone() }),
         { signal },
       );
     },

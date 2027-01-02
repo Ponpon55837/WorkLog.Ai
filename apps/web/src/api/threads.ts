@@ -24,10 +24,7 @@ export function createThreadsApi(client: ApiTransport): ThreadsApi {
   const threadPath = (sessionId: string): string => `/api/threads/${encodeURIComponent(sessionId)}`;
   return {
     getThreads(query, signal) {
-      return client.request<ThreadListResult>(
-        appendQuery("/api/threads", { projectId: query.projectId, q: query.q, cursor: query.cursor }),
-        { signal },
-      );
+      return client.request<ThreadListResult>(appendQuery("/api/threads", query), { signal });
     },
 
     getThread(sessionId, signal) {
@@ -41,14 +38,9 @@ export function createThreadsApi(client: ApiTransport): ThreadsApi {
     },
 
     getThreadSegment(sessionId, query, signal) {
-      return client.request<ThreadSegmentPageResult>(
-        appendQuery(`${threadPath(sessionId)}/segment`, {
-          after: query.after,
-          before: query.before,
-          cursor: query.cursor,
-        }),
-        { signal },
-      );
+      return client.request<ThreadSegmentPageResult>(appendQuery(`${threadPath(sessionId)}/segment`, query), {
+        signal,
+      });
     },
   };
 }

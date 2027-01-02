@@ -66,10 +66,7 @@ export function createKnowledgePagesApi(client: ApiTransport): KnowledgePagesApi
 
     listKnowledgePageVersions(pageId: string, page: { cursor?: string; limit?: number } = {}, signal?: AbortSignal) {
       return client.request<KnowledgePageVersionListResult>(
-        appendQuery(`/api/knowledge-pages/${encodeURIComponent(pageId)}/versions`, {
-          cursor: page.cursor,
-          limit: page.limit,
-        }),
+        appendQuery(`/api/knowledge-pages/${encodeURIComponent(pageId)}/versions`, page),
         { signal },
       );
     },

@@ -185,9 +185,9 @@ describe("ApiClient.request", () => {
 });
 
 describe("appendQuery", () => {
-  it("omits empty values while preserving booleans, zeroes, and encoding", () => {
-    expect(appendQuery("/path", { empty: "", missing: undefined, pageSize: 0, include: false, q: "two words" })).toBe(
-      "/path?pageSize=0&include=false&q=two+words",
+  it("omits empty values while preserving zeroes and encoding", () => {
+    expect(appendQuery("/path", { empty: "", missing: undefined, pageSize: 0, q: "two words" })).toBe(
+      "/path?pageSize=0&q=two+words",
     );
     expect(appendQuery("/path", { empty: "" })).toBe("/path");
   });

@@ -23,22 +23,12 @@ export interface AgentReadsApi {
 export function createAgentReadsApi(client: ApiTransport): AgentReadsApi {
   return {
     listAgentReads(options: AgentReadsRequest = {}, signal?: AbortSignal): Promise<AgentReadAuditPage> {
-      return client.request<AgentReadAuditPage>(
-        appendQuery("/api/agent-reads", {
-          projectId: options.projectId,
-          agent: options.agent,
-          page: options.page,
-          pageSize: options.pageSize,
-        }),
-        { signal },
-      );
+      return client.request<AgentReadAuditPage>(appendQuery("/api/agent-reads", { ...options }), { signal });
     },
 
     getAgentReadStats(options: AgentReadStatsRequest = {}, signal?: AbortSignal): Promise<AgentReadStats> {
-      return client.request<AgentReadStats>(
-        appendQuery("/api/agent-reads/stats", { projectId: options.projectId, agent: options.agentClient }),
-        { signal },
-      );
+      const { agentClient: agent, ...query } = options;
+      return client.request<AgentReadStats>(appendQuery("/api/agent-reads/stats", { ...query, agent }), { signal });
     },
 
     getSessionAgentReads(sessionId: string, signal?: AbortSignal): Promise<AgentReadReferences> {

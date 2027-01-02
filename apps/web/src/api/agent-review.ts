@@ -50,10 +50,7 @@ export function createAgentReviewApi(client: ApiTransport): AgentReviewApi {
       return client.write(`/api/agent-review-requests/${encodeURIComponent(requestId)}/cancel`, "POST", {}, signal);
     },
     listAgentReviewedKnowledge(projectRoot, signal, page) {
-      return client.request(
-        appendQuery("/api/agent-review-knowledge", { projectRoot, limit: page?.limit, cursor: page?.cursor }),
-        { signal },
-      );
+      return client.request(appendQuery("/api/agent-review-knowledge", { projectRoot, ...page }), { signal });
     },
     overturnAgentReview(input, signal) {
       return client.write(
