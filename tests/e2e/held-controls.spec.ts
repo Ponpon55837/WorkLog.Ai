@@ -66,7 +66,7 @@ async function readsOf(browser: Browser, { path, width }: (typeof PAGES)[number]
   await page.goto(address(path));
   await expect(page.locator("[data-held]").first()).toBeVisible();
   await page.waitForTimeout(500);
-  expect(await held(page)).toEqual([]);
+  await expect.poll(() => held(page), { timeout: LIMIT / 2 }).toEqual([]);
   await page.context().close();
   return [...reads];
 }
@@ -162,7 +162,8 @@ for (const reducedMotion of ["no-preference", "reduce"] as const)
     await expect(list.locator("[data-pending-key]")).toHaveCount(0);
     const row = page.getByTestId("knowledge-candidates").locator("[data-pending-key]").first();
     await expect(row).toBeVisible({ timeout: 2 * LIMIT });
-    expect(await held(page)).toEqual([]);
+    // The record that opens beside the list holds its own actions until its own read is back.
+    await expect.poll(() => held(page), { timeout: LIMIT / 2 }).toEqual([]);
     await expect(list.locator('[data-pending-key^="ask-"]')).toHaveCount(2);
     await row.getByRole("button").first().click();
     await expect(

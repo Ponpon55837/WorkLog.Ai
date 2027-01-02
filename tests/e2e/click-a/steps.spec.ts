@@ -55,6 +55,8 @@ test("the browser's Back does not drop what was typed", async ({ page, request }
   await addWork(request, shop, "Paint the door");
   await page.goto(`${shop.server.url}/dashboard`);
   await page.getByRole("link", { name: tt("nav.history"), exact: true }).click();
+  // Today lists the same work under the same name until the history has come.
+  await expect(page.getByRole("heading", { name: tt("nav.history"), level: 1 })).toBeVisible();
   await page.getByRole("button", { name: "Paint the door", exact: true }).click();
   await page.getByRole("button", { name: tt("session.editSession") }).click();
   const summary = page

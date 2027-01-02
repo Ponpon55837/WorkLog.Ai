@@ -2974,6 +2974,7 @@ test.describe("Work Intelligence browser regression", () => {
     await page.goto("/graph?project=all");
     await expect(page.getByTestId("thread-list")).toBeVisible();
     await toProjects();
+    await expect(page).toHaveURL(/\/projects/);
     await toGraph.click();
     await expect(page).toHaveURL(/\/graph\?project=all$/);
     await page.reload();
