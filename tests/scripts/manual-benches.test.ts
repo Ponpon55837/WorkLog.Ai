@@ -172,9 +172,9 @@ describe("benches that no workflow runs", () => {
       [`${memory}: listed without why or when`],
     ],
     [
-      "a file whose step is gone, with the file it starts",
+      "a file whose step is gone",
       commandsWith((command) => command.replace("pnpm run bench:timeline-links-vmsteps", "true")),
-      [links, links.replace(".mjs", ".py")].map((path) => `${path}: no workflow runs it and it is not listed`),
+      [`${links}: no workflow runs it and it is not listed`],
     ],
     [
       "a step that is a comment",

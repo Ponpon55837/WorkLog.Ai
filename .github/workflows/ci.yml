@@ -564,7 +564,7 @@ jobs:
         timeout-minutes: 8
 
       # Benches that no suite covers, run so that one that no longer starts is seen (docs/testing.md, "bench 在哪裡跑").
-      # The first two hold a relation of VM steps and replay with the image's own Python; the third only has to finish.
+      # The first two hold a relation of VM steps; the third only has to finish.
       - name: Timeline page under a hub of ineligible neighbours
         if: steps.build.outcome == 'success' && !cancelled()
         run: pnpm run bench:timeline-links-vmsteps
