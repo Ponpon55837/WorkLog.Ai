@@ -45,6 +45,7 @@ import UiStepButtons from "../ui/UiStepButtons.vue";
 import { t } from "../../i18n";
 
 const props = defineProps<{
+  recordId: string;
   projects: readonly ProjectRecord[];
   /** Where the page stands in the list, from 1; 0 when the list does not hold it. */
   position: number;
@@ -250,7 +251,13 @@ defineExpose({ openAt });
 </script>
 
 <template>
-  <article ref="root" class="page-reader" data-testid="knowledge-page-reader" :aria-label="t('common.knowledgePages')">
+  <article
+    ref="root"
+    class="page-reader"
+    data-testid="knowledge-page-reader"
+    :data-subject="recordId"
+    :aria-label="t('common.knowledgePages')"
+  >
     <div class="page-reader__toolbar" data-reader-bar role="toolbar" :aria-label="t('knowledge.recordActions')">
       <ReaderBackButton v-if="backable" :label="t('knowledge.backToList')" @click="emit('back')" />
       <UiButton

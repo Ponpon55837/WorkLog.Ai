@@ -253,6 +253,7 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
       <KnowledgePageReader
         v-else-if="openPage"
         ref="reader"
+        :record-id="openPage.id"
         :projects="projects"
         :position="index + 1"
         :total="ordered.length"

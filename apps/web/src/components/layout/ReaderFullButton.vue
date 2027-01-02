@@ -13,6 +13,7 @@ const wide = useMediaQuery("(min-width: 768px)");
 <template>
   <UiIconButton
     v-if="wide"
+    data-repeat="full"
     :icon="full ? PhCornersIn : PhCornersOut"
     :label="full ? t('session.exitFullPage') : t('session.fullPage')"
     size="sm"

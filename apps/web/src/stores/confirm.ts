@@ -9,15 +9,16 @@ export type ConfirmOptions = {
   danger?: boolean;
 };
 
-export type PendingConfirm = ConfirmOptions & { resolve: (confirmed: boolean) => void };
+export type PendingConfirm = ConfirmOptions & { id: number; resolve: (confirmed: boolean) => void };
 
 export const useConfirmStore = defineStore("confirm", () => {
   const pending = ref<PendingConfirm | null>(null);
+  let asked = 0;
 
   function ask(options: ConfirmOptions): Promise<boolean> {
     pending.value?.resolve(false);
     return new Promise((resolve) => {
-      pending.value = { ...options, resolve };
+      pending.value = { ...options, id: ++asked, resolve };
     });
   }
 

@@ -15,7 +15,7 @@ vi.mock("../../../apps/web/src/stores/projects", () => ({
 }));
 vi.mock("../../../apps/web/src/stores/knowledge", () => ({ useKnowledgeStore: () => store }));
 vi.mock("../../../apps/web/src/stores/knowledge-candidate-editor", () => ({
-  useKnowledgeCandidateEditorStore: () => ({}),
+  useKnowledgeCandidateEditorStore: () => ({ decidingIds: [] }),
 }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast }) }));
 vi.mock("pinia", async (importOriginal) => ({

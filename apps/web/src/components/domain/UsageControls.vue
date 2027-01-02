@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, useTemplateRef } from "vue";
 import { storeToRefs } from "pinia";
 import { PhFolders, PhGauge, PhPlus, PhTrash } from "@phosphor-icons/vue";
 import type { UsageProjectItem } from "@work-intelligence/core";
@@ -15,6 +15,7 @@ import UiLabel from "../ui/UiLabel.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
 import { useUsageStore } from "../../stores/usage";
+import { focusPlace } from "../../utils/focus-place";
 import { overLimitText, TEXT_LIMITS } from "../../utils/text-limits";
 import {
   hasUsageSource,
@@ -30,6 +31,10 @@ const controls = defineModel<UsageScanControls>({ required: true });
 
 const usageStore = useUsageStore();
 const { projects, projectGroups, projectsLoaded, projectsLoading, projectsError, sharedRows } = storeToRefs(usageStore);
+
+const folders = useTemplateRef<HTMLElement>("folders");
+let lastKey = 0;
+const folderKeys = ref(controls.value.manualFolders.map(() => ++lastKey));
 
 const selectedSet = computed(() => new Set(controls.value.projectIds));
 const hasSource = computed(() => hasUsageSource(controls.value));
@@ -49,6 +54,7 @@ const sharedCounts = computed(
 const manualFolderItems = computed(() =>
   controls.value.manualFolders.map((folder, index) => ({
     index,
+    key: folderKeys.value[index],
     label: t("usage.folderLabel", { index: index + 1 }),
     removeLabel: t("usage.removeFolder", { index: index + 1 }),
     problem: overLimitText(folder, TEXT_LIMITS.usageFolder),
@@ -83,6 +89,7 @@ function toggleProject(id: string, checked: boolean): void {
 
 function addFolder(): void {
   if (controls.value.manualFolders.length < MAX_MANUAL_FOLDERS) {
+    folderKeys.value.push(++lastKey);
     update({ manualFolders: [...controls.value.manualFolders, ""] });
   }
 }
@@ -94,7 +101,9 @@ function updateFolder(index: number, value: string): void {
 }
 
 function removeFolder(index: number): void {
+  folderKeys.value.splice(index, 1);
   update({ manualFolders: controls.value.manualFolders.filter((_, position) => position !== index) });
+  void focusPlace(folders.value, "[data-remove]", index);
 }
 </script>
 
@@ -178,10 +187,10 @@ function removeFolder(index: number): void {
       {{ t("usage.selectProject") }}
     </p>
 
-    <div class="usage-controls__advanced">
+    <div ref="folders" class="usage-controls__advanced">
       <UiDisclosure :title="t('usage.advancedFolders')" :count="controls.manualFolders.length">
         <p class="usage-controls__hint">{{ t("usage.folderHint", { max: MAX_MANUAL_FOLDERS }) }}</p>
-        <div v-for="item in manualFolderItems" :key="item.index" class="usage-controls__folder">
+        <div v-for="item in manualFolderItems" :key="item.key" class="usage-controls__folder">
           <UiTextInput
             :model-value="controls.manualFolders[item.index] ?? ''"
             :label="item.label"
@@ -190,7 +199,7 @@ function removeFolder(index: number): void {
             :maxlength="TEXT_LIMITS.usageFolder"
             @update:model-value="updateFolder(item.index, $event)"
           />
-          <UiIconButton :icon="PhTrash" :label="item.removeLabel" @click="removeFolder(item.index)" />
+          <UiIconButton data-remove :icon="PhTrash" :label="item.removeLabel" @click="removeFolder(item.index)" />
           <p v-if="item.problem" class="usage-controls__problem" role="alert">{{ item.problem }}</p>
         </div>
         <UiButton

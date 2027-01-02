@@ -7,8 +7,8 @@ const field = {};
 function setup() {
   const close = vi.fn();
   const listeners = useBackdropClose(close);
-  const send = (type: keyof typeof listeners, target: object, detail = 1) =>
-    listeners[type]({ target, currentTarget: backdrop, detail } as unknown as MouseEvent);
+  const send = (type: keyof typeof listeners, target: object) =>
+    listeners[type]({ target, currentTarget: backdrop } as unknown as MouseEvent);
   /** The browser clicks the nearest element that holds both ends of the press. */
   const drag = (from: object, to: object) => {
     send("mousedown", from);
@@ -40,13 +40,5 @@ describe("useBackdropClose", () => {
     expect(close).not.toHaveBeenCalled();
     drag(backdrop, backdrop);
     expect(close).toHaveBeenCalledTimes(1);
-  });
-
-  it("ignores the second click of a double click, whose first one opened the dialog", () => {
-    const { close, send } = setup();
-    send("mousedown", backdrop, 2);
-    send("mouseup", backdrop, 2);
-    send("click", backdrop, 2);
-    expect(close).not.toHaveBeenCalled();
   });
 });

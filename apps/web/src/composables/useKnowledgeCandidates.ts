@@ -69,6 +69,10 @@ function wasStoppedByUser(requestId: string): boolean {
   return stoppedRequestIds.has(requestId);
 }
 
+function isDeciding(id: string): boolean {
+  return useKnowledgeCandidateEditorStore().decidingIds.includes(id);
+}
+
 async function decide(
   candidate: KnowledgeCandidate,
   decision: "accept" | "reject",
@@ -76,6 +80,9 @@ async function decide(
   edits?: DecideKnowledgeCandidateInput["edits"],
 ): Promise<boolean> {
   const { showToast } = useToast();
+  const editorStore = useKnowledgeCandidateEditorStore();
+  if (isDeciding(candidate.id)) return false;
+  editorStore.decidingIds = [...editorStore.decidingIds, candidate.id];
   try {
     const result = await useKnowledgeStore().decideKnowledgeCandidate(
       { candidateId: candidate.id, decision, edits },
@@ -95,6 +102,8 @@ async function decide(
   } catch (error) {
     showToast(errorMessage(error, t("knowledge.couldNotHandleThisCandidate")), "danger");
     return false;
+  } finally {
+    editorStore.decidingIds = editorStore.decidingIds.filter((id) => id !== candidate.id);
   }
   return true;
 }
@@ -208,6 +217,7 @@ export function useKnowledgeCandidates() {
     requestCandidates,
     cancelCandidateRequest,
     wasStoppedByUser,
+    isDeciding,
     acceptCandidate,
     rejectCandidate,
     openCandidateEditor,

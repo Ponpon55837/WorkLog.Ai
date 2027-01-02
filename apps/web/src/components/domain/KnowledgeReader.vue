@@ -34,6 +34,7 @@ import PendingNotice from "./PendingNotice.vue";
 import ReaderTools from "./ReaderTools.vue";
 import RecordFacts from "./RecordFacts.vue";
 import RelationTree from "./RelationTree.vue";
+import { useKnowledgeActions } from "../../composables/useKnowledge";
 import { useSessionBrief } from "../../composables/useSessionBrief";
 import { useSessionRelations, type RelationNode } from "../../composables/useSessionRelations";
 import { useKnowledgeStore } from "../../stores/knowledge";
@@ -87,6 +88,7 @@ const conventionActorKeys = {
 const route = useRoute();
 const { knowledgeFeedback, openedKnowledge, openedKnowledgePending, knowledgeHistoryError } =
   storeToRefs(useKnowledgeStore());
+const { isConfirming } = useKnowledgeActions();
 const source = useSessionBrief(() => props.item.sessionId ?? "");
 const sourceRelations = useSessionRelations(() => source.detail.value);
 
@@ -199,7 +201,7 @@ function onMenu(value: KnowledgeAction | "history"): void {
 </script>
 
 <template>
-  <article class="knowledge-reader" data-testid="knowledge-reader">
+  <article class="knowledge-reader" data-testid="knowledge-reader" :data-subject="item.id">
     <div class="knowledge-reader__toolbar" data-reader-bar role="toolbar" :aria-label="t('knowledge.recordActions')">
       <ReaderBackButton v-if="backable" :label="t('knowledge.backToList')" @click="emit('back')" />
       <ReaderTools>
@@ -207,7 +209,12 @@ function onMenu(value: KnowledgeAction | "history"): void {
           <template v-if="position > 0">{{ listPosition(position, total) }}</template>
         </span>
         <UiIconButton :icon="PhPencilSimple" :label="t('knowledge.edit')" @click="emit('action', 'edit', item)" />
-        <UiIconButton :icon="PhSealCheck" :label="t('knowledge.stillValid')" @click="emit('action', 'confirm', item)" />
+        <UiIconButton
+          :icon="PhSealCheck"
+          :label="t('knowledge.stillValid')"
+          :loading="isConfirming(item.id)"
+          @click="emit('action', 'confirm', item)"
+        />
         <slot name="tools" />
         <UiActionMenu
           icon-only
@@ -280,9 +287,13 @@ function onMenu(value: KnowledgeAction | "history"): void {
         <li v-for="note in laterChanges" :key="note">{{ note }}</li>
       </ul>
       <div class="knowledge-reader__card-actions" :data-held="reading">
-        <UiButton variant="primary" size="sm" @click="emit('action', 'confirm', item)">{{
-          t("knowledge.stillValid")
-        }}</UiButton>
+        <UiButton
+          variant="primary"
+          size="sm"
+          :loading="isConfirming(item.id)"
+          @click="emit('action', 'confirm', item)"
+          >{{ t("knowledge.stillValid") }}</UiButton
+        >
         <UiButton size="sm" @click="emit('action', 'edit', item)">{{ t("knowledge.updateContent") }}</UiButton>
       </div>
     </div>

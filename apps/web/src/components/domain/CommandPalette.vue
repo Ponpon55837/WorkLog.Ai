@@ -258,7 +258,7 @@ watch(
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="palette__backdrop" v-on="backdropListeners">
+    <div v-if="open" class="palette__backdrop" data-pressable v-on="backdropListeners">
       <div ref="dialog" class="palette" role="dialog" aria-modal="true" :aria-label="t('common.searchOrJumpToA')">
         <label class="palette__search">
           <PhMagnifyingGlass :size="18" aria-hidden="true" />

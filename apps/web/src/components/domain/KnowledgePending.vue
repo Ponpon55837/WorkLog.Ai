@@ -125,6 +125,7 @@ const {
   candidatesError,
   refreshCandidates,
   wasStoppedByUser,
+  isDeciding,
   acceptCandidate,
   rejectCandidate,
   openCandidateEditor,
@@ -759,6 +760,7 @@ onBeforeUnmount(() => {
       <ReaderFrame
         v-else-if="shown || shownId === ASK_REVIEW_KEY || shownId === ASK_CANDIDATES_KEY"
         ref="frame"
+        :record-id="shownId"
         :toolbar-label="t('knowledge.pendingActions')"
         :position="position"
         :total="readerTotal"
@@ -797,13 +799,24 @@ onBeforeUnmount(() => {
             >
           </template>
           <template v-else-if="shown?.kind === 'candidate' && !agentView">
-            <UiButton data-primary size="sm" variant="primary" @click="accept(shown.candidate)">{{
-              t("knowledge.accept")
+            <UiButton
+              data-primary
+              size="sm"
+              variant="primary"
+              :loading="isDeciding(shown.candidate.id)"
+              @click="accept(shown.candidate)"
+              >{{ t("knowledge.accept") }}</UiButton
+            >
+            <UiButton
+              size="sm"
+              :icon="PhPencilSimple"
+              :disabled="isDeciding(shown.candidate.id)"
+              @click="openCandidateEditor(shown.candidate)"
+              >{{ t("knowledge.editAndAccept") }}</UiButton
+            >
+            <UiButton size="sm" :disabled="isDeciding(shown.candidate.id)" @click="reject(shown.candidate)">{{
+              t("knowledge.reject")
             }}</UiButton>
-            <UiButton size="sm" :icon="PhPencilSimple" @click="openCandidateEditor(shown.candidate)">{{
-              t("knowledge.editAndAccept")
-            }}</UiButton>
-            <UiButton size="sm" @click="reject(shown.candidate)">{{ t("knowledge.reject") }}</UiButton>
           </template>
           <UiButton
             v-else-if="shown?.kind === 'decision'"

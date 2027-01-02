@@ -232,7 +232,7 @@ defineExpose({ reveal });
 
 <template>
   <section ref="box" tabindex="-1" class="attention" data-testid="attention-box">
-    <div v-if="cardItem" class="attention__card" :data-row="cardItem.id">
+    <div v-if="cardItem" class="attention__card" :data-row="cardItem.id" :data-subject="cardItem.id">
       <div class="attention__card-kind">
         <component :is="attentionKindIcons[cardItem.kind]" :size="18" aria-hidden="true" />{{
           t(attentionKindKeys[cardItem.kind])

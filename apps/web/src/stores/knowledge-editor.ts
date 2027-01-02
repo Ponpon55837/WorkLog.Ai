@@ -21,6 +21,7 @@ export const useKnowledgeEditorStore = defineStore("knowledge-editor", () => {
   const knowledgeEditorProject = ref<ProjectRecord | null>(null);
   const knowledgeEditorCreating = ref(false);
   const agentDecisionDraft = ref<AgentDecisionDraft | null>(null);
+  const confirmingIds = ref<string[]>([]);
 
   /** The record as a save found it changed, until the writer of the draft looks at it. */
   const knowledgeEditorNewer = ref<KnowledgeRecord | null>(null);
@@ -45,6 +46,7 @@ export const useKnowledgeEditorStore = defineStore("knowledge-editor", () => {
     knowledgeEditorProject.value = null;
     knowledgeEditorCreating.value = false;
     agentDecisionDraft.value = null;
+    confirmingIds.value = [];
     forgetConflict();
   }
 
@@ -56,6 +58,7 @@ export const useKnowledgeEditorStore = defineStore("knowledge-editor", () => {
     knowledgeEditorProject,
     knowledgeEditorCreating,
     agentDecisionDraft,
+    confirmingIds,
     knowledgeEditorNewer,
     knowledgeEditorBeforeLatest,
     knowledgeEditorUndecided,

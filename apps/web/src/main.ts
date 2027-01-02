@@ -9,6 +9,7 @@ import { router } from "./router";
 import { usePreferencesStore } from "./stores/preferences";
 import { ignoreComposingKeys } from "./utils/composing-keys";
 import { gateHandoffRoute } from "./utils/port-handoff";
+import { ignoreStrayPresses } from "./utils/repeated-press";
 import { localeReady } from "./i18n";
 import "@work-intelligence/ui-tokens/tokens.css";
 import "./styles/base.css";
@@ -18,6 +19,7 @@ import "./styles/list-rows.css";
 z.config({ jitless: true });
 
 ignoreComposingKeys();
+ignoreStrayPresses();
 
 const pinia = createPinia();
 

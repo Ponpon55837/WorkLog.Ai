@@ -9,6 +9,7 @@ import { t } from "../../i18n";
 
 /** The record chosen in a list of the History page: what can be done, its place in the list, and the record below. */
 const props = defineProps<{
+  recordId: string;
   /** Place among all matching records, from 0; the total is unset while it is being counted. */
   position: { index: number; total?: number; hasNext: boolean };
   previousLabel: string;
@@ -22,7 +23,7 @@ const place = computed(() => listPosition(props.position.index + 1, props.positi
 </script>
 
 <template>
-  <div>
+  <div :data-subject="recordId">
     <div class="list-reader__bar">
       <slot v-if="wide" name="actions" />
       <ReaderBackButton v-else class="list-reader__back" :label="t('session.backToList')" @click="emit('back')" />

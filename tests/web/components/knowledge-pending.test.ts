@@ -117,6 +117,7 @@ vi.mock("../../../apps/web/src/composables/useKnowledgeCandidates", () => ({
     candidatesError: ref(""),
     refreshCandidates: vi.fn(),
     wasStoppedByUser: vi.fn(() => false),
+    isDeciding: () => false,
     acceptCandidate: vi.fn(),
     rejectCandidate: vi.fn(),
     openCandidateEditor: vi.fn(),

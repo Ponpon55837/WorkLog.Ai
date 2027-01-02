@@ -14,7 +14,7 @@ async function refreshInBackground(page: Page): Promise<void> {
 async function seed(
   request: APIRequestContext,
   count = 12,
-): Promise<{ projectId: string; folder: string; evidenceId: string; sourceId: string }> {
+): Promise<{ projectId: string; root: string; folder: string; evidenceId: string; sourceId: string }> {
   // A row shows the folder right before its count, so the name ends in a letter: a digit would read as part of the count.
   const root = `${makeTemporaryDirectory("cleanup-browser-fictional-")}-root`;
   mkdirSync(root);
@@ -68,6 +68,7 @@ async function seed(
   expect(evidence.ok()).toBeTruthy();
   return {
     projectId: project.id,
+    root,
     folder: basename(root),
     sourceId: ((await source.json()) as { session: { id: string } }).session.id,
     evidenceId: ((await evidence.json()) as { session: { id: string } }).session.id,
@@ -158,6 +159,43 @@ test("shows applied Agent verdicts, reopens items individually and in a batch, a
   await expect(page.getByRole("region", { name: tt("session.sessionDetails") })).toContainText(
     "Cleanup verified evidence",
   );
+});
+
+test("three quick presses on the next page turn three pages", async ({ page, request }) => {
+  const fixture = await seed(request, 20);
+  const more = await request.post("/api/work/finalize", {
+    data: {
+      projectRoot: fixture.root,
+      idempotencyKey: `more-${fixture.projectId}`,
+      title: "Cleanup source, continued",
+      summary: "Fictional outstanding obligations.",
+      // Before the evidence, which has to be newer than what it closes.
+      completedAt: new Date(Date.now() - 50_000).toISOString(),
+      changedFiles: [],
+      verification: { status: "passed" },
+      workSummary: {
+        outcomes: [],
+        scope: [],
+        decisions: [],
+        verification: [],
+        nextSteps: Array.from({ length: 20 }, (_, i) => `Further fictional obligation ${i + 1}`),
+      },
+    },
+  });
+  expect(more.ok(), await more.text()).toBeTruthy();
+  await submit(request, await createViaWeb(page, fixture.projectId), fixture.evidenceId);
+  // Without the toast of the new request, which covers the button.
+  await page.reload();
+  const next = page.getByRole("button", { name: tt("ui.nextPage"), exact: true });
+  for (const pressed of [1, 2, 3]) {
+    await next.scrollIntoViewIfNeeded();
+    const { x, y } = (await next.boundingBox())!;
+    await page.mouse.move(x + 5, y + 5);
+    await page.mouse.down({ clickCount: pressed });
+    await page.mouse.up({ clickCount: pressed });
+    const from = pressed * 10 + 1;
+    await expect(page.getByText(tt("ui.showingOf", { from, to: from + 9, total: 40 }))).toBeVisible();
+  }
 });
 
 test("bounds the closed-item list and keeps focus, accessibility, and mobile overflow usable", async ({

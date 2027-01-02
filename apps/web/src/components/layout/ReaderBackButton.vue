@@ -7,5 +7,5 @@ defineProps<{ label: string }>();
 </script>
 
 <template>
-  <UiIconButton :icon="PhArrowLeft" :label="label" />
+  <UiIconButton data-repeat="back" :icon="PhArrowLeft" :label="label" />
 </template>

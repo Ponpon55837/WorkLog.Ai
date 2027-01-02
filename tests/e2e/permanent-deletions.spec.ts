@@ -149,7 +149,10 @@ test("the second click of a double click does not confirm", async ({ page }) => 
   const confirm = question.getByRole("button", { name: tt("session.deletePermanently"), exact: true });
   await expect(confirm).toBeVisible();
   // Where the question opens under the pointer, the press that is left of a double click lands on this button.
-  await confirm.dispatchEvent("click", { detail: 2 });
+  const { x, y } = (await confirm.boundingBox())!;
+  await page.mouse.move(x + 5, y + 5);
+  await page.mouse.down({ clickCount: 2 });
+  await page.mouse.up({ clickCount: 2 });
   await expect(question).toBeVisible();
   expect(held.sent()).toBe(0);
   await confirm.click();

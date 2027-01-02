@@ -9,13 +9,15 @@ export const useKnowledgeCandidateEditorStore = defineStore("knowledge-candidate
   const candidateForm = ref<CandidateForm>({ kind: "pattern", title: "", body: "", tags: "", appliesTo: "" });
   const candidateSaving = ref(false);
   const candidateError = ref("");
+  const decidingIds = ref<string[]>([]);
 
   function $reset(): void {
     candidateEditor.value = null;
     candidateForm.value = { kind: "pattern", title: "", body: "", tags: "", appliesTo: "" };
     candidateSaving.value = false;
     candidateError.value = "";
+    decidingIds.value = [];
   }
 
-  return { candidateEditor, candidateForm, candidateSaving, candidateError, $reset };
+  return { candidateEditor, candidateForm, candidateSaving, candidateError, decidingIds, $reset };
 });

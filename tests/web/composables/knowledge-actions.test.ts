@@ -108,6 +108,20 @@ describe("useKnowledgeActions record changes", () => {
     expect(lastToast()).toEqual([back + t("knowledge.replacedConventionEnded")]);
   });
 
+  it("sends one confirmation of a record at a time", async () => {
+    let answer = (_: unknown): void => undefined;
+    const write = vi
+      .spyOn(useKnowledgeStore(), "updateKnowledge")
+      .mockReturnValue(new Promise((resolve) => (answer = resolve)) as never);
+    const { confirmKnowledge, isConfirming } = useKnowledgeActions();
+    const first = confirmKnowledge(item);
+    expect([isConfirming(item.id), isConfirming("another")]).toEqual([true, false]);
+    expect(await confirmKnowledge(item)).toBe(false);
+    answer({ outcome: "not_found" });
+    expect(await first).toBe(false);
+    expect([write.mock.calls.length, isConfirming(item.id)]).toEqual([1, false]);
+  });
+
   it("confirms what the record on screen showed, and says when a report it did not show is left", async () => {
     const at = "2030-01-01T00:00:00.000Z";
     const shown = { reason: "contradicted" as const, sessionId: "s-2", at };
@@ -394,6 +408,21 @@ describe("useKnowledgeCandidates", () => {
     decide(outcome);
     expect(await useKnowledgeCandidates().acceptCandidate(candidate)).toBe(resolved);
     expect(lastToast()![0]).toBe(t(message));
+  });
+
+  it("sends one answer about a candidate at a time", async () => {
+    let answer = (_: unknown): void => undefined;
+    const write = vi
+      .spyOn(useKnowledgeStore(), "decideKnowledgeCandidate")
+      .mockReturnValue(new Promise((resolve) => (answer = resolve)) as never);
+    const { acceptCandidate, rejectCandidate, isDeciding } = useKnowledgeCandidates();
+    const first = acceptCandidate(candidate);
+    expect([isDeciding("c-1"), isDeciding("c-2")]).toEqual([true, false]);
+    expect(await acceptCandidate(candidate)).toBe(false);
+    expect(await rejectCandidate(candidate)).toBe(false);
+    answer({ outcome: "skipped", reason: "No." });
+    expect(await first).toBe(false);
+    expect([write.mock.calls.length, isDeciding("c-1")]).toEqual([1, false]);
   });
 
   it("rejects only after a yes", async () => {

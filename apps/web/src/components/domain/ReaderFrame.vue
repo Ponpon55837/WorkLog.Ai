@@ -9,6 +9,7 @@ import { t } from "../../i18n";
 
 /** The reading column of one record: what can be done to it above, the record below. */
 defineProps<{
+  recordId: string;
   toolbarLabel: string;
   /** Where the record stands in the list, from 1; 0 when the list does not hold it. */
   position: number;
@@ -32,7 +33,7 @@ defineExpose({ focusPrimary });
 </script>
 
 <template>
-  <article class="reader-frame">
+  <article class="reader-frame" :data-subject="recordId">
     <div ref="toolbar" class="reader-frame__toolbar" data-reader-bar role="toolbar" :aria-label="toolbarLabel">
       <ReaderBackButton v-if="backable" :label="t('knowledge.backToList')" @click="emit('back')" />
       <slot name="actions" />

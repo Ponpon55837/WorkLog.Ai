@@ -54,6 +54,7 @@ watch(
 <template>
   <ListReader
     data-testid="outstanding-reader"
+    :record-id="item.id"
     :position="position"
     :previous-label="t('outstanding.previousItem')"
     :next-label="t('outstanding.nextItem')"

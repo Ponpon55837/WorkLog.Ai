@@ -48,6 +48,7 @@ function goTo(page: number): void {
           :icon="PhCaretLeft"
           icon-only
           :label="t('ui.previousPage')"
+          data-repeat="previous-page"
           :disabled="!pageInfo.hasPrevious"
           @click="goTo(pageInfo.page - 1)"
         />
@@ -56,6 +57,7 @@ function goTo(page: number): void {
           :icon="PhCaretRight"
           icon-only
           :label="t('ui.nextPage')"
+          data-repeat="next-page"
           :disabled="!pageInfo.hasNext"
           @click="goTo(pageInfo.page + 1)"
         />

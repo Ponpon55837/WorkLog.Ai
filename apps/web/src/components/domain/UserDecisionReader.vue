@@ -51,6 +51,7 @@ function pointOf(state: DecisionFollowUpState, reason: string | undefined): Part
 <template>
   <ListReader
     data-testid="user-decision-reader"
+    :record-id="decision.id"
     :position="position"
     :previous-label="t('followUp.previous')"
     :next-label="t('followUp.next')"

@@ -259,10 +259,18 @@ async function setKnowledgeStatus(item: KnowledgeRecord, status: KnowledgeStatus
   );
 }
 
+function isConfirming(id: string): boolean {
+  return useKnowledgeEditorStore().confirmingIds.includes(id);
+}
+
 /** False also when a report the person was not shown leaves the record waiting. */
 async function confirmKnowledge(item: KnowledgeRecord): Promise<boolean> {
+  if (isConfirming(item.id)) return false;
+  const editor = useKnowledgeEditorStore();
+  editor.confirmingIds = [...editor.confirmingIds, item.id];
   const seenContradictions = contradictionsShown(item.review);
   const saved = await patchKnowledge(item, { confirm: true, seenContradictions });
+  editor.confirmingIds = editor.confirmingIds.filter((id) => id !== item.id);
   if (!saved) return false;
   const settled = !saved.knowledge.review;
   useToast().showToast(
@@ -350,6 +358,7 @@ export function useKnowledgeActions() {
     closeKnowledgeEditor,
     saveKnowledge,
     confirmKnowledge,
+    isConfirming,
     setKnowledgeConvention,
     openKnowledgeStaleSession,
     knowledgeAuditFields,

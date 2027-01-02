@@ -35,6 +35,7 @@ watch([() => props.hasPrevious, () => props.hasNext], async ([hasPrevious, hasNe
 <template>
   <UiIconButton
     ref="previousButton"
+    data-repeat="previous"
     :icon="PhCaretUp"
     :label="previousLabel"
     :size="size"
@@ -43,6 +44,7 @@ watch([() => props.hasPrevious, () => props.hasNext], async ([hasPrevious, hasNe
   />
   <UiIconButton
     ref="nextButton"
+    data-repeat="next"
     :icon="PhCaretDown"
     :label="nextLabel"
     :size="size"

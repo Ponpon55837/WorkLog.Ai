@@ -1,5 +1,4 @@
 // Findings B1, B4, B5, B15 and B16: what the second half of a double click does once the first half has moved the screen on.
-// `test.fail` stands right before the assertion the finding is about, so that a broken fixture still fails the test.
 import { expect, test, type Page } from "@playwright/test";
 import { letPass } from "../../helpers/waits.js";
 import { tt } from "../helpers/i18n.js";
@@ -31,18 +30,18 @@ function submitCandidates(sourceSessionId: string, titles: string[]): void {
   });
 }
 
-test("B1: a double click on Confirm leaves the next decision alone", async ({ page }) => {
-  for (const at of [1, 2, 3]) {
-    addSession(site, `Work ${at}`, {
-      workSummary: {
-        outcomes: [],
-        scope: [],
-        decisions: [{ text: `Decision ${at}`, origin: "agent_autonomous" }],
-        verification: [],
-        nextSteps: [],
-      },
+/** Each of a work of its own. */
+function submitDecisions(texts: string[]): void {
+  for (const text of texts) {
+    const decisions = [{ text, origin: "agent_autonomous" as const }];
+    addSession(site, `Work of ${text}`, {
+      workSummary: { outcomes: [], scope: [], decisions, verification: [], nextSteps: [] },
     });
   }
+}
+
+test("B1: a double click on Confirm leaves the next decision alone", async ({ page }) => {
+  submitDecisions(["Decision 1", "Decision 2", "Decision 3"]);
   const waiting = () => rows(site, "session_decisions").filter((row) => row.review_status === "pending").length;
   await page.goto(`${site.server.url}/knowledge/pending`);
   const confirm = page.getByRole("main").getByRole("button", { name: tt("common.confirm"), exact: true });
@@ -53,7 +52,6 @@ test("B1: a double click on Confirm leaves the next decision alone", async ({ pa
   );
   await expect.poll(waiting).toBeLessThan(3);
   await secondPressActs();
-  test.fail(true, "B1: the second half confirms a decision nobody has read");
   expect(waiting()).toBe(2);
 });
 
@@ -68,25 +66,56 @@ test("B1: a double click on Accept leaves the next candidate alone", async ({ pa
   const accept = page.getByRole("main").getByRole("button", { name: tt("knowledge.accept"), exact: true });
   await doubleClickByHand(page, accept, () => expect(listed).toHaveCount(2));
   await secondPressActs();
-  test.fail(true, "B1: the second half accepts a candidate nobody has read");
   expect(waiting()).toBe(2);
 });
 
-test("B1: a double click on Mark done leaves the next open item alone", async ({ page }) => {
-  const nextSteps = ["Fix the fence", "Fill the trough", "Paint the shed"];
+test("B1: double clicks on Mark done, Not needed and Reopen leave the next open item alone", async ({ page }) => {
+  const nextSteps = ["Fix the fence", "Fill the trough", "Paint the shed", "Mend the net"];
   addSession(site, "Left work", {
     workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps },
   });
   const open = () => rows(site, "outstanding_items").filter(({ status }) => status === "pending").length;
-  expect(open()).toBe(3);
+  expect(open()).toBe(4);
   await page.goto(`${site.server.url}/sessions/outstanding`);
   const heading = page.getByRole("main").getByRole("heading", { level: 2 }).last();
+  const press = async (label: string) => {
+    const before = (await heading.textContent())!;
+    const button = page.getByRole("main").getByRole("button", { name: label, exact: true });
+    await doubleClickByHand(page, button, () => expect(heading).not.toHaveText(before));
+    await secondPressActs();
+  };
   await expect(heading).toHaveText(nextSteps[0]!);
-  const done = page.getByRole("main").getByRole("button", { name: tt("outstanding.markDoneAction"), exact: true });
-  await doubleClickByHand(page, done, () => expect(heading).toHaveText(nextSteps[1]!));
-  await secondPressActs();
-  test.fail(true, "B1: the second half closes the item that moved up");
+  for (const [label, left] of [
+    [tt("outstanding.markDoneAction"), 3],
+    [tt("outstanding.markDoneAction"), 2],
+    [tt("outstanding.notNeededShort"), 1],
+  ] as const) {
+    await press(label);
+    expect(open()).toBe(left);
+  }
+  await page.goto(`${site.server.url}/sessions/outstanding?itemStatus=completed`);
+  await expect(
+    page.getByRole("main").getByRole("button", { name: tt("outstanding.reopen"), exact: true }),
+  ).toBeVisible();
+  await press(tt("outstanding.reopen"));
   expect(open()).toBe(2);
+});
+
+test("B1: a double click on Snooze leaves the next one on Today", async ({ page }) => {
+  submitDecisions(["First decision", "Second decision", "Third decision"]);
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && request.url().includes("/attention")) sent.push(request.url());
+  });
+  await page.goto(`${site.server.url}/dashboard`);
+  const title = page.getByTestId("attention-reader").getByRole("heading", { level: 2 });
+  const before = (await title.textContent())!;
+  const snooze = page
+    .getByTestId("attention-reader")
+    .getByRole("button", { name: tt("attention.snooze"), exact: true });
+  await doubleClickByHand(page, snooze, () => expect(title).not.toHaveText(before));
+  await secondPressActs();
+  expect(sent).toHaveLength(1);
 });
 
 test("B5: a double click on Archive leaves the other rules in effect", async ({ page }) => {
@@ -102,7 +131,6 @@ test("B5: a double click on Archive leaves the other rules in effect", async ({ 
   await doubleClickByHand(page, shown.first().getByRole("button"), () => expect(shown).toHaveCount(2));
   await expect.poll(active).toBeLessThan(3);
   await secondPressActs();
-  test.fail(true, "B5: the second half archives the rule that moved up");
   expect(active()).toBe(2);
 });
 
@@ -134,7 +162,6 @@ test("B4: a double click on Accept sends the answer once", async ({ page }) => {
   held.release();
   await expect.poll(() => rows(site, "knowledge_candidates")[0]?.status).toBe("accepted");
   await secondPressActs();
-  test.fail(true, "B4: a second, contradictory answer is sent for the same candidate");
   expect(held.seen()).toBe(1);
 });
 
@@ -170,7 +197,6 @@ test("B15: a double click on Reopen stays in the cleanup panel", async ({ page }
   await expect(reopen).toHaveCount(2);
   await doubleClickByHand(page, reopen.first(), () => expect(reopen).toHaveCount(1));
   await secondPressActs();
-  test.fail(true, "B15: the second half presses the button that moved there and leaves the panel");
   expect(await panel.isVisible()).toBe(true);
 });
 
@@ -194,6 +220,5 @@ test("B16: a double click on Remove section leaves the next section in the draft
   const remove = dialog.getByRole("button", { name: tt("knowledge.removeSection", { value: 1 }) });
   await doubleClickByHand(page, remove, () => expect(headings).toHaveCount(2));
   await secondPressActs();
-  test.fail(true, "B16: the second half removes the section that moved up, and what was typed in it");
   await expect(headings.first()).toHaveValue("Two", { timeout: 3000 });
 });

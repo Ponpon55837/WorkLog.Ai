@@ -58,7 +58,7 @@ vi.mock("../../../apps/web/src/components/domain/KnowledgePageHistory.vue", () =
 vi.mock("../../../apps/web/src/stores/sessions", () => ({ useSessionsStore: () => ({}) }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: () => undefined }) }));
 
-const listed = { position: 1, total: 1, hasPrevious: false, hasNext: false };
+const listed = { recordId: "page-1", position: 1, total: 1, hasPrevious: false, hasNext: false };
 
 function pageWithSlug(slug: string, sections?: KnowledgePageRecord["sections"]): KnowledgePageRecord {
   return {

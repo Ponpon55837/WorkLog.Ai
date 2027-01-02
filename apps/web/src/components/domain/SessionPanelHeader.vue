@@ -55,7 +55,7 @@ const moreItems = computed(() => [
 </script>
 
 <template>
-  <div class="session-toolbar">
+  <div class="session-toolbar" :data-subject="session.id">
     <!-- A phone shows the record alone, so it says where going back goes. -->
     <ReaderBackButton
       v-if="!wide"

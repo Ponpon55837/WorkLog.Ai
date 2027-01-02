@@ -1,5 +1,3 @@
-import { isRepeatedClick } from "../utils/repeated-click";
-
 /** Mouse listeners for `v-on` on a backdrop: it closes only when the press and the release both land on it. */
 export function useBackdropClose(close: () => void) {
   let pressed = false;
@@ -19,7 +17,7 @@ export function useBackdropClose(close: () => void) {
     },
     // A drag across the dialog's edge is a click on the common ancestor, the backdrop, so its target alone proves nothing.
     click(event: MouseEvent): void {
-      const both = pressed && released && onBackdrop(event) && !isRepeatedClick(event);
+      const both = pressed && released && onBackdrop(event);
       pressed = false;
       released = false;
       if (both) close();

@@ -37,6 +37,7 @@ function requestClose(): void {
     <Transition name="ui-dialog">
       <div
         v-if="open"
+        data-pressable
         :class="['ui-dialog__backdrop', { 'ui-dialog__backdrop--stacked': stacked }]"
         v-on="backdropListeners"
       >

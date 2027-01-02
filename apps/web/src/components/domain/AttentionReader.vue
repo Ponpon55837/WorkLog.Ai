@@ -129,7 +129,7 @@ function choose(value: "open" | "hide" | "overview"): void {
 </script>
 
 <template>
-  <article class="attention-reader" data-testid="attention-reader">
+  <article class="attention-reader" data-testid="attention-reader" :data-subject="item.id">
     <div class="attention-reader__bar" data-reader-bar>
       <ReaderBackButton v-if="back" :label="t('attention.backToList')" @click="emit('back')" />
       <template v-if="canReview">

@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref, useTemplateRef, watch } from "vue";
 import { PhPlus, PhTrash } from "@phosphor-icons/vue";
 import { KNOWLEDGE_PAGE_INSUFFICIENT, type KnowledgePageRecord } from "@work-intelligence/core";
 import { useDraftCopy } from "../../composables/useDraftCopy";
 import { mayDiscard, useDraftGuard } from "../../composables/useDraftGuard";
 import { useToast } from "../../composables/useToast";
 import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
+import { focusPlace } from "../../utils/focus-place";
 import { errorMessage } from "../../utils/format";
 import {
   formatKnowledgePageDraftText,
@@ -30,6 +31,7 @@ import { t } from "../../i18n";
 type SectionField = "heading" | "content" | "sources";
 
 interface SectionDraft {
+  key: number;
   heading: string;
   content: string;
   sources: string;
@@ -69,6 +71,7 @@ const pagesStore = useKnowledgePagesStore();
 const { showToast } = useToast();
 const { copyFallback, copyDraft, selectAll } = useDraftCopy(() => draftText());
 
+const form = useTemplateRef<HTMLElement>("form");
 const title = ref("");
 const titleLatest = ref<string | null>(null);
 const sections = ref<SectionDraft[]>([]);
@@ -88,6 +91,7 @@ const mergeNotice = ref<MergeNotice | null>(null);
 /** The draft as the merge left it, before its writer went on. */
 let mergedDraft = "";
 const unmatchedVersion = ref<number | null>(null);
+let lastKey = 0;
 /** Counts every time the dialog opens, so a response from an earlier edit session can tell it is stale. */
 let editSession = 0;
 /** Identifies the newest "view latest" request; only that request may write its result back. */
@@ -159,6 +163,7 @@ function cloneSnapshot(snapshot: KnowledgePageMergeSnapshot): KnowledgePageMerge
 
 function blankSection(baseIndex: number | null): SectionDraft {
   return {
+    key: ++lastKey,
     heading: "",
     content: "",
     sources: "",
@@ -173,6 +178,7 @@ function blankSection(baseIndex: number | null): SectionDraft {
 
 function draftFromMerged(section: MergedKnowledgePageSection, version: number): SectionDraft {
   return {
+    key: ++lastKey,
     heading: section.heading,
     content: section.content,
     sources: section.sources.join("\n"),
@@ -199,6 +205,7 @@ function addSection(): void {
 
 function removeSection(index: number): void {
   sections.value.splice(index, 1);
+  void focusPlace(form.value, "[data-remove]", index);
 }
 
 function setTitle(value: string): void {
@@ -411,7 +418,7 @@ watch(
     :busy="saving"
     @close="requestClose"
   >
-    <form id="knowledge-page-editor-form" class="page-editor" @submit.prevent="save">
+    <form id="knowledge-page-editor-form" ref="form" class="page-editor" @submit.prevent="save">
       <UiFlash v-if="error" tone="danger">{{ error }}</UiFlash>
       <UiFlash
         v-if="page?.unreadable?.includes('sections')"
@@ -465,7 +472,7 @@ watch(
         @keep="titleLatest = null"
         @use="useLatestTitle"
       />
-      <fieldset v-for="(section, index) in sections" :key="index" class="page-editor__section">
+      <fieldset v-for="(section, index) in sections" :key="section.key" class="page-editor__section">
         <legend>
           {{ t("knowledge.section", { value: index + 1 }) }}
           <span v-if="section.fromVersion !== null" class="page-editor__tag">{{
@@ -497,6 +504,7 @@ watch(
               @update:model-value="setField(section, 'heading', $event)"
           /></UiField>
           <UiIconButton
+            data-remove
             :icon="PhTrash"
             :label="t('knowledge.removeSection', { value: index + 1 })"
             :disabled="sections.length === 1"
