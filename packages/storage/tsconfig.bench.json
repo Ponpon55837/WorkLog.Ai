@@ -27,6 +27,8 @@
     "bench/lib/work-gates.mjs",
     "bench/lib/work-baseline.mjs",
     "bench/lib/scale-gates.mjs",
+    "bench/lib/open-load.mjs",
+    "bench/lib/samples.mjs",
     "bench/scale-compare.mjs",
     "bench/read-paths.bench.mjs",
     "bench/scale.bench.mjs",

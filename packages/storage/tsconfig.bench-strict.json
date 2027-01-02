@@ -14,6 +14,8 @@
     "bench/lib/work-baseline.mjs",
     "bench/lib/work-result.mjs",
     "bench/lib/scale-gates.mjs",
+    "bench/lib/open-load.mjs",
+    "bench/lib/samples.mjs",
     "bench/scale-compare.mjs",
     "bench/equivalence/body.mjs",
     "bench/equivalence/classify.mjs",
