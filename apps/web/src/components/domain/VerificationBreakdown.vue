@@ -15,7 +15,7 @@ const props = defineProps<{
     notRun: number;
     notSupplied: number;
     /** Results nobody can read, which are none of the others. */
-    unreadable?: number;
+    unreadable: number | undefined;
   };
   /** The list of the Sessions `passedWithGaps` counts (`partiallyVerifiedSessions`). */
   partialList?: RouteLocationRaw;

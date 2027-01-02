@@ -51,6 +51,7 @@
 {"place":"apps/server/routes/router.ts sessionWriteRoute","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
 {"place":"apps/web/components/domain/AgentReviewRequestBox.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/components/domain/AttentionDetail.vue <template>","asked":3,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/AttentionDetail.vue gapsNote","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/components/domain/BackupSection.vue <template>","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/components/domain/CommandPalette.vue notices","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/components/domain/DashboardInsights.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}

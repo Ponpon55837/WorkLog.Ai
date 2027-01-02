@@ -73,12 +73,15 @@ describe("partial verification in Session components", () => {
 
   it("adds the partially verified count to the breakdown footer only when it is above zero", async () => {
     await loadCatalog(locale.value);
-    const counts = { passed: 3, failed: 0, inProgress: 0, notRun: 0, notSupplied: 0 };
+    const counts = { passed: 3, failed: 0, inProgress: 0, notRun: 0, notSupplied: 0, unreadable: undefined };
     const withGaps = await render(VerificationBreakdown, { counts: { ...counts, passedWithGaps: 2 } });
     expect(withGaps).toContain(t("reports.partiallyVerifiedCount", { count: 2 }));
     const without = await render(VerificationBreakdown, { counts: { ...counts, passedWithGaps: 0 } });
     expect(without).not.toContain(t("reports.partiallyVerifiedCount", { count: 0 }));
     expect(without).toContain(t("session.noFailuresOrGaps"));
+    const unread = await render(VerificationBreakdown, { counts: { ...counts, passedWithGaps: 0, unreadable: 2 } });
+    expect(unread).not.toContain(t("session.noFailuresOrGaps"));
+    expect(unread).toContain(`2 ${t("status.unreadable")}`);
     expect(withGaps).toMatch(new RegExp(`aria-label="[^"]*${t("common.partiallyVerified")} 2`));
   });
 });

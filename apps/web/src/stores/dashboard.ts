@@ -64,6 +64,7 @@ export const useDashboardStore = defineStore("dashboard", () => {
       inProgress: weekReport.value?.inProgress.total ?? 0,
       notRun: totals?.verification.not_run ?? 0,
       notSupplied: totals?.verification.not_supplied ?? 0,
+      unreadable: totals?.unreadableSessions?.verification,
     };
   });
   const cycleEvents = computed(() => {

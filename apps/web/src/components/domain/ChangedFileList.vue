@@ -80,7 +80,9 @@ const hasStatus = computed(() => rows.value.some((row) => row.status));
         </div>
       </template>
     </VirtualList>
-    <p v-if="!rows.length" class="changed-files__empty">{{ t("session.noFileMetadataProvidedYet") }}</p>
+    <p v-if="!rows.length" class="changed-files__empty">
+      {{ t(session.unreadable?.includes("changedFiles") ? "unreadable.files" : "session.noFileMetadataProvidedYet") }}
+    </p>
   </div>
 </template>
 

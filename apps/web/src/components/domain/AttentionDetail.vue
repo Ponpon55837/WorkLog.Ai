@@ -25,6 +25,10 @@ const { answer, error } = storeToRefs(detailStore);
 const forked = computed(() => props.item.kind === "knowledge" && props.item.reason === "forked");
 const session = computed(() => (answer.value?.kind === "decision" ? answer.value.detail.session : undefined));
 const failed = computed(() => session.value?.verification?.status === "failed");
+const gapsNote = computed(() => {
+  if (session.value?.unreadable?.includes("verification")) return t("unreadable.verification");
+  return t(session.value?.verification?.gaps ? "attention.detail.noGaps" : "attention.detail.gapsNotStated");
+});
 const single = computed(() =>
   answer.value?.kind === "outstanding" && answer.value.total === 1 ? answer.value.items[0] : undefined,
 );
@@ -87,9 +91,7 @@ onBeforeUnmount(() => detailStore.show(null));
             <component :is="failed ? PhXCircle : PhCircleHalf" weight="fill" :size="16" aria-hidden="true" />{{ gap }}
           </li>
         </ul>
-        <p v-else class="attention-detail__note">
-          {{ t(session.verification?.gaps ? "attention.detail.noGaps" : "attention.detail.gapsNotStated") }}
-        </p>
+        <p v-else class="attention-detail__note">{{ gapsNote }}</p>
       </section>
     </template>
 

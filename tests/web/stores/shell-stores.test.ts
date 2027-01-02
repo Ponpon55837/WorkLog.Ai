@@ -175,12 +175,21 @@ describe("shell stores", () => {
       notRun: 0,
       notSupplied: 0,
       passedWithGaps: 0,
+      unreadable: undefined,
     });
 
     store.setCycleActive(false);
     await harness.invalidateAll();
     expect(harness.count("/api/attention")).toBe(2);
     expect(harness.count("/api/reports")).toBe(1);
+  });
+
+  it("counts the week's verifications that nobody can read", async () => {
+    const totals = { sessions: 3, verification: { passed: 1 }, unreadableSessions: { verification: 2 } };
+    harness.setResponder(() => ({ outcome: "report", totals, inProgress: { total: 0 } }));
+    const store = useDashboardStore();
+    store.setCycleActive(true);
+    await eventually(() => expect(store.weekVerification).toMatchObject({ total: 3, passed: 1, unreadable: 2 }));
   });
 
   it.each(["pending", "failed", "complete"] as const)(

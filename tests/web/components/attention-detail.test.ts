@@ -3,6 +3,7 @@ import { renderToString } from "vue/server-renderer";
 import { getActivePinia } from "pinia";
 import { afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { AttentionItem } from "../../../packages/core/src/index.js";
+import AttentionDetail from "../../../apps/web/src/components/domain/AttentionDetail.vue";
 import AttentionReader from "../../../apps/web/src/components/domain/AttentionReader.vue";
 import { useAttentionDetailStore } from "../../../apps/web/src/stores/attention-detail.js";
 import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
@@ -116,3 +117,25 @@ describe("a rule that several others replaced", () => {
     expect(await read(pointer("forked"), "archived")).not.toContain(t("attention.stillHolds"));
   });
 });
+
+it.each([undefined, ["verification"]])(
+  "says work names nothing unverified only where its verification can be read (unreadable: %s)",
+  async (unreadable) => {
+    const session = {
+      id: "s1",
+      title: "Fix the parser",
+      summary: "Handled empty input.",
+      ...(unreadable && { unreadable }),
+    };
+    harness.setResponder(() => ({ session }));
+    const item = { ...pointer("stale"), kind: "decision", sessionId: "s1" } as AttentionItem;
+    const store = useAttentionDetailStore();
+    store.show(item);
+    await eventually(() => expect(store.answer).toBeDefined());
+    const app = createSSRApp({ render: () => h(AttentionDetail, { item }) }).use(getActivePinia()!);
+    app.component("RouterLink", RouterLinkStub);
+    const html = await renderToString(app);
+    expect(html.includes(t("attention.detail.gapsNotStated"))).toBe(!unreadable);
+    expect(html.includes(t("unreadable.verification"))).toBe(Boolean(unreadable));
+  },
+);

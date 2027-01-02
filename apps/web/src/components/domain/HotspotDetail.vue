@@ -4,7 +4,7 @@ import type { Hotspot } from "@work-intelligence/core";
 import { t } from "../../i18n";
 
 /** One file or folder: how often it changed, how often that failed, and how those times split. */
-const props = defineProps<{ item: Hotspot; period: string }>();
+const props = defineProps<{ item: Hotspot; period: string; hasSkipped: boolean }>();
 
 /**
  * Passed, partial, failed and not run, and what is left over, when the answer counts passes; a file over all time does
@@ -19,7 +19,6 @@ const segments = computed(() => {
       { key: "unverified", value: notRunCount, label: t("graph.noVerification") },
     ];
   }
-  // What is neither counted here nor "not run" is still in progress or has no verification recorded.
   const rest = sessionCount - passedCount - partialCount - failedCount - notRunCount;
   return [
     { key: "passed", value: passedCount, label: t("graph.verificationPassed") },
@@ -31,7 +30,8 @@ const segments = computed(() => {
 });
 const sentence = computed(() => {
   const counted = { total: props.item.sessionCount, failed: props.item.failedCount };
-  return props.item.failedCount > 0 ? t("graph.changedWithFailures", counted) : t("graph.changedNoFailures", counted);
+  if (props.item.failedCount > 0) return t("graph.changedWithFailures", counted);
+  return props.hasSkipped ? t("graph.changedFailuresUnknown", counted) : t("graph.changedNoFailures", counted);
 });
 </script>
 

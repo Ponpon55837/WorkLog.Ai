@@ -8,8 +8,13 @@ import ChangeMark from "./ChangeMark.vue";
 import GraphRow from "./GraphRow.vue";
 import { t } from "../../i18n";
 
-const props = defineProps<{ items: readonly Hotspot[]; selectedKey: string; label: string }>();
+const props = defineProps<{ items: readonly Hotspot[]; selectedKey: string; label: string; hasSkipped: boolean }>();
 const emit = defineEmits<{ select: [item: Hotspot, event: MouseEvent] }>();
+
+function failuresOf({ failedCount, sessionCount }: Hotspot): string {
+  if (failedCount > 0) return t("graph.failedRuns", { count: failedCount });
+  return props.hasSkipped ? t("graph.changedFailuresUnknown", { total: sessionCount }) : t("graph.noFailures");
+}
 
 const maxCount = computed(() => Math.max(1, ...props.items.map((item) => item.sessionCount)));
 </script>
@@ -24,9 +29,7 @@ const maxCount = computed(() => Math.max(1, ...props.items.map((item) => item.se
             :size="18"
             class="hotspots__icon"
             role="img"
-            :aria-label="
-              item.failedCount > 0 ? t('graph.failedRuns', { count: item.failedCount }) : t('graph.noFailures')
-            "
+            :aria-label="failuresOf(item)"
           />
         </template>
         <template #title>

@@ -178,6 +178,7 @@ onBeforeUnmount(() => {
         :items="hotspots"
         :selected-key="selectedKey"
         :label="t('graph.hotspotFileList')"
+        :has-skipped="hotspotsPending === 'skipped'"
         @select="select"
       />
     </div>
@@ -192,7 +193,7 @@ onBeforeUnmount(() => {
           @step="step"
         />
         <template v-if="selected">
-          <HotspotDetail :item="selected" :period="periodLabel" />
+          <HotspotDetail :item="selected" :period="periodLabel" :has-skipped="hotspotsPending === 'skipped'" />
           <HotspotRecent
             class="hotspots-board__recent"
             :item="selected"
