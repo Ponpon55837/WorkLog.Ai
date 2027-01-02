@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
+import { batchedWrites } from "./batched-writes.mjs";
 import { projectionSettler } from "./settle-projections.mjs";
 
 /*
@@ -68,7 +69,45 @@ export const TIERS = {
   },
 };
 
-const START_MS = Date.parse("2022-12-01T00:00:00.000Z");
+/** The sizes past the registered tiers, by name. */
+const LARGE_SIZES = { XL: 500_000, XXL: 1_000_000 };
+const SMALLEST_SIZE = 500;
+
+/**
+ * The numbers of a file of `sessions` Sessions; S, M and L are its values at 5,000, 20,000 and 100,000. A table grows
+ * with the Sessions or keeps the value of the largest tier not above the size (docs/testing.md, "大量資料試跑", has each
+ * table's reason):
+ *
+ *   count(table) = floor(sessions / rowsPer(table));  agentReads = min(sessions / 10, 5,000), the rows the product keeps
+ * @param {number} sessions
+ * @returns {(typeof TIERS)["L"]}
+ */
+export function specOfSize(sessions) {
+  if (!Number.isSafeInteger(sessions) || sessions < SMALLEST_SIZE)
+    throw new Error(`A size is a whole number of Sessions, at least ${SMALLEST_SIZE}.`);
+  const kept = [TIERS.L, TIERS.M, TIERS.S].find((tier) => tier.sessions <= sessions) ?? TIERS.S;
+  const oneIn = (share) => Math.floor(sessions / share);
+  return {
+    ...kept,
+    sessions,
+    largestSessions: oneIn(5),
+    knowledge: oneIn(5),
+    largestKnowledge: oneIn(20),
+    pages: oneIn(50),
+    outstanding: oneIn(2),
+    cleanupRequests: oneIn(50),
+    agentRequests: oneIn(50),
+    links: oneIn(10),
+    agentReads: Math.min(oneIn(10), 5_000),
+  };
+}
+
+/** A registered tier, a large size by its name, or a number of Sessions. */
+function specOfTier(tier) {
+  return TIERS[tier] ?? specOfSize(LARGE_SIZES[tier] ?? Number(tier));
+}
+
+export const START_MS = Date.parse("2022-12-01T00:00:00.000Z");
 /** The template Session's completion, before START_MS: the oldest Session of every synthetic project. */
 export const TEMPLATE_COMPLETED_AT = "2022-11-30T00:00:00.000Z";
 /**
@@ -78,7 +117,7 @@ export const TEMPLATE_COMPLETED_AT = "2022-11-30T00:00:00.000Z";
  * ones the bench wrote just before the call (docs/testing.md, "寫入成本").
  */
 export const KNOWLEDGE_IN_DOUBT_CREATED_AT = "2022-11-01T00:00:00.000Z";
-const SPAN_MS = 4 * 365 * 24 * 3600 * 1000;
+export const SPAN_MS = 4 * 365 * 24 * 3600 * 1000;
 const TOPICS = ["graph renderer", "report pipeline", "billing sync", "search ranking", "export format", "queue worker"];
 const AREAS = 20;
 const MODULES = 20;
@@ -314,8 +353,9 @@ function addRequestsOfTwoCalendars(database, projectId, count) {
 
 /**
  * What the copying functions below share: the open database, the tier's numbers, the two random generators (in the order
- * the rows are written, which fixes the data), the projects, and the ids of each project's copied Sessions.
- * @typedef {{ database: DatabaseSync, spec: (typeof TIERS)[string], random: () => number, wideRandom: () => number, projects: ScaleRefs["projects"], refs: ScaleRefs, sessionIdsByProject: string[][] }} Copy
+ * the rows are written, which fixes the data), the projects, the ids of each project's copied Sessions, the batches
+ * (`writes.written` ends each unit) and the separator the copied Sessions' paths are stored with.
+ * @typedef {{ database: DatabaseSync, spec: (typeof TIERS)[string], random: () => number, wideRandom: () => number, projects: ScaleRefs["projects"], refs: ScaleRefs, sessionIdsByProject: string[][], writes: ReturnType<typeof batchedWrites>, storedSeparator: "/" | "\\" }} Copy
  */
 
 /**
@@ -389,7 +429,7 @@ function seedProjects({ store, databasePath, directory, spec, random }) {
  * The Sessions of every project with their events and decisions.
  * @param {Copy} copy
  */
-function copySessions({ database, spec, random, wideRandom, projects, sessionIdsByProject }) {
+function copySessions({ database, spec, random, wideRandom, projects, sessionIdsByProject, writes, storedSeparator }) {
   const sessionCounts = skewedCounts(spec.sessions, spec.largestSessions, spec.projects);
   let receiptRevision = 10;
   projects.forEach((project, projectIndex) => {
@@ -427,6 +467,7 @@ function copySessions({ database, spec, random, wideRandom, projects, sessionIds
           : indexes
       ).map(pathAt);
       if (projectIndex === 0 && index === 0) files[0] = COLD_PATH;
+      const stored = files.map((path) => path.replaceAll("/", storedSeparator));
       const topic = TOPICS[(index + projectIndex) % TOPICS.length];
       addSession({
         id,
@@ -438,8 +479,8 @@ function copySessions({ database, spec, random, wideRandom, projects, sessionIds
         updated_at: completedAt,
         content_updated_at: completedAt,
         receipt_revision: ++receiptRevision,
-        changed_files_json: JSON.stringify(files),
-        changed_files_provenance_json: JSON.stringify(files.map((path) => ({ path, sources: ["agent"] }))),
+        changed_files_json: JSON.stringify(stored),
+        changed_files_provenance_json: JSON.stringify(stored.map((path) => ({ path, sources: ["agent"] }))),
       });
       const eventCount = wide ? spec.wideEvents : spec.events;
       for (let eventIndex = 0; eventIndex < eventCount; eventIndex += 1) {
@@ -459,6 +500,7 @@ function copySessions({ database, spec, random, wideRandom, projects, sessionIds
           position: 0,
         });
       }
+      writes.written();
     }
     sessionIdsByProject.push(ids);
   });
@@ -468,7 +510,7 @@ function copySessions({ database, spec, random, wideRandom, projects, sessionIds
  * The Knowledge of every project, and the audit rows of the first one's oldest.
  * @param {Copy} copy
  */
-function copyKnowledge({ database, spec, random, projects, refs, sessionIdsByProject }) {
+function copyKnowledge({ database, spec, random, projects, refs, sessionIdsByProject, writes }) {
   const knowledgeCounts = skewedCounts(spec.knowledge, spec.largestKnowledge, spec.projects);
   projects.forEach((project, projectIndex) => {
     const knowledgeTemplate = templateRow(
@@ -494,6 +536,7 @@ function copyKnowledge({ database, spec, random, projects, refs, sessionIdsByPro
         applies_to_json: JSON.stringify(index % 4 === 0 ? [`src/area-${index % AREAS}/**`] : [hot]),
         session_id: index % 3 === 0 && ids.length > 0 ? ids[index % ids.length] : null,
       });
+      writes.written();
     }
     refs[`knowledge${projectIndex}`] = `k-${projectIndex}-0`;
   });
@@ -510,7 +553,7 @@ function copyKnowledge({ database, spec, random, projects, refs, sessionIdsByPro
  * The feedback on the Knowledge, about 60 rows per project.
  * @param {Copy} copy
  */
-function copyFeedback({ database, spec, projects, sessionIdsByProject }) {
+function copyFeedback({ database, spec, projects, sessionIdsByProject, writes }) {
   const knowledgeCounts = skewedCounts(spec.knowledge, spec.largestKnowledge, spec.projects);
   const feedbackKinds = ["applied", "contradicted", "manual_confirm"];
   const addFeedback = copier(database, "knowledge_feedback", {
@@ -534,6 +577,7 @@ function copyFeedback({ database, spec, projects, sessionIdsByProject }) {
         kind,
         occurred_at: new Date(START_MS + (index + 1) * 3600_000).toISOString(),
       });
+      writes.written();
     }
   });
 }
@@ -542,7 +586,7 @@ function copyFeedback({ database, spec, projects, sessionIdsByProject }) {
  * The evidence of every fifth Session, and the Sessions that are voided.
  * @param {Copy} copy
  */
-function copyEvidence({ database, projects, sessionIdsByProject }) {
+function copyEvidence({ database, projects, sessionIdsByProject, writes }) {
   const addEvidence = copier(database, "evidence", {
     id: "",
     session_id: "",
@@ -566,6 +610,7 @@ function copyEvidence({ database, projects, sessionIdsByProject }) {
         reference: `synthetic-ref-${projectIndex}-${index}`,
         captured_at: new Date(START_MS + (index + 1) * 60_000).toISOString(),
       });
+      writes.written();
     }
     // Voided Sessions stay in the table and must be filtered out of every read.
     for (let index = 3; index < ids.length - 1; index += 50) {
@@ -573,6 +618,7 @@ function copyEvidence({ database, projects, sessionIdsByProject }) {
       database
         .prepare("UPDATE sessions SET voided_at = ?, void_reason = 'synthetic' WHERE id = ?")
         .run(new Date(START_MS + SPAN_MS).toISOString(), ids[index]);
+      writes.written();
     }
   });
 }
@@ -581,7 +627,7 @@ function copyEvidence({ database, projects, sessionIdsByProject }) {
  * The Knowledge pages with their versions.
  * @param {Copy} copy
  */
-function copyPages({ database, spec, projects, refs, sessionIdsByProject }) {
+function copyPages({ database, spec, projects, refs, sessionIdsByProject, writes }) {
   const pageCounts = skewedCounts(spec.pages, Math.max(1, Math.floor(spec.pages * 0.2)), spec.projects);
   projects.forEach((project, projectIndex) => {
     const pageTemplate = templateRow(database, "SELECT * FROM knowledge_pages WHERE project_id = ?", project.id);
@@ -613,6 +659,7 @@ function copyPages({ database, spec, projects, refs, sessionIdsByProject }) {
           created_at: new Date(START_MS + version * 3600_000).toISOString(),
         });
       }
+      writes.written();
     }
     refs[`page${projectIndex}`] = `pg-${projectIndex}-0`;
     refs[`pageSlug${projectIndex}`] = "page-0";
@@ -623,7 +670,7 @@ function copyPages({ database, spec, projects, refs, sessionIdsByProject }) {
  * The outstanding items with the events of each.
  * @param {Copy} copy
  */
-function copyOutstandingItems({ database, spec, projects, sessionIdsByProject }) {
+function copyOutstandingItems({ database, spec, projects, sessionIdsByProject, writes }) {
   const outstandingTemplate = templateRow(database, "SELECT * FROM outstanding_items LIMIT 1");
   const addItem = copier(database, "outstanding_items", outstandingTemplate);
   const eventTemplate = database.prepare("SELECT * FROM outstanding_item_events LIMIT 1").get();
@@ -669,6 +716,7 @@ function copyOutstandingItems({ database, spec, projects, sessionIdsByProject })
           created_at: at(actorIndex),
         });
       }
+      writes.written();
     }
   });
 }
@@ -677,7 +725,7 @@ function copyOutstandingItems({ database, spec, projects, sessionIdsByProject })
  * The requests an Agent has answered, which the request lists page through.
  * @param {Copy} copy
  */
-function addCompletedRequests({ database, spec, projects }) {
+function addCompletedRequests({ database, spec, projects, writes }) {
   // Completed cleanup requests of the largest project, spread over the span: a cursor page of its request list has
   // the whole history behind it, as an Agent's next page does in a real file, and a finalize there (the write gate)
   // has them beside the open request its held-item checks read.
@@ -689,6 +737,7 @@ function addCompletedRequests({ database, spec, projects }) {
     const at = new Date(START_MS + Math.floor((SPAN_MS * (request + 1)) / (spec.cleanupRequests + 1)));
     const id = `ocr-0-${request}`;
     addCleanupRequest.run(id, projects[0].id, id, at.toISOString(), at.toISOString());
+    writes.written();
   }
   // Completed report synthesis and metadata backfill requests of the second project, spread over the span the same
   // way: a cursor page of either request list has the whole history behind it (#699 card 4).
@@ -707,6 +756,7 @@ function addCompletedRequests({ database, spec, projects }) {
     const day = at.slice(0, 10);
     addSynthesisRequest.run(`rsr-1-${request}`, `rsr-1-${request}`, projects[1].id, day, day, at, at);
     addBackfillRequest.run(`mbr-1-${request}`, `mbr-1-${request}`, projects[1].id, at, at);
+    writes.written();
   }
   addRequestsOfTwoCalendars(database, projects[2].id, spec.agentRequests);
 }
@@ -715,7 +765,7 @@ function addCompletedRequests({ database, spec, projects }) {
  * The links between Sessions next to each other.
  * @param {Copy} copy
  */
-function copyLinks({ database, spec, projects, sessionIdsByProject }) {
+function copyLinks({ database, spec, projects, sessionIdsByProject, writes }) {
   const linkTemplate = {
     id: "",
     session_id: "",
@@ -736,6 +786,7 @@ function copyLinks({ database, spec, projects, sessionIdsByProject }) {
         relation: link % 2 === 0 ? "continues" : "related",
         created_at: new Date(START_MS).toISOString(),
       });
+      writes.written();
     }
   });
 }
@@ -744,7 +795,7 @@ function copyLinks({ database, spec, projects, sessionIdsByProject }) {
  * The Knowledge candidates, in one completed request per project.
  * @param {Copy} copy
  */
-function copyCandidates({ database, spec, projects, sessionIdsByProject }) {
+function copyCandidates({ database, spec, projects, sessionIdsByProject, writes }) {
   const addRequest = copier(database, "knowledge_candidate_requests", {
     id: "",
     project_id: "",
@@ -804,6 +855,7 @@ function copyCandidates({ database, spec, projects, sessionIdsByProject }) {
         created_at: stamp,
         decided_at: status === "proposed" ? null : stamp,
       });
+      writes.written();
     }
   });
 }
@@ -812,7 +864,7 @@ function copyCandidates({ database, spec, projects, sessionIdsByProject }) {
  * The audit rows of the Agents' reads.
  * @param {Copy} copy
  */
-function copyAgentReads({ database, spec, projects }) {
+function copyAgentReads({ database, spec, projects, writes }) {
   const auditRow = database.prepare("SELECT * FROM agent_read_audit LIMIT 1").get();
   if (auditRow) {
     const addRead = copier(database, "agent_read_audit", { ...auditRow });
@@ -822,18 +874,31 @@ function copyAgentReads({ database, spec, projects }) {
         created_at: new Date(START_MS + SPAN_MS - read * 60_000).toISOString(),
         project_id: projects[read % Math.min(3, projects.length)].id,
       });
+      writes.written();
     }
   }
 }
 
 /**
  * `voidEvents`: the void history of the voided Sessions, which no read of a page's sources may pass.
- * @param {{ tier: string, directory: string, repositoryRoot: string, voidEvents?: number, log?: (message: string) => void }} options
+ *
+ * A file of any size (`specOfTier`) is written the same way: `batchBytes` splits the same rows into more transactions
+ * (`batchedWrites`), `storedSeparator` is the one the copied Sessions' paths are stored with, and `extra` adds a bench's
+ * own rows last.
+ * @param {{ tier: string | number, directory: string, repositoryRoot: string, voidEvents?: number, batchBytes?: number, storedSeparator?: "/" | "\\", extra?: (copy: Copy) => void, log?: (message: string) => void }} options
  * @returns {Promise<{ store: import("../../src/index.js").WorkIntelligenceStore, databasePath: string, spec: (typeof TIERS)[string], refs: ScaleRefs, stats: Record<string, number> }>}
  */
-export async function generateScaleDatabase({ tier, directory, repositoryRoot, voidEvents = 0, log = () => {} }) {
-  const spec = TIERS[tier];
-  if (!spec) throw new Error(`Unknown tier ${tier}`);
+export async function generateScaleDatabase({
+  tier,
+  directory,
+  repositoryRoot,
+  voidEvents = 0,
+  batchBytes,
+  storedSeparator = "/",
+  extra = () => {},
+  log = () => {},
+}) {
+  const spec = specOfTier(tier);
   const { WorkIntelligenceStore } = await import(
     pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", "index.js")).href
   );
@@ -860,24 +925,26 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, v
     projects,
     refs,
     sessionIdsByProject: [],
+    writes: batchedWrites({ database, databasePath, batchBytes }),
+    storedSeparator,
   };
   const parts = [
-    { done: "sessions and events copied", writes: [copySessions] },
+    { done: "sessions and events copied", copies: [copySessions] },
     {
       done: "Knowledge copied",
-      writes: [copyKnowledge, copyFeedback, copyEvidence, () => addVoidHistory(database, voidEvents)],
+      copies: [copyKnowledge, copyFeedback, copyEvidence, () => addVoidHistory(database, voidEvents)],
     },
-    { done: "pages copied", writes: [copyPages] },
+    { done: "pages copied", copies: [copyPages] },
     {
       done: "items, links and reads copied",
-      writes: [copyOutstandingItems, addCompletedRequests, copyLinks, copyCandidates, copyAgentReads],
+      copies: [copyOutstandingItems, addCompletedRequests, copyLinks, copyCandidates, copyAgentReads, extra],
     },
   ];
   try {
-    for (const { done, writes } of parts) {
-      database.exec("BEGIN");
-      for (const write of writes) write(copy);
-      database.exec("COMMIT");
+    for (const { done, copies } of parts) {
+      copy.writes.begin();
+      for (const copyRows of copies) copyRows(copy);
+      copy.writes.commit();
       logged(done);
     }
     const ids = copy.sessionIdsByProject;
@@ -910,6 +977,7 @@ export async function generateScaleDatabase({ tier, directory, repositoryRoot, v
       relatedDrainMs,
       drainMs: searchDrainMs + relatedDrainMs,
       fileBytes: statSync(databasePath).size,
+      ...copy.writes.stats,
     },
   };
 }
