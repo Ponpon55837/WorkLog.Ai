@@ -17,6 +17,8 @@ import {
   type EntryComputer,
 } from "../helpers/entry-computer.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { at, section, setup } from "../helpers/page-machines.js";
+import { reportWorksWorld } from "../helpers/report-works-fixture.js";
 import { readKnowledgeRevision } from "../../packages/storage/src/agent-decision-order.js";
 
 const BAD = '{"broken": zebracorn';
@@ -347,6 +349,21 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     expect(items[0]).toMatchObject({ status: "has_new_data", lateSessionCount: 1 });
   });
 
+  it.fails.each([BAD, "[1]"])("R2-H7: an Agent that reads the page is not given the late Session %s", async (text) => {
+    const c = await entryComputer();
+    const late = await lateSession(c);
+    expect(write(c, "sessions.changed_files_json", text, `id = '${late}'`)).toBe(1);
+    const { sessions } = await c.agent("work_get_knowledge_page_context", { projectRoot: c.root, slug: "gates" });
+    expect(sessions.map(({ id }: Answered) => id)).toContain(late);
+  });
+
+  it("an Agent that reads the page is given the late Session", async () => {
+    const c = await entryComputer();
+    const late = await lateSession(c);
+    const { sessions } = await c.agent("work_get_knowledge_page_context", { projectRoot: c.root, slug: "gates" });
+    expect(sessions.map(({ id }: Answered) => id)).toContain(late);
+  });
+
   it.fails("R2-H3: a report takes a Session from outside its request", async () => {
     const c = await entryComputer();
     const old = await c.finalize("old", workSummary({ outcomes: ["Painted"] }));
@@ -434,6 +451,70 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     write(b, "knowledge.vv", String(vv));
     await carry(a, b);
     expect(holders(b)).not.toContain("knowledge.convention_withdrawal_json");
+  });
+});
+
+describe("round 2: what nobody can read stands under a NOT", () => {
+  /** What a computer was sent of a page whose source B says less there than here, and the Session that only B here ties to it. */
+  function pageFromFile() {
+    const env = setup();
+    const { left, a, b } = env.written();
+    const late = left.finalize(["src/z.ts"], at(9));
+    left.mark();
+    const right = env.machine(left.dump());
+    const sections = [section("A", [a], "Rewritten."), section("B", [b])];
+    right.save({ reviewToken: right.read().reviewToken, sections });
+    env.tick();
+    left.setFiles(b, ["src/b.ts", "src/z.ts"]);
+    return { left, late, b, file: right.dump() };
+  }
+
+  it("a page taken from a file whose sources can be read lists the Session", () => {
+    const { left, late, file } = pageFromFile();
+    left.load(file);
+    expect(left.drain()).toContain(late);
+  });
+
+  it.fails.each([BAD, "[1]"])("R2-H8: a page taken from a file passes what its bad source %s never showed", (text) => {
+    const { left, late, b, file } = pageFromFile();
+    file.tables.sessions.find(({ id }) => id === b)!.changed_files_json = text;
+    left.load(file);
+    expect(left.drain()).toContain(late);
+  });
+
+  /** A person takes a source out of a page that changed since the page's writer knew it. */
+  function droppedSource(basis?: string) {
+    const { left, a, b } = setup().written();
+    left.setFiles(b, ["src/b.ts", "src/a.ts"]);
+    const { id: pageId } = left.db.prepare("SELECT id FROM knowledge_pages").get() as { id: string };
+    left.db.prepare("UPDATE knowledge_pages SET reviewed_through_revision = ?").run(left.revision());
+    if (basis) left.db.prepare("UPDATE knowledge_pages SET review_basis_json = ?").run(basis);
+    const saved = left.store.updateKnowledgePage({ pageId, sections: [section("A", [a])] });
+    expect(saved.outcome).toBe("knowledge_page_updated");
+    return { given: left.drain(), changed: b };
+  }
+
+  it("a source that changed unseen comes back after an edit drops it", () => {
+    const { given, changed } = droppedSource();
+    expect(given).toContain(changed);
+  });
+
+  it.fails.each([BAD, "[1]"])("R2-H2: a source that changed unseen is known by the basis %s", (basis) => {
+    const { given, changed } = droppedSource(basis);
+    expect(given).toContain(changed);
+  });
+
+  it.fails("R2-M5: a work is passed though an earlier record of it may name gaps", () => {
+    const { db, add, ask, read, close } = reportWorksWorld();
+    try {
+      const earlier = add("Earlier", 8, "partial");
+      const last = add("Last", 9, "passed", { continues: earlier });
+      db.prepare("UPDATE sessions SET verification_json = ? WHERE id = ?").run(BAD, earlier);
+      const [work] = read(ask(), [[earlier, last]]).works;
+      expect(work!.verification === "passed" && !("unreadable" in work!)).toBe(false);
+    } finally {
+      close();
+    }
   });
 });
 
