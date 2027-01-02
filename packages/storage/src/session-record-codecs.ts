@@ -34,6 +34,7 @@ import type {
 } from "@work-intelligence/core";
 import { createProjectPathResolver } from "@work-intelligence/project-policy";
 import { isFullOid } from "@work-intelligence/schema";
+import { RefusalError } from "./refusal-error.js";
 import { leftSaid, type LeftSaid } from "./decision-left.js";
 import { wellFormed } from "./outstanding-item-membership.js";
 import { LOCAL_FACT_KEYS } from "./server-facts.js";
@@ -314,7 +315,12 @@ export function sortChangedFileSources(sources: ChangedFileSource[]): ChangedFil
 }
 
 /** A changed-file path of the request that cannot be stored as one of the project's files. */
-export class InvalidChangedPathError extends Error {}
+export class InvalidChangedPathError extends RefusalError {
+  public constructor(message: string) {
+    super("invalid_input", message);
+    this.name = "InvalidChangedPathError";
+  }
+}
 
 /** One reading of a written path: trimmed, resolved in the project, with `/` as the separator. */
 function readChangedFilePath(

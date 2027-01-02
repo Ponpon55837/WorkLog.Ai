@@ -15,11 +15,9 @@ import {
   databaseUnavailableMessage,
   databaseUnavailableReason,
   type DatabaseUnavailableReason,
-  InvalidChangedPathError,
   isDatabaseSchemaChangedError,
   type ProjectionDefinition,
-  SessionContentTimeError,
-  StoredValueTooLargeError,
+  RefusalError,
   WorkIntelligenceStore,
   SWEEP_IDLE_MS,
 } from "@work-intelligence/storage";
@@ -57,6 +55,12 @@ import { Router, apiRoutes, type BackgroundStoreOperations, type RouteServices }
 import { resolveWebDirectory } from "./web-directory.js";
 import type { TextTable } from "./text-table.js";
 import { applyProductionSecurityHeaders, createStaticFilesHandler } from "./static-files.js";
+
+const REFUSAL_STATUS: Record<RefusalError["code"], number> = {
+  invalid_input: 400,
+  conflict: 409,
+  stored_value_too_large: 413,
+};
 
 const DATABASE_UNAVAILABLE_RESPONSES: Record<DatabaseUnavailableReason, { status: number; code: ApiErrorCode }> = {
   busy: { status: 503, code: "database_busy" },
@@ -228,11 +232,6 @@ function sendFailure(
     return;
   }
 
-  if (error instanceof StoredValueTooLargeError && !response.headersSent) {
-    sendError(response, 413, error.describe(language), undefined, error.code);
-    return;
-  }
-
   if (response.headersSent) {
     // A streamed download failed midway (busy or otherwise); headers are gone, so cut the connection
     // and let the client see an incomplete file instead of throwing while writing a second response.
@@ -295,8 +294,9 @@ function knownFailure(
   if (isDatabaseSchemaChangedError(error)) {
     return { status: 503, message: FAILURE_TEXT.serverRestartRequired[language](), code: "server_restart_required" };
   }
-  if (error instanceof SessionContentTimeError) return { status: 409, message: error.message, code: error.code };
-  if (error instanceof InvalidChangedPathError) return { status: 400, message: error.message, code: "invalid_input" };
+  if (error instanceof RefusalError) {
+    return { status: REFUSAL_STATUS[error.code], message: error.describe(language), code: error.code };
+  }
   // 413, not 500: retrying the same document cannot succeed; the code keeps it apart from `payload_too_large`.
   if (error instanceof BackupWorkerOutOfMemoryError) {
     return { status: 413, message: FAILURE_TEXT.workerOutOfMemory[language](), code: error.code };

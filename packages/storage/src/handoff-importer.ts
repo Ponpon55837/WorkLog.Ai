@@ -9,6 +9,7 @@ import {
 } from "@work-intelligence/core";
 import { createProjectPathResolver, safeProjectPath } from "@work-intelligence/project-policy";
 import { MAX_HANDOFF_CONTENT_LENGTH, parseHandoffContent } from "./handoff-parser.js";
+import { RefusalError } from "./refusal-error.js";
 import { readRegularFileUtf8 } from "./regular-file-read.js";
 import { redactText } from "./secret-redaction.js";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
@@ -51,11 +52,11 @@ export interface HandoffDiscoveryOptions {
 function normalizeRelativePath(projectRoot: string, value: string, label: string): string {
   const absolutePath = safeProjectPath(projectRoot, value);
   if (!absolutePath) {
-    throw new Error(`${label} must remain inside the tracked project root: ${value}`);
+    throw new RefusalError("invalid_input", `${label} must remain inside the tracked project root: ${value}`);
   }
   const normalized = relative(projectRoot, absolutePath).replaceAll("\\", "/");
   if (!normalized || normalized === ".") {
-    throw new Error(`${label} must identify a path inside the tracked project root: ${value}`);
+    throw new RefusalError("invalid_input", `${label} must identify a path inside the tracked project root: ${value}`);
   }
   return normalized;
 }
@@ -74,6 +75,10 @@ function isExcluded(sourcePath: string, excludePaths: string[]): boolean {
 
 function isNotFound(error: unknown): boolean {
   return Boolean(error && typeof error === "object" && "code" in error && error.code === "ENOENT");
+}
+
+function isNotFolder(error: unknown): boolean {
+  return Boolean(error && typeof error === "object" && "code" in error && error.code === "ENOTDIR");
 }
 
 /**
@@ -188,14 +193,14 @@ export function discoverHandoffCandidates(
   options: HandoffDiscoveryOptions = {},
 ): HandoffDiscoveryResult {
   const pathResolver = createProjectPathResolver(projectRoot);
-  const handoffDirectory = normalizeRelativePath(
-    projectRoot,
-    options.handoffDirectory?.trim() || DEFAULT_HANDOFF_DIRECTORY,
-    "Handoff directory",
-  );
+  const askedDirectory = options.handoffDirectory?.trim() || DEFAULT_HANDOFF_DIRECTORY;
+  if (askedDirectory.includes("\0")) {
+    throw new RefusalError("invalid_input", "Handoff directory must not contain U+0000.");
+  }
+  const handoffDirectory = normalizeRelativePath(projectRoot, askedDirectory, "Handoff directory");
   const absoluteDirectory = pathResolver.safeExistingPath(handoffDirectory) ?? pathResolver.safePath(handoffDirectory);
   if (!absoluteDirectory) {
-    throw new Error("Handoff directory must remain inside the tracked project root.");
+    throw new RefusalError("invalid_input", "Handoff directory must remain inside the tracked project root.");
   }
 
   const excludePaths = (options.excludePaths ?? []).map((value) => normalizeSelectionPath(projectRoot, value));
@@ -212,6 +217,9 @@ export function discoverHandoffCandidates(
     } catch (error) {
       if (directoryPath === absoluteDirectory && isNotFound(error)) {
         return;
+      }
+      if (directoryPath === absoluteDirectory && isNotFolder(error)) {
+        throw new RefusalError("invalid_input", `Handoff directory must be a folder: ${handoffDirectory}`);
       }
       throw error;
     }

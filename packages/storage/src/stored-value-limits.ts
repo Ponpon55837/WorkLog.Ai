@@ -8,6 +8,7 @@ import {
   type ProjectDataTable,
 } from "@work-intelligence/core";
 import type { DatabaseSync } from "node:sqlite";
+import { RefusalError } from "./refusal-error.js";
 
 type MessageLanguage = "zh-TW" | "en-US";
 /** What a copy that does not fit keeps: ids and short values whole, the start of a longer text, a list's first items. */
@@ -88,9 +89,7 @@ const MAY_EXCEED = `SELECT max(${OCTETS.join(", ")}) > ${MAX_PROJECT_DATA_VALUE_
  * A write that would store what no import takes (`projectDataRowExcess`). It is thrown inside the write's transaction,
  * so nothing of the write is stored, and the same call can be sent again under its idempotency key.
  */
-export class StoredValueTooLargeError extends Error {
-  public readonly code = "stored_value_too_large";
-
+export class StoredValueTooLargeError extends RefusalError {
   public constructor(
     /** The field of the request, or undefined for the Session's row as a whole. */
     public readonly field: string | undefined,
@@ -99,12 +98,12 @@ export class StoredValueTooLargeError extends Error {
     /** What the field holds now, in the unit of `excess.size`. */
     public readonly held?: number,
   ) {
-    super();
+    super("stored_value_too_large");
     this.name = "StoredValueTooLargeError";
     this.message = this.describe("en-US");
   }
 
-  public describe(language: MessageLanguage): string {
+  public override describe(language: MessageLanguage): string {
     const text = TEXT[language];
     const number = (value: number) => value.toLocaleString("en-US");
     const said = text.say({

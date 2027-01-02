@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { PROJECT_DATA_EXPORT_COLUMNS, VERSION_COLUMN, type ProjectDataRow } from "@work-intelligence/core";
 import { countContentChanged } from "./finalize-drawings.js";
+import { RefusalError } from "./refusal-error.js";
 import { storedSessionParts } from "./session-content.js";
 import { SESSION_UNCOMPARED_COLUMNS, versionRank } from "./version-rank.js";
 
@@ -13,13 +14,11 @@ const LAST_INSTANT = Date.parse("9999-12-31T23:59:59.999Z");
 
 /**
  * A content time at the last instant that can be written has no successor (only a file can bring one), so the edit is
- * refused and nothing is written.
+ * refused and nothing is written. @internal test-only
  */
-export class SessionContentTimeError extends Error {
-  public readonly code = "conflict";
-
+export class SessionContentTimeError extends RefusalError {
   public constructor() {
-    super("這筆工作紀錄的內容時間已經是可記錄的最後一刻（來自匯入的檔案），無法再修改；沒有保存任何內容。");
+    super("conflict", "這筆工作紀錄的內容時間已經是可記錄的最後一刻（來自匯入的檔案），無法再修改；沒有保存任何內容。");
     this.name = "SessionContentTimeError";
   }
 }

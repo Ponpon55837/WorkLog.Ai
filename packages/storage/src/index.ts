@@ -188,8 +188,7 @@ export {
   type ReadProbeSqlTotals,
   type ReadProbeTotals,
 } from "./query/read-probe.js";
-export { SessionContentTimeError } from "./session-content-time.js";
-export { InvalidChangedPathError } from "./session-record-codecs.js";
+export { RefusalError } from "./refusal-error.js";
 export { conflictsInLanguage } from "./import-reason-text.js";
 export { reasonInLanguage } from "./result-reason-text.js";
 export { StoredValueTooLargeError } from "./stored-value-limits.js";
