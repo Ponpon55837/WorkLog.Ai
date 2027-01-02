@@ -329,6 +329,7 @@ describe("static bounds", () => {
         report_summary_sources_incomplete: 5081,
         report_summary_blocks_invalid: 9464,
         report_summary_request_not_ready: 210,
+        stored_value_unreadable: 450,
         not_found: 233,
         skipped: 253,
       },
@@ -688,6 +689,11 @@ describe("work_save_report_summary", () => {
     world.store.updateProject(world.projectId, { status: "paused" });
     expect(await save(request.id)).toMatchObject({ outcome: "skipped", projectStatus: "paused" });
     world.store.updateProject(world.projectId, { status: "tracked" });
+    database(world).prepare("UPDATE report_synthesis_requests SET source_session_ids_json = '{'").run();
+    expect(await save(request.id)).toMatchObject({ outcome: "stored_value_unreadable", field: "sourceSessionIds" });
+    expect(world.store.getReportSynthesisRequest(request.id)).toMatchObject({
+      request: { status: "pending", unreadable: ["sourceSessionIds"] },
+    });
     await call(world, "work_cancel_report_synthesis", { requestId: request.id });
     expect(await save(request.id)).toMatchObject({
       outcome: "report_summary_request_not_ready",

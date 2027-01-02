@@ -12,6 +12,7 @@ import {
 import { replacesManualText } from "../../packages/storage/src/report-manual-text.js";
 import { isGroupedAttentionKind } from "../../packages/core/src/index.js";
 import { ATTENTION_STREAMS } from "../../packages/storage/src/attention-streams.js";
+import { SESSION_TEXT_UNREADABLE_SQL } from "../../packages/storage/src/session-text-predicate.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { attentionPage, shownReminders } from "../helpers/attention-pages.js";
 import { buildProjections, rebuildSearch } from "../helpers/build-projections.js";
@@ -139,8 +140,9 @@ function checkPlans(f: ReturnType<typeof fixture>, big: { id: string }) {
         byKey ? /USING INDEX ux_sessions_walk_seq/ : /USING (COVERING )?INDEX idx_sessions/,
       );
       // The exact total reads only the index: it never touches a Session row. A filter on a column outside the index
-      // (the Agent) reads the rows it counts.
-      if (isCount && !name.includes("one Agent")) expect(facts.detail, label).toContain("COVERING INDEX idx_sessions");
+      // (the Agent) reads the rows it counts, and so do the texts that the words could not be looked for in.
+      const readsRows = name.includes("one Agent") || call.sql.includes(SESSION_TEXT_UNREADABLE_SQL);
+      if (isCount && !readsRows) expect(facts.detail, label).toContain("COVERING INDEX idx_sessions");
     }
   }
 }

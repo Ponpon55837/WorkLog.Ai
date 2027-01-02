@@ -10,11 +10,12 @@
 
 import type { DatabaseSync } from "node:sqlite";
 import { projectDataColumnValue } from "@work-intelligence/schema";
-import type { ProjectDataRow, ProjectDataTable } from "@work-intelligence/core";
+import { decode, type ProjectDataRow, type ProjectDataTable } from "@work-intelligence/core";
 import { IMPORT_REASON_ZH, type ImportReasonName } from "./import-reason-text.js";
 import { unreadableColumns } from "./project-data-json-shapes.js";
 import { importedForm } from "./project-data-stored-lists.js";
 import { insertServerFacts, type ServerFact } from "./server-facts.js";
+import { cellOf } from "./stored-cells.js";
 import { keptCopy } from "./stored-value-limits.js";
 import { importedOver, unreadableMark } from "./unreadable-cells.js";
 
@@ -66,6 +67,22 @@ export function settleCopies(table: ProjectDataTable, here: ProjectDataRow, file
     theirs: withCellsOf(table, file, here, theirs),
     torn: theirs.filter((column) => file[column] !== read[column]),
   };
+}
+
+/**
+ * Of `columns`, which no comparison of the two copies asks for, those that nobody can read here and the file says: what
+ * this machine has of its own stays, but a text that says nothing is none of it.
+ */
+export function filledByFile(
+  table: ProjectDataTable,
+  here: ProjectDataRow,
+  file: ProjectDataRow,
+  columns: readonly string[],
+): string[] {
+  const saidByFile = (column: string) => decode(cellOf(table, column)!, String(file[column] ?? "")).kind === "value";
+  return unreadableColumns(table, here)
+    .map(({ column }) => column)
+    .filter((column) => columns.includes(column) && saidByFile(column));
 }
 
 const CELL_REASONS: Readonly<Record<string, ImportReasonName>> = {

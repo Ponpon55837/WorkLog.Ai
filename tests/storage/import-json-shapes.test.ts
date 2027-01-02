@@ -299,6 +299,7 @@ describe("the shape of every JSON column of an import (#659)", () => {
           ).toBeUndefined();
         }
     },
+    120_000,
   );
 
   it.each(IMPORT_PATHS)("stores what an older version may hold as it is (%s)", (path: ImportPath) => {

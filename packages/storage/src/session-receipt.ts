@@ -34,15 +34,18 @@ export function receiptRevisionAssignment(
     THEN ${NEXT_RECEIPT_REVISION_SQL} ELSE receipt_revision END`;
 }
 
-/** `F' != F` in an `UPDATE sessions`: the same text and flag first, the two sets only when those differ. */
+/**
+ * `F' != F` in an `UPDATE sessions`: the same text and flag first, the two sets only when those differ. Of a list that
+ * nobody can read it is possible, and that counts.
+ */
 function changedFilesDifferSql(json: string, confirmed: string): string {
-  const before = changedFilesConfirmedSql("changed_files_json", "changed_files_confirmed");
-  const after = changedFilesConfirmedSql("next.json", "next.confirmed");
+  const before = changedFilesConfirmedSql("changed_files_json", "changed_files_confirmed", "NULL");
+  const after = changedFilesConfirmedSql("next.json", "next.confirmed", "NULL");
   const onlyIn = (one: string, other: string) =>
     `EXISTS (SELECT value FROM json_each(${one}) EXCEPT SELECT value FROM json_each(${other}))`;
   return `(SELECT CASE
       WHEN next.json IS changed_files_json AND next.confirmed IS changed_files_confirmed THEN 0
-      WHEN (${after}) IS NOT (${before}) THEN 1
+      WHEN (${after}) IS NOT (${before}) OR (${after}) IS NULL THEN 1
       WHEN NOT (${after}) THEN 0
       ELSE ${onlyIn("next.json", "changed_files_json")} OR ${onlyIn("changed_files_json", "next.json")}
     END FROM (SELECT ${json} AS json, ${confirmed} AS confirmed) AS next)`;

@@ -1027,8 +1027,11 @@ export function getChangedFileChangesFollowUp(session: WorkSessionRecord): Chang
     sessionId: session.id,
     missingPaths: missing.slice(0, MAX_FOLLOW_UP_PATHS),
     missingCount: missing.length,
-    message:
-      'These changedFiles have no change status (added/modified/deleted/renamed with previousPath). From the worktree/diff, call work_update_session_metadata with { sessionId, changedFilesMode: "merge", changedFileChanges } for them; never guess a status.',
+    message: `${
+      session.unreadable?.includes("changedFileChanges")
+        ? "The stored changedFileChanges cannot be read, and these changedFiles need a change status"
+        : "These changedFiles have no change status"
+    } (added/modified/deleted/renamed with previousPath). From the worktree/diff, call work_update_session_metadata with { sessionId, changedFilesMode: "merge", changedFileChanges } for them; never guess a status.`,
   };
 }
 

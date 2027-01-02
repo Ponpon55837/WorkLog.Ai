@@ -120,7 +120,7 @@ describe("what a thread's latest Session left unverified", () => {
     expect(brief(owed(f, idOf(0)))).toEqual([[idOf(1), "gap", "Mine."]]);
   });
 
-  it("shows a pass with gaps on its row and leaves the row's layer as it was", () => {
+  it("shows a pass with gaps on its row and leaves its layer as it was; one nobody can read may owe", () => {
     const f = chain([
       { verification: PASSED },
       { verification: gapsOf("passed", "Older gap.") },
@@ -132,11 +132,11 @@ describe("what a thread's latest Session left unverified", () => {
     expect(rows.map((row) => [row.verificationStatus, row.layer])).toEqual([
       ["passed", 0],
       ["partial", 9],
-      ["not_supplied", 9],
+      ["not_supplied", 1],
       ["not_supplied", 9],
       ["passed", 0],
     ]);
-    expect(owed(f, idOf(0))).toEqual([]);
+    expect(brief(owed(f, idOf(0)))).toEqual([[idOf(2), "verification", "unreadable"]]);
   });
 
   it("equals the stored rows in random chains", () => {

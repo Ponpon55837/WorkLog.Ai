@@ -195,7 +195,7 @@ function run(seed: number, machineCount: number, steps: number) {
       .map((session) => ({
         id: session.id,
         history: basis.h !== undefined && session.e <= basis.h,
-        matters: candidate(session.id, sessionFiles(session)),
+        matters: candidate(session.id, sessionFiles(session)).possible,
       }));
   };
   /** At or before the position and unrelated under the stored basis, or under the basis the sections give now. */
@@ -208,7 +208,7 @@ function run(seed: number, machineCount: number, steps: number) {
     const before = sessions(machine).filter(
       (session) =>
         atOrBefore({ completedAt: session.completed_at, id: session.id }, position) &&
-        !now(session.id, sessionFiles(session)),
+        !now(session.id, sessionFiles(session)).possible,
     );
     return [...before.map(({ id }) => id), ...passedBy(machine).flatMap(({ id, matters }) => (matters ? [] : [id]))];
   };

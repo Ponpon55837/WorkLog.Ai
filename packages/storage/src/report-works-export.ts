@@ -122,7 +122,7 @@ function lastTouchedLines({ t }: WorksReport, work: ReportWork): string[] {
   const stopped = [
     ...(work.branch ? [code(work.branch)] : []),
     ...work.files.map(code),
-    ...(work.unreadable ? [t.filesUnreadable] : []),
+    ...(work.unreadable?.includes("changedFiles") ? [t.filesUnreadable] : []),
   ];
   if (!stopped.length) return [];
   const files = work.fileCount > work.files.length ? ` ${t.files(work.fileCount)}` : "";

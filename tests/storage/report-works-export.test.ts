@@ -358,7 +358,7 @@ describe("an exported report written by work", () => {
     const content = exported(created, [[a]]);
     expect(content()).toContain("現在還在進行的 1 件");
     created.db.prepare("UPDATE report_synthesis_requests SET calendar_json = '[1'").run();
-    expect(content()).toContain("日期範圍讀不懂，所以沒有列出現在還在進行的工作");
+    expect(content()).toContain("日期範圍讀不出來，所以沒有列出現在還在進行的工作");
   });
 });
 

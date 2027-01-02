@@ -7,7 +7,13 @@
  */
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "../database-schema.js";
-import { NOT_IN_PROGRESS, sessionFiles, type PagePoint, type SessionFileColumns } from "../knowledge-page-progress.js";
+import {
+  NOT_IN_PROGRESS,
+  sessionFiles,
+  type PagePoint,
+  type SessionFileColumns,
+  type SessionFiles,
+} from "../knowledge-page-progress.js";
 import { rebound } from "../prepared-statements.js";
 import { byIdList, idListJson } from "../query/single-candidate.js";
 import { currentDataRevision } from "../session-receipt.js";
@@ -17,9 +23,6 @@ import { readsCommittedFacts } from "./projector.js";
 
 /** The files read at a time: about 10 ms of a slice's 50. */
 const FILES_AT_ONCE = 2_000;
-
-/** F(s) of a Session: undefined is unknown. */
-export type SessionFiles = ReadonlySet<string> | undefined;
 
 export interface ReadableSession {
   readonly id: string;

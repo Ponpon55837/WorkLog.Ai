@@ -7,6 +7,7 @@ import { compareSqlText } from "./sql-text-order.js";
 import {
   atOrBefore,
   candidateUnder,
+  knownFiles,
   type PageBasis,
   type PagePoint,
   type ProgressSession,
@@ -26,8 +27,8 @@ export function placeUnder({ basis, evidence }: PageBasis): (session: ProgressSe
   const none: ReadonlySet<string> = new Set();
   return ({ id, files }) => {
     if (cited.has(id)) return undefined;
-    if (matters(id, files ?? none)) return "related";
-    return files && evidence === "full" ? "unrelated" : "undetermined";
+    if (matters(id, files ?? none).sure) return "related";
+    return knownFiles(files) && evidence === "full" ? "unrelated" : "undetermined";
   };
 }
 
@@ -44,9 +45,10 @@ export class SessionsAfter {
   public constructor(private readonly sessions: readonly ProgressSession[]) {
     sessions.forEach(({ id, files }, index) => {
       this.at.set(id, index);
-      if (!files) this.unknown.push(index);
+      const known = knownFiles(files);
+      if (!known) this.unknown.push(index);
       else
-        for (const file of files) {
+        for (const file of known) {
           const holders = this.byFile.get(file);
           if (holders) holders.push(index);
           else this.byFile.set(file, [index]);

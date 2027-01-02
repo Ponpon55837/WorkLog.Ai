@@ -11,9 +11,8 @@ const NOT_VERIFIED_PATTERN = /未執行|未驗證|沒有執行|\bnot run\b|\bnot
 export function findVerificationGapsHint(session: WorkSessionRecord): string | undefined {
   const { verification } = session;
   if (verification?.gaps?.length) {
-    return verification.status === "passed" && (session.workSummary?.nextSteps.length ?? 0) === 0
-      ? GAPS_WITHOUT_NEXT_STEPS_HINT
-      : undefined;
+    const hasNoNextSteps = !session.unreadable?.includes("workSummary") && !session.workSummary?.nextSteps.length;
+    return verification.status === "passed" && hasNoNextSteps ? GAPS_WITHOUT_NEXT_STEPS_HINT : undefined;
   }
   if (verification?.status !== "passed" || verification.gaps !== undefined) return undefined;
   const texts = [verification.summary ?? "", ...(session.workSummary?.verification ?? [])];

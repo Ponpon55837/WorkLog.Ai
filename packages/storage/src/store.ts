@@ -575,8 +575,14 @@ import { DataRevisionCache, readConnectionDatabaseId } from "./data-revision-cac
 import { folderOfRecord, isConfirmedLocation, locate, type Standing } from "./checkout-location.js";
 import { SessionSources } from "./session-source.js";
 import { positionOf } from "./work-position.js";
-import { deleteReplacedEvents, HANDOFF_IMPORT_SOURCE, insertEvent, serverFact } from "./server-facts.js";
-import { readStartSource, START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
+import {
+  deleteReplacedEvents,
+  HANDOFF_IMPORT_SOURCE,
+  insertEvent,
+  mayHoldServerFact,
+  serverFact,
+} from "./server-facts.js";
+import { START_SOURCE_FIELD, startSourceNote } from "./start-source.js";
 import { throughIndex } from "./database-schema.js";
 import { byIdList, idListJson, perTrackedProject, PROJECT_NAME_SQL } from "./query/single-candidate.js";
 import { readPairLink } from "./session-link-merge.js";
@@ -3005,7 +3011,9 @@ export class AgentStore {
         ...(startFingerprint ? [baselineFingerprintNote(startFingerprint)] : []),
         ...(claimedSegmentBase ? [segmentBaseNote(claimedSegmentBase)] : []),
         // Σ_start' = Σ_start ?? obs, and only a start record can make it: where the work began, as observed.
-        ...(startRecordInput && facts.observed !== undefined && !(rewritten && readStartSource(this.db, rewritten.id))
+        ...(startRecordInput &&
+        facts.observed !== undefined &&
+        !(rewritten && mayHoldServerFact(this.db, rewritten.id, START_SOURCE_FIELD))
           ? [startSourceNote(facts.observed, createdAt)]
           : []),
         ...(!startRecordInput && claimedBaselineIdentities.size > 0

@@ -20,6 +20,7 @@ import {
   type PagePoint,
   type ProgressSession,
   type ProgressSessionRow,
+  type SessionFiles,
 } from "./knowledge-page-progress.js";
 import {
   adoptedProgress,
@@ -132,9 +133,10 @@ function sessionFacts(row: ProjectDataRow): SessionFacts {
   };
 }
 
-const sameFiles = (first: ReadonlySet<string> | undefined, second: ReadonlySet<string> | undefined) =>
-  first === undefined || second === undefined
-    ? first === second
+/** Whether two lists are surely one: nobody can say that of a list that cannot be read. */
+const sameFiles = (first: SessionFiles, second: SessionFiles) =>
+  typeof first !== "object" || typeof second !== "object"
+    ? first === undefined && second === undefined
     : first.size === second.size && [...first].every((file) => second.has(file));
 
 function readPage(db: DatabaseSync, pageId: string): StoredPage {

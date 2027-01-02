@@ -13,7 +13,8 @@ export function listsGaps(verification: VerificationSummary | undefined): boolea
 }
 
 /** The gaps a reader can read: any text of a stored list but a blank one, with whatever status it was recorded. */
-export const shownGaps = ({ gaps }: VerificationSummary): string[] => (gaps ?? []).filter((gap) => gap.trim() !== "");
+export const shownGaps = ({ gaps }: Pick<VerificationSummary, "gaps">): string[] =>
+  (gaps ?? []).filter((gap) => gap.trim() !== "");
 
 /** partiallyVerified ⟺ passed ∧ gaps: a pass that names no gap, and every other status, gets no mark. */
 export function markedVerification(status: ReportVerificationStatus, withGaps: boolean): RecordedVerification {

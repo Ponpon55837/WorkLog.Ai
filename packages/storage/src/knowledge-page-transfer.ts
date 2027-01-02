@@ -13,6 +13,7 @@ import {
   type ReviewBasis,
 } from "./knowledge-page-progress.js";
 import { compareSqlText } from "./sql-text-order.js";
+import { not } from "./two-answers.js";
 
 const compareByKey = (left: ProgressSession, right: ProgressSession) =>
   compareSqlText(left.completedAt, right.completedAt) || compareSqlText(left.id, right.id);
@@ -64,7 +65,7 @@ export type Vouched = (session: ProgressSession) => boolean;
 
 /**
  * `G' = { s in G : not candidate(s, after) or candidate(s, file) }`, G the file's Sessions the import adds, updates or
- * finds identical, at or before the file's position.
+ * finds identical, at or before the file's position. Both have to be sure: what nobody can read vouches for nothing.
  */
 export function vouchedBy(
   file: PageWorld,
@@ -73,12 +74,13 @@ export function vouchedBy(
   sections: PageSections,
   after: ReviewBasis,
 ): Vouched {
-  const inFile = candidateUnder(worldBasis(file, sections).basis);
+  const { basis, surelyLacks } = worldBasis(file, sections);
+  const inFile = candidateUnder({ ...basis, lack: surelyLacks });
   const here = candidateUnder(after);
   return (session) => {
     const theirs = file.sessions.get(session.id);
     if (!theirs || !carried.has(session.id) || !atOrBefore(theirs, through)) return false;
-    return !here(session.id, session.files) || inFile(session.id, theirs.files);
+    return not(here(session.id, session.files)).sure || inFile(session.id, theirs.files).sure;
   };
 }
 

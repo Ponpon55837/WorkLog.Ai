@@ -1,8 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import { LIVE_DECISION_SQL } from "./validity.js";
 import { byIdList, PROJECT_COLUMN_SQL, idListJson } from "./single-candidate.js";
-import { shownGaps, verificationState, type StoredVerificationState } from "../session-verification.js";
-import { readVerification } from "../stored-json.js";
+import { shownGaps, type StoredVerificationState } from "../session-verification.js";
+import { storedCaseSql } from "../stored-cell-sql.js";
+import { CELLS } from "../stored-cells.js";
+import { rowVerificationSql } from "./session-index-sql.js";
 
 /** A Session as a thread's walk holds it, with its project as it is now. */
 export interface ThreadSessionRow {
@@ -54,6 +56,13 @@ function grouped(
   return groups;
 }
 
+/** The gaps of a Session's verification as the text of their list, NULL where it names none or nobody can read it. */
+const GAPS_SQL = storedCaseSql("s.verification_json", CELLS.sessions.verification_json, {
+  value: "json_extract(s.verification_json, '$.gaps')",
+  absent: "NULL",
+  unreadable: "NULL",
+});
+
 /** One statement per kind of fact, each driven by the members' ids: no query per member. */
 export function readThreadMemberFacts(
   db: DatabaseSync,
@@ -61,14 +70,18 @@ export function readThreadMemberFacts(
   latestId: string | undefined,
 ): ThreadMemberFacts {
   const list = idListJson(sessionIds);
+  const gaps = latestId === undefined ? "" : `, CASE WHEN s.id = ? THEN ${GAPS_SQL} END AS gaps`;
   const sessions = db
     .prepare(
-      `SELECT s.id, s.verification_json, s.checkout
+      `SELECT s.id, ${rowVerificationSql("s.verification_json")} AS status, s.checkout${gaps}
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
     )
-    .all(list) as Array<{ id: string; verification_json: string | null; checkout: string | null }>;
-  const verification = new Map(sessions.map((row) => [row.id, readVerification(row.verification_json)]));
-  const latest = latestId === undefined ? undefined : verification.get(latestId);
+    .all(...(latestId === undefined ? [] : [latestId]), list) as Array<{
+    id: string;
+    status: StoredVerificationState;
+    checkout: string | null;
+    gaps?: string | null;
+  }>;
   const items = db
     .prepare(
       `SELECT i.source_session_id AS session_id, i.position, i.text
@@ -101,8 +114,10 @@ export function readThreadMemberFacts(
     if (row.review_status === "rejected") rejected.set(row.session_id, (rejected.get(row.session_id) ?? 0) + 1);
   }
   return {
-    verification: new Map([...verification].map(([id, read]) => [id, verificationState(read)])),
-    latestGaps: latest?.kind === "value" ? shownGaps(latest.value) : [],
+    verification: new Map(sessions.map((row) => [row.id, row.status])),
+    latestGaps: sessions.flatMap(({ gaps: texts }) =>
+      texts ? shownGaps({ gaps: JSON.parse(texts) as string[] }) : [],
+    ),
     checkout: new Map(sessions.flatMap((row) => (row.checkout === null ? [] : [[row.id, row.checkout]]))),
     openItems: grouped(items),
     pendingDecisions: grouped(
