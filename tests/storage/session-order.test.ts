@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
@@ -11,6 +10,7 @@ import { runReadTransaction } from "../../packages/storage/src/sqlite-transactio
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { copyRows } from "../helpers/repro-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The Sessions list against a truth of its own: every row read without a filter, tested one by one and sorted here. A
 // history is a random run of writes (Sessions added now or in the past, completed again, voided, restored, deleted;
@@ -22,7 +22,7 @@ const SEED = Number(process.env.WI_ORDER_SEED ?? 0);
 /** One Agent client as given and as stored since names are masked: a filter by the given name reads both. */
 const MASKED_AGENT = `codex ghp_${"a1B2".repeat(9)}`;
 const AGENTS = ["codex", "claude-code", ...storedCallerNames(MASKED_AGENT)];
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-session-order-"));
+const directory = makeTemporaryDirectory("work-intelligence-session-order-");
 let store: WorkIntelligenceStore;
 let db: DatabaseSync;
 let projects: string[] = [];
@@ -406,13 +406,11 @@ describe("the Sessions list in display order", () => {
         label,
       ).toEqual(truth.slice(5, 10));
       const listed = reads.filter(({ sql }) => sql.includes("idx_sessions_project_voided_completed"));
-      // The third counts the Sessions whose verification nobody can read: the index holds those as ones without any, so
-      // it reads no row here, where every Session has one.
-      const [total, chosen, unreadable] = listed;
-      expect(listed, label).toHaveLength("verification" in filter ? 3 : 2);
-      for (const { plan } of [total!, chosen!])
-        expect(plan, label).toContain("USING COVERING INDEX idx_sessions_project_voided_completed");
-      if (unreadable) expect(unreadable.sql, label).toMatch(/= 'not_supplied' AND \(CASE WHEN json_valid\(/);
+      // Each may go to the rows the index cannot tell; timeline-page-bounds.test.ts holds that it reads no others. One
+      // that names a state counts those nobody can read besides.
+      const namesState = "verification" in filter || filter.inProgress === "only";
+      expect(listed, label).toHaveLength(namesState ? 3 : 2);
+      for (const { plan } of listed) expect(plan, label).toContain("USING INDEX idx_sessions_project_voided_completed");
       expect(listed[1]!.rows, label).toBe(truth.slice(5, 10).length);
     }
     db.exec("ROLLBACK");

@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { standIn } from "../../packages/storage/src/checkout-location.js";
@@ -8,6 +7,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { headOf } from "../helpers/git-scope.js";
 import { gitSpawn, isWitnessCall, subcommandOf } from "../helpers/git-spawn.js";
 import { git } from "../helpers/monorepo.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -29,7 +29,7 @@ afterEach(() => {
 });
 
 function folder(): string {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-one-process-")));
+  const root = makeTemporaryDirectory("work-intelligence-one-process-");
   cleanups.push(() => rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   return root;
 }

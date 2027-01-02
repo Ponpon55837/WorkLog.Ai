@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, relative } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { databaseUsage, runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli-core.js";
@@ -18,6 +17,7 @@ import { storedTimeRepairCommand } from "../../packages/storage/src/stored-times
 import { isolatedEnvironment } from "../helpers/isolated-environment.js";
 import { everyProject } from "../helpers/every-project.js";
 import { countedUp } from "../helpers/row-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -32,7 +32,7 @@ afterEach(() => {
 });
 
 function createRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-cli-"));
+  const root = makeTemporaryDirectory("work-intelligence-cli-");
   tempDirs.push(root);
   return root;
 }
@@ -1303,7 +1303,7 @@ describe("the printed db:repair-instants command on each shell (T5)", () => {
 
   // Each shell's rules are checked as a model on every machine; the shells this machine really has are also run.
   function realArguments(shell: "cmd.exe" | "PowerShell", text: string): string[] {
-    const directory = mkdtempSync(join(tmpdir(), "wi-argv-"));
+    const directory = makeTemporaryDirectory("wi-argv-");
     try {
       const script = join(directory, "argv.cjs");
       const output = join(directory, "argv.json");

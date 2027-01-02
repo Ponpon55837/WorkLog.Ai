@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -18,6 +17,7 @@ import { addToyTables, catchUp, TITLES, toyRebuilt, toyTables } from "../helpers
 import { searchTruth } from "../helpers/search-truth.js";
 import { all, run } from "../helpers/projector-toy.js";
 import { indexedChunks } from "../helpers/indexed-chunks.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -36,7 +36,7 @@ const TOKEN = `ghp_${"D".repeat(36)}`;
 
 /** A database with two finalized Sessions and the toy projection caught up, closed. */
 function fixture(): Fixture {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-derived-"));
+  const directory = makeTemporaryDirectory("work-intelligence-derived-");
   directories.push(directory);
   const root = join(directory, "workspace");
   mkdirSync(root);

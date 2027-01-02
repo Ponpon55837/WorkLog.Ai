@@ -2,7 +2,7 @@
  * What a Knowledge page's review progress is judged against (#659). The basis N of the page now is derived from its
  * sections and the Sessions they cite; W is the basis stored when the progress last moved. A Session x can matter to a
  * page under a basis B when `x ∉ B.cited ∧ (B.lack ∨ F(x) = unknown ∨ x ∈ B.linked ∨ F(x) ∩ B.files ≠ ∅)`, where
- * F(x) is its changed files when that list is confirmed. A Session the progress already passed comes back when it can
+ * F(x) is its changed files when that list is confirmed; of one that nobody can read each answer is two (`TwoAnswers`). A Session the progress already passed comes back when it can
  * matter under N and could not under W.
  *
  * `w` is the data revision the page's writer knew: a cited Session received after it (`e > w`) changed without the
@@ -12,16 +12,17 @@
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { decode, type KnowledgePageSection } from "@work-intelligence/core";
-import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
+import { changedFilesConfirmedSql } from "./changed-files-confirmation.js";
 import { throughIndex } from "./database-schema.js";
 import { rebound } from "./prepared-statements.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { LINKED_TO_LISTED_SQL, linkedSessionRows } from "./query/link-candidates.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
-import { readChangedFiles, withoutWord } from "./stored-json.js";
+import { readChangedFiles } from "./stored-json.js";
 import { CELLS } from "./stored-cells.js";
 import { storedEntriesSql } from "./stored-cell-sql.js";
+import { both, not, told, UNTOLD, type TwoAnswers } from "./two-answers.js";
 
 /** A Session row without this is one a read can list. */
 export const NOT_IN_PROGRESS = sessionNotInProgressSql("");
@@ -46,6 +47,8 @@ export interface ReviewBasis {
   files: string[];
   /** Sessions with a live link to a cited one, the cited ones excluded. */
   linked: string[];
+  /** In W only: nobody can read what the page was passed under, so of the passed Sessions only `linked` are known to be. */
+  unknown?: true;
   /** In W only: the revision the page was reviewed through when it was first written. */
   h?: number;
   /** In W only: the revision a whole read last checked this content to. Without it the reviewed revision stands in. */
@@ -58,6 +61,8 @@ type PageEvidence = "none" | "partial" | "full";
 export interface PageBasis {
   basis: ReviewBasis;
   evidence: PageEvidence;
+  /** `basis.lack` whatever the files that nobody can read are; `basis.lack` itself holds where it is only possible. */
+  surelyLacks: boolean;
 }
 
 export interface SessionFileColumns {
@@ -66,17 +71,21 @@ export interface SessionFileColumns {
   changed_files_confirmed: number;
 }
 
-/** F(s): undefined is unknown, which differs from a confirmed empty list. */
-export function sessionFiles(row: Omit<SessionFileColumns, "id">): ReadonlySet<string> | undefined {
-  return isChangedFilesMetadataConfirmed(row.changed_files_json, row.changed_files_confirmed)
-    ? new Set(readChangedFiles(row.changed_files_json).files)
-    : undefined;
+/** F(s). Undefined is a list nobody confirmed, which differs from a confirmed empty one. */
+export type SessionFiles = ReadonlySet<string> | "unreadable" | undefined;
+
+export function sessionFiles(row: Omit<SessionFileColumns, "id">): SessionFiles {
+  const { files, unreadable } = readChangedFiles(row.changed_files_json);
+  if (unreadable) return "unreadable";
+  return files.length > 0 || row.changed_files_confirmed === 1 ? new Set(files) : undefined;
 }
 
+/** The files themselves, where they are known. */
+export const knownFiles = (files: SessionFiles): ReadonlySet<string> | undefined =>
+  files === "unreadable" ? undefined : files;
+
 /** The files a Session vouches for as a cited source: a voided one vouches for none, so its files are unknown. */
-export function citedSessionFiles(
-  row: Omit<SessionFileColumns, "id"> & { voided_at: string | null },
-): ReadonlySet<string> | undefined {
+export function citedSessionFiles(row: Omit<SessionFileColumns, "id"> & { voided_at: string | null }): SessionFiles {
   return row.voided_at === null ? sessionFiles(row) : undefined;
 }
 
@@ -85,19 +94,28 @@ const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
 /** `filesOf` answers for a cited Session of the page's project; any other has no known files. O(cited files + links). */
 export function pageBasis(
   sections: readonly Pick<KnowledgePageSection, "sourceSessionIds">[],
-  filesOf: (id: string) => ReadonlySet<string> | undefined,
+  filesOf: (id: string) => SessionFiles,
   linkedOf: (id: string) => Iterable<string>,
 ): PageBasis {
   const cited = sorted(sections.flatMap((section) => section.sourceSessionIds));
   const citedSet = new Set(cited);
   const lack =
     sections.length === 0 ||
-    sections.some((section) => !section.sourceSessionIds.some((id) => (filesOf(id)?.size ?? 0) > 0));
+    sections.some((section) => !section.sourceSessionIds.some((id) => (knownFiles(filesOf(id))?.size ?? 0) > 0));
+  const surelyLacks =
+    lack &&
+    (sections.length === 0 ||
+      sections.some(({ sourceSessionIds }) =>
+        sourceSessionIds.every((id) => {
+          const files = filesOf(id);
+          return files !== "unreadable" && (files?.size ?? 0) === 0;
+        }),
+      ));
   const files: string[] = [];
   const linked: string[] = [];
   let unknown = false;
   for (const id of cited) {
-    const own = filesOf(id);
+    const own = knownFiles(filesOf(id));
     if (own) for (const file of own) files.push(file);
     else unknown = true;
     for (const other of linkedOf(id)) if (!citedSet.has(other)) linked.push(other);
@@ -105,6 +123,7 @@ export function pageBasis(
   return {
     basis: { lack, cited, files: sorted(files), linked: sorted(linked) },
     evidence: lack ? "none" : unknown ? "partial" : "full",
+    surelyLacks,
   };
 }
 
@@ -143,7 +162,7 @@ export function pageBasisReader(
   db: DatabaseSync,
   projectId: string,
 ): (sections: readonly Pick<KnowledgePageSection, "sourceSessionIds">[]) => PageBasis {
-  const files = new Map<string, ReadonlySet<string> | undefined>();
+  const files = new Map<string, SessionFiles>();
   const linked = new Map<string, string[]>();
   return (sections) => {
     const unread = sorted(sections.flatMap((section) => section.sourceSessionIds)).filter((id) => !files.has(id));
@@ -166,12 +185,13 @@ export function readPageBasis(
   return pageBasisReader(db, projectId)(sections);
 }
 
-export function serializeBasis({ lack, cited, files, linked, h, w }: ReviewBasis): string {
+export function serializeBasis({ lack, cited, files, linked, unknown, h, w }: ReviewBasis): string {
   return JSON.stringify({
     lack,
     cited,
     files,
     linked,
+    ...(unknown ? { unknown } : {}),
     ...(h === undefined ? {} : { h }),
     ...(w === undefined ? {} : { w }),
   });
@@ -206,17 +226,27 @@ export function movedBasis(
   });
 }
 
+/** The text of a basis that nobody can read, where the one that was there named what has to go. */
+const LOST_BASIS = "{}";
+
+export const hasUnreadableBasis = (json: string | null): boolean =>
+  decode(CELLS.knowledge_pages.review_basis_json, json).kind === "unreadable";
+
+/**
+ * The stored basis, undefined for a page that has none. What nobody can read is not none: it shows of no passed Session
+ * that the page was compared with it, and of no source that its content knew it (`w` 0), so all that can matter return.
+ */
 export function parseBasis(json: string | null): ReviewBasis | undefined {
-  const value: (Pick<ReviewBasis, "cited" | "files" | "linked"> & Record<string, unknown>) | undefined = withoutWord(
-    decode(CELLS.knowledge_pages.review_basis_json, json),
-    "again",
-  );
-  if (!value) return undefined;
+  const read = decode(CELLS.knowledge_pages.review_basis_json, json);
+  if (read.kind === "absent") return undefined;
+  if (read.kind === "unreadable") return { lack: false, cited: [], files: [], linked: [], unknown: true, w: 0 };
+  const value: Pick<ReviewBasis, "cited" | "files" | "linked"> & Record<string, unknown> = read.value;
   return {
     lack: value.lack === true,
     cited: value.cited,
     files: value.files,
     linked: value.linked,
+    ...(value.unknown === true ? { unknown: true } : {}),
     ...(typeof value.h === "number" ? { h: value.h } : {}),
     ...(typeof value.w === "number" ? { w: value.w } : {}),
   };
@@ -247,33 +277,51 @@ export function basisDigest(
 }
 
 /** The candidate test of one basis, its sets built once for many Sessions. */
-export function candidateUnder(basis: ReviewBasis): (id: string, files: ReadonlySet<string> | undefined) => boolean {
+export function candidateUnder(basis: ReviewBasis): (id: string, files: SessionFiles) => TwoAnswers {
   const cited = new Set(basis.cited);
   const linked = new Set(basis.linked);
+  if (basis.unknown) return (id) => (linked.has(id) ? told(true) : UNTOLD);
   const paths = new Set(basis.files);
-  return (id, files) =>
-    !cited.has(id) && (basis.lack || !files || linked.has(id) || [...files].some((file) => paths.has(file)));
+  return (id, files) => {
+    if (cited.has(id)) return told(false);
+    if (basis.lack || linked.has(id)) return told(true);
+    if (files === "unreadable") return UNTOLD;
+    return told(!files || [...files].some((file) => paths.has(file)));
+  };
+}
+
+/**
+ * Whether a Session the progress passed comes back: `candidate(x, N) ∧ ¬candidate(x, W)`, N the basis `now` and W the
+ * stored one, undefined for none.
+ */
+export function returnsUnder(
+  now: ReviewBasis,
+  before: ReviewBasis | undefined,
+): (id: string, files: SessionFiles) => TwoAnswers {
+  const isCandidate = candidateUnder(now);
+  const wasCandidate = before ? candidateUnder(before) : () => told(false);
+  return (id, files) => both(isCandidate(id, files), not(wasCandidate(id, files)));
 }
 
 /**
  * Whether an arrival at or before the position that the page has not reviewed waits for it:
  * `candidate(x, N) ∨ (x ∉ N.cited ∧ t(x) = t(p) ∧ x ≠ p)`. Ids do not tell which of two Sessions of one instant came
- * first, so nothing shows that the page has passed the other one; p itself it has. `arrivalFilter` is the same as SQL.
+ * first, so nothing shows that the page has passed the other one; p itself it has. It waits where that is only possible. `arrivalFilter` is the same as SQL.
  */
 export function arrivalWaits(
   basis: ReviewBasis,
   position: PagePoint,
-): (session: { id: string; completedAt: string }, files: ReadonlySet<string> | undefined) => boolean {
+): (session: { id: string; completedAt: string }, files: SessionFiles) => boolean {
   const cited = new Set(basis.cited);
   const isCandidate = candidateUnder(basis);
   return ({ id, completedAt }, files) =>
-    isCandidate(id, files) || (completedAt === position.completedAt && id !== position.id && !cited.has(id));
+    isCandidate(id, files).possible || (completedAt === position.completedAt && id !== position.id && !cited.has(id));
 }
 
 /**
  * Whether some Session can be a candidate now that was none before:
  * `W.cited ⊄ N.cited ∨ (¬W.lack ∧ (N.lack ∨ N.files ⊄ W.files ∨ N.linked ⊄ W.linked))`. With `W.lack` every Session
- * that was not cited was a candidate already, so only a dropped citation can bring one back.
+ * that was not cited was a candidate already, so only a dropped citation can bring one back. An unknown `W` shows none.
  */
 export function mayReturn(now: ReviewBasis, before: ReviewBasis): boolean {
   const within = (part: readonly string[], whole: readonly string[]) => {
@@ -281,6 +329,7 @@ export function mayReturn(now: ReviewBasis, before: ReviewBasis): boolean {
     return part.every((value) => set.has(value));
   };
   return (
+    before.unknown === true ||
     !within(before.cited, now.cited) ||
     (!before.lack && (now.lack || !within(now.files, before.files) || !within(now.linked, before.linked)))
   );
@@ -319,8 +368,8 @@ export const idsOf = (sessions: readonly { id: string }[]): string[] => sessions
 
 /**
  * Before a Session row goes, takes its id and the paths only it gave out of every stored basis of the project: `files`
- * becomes its part that the other sources in W still name. A smaller basis can only return more, never less. One that
- * nobody can read and that holds any of them goes as a whole: a reader knows as little of it as of none.
+ * becomes its part that the other sources in W still name. A smaller basis can only return more, never less. The text
+ * of one that nobody can read goes as a whole where it holds any of them, and stays a basis nobody can read.
  */
 export function shrinkReviewBases(db: DatabaseSync, projectId: string, sessionId: string): void {
   const doomed = citedFileColumns(db, projectId, [sessionId])[0];
@@ -331,11 +380,11 @@ export function shrinkReviewBases(db: DatabaseSync, projectId: string, sessionId
   for (const page of db
     .prepare("SELECT id, review_basis_json FROM knowledge_pages WHERE project_id = ? AND review_basis_json IS NOT NULL")
     .all(projectId) as Array<{ id: string; review_basis_json: string }>) {
-    const basis = parseBasis(page.review_basis_json);
-    if (!basis) {
-      if (named.some((name) => page.review_basis_json.includes(name))) update.run(null, page.id);
+    if (hasUnreadableBasis(page.review_basis_json)) {
+      if (named.some((name) => page.review_basis_json.includes(name))) update.run(LOST_BASIS, page.id);
       continue;
     }
+    const basis = parseBasis(page.review_basis_json)!;
     const paths = new Set(basis.files);
     const mentions = basis.cited.includes(sessionId) || basis.linked.includes(sessionId);
     if (!mentions && !doomedFiles.some((file) => paths.has(file))) continue;
@@ -368,15 +417,15 @@ export interface ProgressSession {
   /** Its receipt revision on this machine. */
   revision: number;
   visible: boolean;
-  /** F(s): undefined is unknown. */
-  files: ReadonlySet<string> | undefined;
+  files: SessionFiles;
   /** The same as a cited source (`citedSessionFiles`). */
-  citedFiles: ReadonlySet<string> | undefined;
+  citedFiles: SessionFiles;
 }
 
 /**
  * The Sessions already passed that can matter under the basis now and could not under the stored one:
- * `visible ∧ key ≤ p ∧ e ≤ r ∧ (no h ∨ e > h) ∧ candidate(x, N) ∧ ¬candidate(x, W)`, in no order.
+ * `visible ∧ key ≤ p ∧ e ≤ r ∧ (no h ∨ e > h) ∧ candidate(x, N) ∧ ¬candidate(x, W)`, in no order; one of which that is
+ * only possible is among them.
  */
 export function returnedAmong(
   sessions: Iterable<ProgressSession>,
@@ -385,15 +434,14 @@ export function returnedAmong(
   position: PagePoint,
   reviewedRevision: number,
 ): ProgressSession[] {
-  const isCandidate = candidateUnder(now);
-  const wasCandidate = candidateUnder(before);
+  const returns = returnsUnder(now, before);
   const returned: ProgressSession[] = [];
   for (const session of sessions) {
     const { id, revision, files } = session;
     if (!session.visible || revision > reviewedRevision) continue;
     if (before.h !== undefined && revision <= before.h) continue;
     if (!atOrBefore(session, position)) continue;
-    if (isCandidate(id, files) && !wasCandidate(id, files)) returned.push(session);
+    if (returns(id, files).possible) returned.push(session);
   }
   return returned;
 }

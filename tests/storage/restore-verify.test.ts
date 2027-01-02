@@ -1,5 +1,4 @@
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, symlinkSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +8,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrati
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { fingerprintDatabase } from "../helpers/database-fingerprint.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional fixtures only. The post-migration check of restoreDatabase is driven through its existing injectable
 // `initializeStaging` callback (the production CLI passes the real initializer): the test callback runs the real
@@ -23,7 +23,7 @@ function initializeThen(damage?: (database: DatabaseSync) => void): (database: D
 }
 
 function scenario() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-restore-verify-"));
+  const root = makeTemporaryDirectory("work-intelligence-restore-verify-");
   tempDirs.push(root);
   const snapshot = join(root, "snapshot.sqlite");
   const databasePath = join(root, "live.sqlite");

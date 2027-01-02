@@ -1,7 +1,6 @@
 import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -46,6 +45,7 @@ import { seedProjectDataWorld } from "./project-data-world.js";
 import { chunkTable } from "../helpers/indexed-chunks.js";
 import { searchPathRows } from "../helpers/search-path-rows.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Stored times (plan K2, migration 57; r7m, r7n): every listed column holds NULL or a stored instant (the coverage time
 // also the empty text), held by generated triggers. The upgrade rewrites other spellings of the same instant and stops,
@@ -77,7 +77,7 @@ const backupCount = (directory: string) => (existsSync(directory) ? readdirSync(
 
 /** A disk database with Sessions completed at `times`, one Knowledge record each, at schema 56 (before migration 57). */
 function seeded(times: readonly string[]) {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-stored-times-"));
+  const directory = makeTemporaryDirectory("work-intelligence-stored-times-");
   directories.push(directory);
   const root = join(directory, "workspace");
   mkdirSync(root);
@@ -688,7 +688,7 @@ describe("import and export of stored times (B20)", () => {
   // one list, is respelled with an offset in one file of a world with a row in every table, and stored in its one
   // spelling on both paths.
   it("stores every listed time of every exported table in its stored spelling, on both import paths (X-1)", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-stored-times-world-"));
+    const directory = makeTemporaryDirectory("work-intelligence-stored-times-world-");
     directories.push(directory);
     const world = seedProjectDataWorld(directory);
     stores.push(world.store);
@@ -757,7 +757,7 @@ describe("import and export of stored times (B20)", () => {
   });
 
   it("imports a file of stored times and exports it again byte for byte, on both import paths", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-stored-times-trip-"));
+    const directory = makeTemporaryDirectory("work-intelligence-stored-times-trip-");
     directories.push(directory);
     const world = seedProjectDataWorld(directory);
     stores.push(world.store);
@@ -1017,7 +1017,7 @@ describe("a stopped upgrade leaves the file as found (M3, T3)", () => {
       ["UTF-16le", false],
       ["UTF-16be", true],
     ] as const) {
-      const directory = mkdtempSync(join(tmpdir(), "work-intelligence-utf16-"));
+      const directory = makeTemporaryDirectory("work-intelligence-utf16-");
       directories.push(directory);
       const path = join(directory, "work-intelligence.sqlite");
       const raw = new DatabaseSync(path);
@@ -1417,7 +1417,7 @@ describe("the instant triggers are part of the current schema (T2)", () => {
 function indexedAt56(
   respell: (ids: { sessions: string[]; knowledge: string[] }) => Array<[string, string, string, string]> = () => [],
 ) {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-index-copies-"));
+  const directory = makeTemporaryDirectory("work-intelligence-index-copies-");
   directories.push(directory);
   const root = join(directory, "workspace");
   mkdirSync(root);

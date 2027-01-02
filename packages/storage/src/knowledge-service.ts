@@ -68,6 +68,7 @@ import {
   storeConventionChange,
   withdrawConvention,
   writeConventionMark,
+  type LostMark,
 } from "./knowledge-conventions.js";
 import {
   insertKnowledgeAuditRow,
@@ -111,13 +112,7 @@ import type { ReadScope } from "./read-scope.js";
 import { combineRedactionSummaries, redactFields, redactText } from "./secret-redaction.js";
 import { redactStoredCopy } from "./stored-json-shapes.js";
 import { knowledgeRevision } from "./agent-decision-order.js";
-import {
-  judgeDirectWrite,
-  personStanding,
-  recordDirectVerdict,
-  type VerdictId,
-  type WithdrawnMark,
-} from "./agent-verdicts.js";
+import { judgeDirectWrite, personStanding, recordDirectVerdict, type VerdictId } from "./agent-verdicts.js";
 import {
   COUNTED_FEEDBACK_SQL,
   IN_DOUBT_SQL,
@@ -1264,7 +1259,7 @@ export class KnowledgeService {
       shown: readonly string[] | undefined;
       actor: KnowledgeConventionActor;
       /** The mark a person's restore may put back. */
-      lostMark: WithdrawnMark | undefined;
+      lostMark: LostMark | undefined;
     },
   ): Pick<UpdatedKnowledgeResult, "replaced" | "convention"> {
     const { current, before, next, changedFields, updatedAt, actor } = edit;
@@ -1343,7 +1338,7 @@ export class KnowledgeService {
     /** Asked in the write transaction: the answer when nothing is to be stored. */
     unwritten: (current: KnowledgeRecord) => Unwritten | undefined,
     /** Asked before anything is stored: the mark that goes back with the update. */
-    lostMarkOf: (current: KnowledgeRecord) => WithdrawnMark | undefined = () => undefined,
+    lostMarkOf: (current: KnowledgeRecord) => LostMark | undefined = () => undefined,
   ): UpdateKnowledgeResult | Unwritten {
     const decision = this.dependencies.checkProjectRoot(input.projectRoot);
     if (!decision.allowed || !decision.project) {

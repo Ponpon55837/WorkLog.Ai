@@ -7,6 +7,7 @@ import { t } from "../../../apps/web/src/i18n/index.js";
 import { statusLabels } from "../../../apps/web/src/utils/labels.js";
 import { verificationVisual } from "../../../apps/web/src/utils/status.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const push = vi.hoisted(() => vi.fn());
 vi.mock("../../../apps/web/src/router", () => ({ router: { push } }));
@@ -59,7 +60,7 @@ describe("useGraph node text", () => {
     }));
     await useGraphStore().loadGraph();
     const { graphNodeProjectName } = useGraph();
-    await vi.waitFor(() => expect(useGraphStore().graph).not.toBeNull());
+    await eventually(() => expect(useGraphStore().graph).not.toBeNull());
     expect(graphNodeProjectName({ ...node("file"), projectId: "p-1" })).toBe("Orchard");
     expect(graphNodeProjectName({ ...node("file"), projectId: "p-2" })).toBe(t("common.trackedProjects"));
     expect(graphNodeProjectName(node("file"))).toBe("—");

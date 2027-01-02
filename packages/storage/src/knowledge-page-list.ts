@@ -70,6 +70,7 @@ interface SummaryRow extends PageRow {
   stale: number;
   readable: number;
   sections_unreadable: number;
+  basis_unreadable: number;
 }
 
 /** What the reader of a list may use: see `ProjectionReadState`. */
@@ -89,12 +90,14 @@ const PAGES_BY_SAVED: KeysetSpec<SummaryRow> = {
   maxLimit: 100,
 };
 
-/** Only a page that needs a source check is asked: one whose sections nobody can read always does. */
-const SECTIONS_UNREADABLE = `(st.stale = 1 AND ${storedCaseSql("k.sections_json", CELLS.knowledge_pages.sections_json, { value: "0", absent: "0", unreadable: "1" })})`;
+/** Only a page that needs a source check is asked: one with a text nobody can read always does. */
+const unreadableSql = (column: "sections_json" | "review_basis_json") =>
+  `(st.stale = 1 AND ${storedCaseSql(`k.${column}`, CELLS.knowledge_pages[column], { value: "0", absent: "0", unreadable: "1" })})`;
 // The columns before the sections in the row, and the rest from the state.
 const PAGE_NAME_COLUMNS = "k.id, k.project_id, k.slug, k.title, k.version";
 const SUMMARY_COLUMNS = `${PAGE_NAME_COLUMNS}, ${NEWEST_REQUEST_SQL("k.id")} AS update_requested_at`;
-const STATE_COLUMNS = `st.saved_at, st.walk_seq, st.seen, st.late, st.stale, r.readable, ${SECTIONS_UNREADABLE} AS sections_unreadable`;
+const STATE_COLUMNS = `st.saved_at, st.walk_seq, st.seen, st.late, st.stale, r.readable, ${unreadableSql("sections_json")} AS sections_unreadable,
+  ${unreadableSql("review_basis_json")} AS basis_unreadable`;
 const PAGE_OF = (id: string) => `CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = ${id}`;
 /** Outer joins keep the order written: each is one seek of a primary key. */
 const READABLE_OF = "LEFT JOIN knowledge_page_projects r ON r.project = st.project";
@@ -104,6 +107,10 @@ const WAITS = "EXISTS (SELECT 1 FROM knowledge_page_state st WHERE st.page_id = 
 
 /** `counts`: the row of the state, when its numbers are those of the records now. */
 function summary(row: PageRow, counts?: SummaryRow): WaitingPage {
+  const unreadable: NonNullable<WaitingPage["unreadable"]> = [
+    ...(counts?.sections_unreadable === 1 ? (["sections"] as const) : []),
+    ...(counts?.basis_unreadable === 1 ? (["reviewBasis"] as const) : []),
+  ];
   return {
     id: row.id,
     projectId: row.project_id,
@@ -116,7 +123,7 @@ function summary(row: PageRow, counts?: SummaryRow): WaitingPage {
           newSessionCount: counts.seen === null ? 0 : counts.readable - counts.seen,
           lateSessionCount: counts.late,
           needsReview: counts.stale === 1,
-          ...(counts.sections_unreadable === 1 ? { unreadable: ["sections"] } : {}),
+          ...(unreadable.length > 0 ? { unreadable } : {}),
         }
       : {}),
   };
@@ -231,7 +238,7 @@ export class KnowledgePageList {
           ...(page.newSessionCount === undefined ? {} : { newSessionCount: page.newSessionCount }),
           updateRequested: page.updateRequestedAt !== undefined,
           ...(page.needsReview ? { needsReview: true } : {}),
-          ...(page.unreadable ? { unreadable: ["sections"] } : {}),
+          ...(page.unreadable ? { unreadable: page.unreadable } : {}),
         };
       }),
       ...(omitted > 0 ? { morePagesWaiting: omitted } : {}),

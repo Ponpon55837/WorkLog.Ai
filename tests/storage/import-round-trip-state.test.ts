@@ -1,11 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { everyProject } from "../helpers/every-project.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const TEXT = "Prune.",
   AUTO = "agent_autonomous",
@@ -23,7 +22,7 @@ const open = (): any => {
 };
 const all = (s: any): any => s.exportProjectData(everyProject(s));
 function machine() {
-  const root = mkdtempSync(join(tmpdir(), "wi-import-state-"));
+  const root = makeTemporaryDirectory("wi-import-state-");
   dirs.push(root);
   const store = open(),
     id = store.addProject("O", root).id;
@@ -106,7 +105,7 @@ describe.each(IMPORT_PATHS)("%s", (path) => {
 
   it("a review item names a decision of its own project", () => {
     const a = machine(),
-      root = mkdtempSync(join(tmpdir(), "wi-import-state-"));
+      root = makeTemporaryDirectory("wi-import-state-");
     dirs.push(root);
     const b = a.store.addProject("B", root);
     a.store.updateProject(b.id, { status: "tracked" });

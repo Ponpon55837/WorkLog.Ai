@@ -6,8 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applySchemaMigrations } from "../../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
-import { fixture } from "../../helpers/repro-fixture.js";
-import { everyProject } from "../../helpers/every-project.js";
+import { fixture, oneProject } from "../../helpers/repro-fixture.js";
 
 const others: WorkIntelligenceStore[] = [];
 
@@ -42,7 +41,7 @@ describe("review r6 K: one contract for key times", () => {
     const owner = f.project("ancient");
     const fifty = f.finalize(owner, "fifty", { completedAt: "0050-06-15T00:00:00.000Z", files: [] });
     const zero = f.finalize(owner, "zero", { completedAt: "0000-01-01T00:00:00.000Z", files: [] });
-    const bundle = f.store.exportProjectData(everyProject(f.store));
+    const bundle = f.store.exportProjectData(oneProject(owner.id));
     const target = freshStore();
     expect(() => target.store.importProjectData({ bundle })).not.toThrow();
     expect(completedAt(target.db, fifty)).toBe("0050-06-15T00:00:00.000Z");
@@ -56,7 +55,7 @@ describe("review r6 K: one contract for key times", () => {
     const fraction = f.finalize(owner, "fraction", { completedAt: "2026-01-01T00:00:00.000Z", files: [] });
     // What 1.7 stored for `0000-01-01T00:00:00+01:00`: JavaScript's expanded year, before year 0000 (plan K2, r7n).
     const expanded = f.finalize(owner, "expanded", { completedAt: "2026-01-02T00:00:00.000Z", files: [] });
-    const bundle = f.store.exportProjectData(everyProject(f.store));
+    const bundle = f.store.exportProjectData(oneProject(owner.id));
     for (const row of bundle.tables.sessions) if (row.id === fraction) row.completed_at = "2026-01-01T00:00:00.1239Z";
     const outside = structuredClone(bundle);
     for (const row of outside.tables.sessions)

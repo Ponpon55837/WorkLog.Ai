@@ -1,6 +1,5 @@
 // Migration 75: an item that an active item replaces, directly or through earlier versions, leaves the active ones.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import { supersession } from "../../packages/storage/src/knowledge-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { copyRows } from "../helpers/repro-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const VERSION = 75;
 const undo: Array<() => void> = [];
@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 function directory(): string {
-  const path = mkdtempSync(join(tmpdir(), "wi-superseded-upgrade-"));
+  const path = makeTemporaryDirectory("wi-superseded-upgrade-");
   undo.push(() => rmSync(path, { recursive: true, force: true }));
   return path;
 }

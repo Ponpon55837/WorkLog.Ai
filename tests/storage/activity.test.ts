@@ -1,8 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional fixtures only. Storage tests run with TZ=UTC unless a test switches the zone.
 const stores: WorkIntelligenceStore[] = [];
@@ -14,19 +13,25 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-activity-"));
+  const root = makeTemporaryDirectory("work-intelligence-activity-");
   tempDirs.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
   const project = store.addProject("Meadow", root);
   store.updateProject(project.id, { status: "tracked" });
-  const finalize = (key: string, completedAt: string, projectRoot = root) => {
+  const finalize = (
+    key: string,
+    completedAt: string,
+    projectRoot = root,
+    status: "passed" | "in_progress" = "passed",
+  ) => {
     const result = store.finalizeSession({
       projectRoot,
       idempotencyKey: key,
       title: `Session ${key}`,
       summary: `${key} summary.`,
       completedAt,
+      verification: { status },
     });
     if (result.outcome !== "finalized") throw new Error("Expected finalize");
     return result.session.id;
@@ -67,7 +72,7 @@ describe("getActivity", () => {
     const voided = finalize("voided", "2026-09-02T12:00:00.000Z");
     finalize("kept", "2026-09-02T13:00:00.000Z");
     store.setSessionVoid({ sessionId: voided, voided: true, reason: "Fictional mistake." });
-    const other = mkdtempSync(join(tmpdir(), "work-intelligence-activity-other-"));
+    const other = makeTemporaryDirectory("work-intelligence-activity-other-");
     tempDirs.push(other);
     const second = store.addProject("Orchard", other);
     store.updateProject(second.id, { status: "tracked" });
@@ -87,6 +92,27 @@ describe("getActivity", () => {
     expect(store.getActivity({ from: "2026-09-01", to: "2026-09-30", projectId: second.id })).toMatchObject({
       outcome: "skipped",
     });
+  });
+
+  it("says how many of a day's Sessions are in progress, only where there are any", () => {
+    const { store, finalize, root } = setup();
+    finalize("done", "2026-09-01T08:00:00.000Z");
+    finalize("open", "2026-09-01T09:00:00.000Z", root, "in_progress");
+    finalize("only-open", "2026-09-02T09:00:00.000Z", root, "in_progress");
+    finalize("only-done", "2026-09-03T09:00:00.000Z");
+    const voided = finalize("open-voided", "2026-09-03T10:00:00.000Z", root, "in_progress");
+    store.setSessionVoid({ sessionId: voided, voided: true, reason: "Fictional mistake." });
+    const range = { from: "2026-09-01", to: "2026-09-30" };
+    const activity = store.getActivity(range);
+    expect(activity.outcome === "activity" && activity.days).toEqual([
+      { date: "2026-09-01", sessions: 2, inProgress: 1 },
+      { date: "2026-09-02", sessions: 1, inProgress: 1 },
+      { date: "2026-09-03", sessions: 1 },
+    ]);
+    const timeline = store.getTimeline(range);
+    expect(timeline.outcome === "timeline" && timeline.totals.days).toMatchObject(
+      activity.outcome === "activity" ? activity.days : [],
+    );
   });
 
   it("buckets days in the host time zone, not by the UTC date", () => {

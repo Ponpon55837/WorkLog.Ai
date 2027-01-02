@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -12,6 +11,7 @@ import { SearchRepository } from "../../packages/storage/src/search-repository.j
 import { SessionDeletionService } from "../../packages/storage/src/session-deletion-service.js";
 import { addToyTables, catchUp, PAGES, TITLES, toyRebuilt, toyTables } from "../helpers/projector-product-toy.js";
 import { all, run } from "../helpers/projector-toy.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const connections: DatabaseSync[] = [];
 const directories: string[] = [];
@@ -24,7 +24,7 @@ const MARKER = "zzqmarker";
 
 /** Two projects; the first with a voided Session and a Knowledge page that carry the marker, the toys caught up. */
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-deletion-projections-"));
+  const directory = makeTemporaryDirectory("work-intelligence-deletion-projections-");
   directories.push(directory);
   const path = join(directory, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(path);

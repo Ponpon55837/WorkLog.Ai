@@ -1,6 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -12,6 +11,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { pageReadToken, RELEASE_FILES, sectionFile, seedSectionedPage } from "../helpers/knowledge-page-fixture.js";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface ConnectedFixture {
   client: Client;
@@ -95,7 +95,7 @@ afterEach(async () => {
 async function connectWithSyntheticHistory(
   getRestartStatus?: Parameters<typeof createWorkIntelligenceMcpServer>[4],
 ): Promise<ConnectedFixture> {
-  const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-response-size-"));
+  const projectRoot = makeTemporaryDirectory("work-intelligence-response-size-");
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   buildProjections(store);
   const project = store.addProject("Synthetic Cedar", projectRoot);
@@ -530,7 +530,7 @@ describe("synthetic MCP response-size baseline", () => {
   });
 
   it("bounds pending context items and points to the complete paged MCP list", async () => {
-    const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-outstanding-response-size-"));
+    const projectRoot = makeTemporaryDirectory("work-intelligence-outstanding-response-size-");
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(store);
@@ -1420,7 +1420,7 @@ describe("synthetic MCP response-size baseline", () => {
   });
 
   it("bounds the Agent review context page with long decisions, candidates and Session excerpts", async () => {
-    const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-response-size-"));
+    const projectRoot = makeTemporaryDirectory("work-intelligence-agent-review-response-size-");
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(store);
@@ -1486,7 +1486,7 @@ describe("synthetic MCP response-size baseline", () => {
   });
 
   it("bounds the Agent review context page with long Knowledge in doubt, many later Sessions and existing Knowledge", async () => {
-    const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-knowledge-size-"));
+    const projectRoot = makeTemporaryDirectory("work-intelligence-agent-review-knowledge-size-");
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(store);
@@ -1567,7 +1567,7 @@ describe("synthetic MCP response-size baseline", () => {
   });
 
   it("returns an imported item whose source identity is wider than an answer, marking the identity", async () => {
-    const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-long-cleanup-identity-"));
+    const projectRoot = makeTemporaryDirectory("work-intelligence-long-cleanup-identity-");
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const source = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(source);
@@ -1659,7 +1659,7 @@ describe("synthetic MCP response-size baseline", () => {
   });
 
   it("preserves long imported item text while bounding MCP pages", async () => {
-    const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-legacy-item-response-size-"));
+    const projectRoot = makeTemporaryDirectory("work-intelligence-legacy-item-response-size-");
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const source = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(source);
@@ -1752,7 +1752,7 @@ describe("synthetic MCP response-size baseline", () => {
   });
 
   it("cuts an item and a frame whose stored metadata exceed the answer, and moves past the item", async () => {
-    const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-oversized-item-metadata-"));
+    const projectRoot = makeTemporaryDirectory("work-intelligence-oversized-item-metadata-");
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(store);
@@ -2542,7 +2542,7 @@ describe("synthetic MCP response-size baseline", () => {
 
 describe("Knowledge candidate continuation response budgets", () => {
   it("keeps the submit receipt with its next request and the next context within budget", async () => {
-    const projectRoot = mkdtempSync(join(tmpdir(), "work-intelligence-candidate-response-size-"));
+    const projectRoot = makeTemporaryDirectory("work-intelligence-candidate-response-size-");
     cleanups.push(() => rmSync(projectRoot, { recursive: true, force: true }));
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     buildProjections(store);

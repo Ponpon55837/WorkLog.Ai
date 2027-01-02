@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let base = "";
 let repository = "";
@@ -40,7 +40,7 @@ async function addTracked(request: APIRequestContext, name: string, rootPath: st
 }
 
 test.beforeAll(async ({ request }) => {
-  base = mkdtempSync(join(tmpdir(), "git-source-"));
+  base = makeTemporaryDirectory("git-source-");
   // A long folder name, so the dialog has a path that would widen a phone layout if it did not wrap.
   repository = join(base, `monorepo-${"a-very-long-directory-name-".repeat(4)}end`);
   initRepository(repository);
@@ -409,6 +409,7 @@ test("the chosen folder fills the field, and neither it nor an error follows to 
   await useFolder(dialog, plainFolder);
   await expect(dialog).toContainText(tt("format.gitSourceNotCheckout"));
   await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: tt("presentation.discardButton") }).click();
   await expect(dialog).toBeHidden();
 
   await openGitSource(page, names.subfolder);

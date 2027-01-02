@@ -1,12 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
@@ -24,7 +23,7 @@ async function connectServer(store: WorkIntelligenceStore) {
 }
 
 async function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-connections-"));
+  const root = makeTemporaryDirectory("work-intelligence-mcp-connections-");
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   const project = store.addProject("Orchard", root);
   store.updateProject(project.id, { status: "tracked" });

@@ -3,14 +3,14 @@
 // that database's project export. Synthetic data only: no real paths, names or emails.
 // Usage: node tests/fixtures/time-hashes/generate.mjs <1.7.28 checkout with packages/storage/dist built>
 // (the equivalence base, e.g. WI_EQUIVALENCE_BASE_ROOT or node_modules/.cache/wi-base/3028c80a...).
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import process from "node:process";
 import console from "node:console";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { everyProject } from "../../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.ts";
 
 const [baseRoot] = process.argv.slice(2);
 if (!baseRoot) throw new Error("Usage: generate.mjs <1.7.28 checkout>");
@@ -23,7 +23,7 @@ if (LATEST_SCHEMA_VERSION !== 46)
 
 // The same instant as 2026-01-01T00:00:00.000Z, spelled with an offset as 1.7 could store it.
 const OFFSET = "2026-01-01T08:00:00+08:00";
-const work = mkdtempSync(join(tmpdir(), "wi-time-hash-fixture-"));
+const work = makeTemporaryDirectory("wi-time-hash-fixture-");
 const root = join(work, "orchard");
 mkdirSync(root);
 const databasePath = join(work, "work.sqlite");

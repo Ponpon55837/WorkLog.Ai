@@ -33,6 +33,9 @@ export interface SessionTextMatches {
   place(session: SessionKeyRow): SessionPlace | undefined;
 }
 
+/** The Sessions the text index may hold wrongly or not at all, or undefined where the index cannot be read. */
+export type TextIndexState = () => readonly string[] | undefined;
+
 /** A list with words to search, said once for both ways of finding them. */
 export interface SessionTextQuery {
   readonly words: readonly string[];
@@ -44,6 +47,7 @@ export interface SessionTextQuery {
   readonly searched: SearchedText;
   /** The list's filter besides the words. */
   readonly filter: SessionConditions;
+  readonly unsettled: TextIndexState;
 }
 
 export const pageSlice = (ids: readonly string[], { page, pageSize }: PageInfo): string[] =>

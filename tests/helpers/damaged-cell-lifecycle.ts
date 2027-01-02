@@ -1,7 +1,6 @@
 /* The operations on a whole database or file, each tried as in `damaged-cell-grid.ts` with a bad text in the first row. */
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
@@ -9,6 +8,7 @@ import { damageCell, isNone, jsonColumns, parts, type Column, type DamagedWorlds
 import { plain, tryCells, type Cell } from "./damaged-cell-known.js";
 import { changesBetween, COUNTED, rowsOf, type Rows as TableRows } from "./row-changes.js";
 import type { WriteWorld } from "./write-world.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 export type Rows = ReadonlyMap<string, TableRows>;
 
@@ -33,12 +33,21 @@ const failureOf = (error: unknown) => {
   return plain(`${name}: ${message}`);
 };
 
+const isKeptInHistory = (rows: Rows, text: string): boolean =>
+  [...(rows.get("work_events")?.values() ?? [])].some(({ details_json: details }) =>
+    String(details).includes(JSON.stringify(text).slice(1, -1)),
+  );
+
 /** What else than the damaged column differs, and whether the bad text itself was replaced. */
 function lossOf(whole: Rows, after: Rows, column: Column, text: string, follows: readonly string[] = []): string {
   const [table, name] = parts(column);
   const own = `${table} ${name}`;
   const moved = changesBetween(whole, after).filter((change) => !follows.includes(change));
-  const others = moved.filter((change) => change !== own && !COUNTED.test(change));
+  // A file that has the value takes the bad text's place only where a history entry keeps that text.
+  const isRestored = !moved.includes(own) && isKeptInHistory(after, text);
+  const others = moved
+    .filter((change) => change !== own && !COUNTED.test(change))
+    .filter((change) => !(isRestored && change === "work_events +"));
   if (others.length > 0) return `differs in ${others.join(", ")}`;
   const isKept = [...(after.get(table)?.values() ?? [])].some((row) => row[name] === text);
   return moved.includes(own) && !isKept ? "replaced the bad text" : "";
@@ -90,7 +99,7 @@ export function onFile(
   work: (path: string, directory: string) => void,
   open: (path: string) => DatabaseSync,
 ): Rows {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-damaged-"));
+  const directory = makeTemporaryDirectory("work-intelligence-damaged-");
   try {
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     const path = join(directory, "work-intelligence.sqlite");

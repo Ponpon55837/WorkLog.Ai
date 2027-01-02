@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { observeGitChangedFileChanges } from "../../packages/storage/src/git-change-observation.js";
 import { headOf } from "../helpers/git-scope.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -28,7 +28,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function tempDir(): string {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-git-head-")));
+  const root = makeTemporaryDirectory("work-intelligence-git-head-");
   tempDirs.push(root);
   return root;
 }

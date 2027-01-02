@@ -59,3 +59,18 @@ describe("what a thread row says is still not verified", () => {
     expect(html).not.toContain("Gap 0");
   });
 });
+
+it("a folded stretch says how many of its Sessions have a verification nobody can read", async () => {
+  const fold = {
+    kind: "fold",
+    afterSessionId: "a",
+    beforeSessionId: "b",
+    count: 4,
+    owedCount: 2,
+    setbackCount: 0,
+  } as const;
+  const rest = { lastAt: member.completedAt, allSmooth: false };
+  const said = t("threads.unreadable", { count: 2 });
+  expect(await line({ ...fold, ...rest, unreadableSessions: 2 }, [])).toContain(said);
+  expect(await line({ ...fold, ...rest }, [])).not.toContain(said);
+});

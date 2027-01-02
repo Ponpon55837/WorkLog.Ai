@@ -28,6 +28,11 @@ const SUMMARY_LINES_SQL = `json_each(${SUMMARY_SQL}) section,
               json_each(CASE WHEN section.type = 'array' THEN section.value ELSE '[]' END) line`;
 const CHANGED_FILES_SQL = `json_each(${storedEntriesSql("s.changed_files_json", CELLS.sessions.changed_files_json)}) file`;
 
+const unreadableSql = (column: "work_summary_json" | "changed_files_json") =>
+  storedCaseSql(`s.${column}`, CELLS.sessions[column], { value: "0", absent: "0", unreadable: "1" });
+/** 1 for a Session `s` of which nobody can read a text that is searched, so that a word of it cannot be found. */
+export const SESSION_TEXT_UNREADABLE_SQL = `(${unreadableSql("work_summary_json")} OR ${unreadableSql("changed_files_json")})`;
+
 /** Conditions on a `sessions` row `s`, joined with AND. */
 export interface SessionConditions {
   readonly clauses: readonly string[];

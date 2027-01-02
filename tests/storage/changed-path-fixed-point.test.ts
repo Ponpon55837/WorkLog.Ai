@@ -1,12 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { pathExact } from "../../packages/core/src/index.js";
 import { InvalidChangedPathError, normalizeChangedFilePath } from "../../packages/storage/src/session-record-codecs.js";
 import { randomFrom } from "../helpers/random-text.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
-const directory = mkdtempSync(join(tmpdir(), "wi-changed-path-"));
+const directory = makeTemporaryDirectory("wi-changed-path-");
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 /** A folder that exists, one that does not, and one whose own name holds the other separator. */

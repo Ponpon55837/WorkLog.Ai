@@ -1,6 +1,5 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -20,6 +19,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrati
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const FIXTURES = [
   { schemaVersion: 31, file: "project-data-export-schema-31.json", root: "/tmp/wi-fixture-31" },
@@ -100,7 +100,7 @@ describe("portable import of older exports", () => {
       expect(bundle).toMatchObject({ format: "work-intelligence-export", formatVersion: 1, schemaVersion });
       expect(projectDataExportSchema.safeParse(bundle).success).toBe(true);
       for (const strategy of ["merge", "newer-wins"] as const) {
-        const directory = mkdtempSync(join(tmpdir(), "work-intelligence-import-floor-"));
+        const directory = makeTemporaryDirectory("work-intelligence-import-floor-");
         tempDirs.push(directory);
         const store = new WorkIntelligenceStore(join(directory, "target.sqlite"));
         stores.push(store);
@@ -139,7 +139,7 @@ describe("portable import of older exports", () => {
     // The same instants, written with an offset and without milliseconds (as an older or another writer may).
     first!.completed_at = "2026-10-06T17:00:00+08:00";
     first!.started_at = "2026-10-06T16:00+08:00";
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-import-instants-"));
+    const directory = makeTemporaryDirectory("work-intelligence-import-instants-");
     tempDirs.push(directory);
     const store = new WorkIntelligenceStore(join(directory, "target.sqlite"));
     stores.push(store);

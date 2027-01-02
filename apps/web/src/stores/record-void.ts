@@ -12,6 +12,8 @@ export const useRecordVoidStore = defineStore("record-void", () => {
   const voidReason = ref("");
   const voidSaving = ref(false);
   const voidError = ref("");
+  /** The Sessions whose permanent deletion is being asked about or carried out. */
+  const deletingSessionIds = ref<string[]>([]);
 
   /** Part of the query's key, so an opening never shows what an earlier one read: what cites the Session may have changed. */
   const opening = ref(0);
@@ -32,10 +34,11 @@ export const useRecordVoidStore = defineStore("record-void", () => {
     voidReason.value = "";
     voidSaving.value = false;
     voidError.value = "";
+    deletingSessionIds.value = [];
   }
 
   // Sync, so the key has changed before anything is drawn for the new target.
   watch(voidTarget, () => (opening.value += 1), { flush: "sync" });
 
-  return { voidTarget, voidReason, voidSaving, voidError, impact, impactFailed, $reset };
+  return { voidTarget, voidReason, voidSaving, voidError, deletingSessionIds, impact, impactFailed, $reset };
 });

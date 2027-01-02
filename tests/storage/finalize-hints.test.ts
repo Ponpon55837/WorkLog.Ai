@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const EARLY = "2026-05-01T08:00:00.000Z";
 const MIDDAY = "2026-05-01T12:00:00.000Z";
@@ -24,7 +23,7 @@ afterEach(() => {
 });
 
 function createFixture(name: string, store = new WorkIntelligenceStore(":memory:")): Fixture {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-finalize-hints-"));
+  const root = makeTemporaryDirectory("work-intelligence-finalize-hints-");
   tempDirs.push(root);
   if (!stores.includes(store)) stores.push(store);
   const project = store.addProject(name, root);

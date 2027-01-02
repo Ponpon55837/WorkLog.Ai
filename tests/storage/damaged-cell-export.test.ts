@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
@@ -8,9 +7,10 @@ import { damageCell, DamagedWorlds } from "../helpers/damaged-cell.js";
 import { exported, seeded, tryOnEveryColumn, type Rows } from "../helpers/damaged-cell-lifecycle.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { changesBetween, COUNTED, rowsOf } from "../helpers/row-changes.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let worlds: DamagedWorlds;
-const base = mkdtempSync(join(tmpdir(), "work-intelligence-damaged-"));
+const base = makeTemporaryDirectory("work-intelligence-damaged-");
 /** A database of the latest schema without a record. */
 const empty = join(base, "empty.sqlite");
 beforeAll(() => {
@@ -46,7 +46,7 @@ const WORKED_OUT = {
 
 /** The records of an empty database that took the file in; taking it again changes none. */
 function takenIn(path: (typeof IMPORT_PATHS)[number], bundle: ProjectDataExport, root: string): Rows {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-damaged-"));
+  const directory = makeTemporaryDirectory("work-intelligence-damaged-");
   mkdirSync(join(directory, "orchard"));
   copyFileSync(empty, join(directory, "work.sqlite"));
   const store = new WorkIntelligenceStore(join(directory, "work.sqlite"));

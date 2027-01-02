@@ -1,7 +1,7 @@
 // A product store on a file, and random histories over the product's own writers with rows written by SQL between them,
 // for the path projection (#659). Whenever it is current, the projection must equal what the facts give.
 import assert from "node:assert/strict";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
@@ -16,10 +16,13 @@ import { SESSION_PATHS, sessionPathsProjection } from "../../packages/storage/sr
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { groupedStats, hashedPathSets, hashOf, pathSets, pathTables, pathTruth } from "./session-paths-truth.js";
 import { all, run } from "./projector-toy.js";
+import { mulberry32 } from "./graph-world.js";
 import { importChoosing } from "./import-choices.js";
+import { idsFrom } from "./seeded-ids.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 const SCRATCH = existsSync("/dev/shm") ? "/dev/shm" : tmpdir();
-const scratch = (): string => mkdtempSync(join(SCRATCH, "session-paths-"));
+const scratch = (): string => makeTemporaryDirectory("session-paths-", SCRATCH);
 
 export interface Opened {
   readonly store: WorkIntelligenceStore;
@@ -166,6 +169,7 @@ class History {
     private readonly reads?: (opened: Opened, next: (n: number) => number, settled: boolean) => void,
   ) {
     this.next = random(seed);
+    idsFrom(mulberry32(seed));
     this.projection = this.make(1);
     this.addProject();
   }

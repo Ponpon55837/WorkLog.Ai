@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -14,6 +13,11 @@ import {
 } from "../../packages/storage/src/knowledge-page-progress.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { idsFrom } from "../helpers/seeded-ids.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+
+// The order of two Sessions of one instant is the order of their IDs, so the IDs of a run come from its seed as well.
+vi.mock("node:crypto", async (original) => (await import("../helpers/seeded-ids.js")).seededIds(await original()));
 
 const SLUG = "architecture";
 const FILES = ["src/a.ts", "src/b.ts", "src/c.ts", "src/d.ts"];
@@ -73,7 +77,8 @@ interface Row {
 
 function run(seed: number, machineCount: number, steps: number) {
   const rng = random(seed);
-  const root = mkdtempSync(join(tmpdir(), "wi-import-property-"));
+  idsFrom(random(seed).next);
+  const root = makeTemporaryDirectory("wi-import-property-");
   tempDirs.push(root);
   mkdirSync(join(root, "apiary"));
   const projectRoot = canonicalizeProjectRoot(join(root, "apiary"));
@@ -190,7 +195,7 @@ function run(seed: number, machineCount: number, steps: number) {
       .map((session) => ({
         id: session.id,
         history: basis.h !== undefined && session.e <= basis.h,
-        matters: candidate(session.id, sessionFiles(session)),
+        matters: candidate(session.id, sessionFiles(session)).possible,
       }));
   };
   /** At or before the position and unrelated under the stored basis, or under the basis the sections give now. */
@@ -203,7 +208,7 @@ function run(seed: number, machineCount: number, steps: number) {
     const before = sessions(machine).filter(
       (session) =>
         atOrBefore({ completedAt: session.completed_at, id: session.id }, position) &&
-        !now(session.id, sessionFiles(session)),
+        !now(session.id, sessionFiles(session)).possible,
     );
     return [...before.map(({ id }) => id), ...passedBy(machine).flatMap(({ id, matters }) => (matters ? [] : [id]))];
   };

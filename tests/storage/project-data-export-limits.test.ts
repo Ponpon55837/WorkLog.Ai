@@ -1,5 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import { BackupExportStore } from "../../packages/storage/src/backup-export-stor
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { addSyntheticRows, TEST_ROW_LIMIT } from "../helpers/project-row-limit.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("@work-intelligence/core", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../packages/core/src/index.js")>()),
@@ -30,7 +30,7 @@ interface Fixture {
 }
 
 function fixture(): Fixture {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-export-rows-"));
+  const root = makeTemporaryDirectory("work-intelligence-export-rows-");
   roots.push(root);
   const databasePath = join(root, "source.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
@@ -62,7 +62,7 @@ function fixture(): Fixture {
     all,
     projectId: ids[0] as string,
     otherId: ids[1] as string,
-    directory: () => mkdtempSync(join(root, "export-")),
+    directory: () => makeTemporaryDirectory("export-", root),
     rows,
     padTo(total, table, projectName = "Alpha") {
       const id = ids[projectName === "Alpha" ? 0 : 1];
@@ -114,7 +114,7 @@ describe("project data export row limit", () => {
   });
 
   it("counts the projects of the main file when no work record follows the side file", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-export-rows-"));
+    const root = makeTemporaryDirectory("work-intelligence-export-rows-");
     roots.push(root);
     const databasePath = join(root, "source.sqlite");
     const store = new WorkIntelligenceStore(databasePath);
@@ -129,7 +129,7 @@ describe("project data export row limit", () => {
         insert.run(`page-${index}`, project.id, `page-${index}`, at, at);
       }
       db.close();
-      const directory = mkdtempSync(join(root, "export-"));
+      const directory = makeTemporaryDirectory("export-", root);
 
       expect(() => store.writeProjectDataExport(everyProject(store), join(directory, "export.json"))).toThrow(
         expect.objectContaining(ROWS_REFUSAL),

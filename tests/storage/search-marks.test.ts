@@ -1,10 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { tokenize } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** A Japanese long vowel mark and marks that no normalization folds into their letter (Thai, Devanagari). */
 const WORDS = [
@@ -25,7 +24,7 @@ describe("words with a long vowel mark or combining marks", () => {
   });
 
   it("are found by the search that indexed them", () => {
-    const root = mkdtempSync(join(tmpdir(), "wi-marks-"));
+    const root = makeTemporaryDirectory("wi-marks-");
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     cleanups.push(
       () => rmSync(root, { recursive: true, force: true }),
@@ -53,7 +52,7 @@ describe("words with a long vowel mark or combining marks", () => {
   });
 
   it("need half their pairs to match, as other CJK words do", () => {
-    const root = mkdtempSync(join(tmpdir(), "wi-marks-"));
+    const root = makeTemporaryDirectory("wi-marks-");
     const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
     cleanups.push(
       () => rmSync(root, { recursive: true, force: true }),

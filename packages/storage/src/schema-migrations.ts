@@ -3231,10 +3231,24 @@ const MIGRATIONS: SchemaMigration[] = [
     // written out here: a later change of a definition is a later migration, and this step stays what was released.
     sql: `DROP INDEX IF EXISTS idx_sessions_project_voided_completed;
       CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC,
-        CASE CASE WHEN json_valid(verification_json) THEN json_extract(verification_json, '$.status') END
-        WHEN 'passed' THEN CASE WHEN json_array_length(verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
-        WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
-        ELSE 'not_supplied' END);
+        (CASE WHEN json_valid(verification_json) AND octet_length(printf('%s', verification_json)) =
+        octet_length(verification_json) THEN CASE WHEN json_type(verification_json) IN ('object') THEN CASE
+        (IFNULL(json_extract(verification_json, '$.status') IN ('passed', 'failed', 'in_progress',
+        'not_run'), 0)) AND (COALESCE(json_type(verification_json, '$.summary'), 'null') IN ('null',
+        'text')) AND (CASE COALESCE(json_type(verification_json, '$.gaps'), 'null') WHEN 'null' THEN 1 WHEN
+        'array' THEN CASE WHEN json_array_length(verification_json, '$.gaps') = 0 THEN 1 WHEN
+        json_array_length(verification_json, '$.gaps') <= 8 THEN IFNULL(json_type(verification_json,
+        '$.gaps[0]'), 'text') IN ('text') AND IFNULL(json_type(verification_json, '$.gaps[1]'), 'text') IN
+        ('text') AND IFNULL(json_type(verification_json, '$.gaps[2]'), 'text') IN ('text') AND
+        IFNULL(json_type(verification_json, '$.gaps[3]'), 'text') IN ('text') AND
+        IFNULL(json_type(verification_json, '$.gaps[4]'), 'text') IN ('text') AND
+        IFNULL(json_type(verification_json, '$.gaps[5]'), 'text') IN ('text') AND
+        IFNULL(json_type(verification_json, '$.gaps[6]'), 'text') IN ('text') AND
+        IFNULL(json_type(verification_json, '$.gaps[7]'), 'text') IN ('text') END ELSE 0 END) WHEN 1 THEN
+        iif(json_extract(verification_json, '$.status') = 'passed' AND json_array_length(verification_json,
+        '$.gaps') > 0, 'partial', json_extract(verification_json, '$.status')) WHEN 0 THEN 'unreadable' END
+        WHEN json_type(verification_json) = 'null' THEN 'not_supplied' ELSE 'unreadable' END WHEN
+        COALESCE(verification_json, '') = '' THEN 'not_supplied' ELSE 'unreadable' END));
       CREATE INDEX idx_sessions_long_completed ON sessions(project_id,
         CASE WHEN unixepoch(completed_at) - unixepoch(started_at) < 172800 THEN 0
         WHEN unixepoch(completed_at) - unixepoch(started_at) < 345600 THEN 1
@@ -3319,11 +3333,26 @@ const MIGRATIONS: SchemaMigration[] = [
         order: "created_at, id",
         changes: MIGRATION_85_CHANGES.knowledge_pages,
       })}
-      CREATE INDEX idx_sessions_readable ON sessions(project_id, completed_at, id, receipt_revision)
-        WHERE voided_at IS NULL AND CASE CASE WHEN json_valid(verification_json) THEN json_extract(verification_json, '$.status') END
-          WHEN 'passed' THEN CASE WHEN json_array_length(verification_json, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
-          WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
-          ELSE 'not_supplied' END <> 'in_progress';
+      CREATE INDEX idx_sessions_readable ON sessions(project_id, completed_at, id, receipt_revision,
+        (CASE WHEN json_valid(verification_json) AND octet_length(printf('%s', verification_json)) =
+        octet_length(verification_json) THEN CASE WHEN json_type(verification_json) IN ('object') THEN CASE
+        (IFNULL(json_extract(verification_json, '$.status') IN ('passed', 'failed', 'in_progress',
+        'not_run'), 0)) AND (COALESCE(json_type(verification_json, '$.summary'), 'null') IN ('null',
+        'text')) AND (CASE COALESCE(json_type(verification_json, '$.gaps'), 'null') WHEN 'null' THEN 1 WHEN
+        'array' THEN CASE WHEN json_array_length(verification_json, '$.gaps') = 0 THEN 1 WHEN
+        json_array_length(verification_json, '$.gaps') <= 8 THEN IFNULL(json_type(verification_json,
+        '$.gaps[0]'), 'text') IN ('text') AND IFNULL(json_type(verification_json, '$.gaps[1]'), 'text') IN
+        ('text') AND IFNULL(json_type(verification_json, '$.gaps[2]'), 'text') IN ('text') AND
+        IFNULL(json_type(verification_json, '$.gaps[3]'), 'text') IN ('text') AND
+        IFNULL(json_type(verification_json, '$.gaps[4]'), 'text') IN ('text') AND
+        IFNULL(json_type(verification_json, '$.gaps[5]'), 'text') IN ('text') AND
+        IFNULL(json_type(verification_json, '$.gaps[6]'), 'text') IN ('text') AND
+        IFNULL(json_type(verification_json, '$.gaps[7]'), 'text') IN ('text') END ELSE 0 END) WHEN 1 THEN
+        iif(json_extract(verification_json, '$.status') = 'passed' AND json_array_length(verification_json,
+        '$.gaps') > 0, 'partial', json_extract(verification_json, '$.status')) WHEN 0 THEN 'unreadable' END
+        WHEN json_type(verification_json) = 'null' THEN 'not_supplied' ELSE 'unreadable' END WHEN
+        COALESCE(verification_json, '') = '' THEN 'not_supplied' ELSE 'unreadable' END))
+        WHERE voided_at IS NULL;
       -- The triggers of sessions ask by it whether a page has a position at or after a Session (REACHED_BY_A_PAGE).
       CREATE INDEX idx_knowledge_pages_position
         ON knowledge_pages(project_id, covered_through_completed_at, covered_through_session_id);

@@ -4,13 +4,11 @@ import {
   existsSync,
   linkSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, type TestContext } from "vitest";
@@ -19,6 +17,7 @@ import { deleteDatabaseBackup, isBackupDue, listDatabaseBackups } from "../../pa
 import { openDatabaseConnection } from "../../packages/storage/src/database-connection.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { readDatabaseLineageId } from "../../packages/storage/src/database-lineage.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const FIXTURE = join(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
 const directories: string[] = [];
@@ -60,7 +59,7 @@ const OLDEST = "work-pre-migration-v47-20250101T000000Z.sqlite";
 
 /** A rollback-journal database, whose locks are on the file itself, that is also there under a backup's name. */
 function linked(link: keyof typeof LINKS, context: TestContext, name = OLDEST) {
-  const root = mkdtempSync(join(tmpdir(), "backup-live-file-"));
+  const root = makeTemporaryDirectory("backup-live-file-");
   directories.push(root);
   const databasePath = join(root, "work.sqlite");
   const directory = join(root, "backups");

@@ -37,6 +37,7 @@ import { isFullOid } from "@work-intelligence/schema";
 import { leftSaid, type LeftSaid } from "./decision-left.js";
 import { wellFormed } from "./outstanding-item-membership.js";
 import { LOCAL_FACT_KEYS } from "./server-facts.js";
+import { STATE_MEANINGS, stateOfRecord } from "./session-verification.js";
 import { joinMarks, readFields } from "./stored-fields.js";
 import { readChangedFiles, sectionsOf, verificationOf } from "./stored-json.js";
 import type { SessionRow } from "./session-repository.js";
@@ -979,13 +980,7 @@ export function toKnowledgeAudit(row: KnowledgeAuditRow): KnowledgeAuditRecord {
 }
 
 export function getVerificationFollowUp(session: WorkSessionRecord): VerificationFollowUp | undefined {
-  if (
-    session.verification?.status === "passed" ||
-    session.verification?.status === "failed" ||
-    session.verification?.status === "in_progress"
-  ) {
-    return undefined;
-  }
+  if (!STATE_MEANINGS[stateOfRecord(session)].toBackfill) return undefined;
   const message =
     session.verification?.status === "not_run"
       ? "Verification is marked not_run. Re-check the completed work and call work_update_session_metadata with passed or failed when a confirmed result is available; keep not_run only when no verification was actually executed."
@@ -1032,8 +1027,11 @@ export function getChangedFileChangesFollowUp(session: WorkSessionRecord): Chang
     sessionId: session.id,
     missingPaths: missing.slice(0, MAX_FOLLOW_UP_PATHS),
     missingCount: missing.length,
-    message:
-      'These changedFiles have no change status (added/modified/deleted/renamed with previousPath). From the worktree/diff, call work_update_session_metadata with { sessionId, changedFilesMode: "merge", changedFileChanges } for them; never guess a status.',
+    message: `${
+      session.unreadable?.includes("changedFileChanges")
+        ? "The stored changedFileChanges cannot be read, and these changedFiles need a change status"
+        : "These changedFiles have no change status"
+    } (added/modified/deleted/renamed with previousPath). From the worktree/diff, call work_update_session_metadata with { sessionId, changedFilesMode: "merge", changedFileChanges } for them; never guess a status.`,
   };
 }
 

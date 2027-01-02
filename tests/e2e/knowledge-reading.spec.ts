@@ -1,11 +1,10 @@
-import { mkdtempSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
 import { tt, ttPattern } from "./helpers/i18n.js";
 import { goToPage } from "./helpers/nav.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Fixture = { id: string; name: string; root: string; sourceTitles: string[] };
 
@@ -17,7 +16,7 @@ const OLD_FORMAT_SECOND = "再檢查護舷。";
 
 async function seedProject(request: APIRequestContext, label: string): Promise<Fixture> {
   const name = `${NAME_PREFIX} ${label}`;
-  const root = mkdtempSync(join(tmpdir(), "knowledge-reading-fictional-"));
+  const root = makeTemporaryDirectory("knowledge-reading-fictional-");
   const created = await request.post("/api/projects", { data: { name, rootPath: root } });
   expect(created.ok()).toBeTruthy();
   const { id } = (await created.json()) as { id: string };

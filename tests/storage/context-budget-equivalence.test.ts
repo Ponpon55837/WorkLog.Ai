@@ -1,12 +1,12 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CASES } from "../../packages/storage/bench/equivalence/cases.mjs";
 import { classify, judge, type Projection } from "../../packages/storage/bench/equivalence/classify.mjs";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const TASK_CASE = CASES.find((entry) => entry.name === "getContext (task)")!;
 const PATHS_CASE = CASES.find((entry) => entry.name === "getContext (paths)")!;
@@ -22,7 +22,7 @@ function setup(
   task = "unrelated osprey lantern",
   changedFiles: (index: number) => string[] = () => [],
 ) {
-  const dir = mkdtempSync(join(tmpdir(), "work-intelligence-budget-equivalence-"));
+  const dir = makeTemporaryDirectory("work-intelligence-budget-equivalence-");
   tempDirs.push(dir);
   const root = join(dir, "project");
   mkdirSync(root);
@@ -82,7 +82,7 @@ function setup(
  * relevant.knowledge. The one the base shows last, the first the budget pops, is a confirmed convention.
  */
 function conventionSetup() {
-  const dir = mkdtempSync(join(tmpdir(), "work-intelligence-budget-conventions-"));
+  const dir = makeTemporaryDirectory("work-intelligence-budget-conventions-");
   tempDirs.push(dir);
   const root = join(dir, "project");
   mkdirSync(root);

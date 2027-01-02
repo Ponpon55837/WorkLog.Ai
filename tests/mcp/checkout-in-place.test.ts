@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { realpathSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -9,6 +8,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { FINALIZE_RECEIPT_GUIDE, toFinalizeReceipt } from "../../apps/mcp/src/finalize-receipt.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // What the finalize receipt says of the checkout (#706 A3): its kind and where this call ran, never a worktree's name.
 
@@ -27,7 +27,7 @@ function git(cwd: string, ...args: string[]): string {
   ).trim();
 }
 function directory(prefix: string): string {
-  const path = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
+  const path = makeTemporaryDirectory(prefix);
   cleanups.push(() => rmSync(path, { recursive: true, force: true }));
   return path;
 }

@@ -1,8 +1,7 @@
 // Two computers that mix the operations of every work line joined in the stack, and what must hold after each of them.
 // The checks read the tables plainly and never call the code they check. Synthetic data only.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect } from "vitest";
 import type {
@@ -48,24 +47,6 @@ export interface SavedReport {
 /** A custom period: both dates are given, whatever the period is called. */
 export const PERIOD = { period: "month", from: "2030-01-01", to: "2030-01-31", timeZone: "UTC" } as const;
 
-const empty = new Map<string, string>();
-process.once("exit", () => {
-  for (const path of empty.values()) rmSync(dirname(path), { recursive: true, force: true });
-});
-
-/** A new database for one of the two computers, copied from an empty one of its own: migrations run once for each. */
-function newDatabase(computer: "first" | "second", directory: string): string {
-  let made = empty.get(computer);
-  if (!made) {
-    made = join(mkdtempSync(join(tmpdir(), "stack-empty-")), "w.sqlite");
-    new WorkIntelligenceStore(made).close();
-    empty.set(computer, made);
-  }
-  const path = join(directory, "w.sqlite");
-  copyFileSync(made, path);
-  return path;
-}
-
 export class StackComputer {
   public readonly root: string;
   public readonly reports: SavedReport[] = [];
@@ -84,7 +65,7 @@ export class StackComputer {
 
   public static first(): StackComputer {
     const directory = newDirectory();
-    const path = newDatabase("first", directory);
+    const path = join(directory, "w.sqlite");
     const made = new StackComputer(new WorkIntelligenceStore(path), path, "", directory);
     mkdirSync(made.root);
     made.projectId = made.store.addProject("Orchard", made.root).id;
@@ -95,7 +76,7 @@ export class StackComputer {
   /** Another computer, which gets the project from a file of `from`. */
   public static after(from: StackComputer): StackComputer {
     const directory = newDirectory();
-    const path = newDatabase("second", directory);
+    const path = join(directory, "w.sqlite");
     const made = new StackComputer(new WorkIntelligenceStore(path), path, from.projectId, directory);
     mkdirSync(made.root);
     made.take(from.file(), from.root);

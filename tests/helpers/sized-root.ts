@@ -1,6 +1,6 @@
-import { mkdirSync, mkdtempSync, realpathSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync } from "node:fs";
 import { join, sep } from "node:path";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 /** Longer than any runner's own temporary folder, so every platform pads up to it. */
 const JSON_LENGTH = 100;
@@ -11,7 +11,7 @@ const JSON_LENGTH = 100;
  * `parent` is what the test removes.
  */
 export function sizedRoot(prefix: string): { parent: string; root: string } {
-  const parent = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
+  const parent = makeTemporaryDirectory(prefix);
   const room = JSON_LENGTH - JSON.stringify(`${parent}${sep}`).length;
   if (room < 1) throw new Error(`The temporary folder is too long for a ${JSON_LENGTH}-character root: ${parent}`);
   const root = join(parent, "r".repeat(room));

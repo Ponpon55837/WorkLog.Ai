@@ -42,6 +42,8 @@ const isObject = (value: unknown): value is Json =>
 /** The ID of a list entry: its own, or the one of the record it holds. */
 function idOf(value: unknown): string | undefined {
   if (!isObject(value)) return undefined;
+  // What a thread owes is told thing by thing, several of them of one Session.
+  if ("kind" in value && "text" in value) return [value.sessionId, value.kind, value.text].join(" ");
   const id = value.id ?? value.sessionId ?? (isObject(value.session) ? value.session.id : undefined);
   return typeof id === "string" ? id : undefined;
 }
@@ -193,7 +195,9 @@ function isTold(place: Place, names: readonly string[], row: string | undefined)
   // `newest…Id` and the like only point at a record: what stands beside one is no part of it.
   const isOfRow = (object: Json) =>
     [object, ...held(object)].some((each) => each.id === row) ||
-    Object.entries(object).some(([key, value]) => value === row && /^(?!newest|latest|previous)\w+Id$/u.test(key));
+    Object.entries(object).some(
+      ([key, value]) => value === row && /^(?!newest|latest|previous|start)\w+Id$/u.test(key),
+    );
   const objects = around.map(([object]) => object);
   if (isCutShort(place) || isLeftOut(place, isNamed)) return true;
   // An entry asks for the next page beside the answer, and a list nobody can read has none.
@@ -213,10 +217,14 @@ function isTold(place: Place, names: readonly string[], row: string | undefined)
   // An answer may hold what the row said under a name of its own, and names that.
   const isPlaceNamed = Array.isArray(object.unreadable) && object.unreadable.includes(path.split(".").at(-1));
   const isReason = Object.keys(object).some((key) => REASON.test(String(object[key])) && object[key] !== other[key]);
+  // Counts beside each other say how many of what they count nobody can read, whosever record they stand in.
+  const isCounted =
+    typeof said === "number" && Number(object.unreadableSessions ?? 0) > Number(other.unreadableSessions ?? 0);
   if (ofRow >= 0)
     return (
       isSaid ||
       isReason ||
+      isCounted ||
       isPlaceNamed ||
       objects.slice(ofRow).some((each) => isNamed(each) || held(each).some(isNamed))
     );

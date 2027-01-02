@@ -117,35 +117,41 @@ export function writeConventionMark(db: DatabaseSync, record: KnowledgeRecord): 
   );
 }
 
+/** The mark an archive took; `none` where its history holds none to compare with, `unreadable` where nobody can tell. */
+export type LostMark = WithdrawnMark | "none" | "unreadable";
+
 /** The mark a person's restore of `archived` may put back; `undefined` when there is nothing to say of one. */
-export function conventionToPutBack(db: DatabaseSync, archived: KnowledgeRecord): WithdrawnMark | undefined {
+export function conventionToPutBack(db: DatabaseSync, archived: KnowledgeRecord): LostMark | undefined {
   const { id, conventionWithdrawal: lost } = archived;
+  if (archived.unreadable?.includes("conventionWithdrawal")) return "unreadable";
   const answer = lost && conventionAnswer(lost);
-  if (answer === "doubt") return {};
+  if (answer === "doubt") return "none";
   if (answer !== "consequence" || (lost?.reason !== "archived" && lost?.reason !== "superseded")) return undefined;
-  return markLostToArchive(db, id) ?? {};
+  return markLostToArchive(db, id) ?? "none";
 }
 
 /**
  * Gives `record`, active again and not yet stored so, the mark it lost, with its own time. `undefined` when a person
- * took the mark away on this computer, whose own history an archive made on another one does not know, or may have,
- * where nobody can read who did, or when a doubt did that no longer stands: only a person marks it again.
+ * took the mark away on this computer, whose own history an archive made on another one does not know, or when a
+ * doubt did that no longer stands: only a person marks it again. So does one where nobody can read who took it, or what
+ * was marked, and that is said.
  */
 export function putBackMark(
   db: DatabaseSync,
   record: KnowledgeRecord,
-  { confirmedAt, title, body }: WithdrawnMark,
+  mark: LostMark,
 ): KnowledgeConventionPutBack | undefined {
   // The mark supports the rule again, so a voided source is no reason to leave it out.
   const { review, ...supported } = record;
   const doubted = review !== undefined && review.reason !== "source_voided";
   const answer = record.conventionWithdrawal && conventionAnswer(record.conventionWithdrawal);
-  if (answer === "person" || record.unreadable?.includes("conventionWithdrawal")) return undefined;
+  if (answer === "person") return undefined;
   if (answer === "doubt") return doubted ? "needs_review" : undefined;
-  if (!confirmedAt || record.title !== title || record.body !== body) return "text_changed";
+  if (mark === "unreadable" || record.unreadable?.includes("conventionWithdrawal")) return "unreadable";
+  if (mark === "none" || record.title !== mark.title || record.body !== mark.body) return "text_changed";
   const refused = conventionRefusal(db, doubted ? record : supported);
   if (refused) return refused;
-  record.conventionConfirmedAt = confirmedAt;
+  record.conventionConfirmedAt = mark.confirmedAt;
   delete record.conventionWithdrawal;
   return "restored";
 }
@@ -155,7 +161,7 @@ export function putBackConvention(
   db: DatabaseSync,
   projectId: string,
   knowledgeId: string,
-  mark: WithdrawnMark,
+  mark: LostMark,
 ): KnowledgeConventionPutBack | undefined {
   const row = knowledgeRowById(db, knowledgeId);
   if (row?.project_id !== projectId) return undefined;

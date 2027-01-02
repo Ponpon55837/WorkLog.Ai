@@ -1,12 +1,17 @@
 // Random histories of two computers: whatever a void changes is what its impact said just before. What changed is
 // told by the public lists read before and after, and for the closed items also by a second reading of the raw events.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { KnowledgeCandidate, KnowledgeReview, ShownOutstandingItem } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { mulberry32 } from "../helpers/graph-world.js";
+import { idsFrom } from "../helpers/seeded-ids.js";
+
+// What a history reaches hangs on the order of its IDs, so they come from its seed as well.
+vi.mock("node:crypto", async (original) => (await import("../helpers/seeded-ids.js")).seededIds(await original()));
 
 /** `VOID_HISTORIES=200` runs more than these, and prints what they reached. */
 const HISTORIES = Number(process.env.VOID_HISTORIES ?? 40);
@@ -27,7 +32,8 @@ let writes = 0;
 const seen = { voids: 0, pending: 0, applied: 0, hanging: 0, candidates: 0, knowledge: 0, replaced: 0, imports: 0 };
 
 beforeAll(() => {
-  directory = mkdtempSync(join(tmpdir(), "void-impact-random-"));
+  directory = makeTemporaryDirectory("void-impact-random-");
+  idsFrom(mulberry32(0));
   stores = [0, 1].map((index) => new WorkIntelligenceStore(join(directory, `${index}.db`)));
 }, 60_000);
 
@@ -189,6 +195,7 @@ function voidAndCompare(computer: Computer, sessionId: string, label: string): v
 /** One history: two computers of one project that write on their own and take each other's files. */
 function history(seed: number): void {
   const below = random(seed);
+  idsFrom(mulberry32(seed));
   const pick = <T>(list: readonly T[]): T | undefined => list[below(list.length)];
   const root = join(directory, `root-${seed}`);
   mkdirSync(root);

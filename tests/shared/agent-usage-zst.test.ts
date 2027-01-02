@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { constants, zstdCompressSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -12,6 +11,7 @@ import {
   UsageScanAbortedError,
   type UsageReport,
 } from "../../packages/shared/src/agent-usage/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const PARENT = "aaaaaaaa-0000-4000-8000-000000000001";
 const CHILD = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -72,7 +72,7 @@ function shape(report: UsageReport) {
 }
 
 beforeAll(() => {
-  root = mkdtempSync(join(tmpdir(), "wi-usage-zst-"));
+  root = makeTemporaryDirectory("wi-usage-zst-");
 });
 afterAll(() => rmSync(root, { recursive: true, force: true }));
 

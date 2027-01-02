@@ -1,14 +1,13 @@
 // What an Agent gets through MCP before it may give a verdict (#698): an old call learns where `seen` comes from, and
 // long texts arrive whole, one page at a time.
-import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { appendFileSync, rmSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { AGENT_ANSWER_CHARACTERS } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 afterEach(async () => {
@@ -21,7 +20,7 @@ const DISPATCHERS: Record<string, string> = {
 };
 
 async function inDoubt(bodies: string[]) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-verdict-"));
+  const root = makeTemporaryDirectory("work-intelligence-verdict-");
   const store = new WorkIntelligenceStore(":memory:");
   const server = createWorkIntelligenceMcpServer(store, "9.9.9", LATEST_SCHEMA_VERSION);
   const client = new Client({ name: "test-client", version: "1.0.0" });

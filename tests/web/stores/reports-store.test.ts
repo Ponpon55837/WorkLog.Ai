@@ -7,6 +7,7 @@ import { t } from "../../../apps/web/src/i18n/index.js";
 import { viewerTimeZone } from "../../../apps/web/src/utils/time-zone.js";
 import { webSourceText } from "../../helpers/web-source-text.js";
 import { formatDate } from "../../../apps/web/src/utils/format";
+import { eventually } from "../../helpers/eventually.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn(), confirmAction: vi.fn(async () => true) }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
@@ -181,12 +182,12 @@ describe("reports store", () => {
     });
     const store = useReportsStore();
     store.loadReport();
-    await vi.waitFor(() => expect(store.report).not.toBeNull());
+    await eventually(() => expect(store.report).not.toBeNull());
     expect(store.reportSynthesisLoaded).toBe(false);
     await store.createReportSynthesisRequest();
     expect(harness.count("/api/reports/synthesis-requests", "POST")).toBe(0);
     release();
-    await vi.waitFor(() => expect(store.reportSynthesisLoaded).toBe(true));
+    await eventually(() => expect(store.reportSynthesisLoaded).toBe(true));
     harness.setResponder((request) =>
       request.url.pathname === "/api/reports/synthesis-state" && request.method === "GET"
         ? new Response(JSON.stringify({ error: "Fictional unavailable status" }), {
@@ -205,12 +206,12 @@ describe("reports store", () => {
     const store = useReportsStore();
     store.reportDate = "2026-09-24";
     store.loadReport();
-    await vi.waitFor(() => expect(harness.count("/api/reports")).toBe(1));
-    await vi.waitFor(() => expect(harness.count("/api/sessions")).toBe(1));
+    await eventually(() => expect(harness.count("/api/reports")).toBe(1));
+    await eventually(() => expect(harness.count("/api/sessions")).toBe(1));
 
     store.reportProjectId = "project-1";
     store.loadReport();
-    await vi.waitFor(() => expect(harness.count("/api/reports")).toBe(2));
+    await eventually(() => expect(harness.count("/api/reports")).toBe(2));
     const projectReport = harness.calls.filter(({ url }) => url.pathname === "/api/reports")[1];
     expect(projectReport?.url.searchParams.get("period")).toBe("week");
     expect(projectReport?.url.searchParams.get("date")).toBe("2026-09-24");
@@ -219,12 +220,12 @@ describe("reports store", () => {
     store.reportPeriod = "custom";
     store.reportRange = { from: "2026-09-01", to: "2026-09-07" };
     store.loadReport();
-    await vi.waitFor(() => expect(harness.count("/api/reports")).toBe(3));
+    await eventually(() => expect(harness.count("/api/reports")).toBe(3));
     const customReport = harness.calls.filter(({ url }) => url.pathname === "/api/reports")[2];
     expect(customReport?.url.searchParams.get("from")).toBe("2026-09-01");
     expect(customReport?.url.searchParams.get("to")).toBe("2026-09-07");
     expect(customReport?.url.searchParams.get("projectId")).toBe("project-1");
-    await vi.waitFor(() => expect(harness.count("/api/reports/synthesis-state")).toBe(3));
+    await eventually(() => expect(harness.count("/api/reports/synthesis-state")).toBe(3));
     const synthesisRequest = harness.calls
       .filter(({ url, method }) => url.pathname === "/api/reports/synthesis-state" && method === "GET")
       .at(-1);
@@ -237,7 +238,7 @@ describe("reports store", () => {
     store.reportEvidenceKind = "event";
     store.reportEvidenceQuery = " build ";
     store.applyEvidenceQuery();
-    await vi.waitFor(() => expect(harness.count(EVIDENCE)).toBe(1));
+    await eventually(() => expect(harness.count(EVIDENCE)).toBe(1));
     const evidenceRequest = harness.calls.find(({ url }) => url.pathname === EVIDENCE);
     expect(evidenceRequest?.url.searchParams.get("from")).toBe("2026-09-01");
     expect(evidenceRequest?.url.searchParams.get("to")).toBe("2026-09-07");
@@ -247,7 +248,7 @@ describe("reports store", () => {
     expect(harness.count("/api/reports")).toBe(3);
 
     store.reportSessionRows = 100;
-    await vi.waitFor(() => expect(harness.count("/api/sessions")).toBeGreaterThan(2));
+    await eventually(() => expect(harness.count("/api/sessions")).toBeGreaterThan(2));
     const sourceSessions = harness.calls.filter(({ url }) => url.pathname === "/api/sessions").at(-1);
     expect(sourceSessions?.url.searchParams.get("from")).toBe("2026-09-01");
     expect(sourceSessions?.url.searchParams.get("to")).toBe("2026-09-07");
@@ -259,9 +260,9 @@ describe("reports store", () => {
   it("loads report, source sessions, evidence, and synthesis history and invalidates after mutations", async () => {
     const store = useReportsStore();
     store.loadReport();
-    await vi.waitFor(() => expect(store.report?.range).toEqual(report.range));
-    await vi.waitFor(() => expect(store.reportSessionItems).toHaveLength(1));
-    await vi.waitFor(() => expect(store.reportSynthesisRequest?.id).toBe("request-1"));
+    await eventually(() => expect(store.report?.range).toEqual(report.range));
+    await eventually(() => expect(store.reportSessionItems).toHaveLength(1));
+    await eventually(() => expect(store.reportSynthesisRequest?.id).toBe("request-1"));
     expect(store.report?.range).toEqual(report.range);
     expect(store.reportComparisons).toHaveLength(3);
     expect(store.reportComparisons[2]?.foot).toBe(t("common.notTheSameAsGitOversized", { count: 2 }));
@@ -272,7 +273,7 @@ describe("reports store", () => {
 
     expect(harness.count(EVIDENCE)).toBe(0);
     store.setReportEvidenceActive(true);
-    await vi.waitFor(() => expect(store.reportLists.evidence.total).toBe(1));
+    await eventually(() => expect(store.reportLists.evidence.total).toBe(1));
     expect(harness.count("/api/reports")).toBe(1);
     await store.loadReportSynthesis();
     await store.refreshReportSynthesis();
@@ -281,7 +282,7 @@ describe("reports store", () => {
 
     await store.createReportSynthesisRequest();
     expect(harness.count("/api/reports/synthesis-requests", "POST")).toBe(1);
-    await vi.waitFor(() => expect(harness.count("/api/reports/synthesis-state")).toBeGreaterThan(1));
+    await eventually(() => expect(harness.count("/api/reports/synthesis-state")).toBeGreaterThan(1));
     await store.retryReportSynthesisRequest();
     expect(store.reportSynthesisCanRetry).toBe(false);
     expect(store.reportSynthesisIsActive).toBe(true);
@@ -320,11 +321,11 @@ describe("reports store", () => {
   it("drops a version from the list that another window has removed already", async () => {
     const store = useReportsStore();
     store.loadReport();
-    await vi.waitFor(() => expect(store.reportSynthesisHistory).toHaveLength(2));
+    await eventually(() => expect(store.reportSynthesisHistory).toHaveLength(2));
     summaryRows = summaryRows.filter((row) => row.id !== "old");
     await store.deleteReportSynthesisVersion({ id: "old", title: "Older", createdAt: MADE, isCurrent: false } as never);
     expect(store.reportSynthesisError).toBe(t("reports.thisReportVersionCannotBe"));
-    await vi.waitFor(() => expect(store.reportSynthesisHistory).toHaveLength(1));
+    await eventually(() => expect(store.reportSynthesisHistory).toHaveLength(1));
   });
 
   it("shows the server's not-recorded version when the viewer's group has none, and offers its failed request", async () => {
@@ -333,10 +334,10 @@ describe("reports store", () => {
     requestRows = () => [{ ...synthesisRequest(), id: "request-legacy", timeZone: undefined, status: "failed" }];
     const store = useReportsStore();
     store.loadReport();
-    await vi.waitFor(() => expect(store.reportSynthesisHistory).toHaveLength(1));
+    await eventually(() => expect(store.reportSynthesisHistory).toHaveLength(1));
     expect(store.reportSynthesisSummary?.id).toBe("legacy");
     expect(store.reportSynthesisForeignZone).toBe("");
-    await vi.waitFor(() => expect(store.reportSynthesisRequest?.id).toBe("request-legacy"));
+    await eventually(() => expect(store.reportSynthesisRequest?.id).toBe("request-legacy"));
   });
 
   it("offers another calendar's current version when the viewer's group has none (C2 must-fix 4)", async () => {
@@ -353,7 +354,7 @@ describe("reports store", () => {
     requestRows = () => [];
     const store = useReportsStore();
     store.loadReport();
-    await vi.waitFor(() => expect(store.reportSynthesisHistory).toHaveLength(1));
+    await eventually(() => expect(store.reportSynthesisHistory).toHaveLength(1));
     expect(store.reportSynthesisSummary).toBeNull();
     expect(store.reportSynthesisRequest).toBeNull();
     expect(store.reportSynthesisOtherZoneSummary?.id).toBe("elsewhere");
@@ -370,7 +371,7 @@ describe("reports store", () => {
     ];
     const store = useReportsStore();
     store.loadReport();
-    await vi.waitFor(() => expect(store.reportSynthesisSummary?.id).toBe("new"));
+    await eventually(() => expect(store.reportSynthesisSummary?.id).toBe("new"));
     expect(store.reportSynthesisForeignZone).toBe("");
     expect(store.reportSynthesisOtherZoneSummary).toBeNull();
   });
@@ -386,7 +387,7 @@ describe("reports store", () => {
     stateSummary = () => ({ id: "head", title: "Head", isCurrent: true, timeZone: "UTC", calendarKey: VIEWER_KEY });
     const store = useReportsStore();
     store.loadReport();
-    await vi.waitFor(() => expect(store.reportSynthesisSummary?.id).toBe("head"));
+    await eventually(() => expect(store.reportSynthesisSummary?.id).toBe("head"));
     expect(store.reportSynthesisForeignZone).toBe("");
   });
 
@@ -405,7 +406,7 @@ describe("reports store", () => {
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
     const store = useReportsStore();
     store.loadReport();
-    await vi.waitFor(() => expect(store.report).not.toBeNull());
+    await eventually(() => expect(store.report).not.toBeNull());
     await store.exportReport("markdown");
     expect(anchor.download).toBe("report.md");
     expect(anchor.click).toHaveBeenCalledOnce();
@@ -422,7 +423,7 @@ describe("reports store", () => {
     await empty.exportReport("json");
     expect(mocks.showToast).toHaveBeenCalledWith(t("reports.loadAReportBeforeExporting"));
     empty.loadReport();
-    await vi.waitFor(() => expect(empty.report).not.toBeNull());
+    await eventually(() => expect(empty.report).not.toBeNull());
 
     requestStatus = "pending";
     await empty.loadReportSynthesis();
@@ -441,7 +442,7 @@ describe("the evidence filter a report export carries", () => {
   async function loaded() {
     const store = useReportsStore();
     store.loadReport();
-    await vi.waitFor(() => expect(store.report).not.toBeNull());
+    await eventually(() => expect(store.report).not.toBeNull());
     return store;
   }
 
@@ -455,7 +456,7 @@ describe("the evidence filter a report export carries", () => {
     store.reportEvidenceQuery = query;
     store.setReportEvidenceActive(true);
     store.applyEvidenceQuery();
-    await vi.waitFor(() => expect(store.reportLists.evidence.loaded).toBe(true));
+    await eventually(() => expect(store.reportLists.evidence.loaded).toBe(true));
     expect(filterOf(EVIDENCE)).toEqual(expected);
 
     await store.prepareMarkdown();
@@ -501,14 +502,14 @@ describe("the evidence filter a report export carries", () => {
     store.applyEvidenceQuery();
     expect(store.appliedEvidenceFilter.evidenceQuery).toBe("build");
     store.loadReport();
-    await vi.waitFor(() => expect(filterOf(EVIDENCE).query).toBe("build"));
+    await eventually(() => expect(filterOf(EVIDENCE).query).toBe("build"));
   });
 
   it("is named with the listed count only once the list for it has arrived", async () => {
     const store = await loaded();
     store.reportEvidenceQuery = "old";
     store.applyEvidenceQuery();
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(store.evidenceExportNote).toBe(
         t("reports.evidenceExportCounted", { count: 1, filters: t("reports.evidenceQueryChip", { value: "old" }) }),
       ),
@@ -519,7 +520,7 @@ describe("the evidence filter a report export carries", () => {
     store.reportEvidenceQuery = "build";
     store.applyEvidenceQuery();
     expect(store.evidenceExportNote).toBe(t("reports.evidenceExportFiltered", { filters }));
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(store.evidenceExportNote).toBe(t("reports.evidenceExportCounted", { count: 1, filters })),
     );
   });
@@ -535,20 +536,20 @@ describe("the evidence filter a report export carries", () => {
     const { evidence } = store.reportLists;
     const listed = () => evidence.items.flatMap((source) => source.evidence.map((item) => item.reference));
     store.setReportEvidenceActive(true);
-    await vi.waitFor(() => expect(listed()).toEqual(["all"]));
+    await eventually(() => expect(listed()).toEqual(["all"]));
     store.reportEvidenceQuery = "alpha";
     store.applyEvidenceQuery();
     expect(listed()).toEqual([]);
-    await vi.waitFor(() => expect(listed()).toEqual(["alpha"]));
+    await eventually(() => expect(listed()).toEqual(["alpha"]));
 
     store.reportEvidenceQuery = "beta";
     store.applyEvidenceQuery();
     expect(listed()).toEqual([]);
     expect(evidence.loaded).toBe(false);
 
-    await vi.waitFor(() => expect(answer).toBeDefined());
+    await eventually(() => expect(answer).toBeDefined());
     answer(new Response('{"error":"x"}', { status: 500, headers: { "Content-Type": "application/json" } }));
-    await vi.waitFor(() => expect(evidence.error).not.toBe(""));
+    await eventually(() => expect(evidence.error).not.toBe(""));
     expect(listed()).toEqual([]);
     expect(evidence.loaded).toBe(false);
   });

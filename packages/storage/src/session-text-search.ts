@@ -12,7 +12,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { PageInfo } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { PLACE_SEQ_BITS, SESSION_TEXT, textRowid } from "./projector/session-text.js";
-import { projectionStanding, queuedAbove, unreadableReason } from "./projector/projector.js";
+import { unsettledIds } from "./projector/projector.js";
 import type { SessionKeyRow } from "./query/keyset-specs.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import {
@@ -22,8 +22,9 @@ import {
   type SessionPlace,
   type SessionTextMatches,
   type SessionTextQuery,
+  type TextIndexState,
 } from "./session-text-matches.js";
-import { withWords, type SessionConditions } from "./session-text-predicate.js";
+import { SESSION_TEXT_UNREADABLE_SQL, withWords, type SessionConditions } from "./session-text-predicate.js";
 import { compareSqlText } from "./sql-text-order.js";
 
 /** What the index holds as another character: NUL, the separator (with all controls), and what the tokenizer replaces. */
@@ -71,16 +72,26 @@ function lookUp(db: DatabaseSync, words: readonly string[]): { long: string[]; s
 const weekStart = (instant: string) => BigInt(textRowid(instant, 0));
 const weekEnd = (instant: string) => BigInt(textRowid(instant, SEQ_MASK));
 
-/** U, in the caller's snapshot. */
-function unsettledIds(db: DatabaseSync): string[] {
-  const rows = db
-    .prepare(
-      `SELECT entity_id AS id FROM record_changes
-       WHERE ${queuedAbove(SESSION_TEXT.entityTypes, "(SELECT last_revision FROM projection_state WHERE name = ?)")}
-       UNION SELECT entity_id FROM projection_skips WHERE name = ?`,
-    )
-    .all(SESSION_TEXT.name, ...SESSION_TEXT.entityTypes, SESSION_TEXT.name) as Array<{ id: string }>;
-  return rows.map(({ id }) => id);
+/** U where the index can be read, for the reads of one list: asked when one first needs it, and once. */
+export function textIndexState(db: DatabaseSync): TextIndexState {
+  let asked: { unsettled: readonly string[] | undefined } | undefined;
+  return () => (asked ??= { unsettled: unsettledIds(db, SESSION_TEXT, "session") }).unsettled;
+}
+
+/**
+ * How many Sessions of the filter the words were not found in and have a searched text nobody can read. Each is in U, so
+ * no other Session is read, unless the search itself has to read every one.
+ */
+export function unreadableTextCount(db: DatabaseSync, query: SessionTextQuery): number {
+  const unsettled = query.sourceIsNarrow ? undefined : query.unsettled();
+  if (unsettled?.length === 0) return 0;
+  const words = withWords({ clauses: [], parameters: [] }, query.words);
+  const clauses = [...query.filter.clauses, SESSION_TEXT_UNREADABLE_SQL, `NOT (${words.clauses.join(" AND ")})`];
+  const source = unsettled ? `${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value` : query.source;
+  const row = db
+    .prepare(`SELECT COUNT(*) AS count FROM ${source} WHERE ${clauses.join(" AND ")}`)
+    .get(...(unsettled ? [idListJson(unsettled)] : []), ...query.filter.parameters, ...words.parameters);
+  return (row as { count: number }).count;
 }
 
 class IndexedTextMatches implements SessionTextMatches {
@@ -132,12 +143,11 @@ class IndexedTextMatches implements SessionTextMatches {
    */
   public static open(db: DatabaseSync, query: SessionTextQuery): IndexedTextMatches | undefined {
     if (query.words.length === 0 || query.sourceIsNarrow) return undefined;
-    // The index's state and its rows are of one snapshot, or the state says nothing about the rows.
-    if (!db.isTransaction || unreadableReason(projectionStanding(db, { projection: SESSION_TEXT }), SESSION_TEXT))
-      return undefined;
+    const unsettled = query.unsettled();
+    if (!unsettled) return undefined;
     const words = lookUp(db, query.words);
     if (words.long.length + words.short.length === 0) return undefined;
-    return new IndexedTextMatches(db, query, words, unsettledIds(db));
+    return new IndexedTextMatches(db, query, words, unsettled);
   }
 
   public count(): number {

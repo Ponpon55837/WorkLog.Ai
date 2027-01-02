@@ -1,10 +1,12 @@
 // Shared setup of the issue reproductions in tests/redesign. Only calls that exist on the base ref (3028c80a) are used.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach } from "vitest";
+import * as core from "../../packages/core/src/index.js";
+import type { ProjectDataExportScope } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -27,7 +29,7 @@ export interface Fixture {
 
 /** `onDisk`: a database file with a backup folder, which deleting a project needs. */
 export function fixture({ onDisk = false } = {}): Fixture {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-repro-")));
+  const directory = makeTemporaryDirectory("work-intelligence-repro-");
   directories.push(directory);
   const store = onDisk
     ? new WorkIntelligenceStore(join(directory, "work-intelligence.db"), {
@@ -63,9 +65,15 @@ export function fixture({ onDisk = false } = {}): Fixture {
   };
 }
 
+/** One project, as the export of the build under test is asked for it: the base ref has another form of scope. */
+export function oneProject(projectId: string): ProjectDataExportScope {
+  const scope: unknown =
+    "PROJECT_DATA_FORMAT_VERSION" in core ? { projectIds: [projectId] } : { type: "project", projectId };
+  return scope as ProjectDataExportScope;
+}
+
 /** Inserts copies of `template`; its stamps are left out, as the database assigns them to each copy and refuses them given. */
 export function copyRows(db: DatabaseSync, table: string, template: Record<string, unknown>) {
-  // Inline (no import): the reproductions also run on the base ref, where this file is copied alone.
   const columns = Object.keys(template).filter(
     (column) => !["walk_seq", "change_seq", "content_seq", "vv"].includes(column),
   );

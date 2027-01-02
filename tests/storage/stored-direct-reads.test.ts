@@ -24,8 +24,8 @@ const PARSES = {
     "query/decision-follow-up.ts readFollowUp": 1,
     "query/graph-files.ts listedTotals": 1,
     "query/session-order.ts keysOf": 1,
+    "query/thread-reads.ts readThreadMemberFacts": 1,
     "query/thread-starts.ts readThreadStarts": 1,
-    "query/validity.ts gapTexts": 1,
     "report-service.ts ReportReadService.getReportPeriodMetrics": 1,
     "search-term-hits.ts readTermHits": 1,
     "void-impact.ts knowledgeFrom": 1,
@@ -78,7 +78,7 @@ const STATEMENTS = {
     "timeline-repository.ts TimelineRepository.totals": 1,
   },
   "a guarded expression of its file stands around it or is what it is given": {
-    "agent-verdicts.ts takenOver": 1,
+    "file-history-service.ts DECIDES_SQL": 1,
     "knowledge-candidate-backlog.ts loadUncoveredBacklogSessions": 2,
     "knowledge-history-pages.ts changedValuesSql": 2,
     "project-data-overwritten.ts heldInNotes": 1,
@@ -90,13 +90,15 @@ const STATEMENTS = {
   },
   "the expression itself": {
     "stored-cell-sql.ts at": 1,
-    "stored-cell-sql.ts insideSql": 3,
+    "stored-cell-sql.ts caseSql": 3,
+    "stored-cell-sql.ts firstEntriesSql": 2,
+    "stored-cell-sql.ts insideSql": 4,
+    "stored-cell-sql.ts rootOf": 1,
   },
-  "an index holds the expression, so it names no cell: it gives no state where the text cannot be read, and readers ask `storedCaseSql` beside it":
+  "the state of a verification by the text or an index column its caller gives it, which every reader takes from `storedCaseSql` or beside it":
     {
-      "query/session-index-sql.ts readVerificationStateSql": 1,
-      "query/session-index-sql.ts stateOfStatusSql": 1,
-      "query/session-index-sql.ts verificationStateSql": 2,
+      "query/session-index-sql.ts rowNotInProgressSql": 2,
+      "query/session-index-sql.ts states": 3,
     },
   "the version of a row, whose reader and triggers are `row-versions.ts`": {
     "row-versions.ts NEXT_VERSION_SQL": 3,

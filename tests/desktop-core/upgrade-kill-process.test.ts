@@ -17,6 +17,7 @@ import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 import { INTERRUPTED_UPGRADE_FROM, migrationsAfter } from "../helpers/schema-versions.js";
 import { BarrierSandbox, freePort, REPOSITORY_ROOT, type Waiter } from "../helpers/old-writer-barrier.js";
 import { makeClock, newInput } from "./operations-helpers.js";
+import { betweenPolls } from "../helpers/waits.js";
 
 // G1/M2 at the COMMIT boundary, with the real desktop child killed by SIGKILL (TerminateProcess on Windows) at two
 // points of an approved upgrade: inside its transaction before COMMIT, and after COMMIT before the App reads `ready`.
@@ -108,7 +109,7 @@ async function waitUntil(what: string, holds: () => boolean): Promise<void> {
   const started = Date.now();
   while (!holds()) {
     if (Date.now() - started > 60_000) throw new Error(`no ${what} within 60 s`);
-    await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+    await betweenPolls(20);
   }
 }
 

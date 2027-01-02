@@ -1,10 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import process from "node:process";
 import { afterEach, describe, expect, it } from "vitest";
 import { UNSUPPORTED_NODE_EXIT_CODE } from "../../scripts/entry/node-range.mjs";
+import { betweenPolls, letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const RUNNER = join(__dirname, "..", "..", "scripts", "service-runner.mjs");
 // Every character here is legal in a file name on all three platforms and split or rewritten by cmd.exe or PowerShell.
@@ -30,7 +31,7 @@ afterEach(() => {
 describe("service runner", () => {
   it("starts scripts/start.mjs with Node directly, from a repository path cmd.exe and PowerShell would split", () => {
     // The real path, so the child's cwd compares equal on macOS (/private/var) and Windows (8.3 short names).
-    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-service-runner-")));
+    const root = makeTemporaryDirectory("wi-service-runner-");
     directories.push(root);
     const repositoryRoot = join(root, AWKWARD_NAME);
     mkdirSync(join(repositoryRoot, "scripts"), { recursive: true });
@@ -63,7 +64,7 @@ describe("service runner", () => {
   it.skipIf(process.platform === "win32")(
     "after the server refuses this Node.js, says so once and waits for the service manager instead of exiting",
     async () => {
-      const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-service-runner-")));
+      const root = makeTemporaryDirectory("wi-service-runner-");
       directories.push(root);
       mkdirSync(join(root, "scripts"), { recursive: true });
       writeFileSync(join(root, "scripts", "start.mjs"), `process.exit(${UNSUPPORTED_NODE_EXIT_CODE});\n`);
@@ -85,10 +86,10 @@ describe("service runner", () => {
         }
       };
       while (!readLog().includes("Not restarting") && Date.now() < deadline) {
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        await betweenPolls(50);
       }
       // Still running after the refusal: a service manager sees no exit to restart on.
-      await new Promise((resolve) => setTimeout(resolve, 300));
+      await letPass(300, "a runner that ends after its refusal would have ended");
       expect(runner.exitCode, readLog()).toBeNull();
       runner.kill("SIGTERM");
       expect(await exited).toBe(0);

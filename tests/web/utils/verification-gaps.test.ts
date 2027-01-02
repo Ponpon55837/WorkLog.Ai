@@ -190,13 +190,17 @@ describe("Session editor gaps", () => {
       form.verificationGaps = Array.from({ length: 11 }, (_, index) => `gap ${index}`).join("\n");
     });
     expect(many.saveSessionEdits).not.toHaveBeenCalled();
-    expect(many.error).toBe(t("session.verificationGapsLimits", { items: 10, length: 300 }));
+    expect(many.error).toBe(
+      t("common.listOverLimit", { field: t("session.verificationGaps"), items: "10", length: "300" }),
+    );
     expect(useSessionEditorStore().sessionEditorSaving).toBe(false);
 
     const long = await save(sessionWith({ status: "passed" }), (form) => {
       form.verificationGaps = "a".repeat(301);
     });
     expect(long.saveSessionEdits).not.toHaveBeenCalled();
-    expect(long.error).toBe(t("session.verificationGapsLimits", { items: 10, length: 300 }));
+    expect(long.error).toBe(
+      t("common.listOverLimit", { field: t("session.verificationGaps"), items: "10", length: "300" }),
+    );
   });
 });

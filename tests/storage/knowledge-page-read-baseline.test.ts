@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import type {
   KnowledgePageSection,
 } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #697: a section's baseline is the evidence time of the read its current content was written from. A section an
 // Agent save writes gets `C′ = min(readAt, now)`, with `readAt` the time its read started (in the reviewToken); a
@@ -47,7 +47,7 @@ function tokenOf(result: KnowledgePageContextResult): string {
 function setup() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2030, 0, 1));
-  const root = mkdtempSync(join(tmpdir(), "wi-read-baseline-"));
+  const root = makeTemporaryDirectory("wi-read-baseline-");
   tempDirs.push(root);
   const projectRoot = join(root, "apiary");
   mkdirSync(projectRoot);

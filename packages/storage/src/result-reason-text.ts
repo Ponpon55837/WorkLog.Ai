@@ -75,6 +75,8 @@ export const REASON_ZH = {
     "這筆工作原有的檔案清單、來源或狀態讀不懂，併入會弄丟其餘的內容，這次沒有寫入任何內容。請用 changedFilesMode=replace 送完整的 changedFiles、changedFilesProvenance 與 changedFileChanges；讀不懂的原文會留在歷史。",
   pageSectionsUnreadable:
     "這份知識頁目前的章節讀不懂，只改其中幾節會弄丟其餘的內容，這次沒有寫入任何內容。請用 sections 送完整的頁面。",
+  requestSourcesUnreadable:
+    "這個請求存著的來源清單讀不懂，無法確認引用的工作是不是它的來源，所以這次沒有寫入，請求維持原狀。請使用者取消這個請求，再建立新的。",
   copiedListUnreadable:
     "這筆內容有一份清單讀不懂（field 說是哪一份：tags 是標籤、references 是參考、appliesTo 是適用範圍），照抄會把它變成空的，這次沒有寫入任何內容。請在這次的內容裡自己填這一份。",
   updateKeyUnconfirmed:
@@ -162,6 +164,8 @@ export const REASON_EN: Readonly<Record<ReasonName, string>> = {
     "The stored file list of this Session, its sources or its statuses cannot be read, so merging into it would lose the rest. Nothing was written. Send the whole changedFiles, changedFilesProvenance and changedFileChanges with changedFilesMode=replace; the history keeps the text that could not be read.",
   pageSectionsUnreadable:
     "The stored sections of this Knowledge page cannot be read, so changing some of them would lose the others. Nothing was written. Send the whole page in sections.",
+  requestSourcesUnreadable:
+    "The saved list of this request's source Sessions cannot be read, so the cited Sessions cannot be checked against it. Nothing was written and the request is as it was. The user can cancel this request and make a new one.",
   copiedListUnreadable:
     "One of the lists of this record cannot be read (field says which: tags, references or appliesTo), and copying it would leave it empty. Nothing was written. Give that list yourself.",
   updateKeyUnconfirmed:
@@ -216,6 +220,7 @@ export const REASONS_OF_OUTCOME: Readonly<Record<string, readonly ReasonName[]>>
     "changedFilesUnreadable",
     "pageSectionsUnreadable",
     "copiedListUnreadable",
+    "requestSourcesUnreadable",
   ],
   summary_update_idempotency_conflict: ["summaryKeyTaken", "updateKeyUnconfirmed"],
   decision_promoted: ["decisionPromotedByAgent", "decisionPromotedByUser"],

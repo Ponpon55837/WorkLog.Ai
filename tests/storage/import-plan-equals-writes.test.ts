@@ -1,7 +1,6 @@
 // What an import's plan says and what its writes do are one thing: the scope a request holds, the order rows take it
 // in, the conventions named by the digest, and what an audit row's earlier content is read as.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,6 +9,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type RequestTable = "agent_review_requests" | "outstanding_cleanup_requests";
 const REVIEW = "agent_review_requests";
@@ -22,7 +22,7 @@ afterEach(() => {
 const at = (minute: number) => new Date(Date.UTC(2030, 0, 1, 0, minute)).toISOString();
 
 function machine() {
-  const parent = mkdtempSync(join(tmpdir(), "wi-plan-writes-"));
+  const parent = makeTemporaryDirectory("wi-plan-writes-");
   undo.push(() => rmSync(parent, { recursive: true, force: true }));
   const root = join(parent, "p");
   mkdirSync(root);

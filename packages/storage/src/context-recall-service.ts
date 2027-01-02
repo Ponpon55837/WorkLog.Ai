@@ -14,6 +14,7 @@ import type {
   KnowledgePageRecord,
   KnowledgePageReviewSection,
   KnowledgePageSection,
+  KnowledgePageUnreadable,
   KnowledgeCandidateBacklogCounts,
   KnowledgeDigest,
   KnowledgeQuery,
@@ -177,7 +178,7 @@ type MetadataBackfillTotals = Extract<MetadataBackfillPreviewResult, { outcome: 
 interface OmittedItem extends StaleFlags {
   id: string;
   reason: string;
-  unreadable?: Array<"sections">;
+  unreadable?: KnowledgePageUnreadable[];
   pathKnowledge?: Pick<PathKnowledge, "title" | "path" | "rank">;
 }
 
@@ -611,7 +612,7 @@ function addOmission(context: ContextResult, section: string, item: OmittedItem,
 
 function omitKnowledgePage(
   context: ContextResult,
-  page: { slug: string; needsReview?: boolean; unreadable?: Array<"sections"> },
+  page: { slug: string; needsReview?: boolean; unreadable?: KnowledgePageUnreadable[] },
   reason: string,
 ): void {
   addOmission(
@@ -619,7 +620,7 @@ function omitKnowledgePage(
     "knowledgePages",
     {
       id: page.slug,
-      reason: page.unreadable ? PAGE_UNREADABLE_REASON : reason,
+      reason: page.unreadable?.includes("sections") ? PAGE_UNREADABLE_REASON : reason,
       ...(page.needsReview ? { needsReview: true } : {}),
       ...(page.unreadable ? { unreadable: page.unreadable } : {}),
     },

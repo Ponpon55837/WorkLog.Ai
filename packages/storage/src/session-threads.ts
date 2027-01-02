@@ -37,7 +37,7 @@ import {
 } from "./query/thread-reads.js";
 import { hasFewLinks, linkedSessionsByCompleted, linkedSessions, readThreadStarts } from "./query/thread-starts.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
-import { shownState } from "./session-verification.js";
+import { shownState, STATE_MEANINGS } from "./session-verification.js";
 
 /** A thread of at most 2k-1 members is shown whole; a longer one shows k-2 besides its first and latest. */
 const THREAD_SHOWN_K = 12;
@@ -200,15 +200,13 @@ function visibleMembers(explored: Explored): Node[] {
   return [...explored.members.values()].filter((member) => !member.voided).sort(byTime);
 }
 
-const OWED_VERIFICATION: ReadonlySet<string> = new Set(["failed", "not_run", "in_progress"]);
-
 /** What a member still owes; of what was left unverified only the latest's, as a later member may have seen to it. */
 function owedThings(member: Node, facts: ThreadMemberFacts, isLatest: boolean): Array<ThreadOwedThing & ThreadKeyRow> {
   const at = { sessionId: member.id, title: member.title, completedAt: member.completedAt };
   const key = { completed_at: member.completedAt, walk_seq: member.walkSeq };
-  const status = facts.verification.get(member.id);
+  const state = facts.verification.get(member.id) ?? "not_supplied";
   const listed = [
-    ...(status !== undefined && OWED_VERIFICATION.has(status) ? [{ kind: "verification" as const, text: status }] : []),
+    ...(STATE_MEANINGS[state].owes ? [{ kind: "verification" as const, text: state }] : []),
     ...(isLatest ? facts.latestGaps : []).map((gap) => ({ kind: "gap" as const, text: gap })),
     ...[...(facts.pendingDecisions.get(member.id) ?? [])]
       .sort((a, b) => a.position - b.position)
@@ -244,14 +242,16 @@ function memberOf(
   isEnd: boolean,
   gapCount: number,
 ): ThreadMember {
-  const { verification: status, marks } = shownState(facts.verification.get(node.id) ?? "not_supplied");
+  const state = facts.verification.get(node.id) ?? "not_supplied";
+  const { verification: status, marks } = shownState(state);
+  const { owes } = STATE_MEANINGS[state];
   const openItemCount = facts.openItems.get(node.id)?.length ?? 0;
   const pendingDecisionCount = facts.pendingDecisions.get(node.id)?.length ?? 0;
   const rejectedDecisionCount = facts.rejectedDecisions.get(node.id) ?? 0;
   const continuedByCount = explored.continuedBy.get(node.id) ?? 0;
   const knowledgeCount = facts.knowledge.get(node.id) ?? 0;
   // Gaps are the latest member's alone, and in the owed list they follow its verification.
-  const gapsAreCut = gapCount + (OWED_VERIFICATION.has(status) ? 1 : 0) > THREAD_OWED_BY_MEMBER.defaultLimit;
+  const gapsAreCut = gapCount + (owes ? 1 : 0) > THREAD_OWED_BY_MEMBER.defaultLimit;
   return {
     sessionId: node.id,
     title: node.title,
@@ -263,7 +263,7 @@ function memberOf(
     layer: isEnd
       ? 0
       : layerOf({
-          owes: OWED_VERIFICATION.has(status) || pendingDecisionCount > 0 || openItemCount > 0,
+          owes: owes || pendingDecisionCount > 0 || openItemCount > 0,
           rejectedDecisionCount,
           continuedByCount,
           knowledgeCount,
@@ -313,9 +313,20 @@ function threadRows(members: readonly ThreadMember[]): ThreadRow[] {
 
 function owesSomething(member: ThreadMember): boolean {
   return (
-    OWED_VERIFICATION.has(member.verificationStatus) || member.openItemCount > 0 || member.pendingDecisionCount > 0
+    STATE_MEANINGS[member.unreadable ? "unreadable" : member.verificationStatus].owes ||
+    member.openItemCount > 0 ||
+    member.pendingDecisionCount > 0
   );
 }
+
+/** What a count over members says of those whose verification nobody can read. */
+function unreadableAmong(isUnreadable: readonly boolean[]): Pick<ThreadSummary, "unreadableSessions"> {
+  const count = isUnreadable.filter(Boolean).length;
+  return count > 0 ? { unreadableSessions: count } : {};
+}
+
+const unreadableOf = ({ verification }: ThreadMemberFacts) =>
+  unreadableAmong([...verification.values()].map((state) => state === "unreadable"));
 
 function foldOf(members: readonly ThreadMember[], after: string, before: string): ThreadFold {
   return {
@@ -325,6 +336,7 @@ function foldOf(members: readonly ThreadMember[], after: string, before: string)
     owedCount: members.filter(owesSomething).length,
     setbackCount: members.filter((member) => member.verificationStatus === "failed" || member.rejectedDecisionCount > 0)
       .length,
+    ...unreadableAmong(members.map((member) => member.unreadable !== undefined)),
     lastAt: members[members.length - 1]!.completedAt,
     allSmooth: members.every((member) => member.layer === 9),
   };
@@ -352,6 +364,7 @@ function summaryOf(
     sessionCount: visible.length,
     voidedCount: explored.members.size - visible.length,
     owedCount,
+    ...unreadableOf(facts),
   };
 }
 
@@ -457,10 +470,11 @@ export function readThreadOwed(
     const opened = openThread(db, sessionId);
     if (typeof opened === "string") return { outcome: "not_found", sessionId };
     const { visible } = opened;
-    const things = owedOfThread(visible, factsOf(db, visible, visible.at(-1)!.id));
+    const facts = factsOf(db, visible, visible.at(-1)!.id);
+    const things = owedOfThread(visible, facts);
     const page = owedPage(db, sessionId, things, paging);
     if (page.outcome !== undefined) return page;
-    return { outcome: "thread_owed_page", sessionId, total: things.length, ...page };
+    return { outcome: "thread_owed_page", sessionId, total: things.length, ...unreadableOf(facts), ...page };
   });
 }
 

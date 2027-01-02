@@ -1,7 +1,6 @@
 // The rows both computers have with another content and nothing to say which came later (#659): a person chooses the
 // side, that side is what is there afterwards on both computers, and a row nobody chose is left and asked again.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { StatementSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import { VERSIONED_TABLES, type ImportSide, type VersionedTable } from "../../pa
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { choicesOf, importChoosing, previewWithDifferences } from "../helpers/import-choices.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const START = Date.parse("2026-03-02T09:00:00.000Z");
 const undo: Array<() => void> = [];
@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 function computer(projectId?: string) {
-  const directory = mkdtempSync(join(tmpdir(), "wi-differences-"));
+  const directory = makeTemporaryDirectory("wi-differences-");
   const root = join(directory, "root");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(join(directory, "work.sqlite"));
@@ -387,7 +387,7 @@ describe.each(IMPORT_PATHS)("a link nobody can order (%s)", (path) => {
       const linked = Array.from({ length: count }, (_, index) => [index, index + 1] as const);
       const { a, b, link } = linkedPair(path, titles, linked);
       for (const [from, to] of linked) link(a, from, to, "continues");
-      const directory = mkdtempSync(join(tmpdir(), "wi-differences-"));
+      const directory = makeTemporaryDirectory("wi-differences-");
       undo.push(() => rmSync(directory, { recursive: true, force: true }));
       const preview = b.store.previewProjectDataImport(
         requestTo(b, a, path) as Parameters<typeof b.store.previewProjectDataImport>[0],

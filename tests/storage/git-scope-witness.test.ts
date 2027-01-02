@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { cpSync, existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { delimiter, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +14,7 @@ vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
 );
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * M-A (#706 A3 r4): every reader of a Git fact is witnessed, the ones that read files too. The poisoned `.git` of the
@@ -49,7 +49,7 @@ function git(cwd: string, ...args: string[]): string {
 
 /** An outer repository whose parent folder is named `parentName`, with one commit that holds `child/x.txt`. */
 function outerRepository(parentName: string) {
-  const parent = join(realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-scope-"))), parentName);
+  const parent = join(makeTemporaryDirectory("work-intelligence-scope-"), parentName);
   directories.push(join(parent, ".."));
   const outer = join(parent, "outer");
   mkdirSync(join(outer, "child"), { recursive: true });
@@ -255,7 +255,7 @@ describe("a loose HEAD in a `.git` Git does not accept is no fact (#706 A3 r4: M
   });
 
   it("core.worktree pointing elsewhere: the work tree Git reports is not ω, so no file of that folder is observed", async () => {
-    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-core-worktree-")));
+    const base = makeTemporaryDirectory("work-intelligence-core-worktree-");
     directories.push(base);
     const root = join(base, "project");
     const other = join(base, "other");
@@ -273,7 +273,7 @@ describe("a loose HEAD in a `.git` Git does not accept is no fact (#706 A3 r4: M
   });
 
   it("a branch and a tag with one name: the branch's own commit, and the branch name is `main`", () => {
-    const root = join(realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-same-name-"))), "r");
+    const root = join(makeTemporaryDirectory("work-intelligence-same-name-"), "r");
     directories.push(join(root, ".."));
     mkdirSync(root);
     git(root, "init", "-q", "-b", "main");
@@ -285,7 +285,7 @@ describe("a loose HEAD in a `.git` Git does not accept is no fact (#706 A3 r4: M
   });
 
   it("HEAD naming a ref outside refs/heads, or a branch called HEAD: a commit and no branch", () => {
-    const root = join(realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-odd-head-"))), "r");
+    const root = join(makeTemporaryDirectory("work-intelligence-odd-head-"), "r");
     directories.push(join(root, ".."));
     mkdirSync(root);
     git(root, "init", "-q", "-b", "main");
@@ -333,7 +333,7 @@ describe("the two behaviour changes of ruling-706-monorepo and ruling-a3-rt §1 
 
 describe("the witness does not refuse a repository Git reads as itself (the shapes of advice-a3-r3 §2.6)", () => {
   const fresh = (...initArguments: string[]) => {
-    const root = join(realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-witness-"))), "r");
+    const root = join(makeTemporaryDirectory("work-intelligence-witness-"), "r");
     directories.push(join(root, ".."));
     mkdirSync(root);
     git(root, "init", "-q", "-b", "main", ...initArguments);

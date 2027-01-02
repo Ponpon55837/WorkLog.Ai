@@ -1,11 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { observeGitChangedFileChanges } from "../../packages/storage/src/git-change-observation.js";
 import { fakeScope, observed, scopeOf, witnessText } from "../helpers/git-scope.js";
 import { gitSpawn, isWitnessCall, subcommandOf } from "../helpers/git-spawn.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -74,7 +74,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function createRepo(): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-git-observe-"));
+  const root = makeTemporaryDirectory("work-intelligence-git-observe-");
   tempDirs.push(root);
   git(root, "init", "-q");
   git(root, "config", "commit.gpgsign", "false");
@@ -287,12 +287,12 @@ describe("observeGitChangedFileChanges with a real repository", () => {
   });
 
   it("returns undefined outside a repository and for a repository with no commits", async () => {
-    const plain = mkdtempSync(join(tmpdir(), "work-intelligence-git-observe-plain-"));
+    const plain = makeTemporaryDirectory("work-intelligence-git-observe-plain-");
     tempDirs.push(plain);
     writeFileSync(join(plain, "a.txt"), "a\n");
     expect(() => scopeOf(plain)).toThrow("is not a checkout");
 
-    const empty = mkdtempSync(join(tmpdir(), "work-intelligence-git-observe-empty-"));
+    const empty = makeTemporaryDirectory("work-intelligence-git-observe-empty-");
     tempDirs.push(empty);
     git(empty, "init", "-q");
     writeFileSync(join(empty, "a.txt"), "a\n");

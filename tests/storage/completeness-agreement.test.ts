@@ -1,7 +1,6 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import { omitWhenComplete, windowCut, type Completeness, type WindowId } from ".
 import { setListSearchScanProbe } from "../../packages/storage/src/list-search-scan.js";
 import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /**
  * One place says that something was left unread: `completeness`, on the object the scan belongs to (R1). Each case
@@ -43,7 +43,7 @@ function trackedStore() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-06-01T08:00:00.000Z"));
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
-  const root = mkdtempSync(join(tmpdir(), "wi-completeness-agreement-"));
+  const root = makeTemporaryDirectory("wi-completeness-agreement-");
   cleanups.push(() => {
     store.close();
     rmSync(root, { recursive: true, force: true });

@@ -66,6 +66,7 @@ const RELOAD_MESSAGES: Record<string, MessageKey> = {
   decision_changed: "knowledge.overturnRecordChanged",
   knowledge_changed: "knowledge.overturnRecordChanged",
   created_knowledge_kept: "knowledge.overturnCreatedKept",
+  history_unreadable: "knowledge.overturnHistoryUnreadable",
 };
 
 function conflictReason(error: ApiError): string {

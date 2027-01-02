@@ -2,9 +2,12 @@
 // whenever it is current it equals what the facts give. The other file of this pair runs another hash and time zone.
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { closeStore, openStore, runHistories, settle } from "../helpers/session-paths-world.js";
+
+// What a history reaches hangs on the order of its IDs, so they come from its seed as well.
+vi.mock("node:crypto", async (original) => (await import("../helpers/seeded-ids.js")).seededIds(await original()));
 
 const zone = process.env.TZ;
 afterEach(() => {

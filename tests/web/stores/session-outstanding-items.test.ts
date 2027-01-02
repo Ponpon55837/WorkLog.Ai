@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { OutstandingItem, OutstandingItemStatus } from "@work-intelligence/core";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useOutstandingItemsStore } from "../../../apps/web/src/stores/outstanding-items.js";
 import { useSessionsStore } from "../../../apps/web/src/stores/sessions.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const completedAt = "2026-09-29T00:00:00.000Z";
 let harness: ReturnType<typeof createStoreHarness>;
@@ -92,7 +93,7 @@ describe("Session mutations and outstanding items cache", () => {
   it("refreshes outstanding rows and total after editing nextSteps", async () => {
     const outstandingStore = useOutstandingItemsStore();
     outstandingStore.setListActive(true);
-    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(1));
+    await eventually(() => expect(outstandingStore.foot.total).toBe(1));
 
     const listRequestCount = harness.count("/api/outstanding-items");
     const sessionsStore = useSessionsStore();
@@ -103,15 +104,15 @@ describe("Session mutations and outstanding items cache", () => {
       workSummary: { nextSteps: ["Draft release notes", "Publish release notes"] },
     });
 
-    await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listRequestCount));
-    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(2));
+    await eventually(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listRequestCount));
+    await eventually(() => expect(outstandingStore.foot.total).toBe(2));
     expect(outstandingStore.items.map((item) => item.text)).toEqual(["Draft release notes", "Publish release notes"]);
   });
 
   it("reloads pending and terminal views when an item moves from pending to completed", async () => {
     const outstandingStore = useOutstandingItemsStore();
     outstandingStore.setListActive(true);
-    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(1));
+    await eventually(() => expect(outstandingStore.foot.total).toBe(1));
     expect(outstandingStore.items[0]?.status).toBe("pending");
 
     const listRequestCount = harness.count("/api/outstanding-items");
@@ -121,26 +122,26 @@ describe("Session mutations and outstanding items cache", () => {
       expectedStatus: "pending",
     });
 
-    await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listRequestCount));
-    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(0));
+    await eventually(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listRequestCount));
+    await eventually(() => expect(outstandingStore.foot.total).toBe(0));
     expect(outstandingStore.items).toEqual([]);
 
     outstandingStore.status = "completed";
-    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(1));
+    await eventually(() => expect(outstandingStore.foot.total).toBe(1));
     expect(outstandingStore.items[0]?.status).toBe("completed");
   });
 
   it("refreshes outstanding rows and total after voiding a Session", async () => {
     const outstandingStore = useOutstandingItemsStore();
     outstandingStore.setListActive(true);
-    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(1));
+    await eventually(() => expect(outstandingStore.foot.total).toBe(1));
 
     const listRequestCount = harness.count("/api/outstanding-items");
     const sessionsStore = useSessionsStore();
     await sessionsStore.setSessionVoid({ sessionId: "session-1", voided: true, reason: "Duplicate record" });
 
-    await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listRequestCount));
-    await vi.waitFor(() => expect(outstandingStore.foot.total).toBe(0));
+    await eventually(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listRequestCount));
+    await eventually(() => expect(outstandingStore.foot.total).toBe(0));
     expect(outstandingStore.items).toEqual([]);
   });
 });

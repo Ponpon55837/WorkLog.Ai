@@ -18,6 +18,10 @@ const decision = {
 } as SessionDecisionRecord;
 const project = { id: "project-1", name: "Orchard", rootPath: "/work/orchard" } as ProjectRecord;
 
+/** The two fields a person must fill. */
+const TITLE = /<input[^>]* required[^>]*>/;
+const BODY = /<textarea[^>]* required[^>]*>/;
+
 let pinia = createPinia();
 
 async function renderDialog(): Promise<string> {
@@ -61,9 +65,9 @@ describe("turning an Agent decision into Knowledge", () => {
     const html = await renderDialog();
 
     expect(html).toContain(t("knowledge.titleHint"));
-    expect(tag(html, /<input[^>]*maxlength="300"[^>]*>/)).toContain(`placeholder="${t("knowledge.titlePlaceholder")}"`);
-    expect(tag(html, /<input[^>]*maxlength="300"[^>]*>/)).not.toContain("data-autofocus");
-    expect(tag(html, /<textarea[^>]*maxlength="20000"[^>]*>/)).toContain("data-autofocus");
+    expect(tag(html, TITLE)).toContain(`placeholder="${t("knowledge.titlePlaceholder")}"`);
+    expect(tag(html, TITLE)).not.toContain("data-autofocus");
+    expect(tag(html, BODY)).toContain("data-autofocus");
   });
 
   it("keeps the cursor in the title when editing existing Knowledge", async () => {
@@ -80,7 +84,7 @@ describe("turning an Agent decision into Knowledge", () => {
     const html = await renderDialog();
 
     expect(html).not.toContain(t("knowledge.titleHint"));
-    expect(tag(html, /<input[^>]*maxlength="300"[^>]*>/)).toContain("data-autofocus");
-    expect(tag(html, /<textarea[^>]*maxlength="20000"[^>]*>/)).not.toContain("data-autofocus");
+    expect(tag(html, TITLE)).toContain("data-autofocus");
+    expect(tag(html, BODY)).not.toContain("data-autofocus");
   });
 });

@@ -1,9 +1,8 @@
 // #626: switching the interface language reads the report page again, and its export and preview use the new language.
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { LANGUAGE_NAMES, textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 test.afterAll(() => {
@@ -14,7 +13,7 @@ test("risks, evidence, the download and the preview follow the language picked o
   page,
   request,
 }) => {
-  const root = mkdtempSync(join(tmpdir(), "report-language-fictional-"));
+  const root = makeTemporaryDirectory("report-language-fictional-");
   roots.push(root);
   // Browser projects and in-place retries share one server database.
   const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;

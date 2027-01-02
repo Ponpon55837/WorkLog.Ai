@@ -4,6 +4,7 @@ import type {
   KnowledgePageRecord,
   KnowledgePageReviewSection,
   KnowledgePageSection,
+  KnowledgePageUnreadable,
 } from "@work-intelligence/core";
 import { sliceWholeCharacters } from "@work-intelligence/shared";
 import { citedSessionIds, knownSections, type PageBodyRow } from "./knowledge-page-row.js";
@@ -87,7 +88,7 @@ function sourceIdsOf(
 export interface LeftOutKnowledgePage {
   slug: string;
   needsReview: boolean;
-  unreadable?: Array<"sections">;
+  unreadable?: KnowledgePageUnreadable[];
 }
 
 export interface KnowledgePageDigests {

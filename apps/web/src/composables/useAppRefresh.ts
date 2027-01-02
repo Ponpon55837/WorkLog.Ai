@@ -2,7 +2,9 @@ import { useQueryCache, type QueryCache, type UseQueryEntry, type UseQueryEntryF
 import { getActivePinia } from "pinia";
 import { watch } from "vue";
 import { changedSince, EVENT_STREAM_RETRY_SECONDS, type ChangePosition } from "@work-intelligence/core";
+import { readEnded } from "../stores/query-answer";
 import { queryKeys } from "../stores/query-keys";
+import { withinTime } from "../utils/within-time";
 import { useApi } from "./useApi";
 import { listenForPositions, updateApiConnection, useApiConnection } from "./useApiConnection";
 
@@ -22,25 +24,22 @@ async function settled(read: Read): Promise<void> {
   await read.refreshCall.catch(() => undefined);
 }
 
-/** Resolves when `read` has answered, or whatever took its place; an entry left without an answer stays stale. */
-async function answered(cache: QueryCache, entry: UseQueryEntry, read: Read): Promise<void> {
-  await settled(read);
-  if (!read.abortController.signal.aborted) return;
-  if (entry.pending) return answered(cache, entry, entry.pending);
-  cache.invalidate(entry);
+/** Resolves when the read on its way has answered, or whatever took its place; an entry left without one stays stale. */
+async function answered(cache: QueryCache, entry: UseQueryEntry): Promise<void> {
+  if (!(await readEnded(entry))) cache.invalidate(entry);
 }
 
 async function readNow(cache: QueryCache, entry: UseQueryEntry): Promise<void> {
   cache.invalidate(entry);
   if (!entry.active) return;
   void cache.fetch(entry).catch(() => undefined);
-  if (entry.pending) await answered(cache, entry, entry.pending);
+  await answered(cache, entry);
 }
 
 /** Lets `read` finish, then reads once more, unless a later read took its place or whoever cancelled it wants none. */
 async function readAfter(cache: QueryCache, entry: UseQueryEntry, read: Read): Promise<void> {
   await settled(read);
-  if (entry.pending) return answered(cache, entry, entry.pending);
+  if (entry.pending) return answered(cache, entry);
   if (read.abortController.signal.aborted) cache.invalidate(entry);
   else await readNow(cache, entry);
 }
@@ -115,10 +114,10 @@ export function expectAnnouncedChange(): () => Promise<boolean> {
   const read = new Promise<void>((resolve) => (announced = resolve));
   awaitingChange.add(announced);
   return async () => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<boolean>((resolve) => (timer = setTimeout(resolve, ANNOUNCEMENT_TIMEOUT_MS, false)));
-    const inTime = await Promise.race([read.then(() => true), late]);
-    clearTimeout(timer);
+    const inTime = await withinTime(
+      read.then(() => true),
+      ANNOUNCEMENT_TIMEOUT_MS,
+    );
     awaitingChange.delete(announced);
     return inTime;
   };

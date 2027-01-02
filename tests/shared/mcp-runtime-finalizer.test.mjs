@@ -1,9 +1,10 @@
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { computeMcpBuildIdentity, readMcpBuildIdentity } from "../../packages/shared/src/mcp-runtime.ts";
 import { finalizeRuntimeBuild, finalizeRuntimePackageBuild } from "../../scripts/runtime-build-finalizer.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.ts";
 
 const { testTmpDirectory } = vi.hoisted(() => ({
   testTmpDirectory: `${process.cwd()}/.test-sandbox/finalizer-${process.pid}`,
@@ -26,7 +27,7 @@ const runtimeDistDirectories = [
 ];
 
 function createFixture() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-finalizer-test-"));
+  const root = makeTemporaryDirectory("work-intelligence-finalizer-test-");
   roots.push(root);
   writeFileSync(join(root, "package.json"), JSON.stringify({ version: "1.2.3" }));
   for (const directory of runtimeDistDirectories) {
@@ -50,7 +51,7 @@ function createFixture() {
 }
 
 function createPartialFixture(includeSharedDist = false) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-partial-finalizer-test-"));
+  const root = makeTemporaryDirectory("work-intelligence-partial-finalizer-test-");
   roots.push(root);
   writeFileSync(join(root, "package.json"), JSON.stringify({ version: "1.2.3" }));
   const directories = ["apps/mcp/dist", ...(includeSharedDist ? ["packages/shared/dist"] : [])];

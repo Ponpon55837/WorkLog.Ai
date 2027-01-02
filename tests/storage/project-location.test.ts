@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { ProjectLocationError } from "../../packages/storage/src/project-location-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -24,7 +24,7 @@ function setupProject(): {
   projectId: string;
   handoffPath: string;
 } {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-project-location-"));
+  const directory = makeTemporaryDirectory("work-intelligence-project-location-");
   directories.push(directory);
   const oldRoot = canonicalizeProjectRoot(join(directory, "old-project"));
   const newRoot = canonicalizeProjectRoot(join(directory, "new-project"));

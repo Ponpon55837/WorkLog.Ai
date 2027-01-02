@@ -2,14 +2,14 @@
 // of the reads that pass no row outside their answer, the key a Session was made under, a row for each update request,
 // the status of an item its newer version hides, the counts of each row's changes, what is left of a decision, a count
 // that cannot be read, and the evidence of a cleanup verdict.
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { LATEST_SCHEMA_VERSION, SCHEMA_MIGRATION_VERSIONS } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { fingerprintDatabase } from "../helpers/database-fingerprint.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** The newest sample, schema 46, which 1.7.36 wrote. */
 const SAMPLE = resolve(import.meta.dirname, "../fixtures/upgrade/schema-46.sqlite");
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function place(): string {
-  const folder = mkdtempSync(join(tmpdir(), "wi-stacked-upgrade-"));
+  const folder = makeTemporaryDirectory("wi-stacked-upgrade-");
   folders.push(folder);
   return join(folder, "work.sqlite");
 }

@@ -67,8 +67,9 @@ import {
 import { projectAsAsked, refusal, type Refusal } from "./policy-helper.js";
 import { EVERY_PROJECT, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
 import type { MetadataObservation } from "./session-record-service.js";
+import { STATE_MEANINGS, stateOfRecord, statesSql } from "./session-verification.js";
 import { marksOf, readFields } from "./stored-fields.js";
-import { STORED_VERIFICATION_SQL } from "./query/validity.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 
 interface MetadataBackfillStoreReader {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -112,9 +113,6 @@ type MetadataBackfillRow = SessionRow & {
 type ContextRow = MetadataBackfillRow & { position: number };
 
 type MetadataBackfillTotals = Extract<MetadataBackfillPreviewResult, { outcome: "backfill_preview" }>["totals"];
-
-/** The states of a verification that leave a Session to backfill, as an SQL list. */
-const UNVERIFIED_SQL = "'unreadable', 'not_supplied', 'not_run'";
 
 type MetadataBackfillCountRow = {
   needs_backfill: number;
@@ -162,7 +160,7 @@ function liveTrackedSessionsSql(given: boolean): string {
 
 function metadataBackfillCandidateSql(alias: string): string {
   return `(NOT ${changedFilesConfirmedSql(`${alias}.changed_files_json`, `${alias}.changed_files_confirmed`)}
-    OR ${STORED_VERIFICATION_SQL(alias)} IN (${UNVERIFIED_SQL}))`;
+    OR ${SESSION_VERIFICATION_SQL(alias)} IN ${statesSql("toBackfill")})`;
 }
 
 /**
@@ -258,7 +256,7 @@ function toMetadataBackfillItem(
     ...(!isChangedFilesMetadataConfirmed(row.changed_files_json, row.changed_files_confirmed)
       ? ["changed_files" as const]
       : []),
-    ...(!session.verification || session.verification.status === "not_run" ? ["verification" as const] : []),
+    ...(STATE_MEANINGS[stateOfRecord(session)].toBackfill ? ["verification" as const] : []),
   ];
   return {
     sessionId: session.id,
@@ -992,7 +990,7 @@ export class MetadataBackfillService {
       .prepare(
         // Each state once per row; the LIMIT keeps SQLite from working it out again for every count.
         `SELECT COUNT(*) AS scanned_sessions,
-           TOTAL(confirmed IS NOT 1 OR verification IN (${UNVERIFIED_SQL})) AS needs_backfill,
+           TOTAL(confirmed IS NOT 1 OR verification IN ${statesSql("toBackfill")}) AS needs_backfill,
            TOTAL(confirmed = 0) AS changed_files_missing,
            TOTAL(confirmed IS NULL) AS changed_files_unreadable,
            TOTAL(verification = 'not_supplied') AS verification_missing,
@@ -1000,7 +998,7 @@ export class MetadataBackfillService {
            TOTAL(verification = 'unreadable') AS verification_unreadable
          FROM (
            SELECT ${changedFilesConfirmedSql("s.changed_files_json", "s.changed_files_confirmed", "NULL")} AS confirmed,
-             ${STORED_VERIFICATION_SQL("s")} AS verification
+             ${SESSION_VERIFICATION_SQL("s")} AS verification
            ${liveTrackedSessionsSql(projectId !== undefined)} LIMIT -1
          )`,
       )

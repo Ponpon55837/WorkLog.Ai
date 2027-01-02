@@ -9,7 +9,12 @@ import {
   PhClockCounterClockwise,
 } from "@phosphor-icons/vue";
 import { storeToRefs } from "pinia";
-import { foldForSearch, type KnowledgePageSearchItem, type KnowledgePageSearchSection } from "@work-intelligence/core";
+import {
+  foldForSearch,
+  knowledgePageHeadingKey,
+  type KnowledgePageSearchItem,
+  type KnowledgePageSearchSection,
+} from "@work-intelligence/core";
 import StatusLabel from "./StatusLabel.vue";
 import { navItems, navTarget } from "../layout/navigation";
 import type { IconComponent } from "../ui/types";
@@ -25,6 +30,7 @@ import { formatRelative } from "../../utils/format";
 import { knowledgePageTitle } from "../../utils/knowledge-page-words";
 import { knowledgeRoute } from "../../utils/knowledge-route";
 import { knowledgeTrustVisual } from "../../utils/status";
+import { TEXT_LIMITS } from "../../utils/text-limits";
 import { LOCALE_OPTIONS, t } from "../../i18n";
 
 type PaletteItem = {
@@ -62,10 +68,13 @@ const { changeLocale } = useDesktopLanguageStore();
 const backdropListeners = useBackdropClose(close);
 
 const query = ref("");
+/** The row chosen with the arrows or the mouse, or empty while none was. */
 const activeId = ref("");
 const dialog = ref<HTMLElement | null>(null);
 const input = ref<HTMLInputElement | null>(null);
 let timer: number | undefined;
+/** Where the selected row was last seen: the arrows go on from there once it is gone. */
+let lastIndex = 0;
 
 useFocusTrap(dialog, open, { onEscape: () => (open.value = false) });
 
@@ -132,13 +141,9 @@ const items = computed<PaletteItem[]>(() => {
   const pageItems = (remoteReady.value ? knowledgePages.value : []).flatMap(knowledgePageItems);
   return [...pages, ...preferences, ...sessionItems, ...knowledgeItems, ...pageItems];
 });
-// The selection is an item, not a position: results arriving around it do not move it.
-const activeIndex = computed(() =>
-  Math.max(
-    0,
-    items.value.findIndex((item) => item.id === activeId.value),
-  ),
-);
+// The selection is an item, not a position: results arriving around it do not move it. A chosen row that is gone
+// leaves none selected (-1), as Enter must not open what nobody chose.
+const activeIndex = computed(() => (activeId.value ? items.value.findIndex((item) => item.id === activeId.value) : 0));
 const activeItem = computed(() => items.value[activeIndex.value]);
 
 function close(): void {
@@ -155,6 +160,16 @@ function openKnowledgePage(page: KnowledgePageSearchItem, section?: KnowledgePag
   });
 }
 
+/**
+ * What a section's row is known by while the page changes: its heading when the page has it once, as
+ * `locateKnowledgePageSection` finds it again, else its place in this version of the page alone.
+ */
+function sectionKey(page: KnowledgePageSearchItem, section: KnowledgePageSearchSection): string {
+  return section.headingUnique
+    ? `heading-${encodeURIComponent(knowledgePageHeadingKey(section.heading))}`
+    : `v${page.version}-${section.index}`;
+}
+
 /** One row for the page when its title matched, then one for each listed section. The first row says what the page needs. */
 function knowledgePageItems(page: KnowledgePageSearchItem): PaletteItem[] {
   const group = t("common.knowledgePages");
@@ -164,7 +179,7 @@ function knowledgePageItems(page: KnowledgePageSearchItem): PaletteItem[] {
   const rows: PaletteItem[] = [
     ...(page.titleMatched ? [{ ...titleRow, run: () => openKnowledgePage(page) }] : []),
     ...page.sections.map((section) => ({
-      id: `${id}-${section.index}`,
+      id: `${id}-${sectionKey(page, section)}`,
       group,
       label: `${title} › ${section.heading}`,
       hint: `${page.projectName} · ${section.excerpt}`,
@@ -193,21 +208,30 @@ function choose(item: PaletteItem | undefined): void {
 }
 
 function select(index: number): void {
-  activeId.value = items.value[index]?.id ?? "";
+  const item = items.value[Math.max(0, Math.min(index, items.value.length - 1))];
+  if (item) activeId.value = item.id;
 }
 
 function onKeydown(event: KeyboardEvent): void {
   if (event.key === "ArrowDown") {
     event.preventDefault();
-    select(Math.min(activeIndex.value + 1, items.value.length - 1));
+    select(activeIndex.value < 0 ? lastIndex : activeIndex.value + 1);
   } else if (event.key === "ArrowUp") {
     event.preventDefault();
-    select(Math.max(activeIndex.value - 1, 0));
+    select((activeIndex.value < 0 ? lastIndex : activeIndex.value) - 1);
   } else if (event.key === "Enter") {
     event.preventDefault();
     choose(activeItem.value);
   }
 }
+
+watch(
+  activeIndex,
+  (index) => {
+    if (index >= 0) lastIndex = index;
+  },
+  { flush: "sync" },
+);
 
 watch(query, (term) => {
   activeId.value = "";
@@ -242,6 +266,7 @@ watch(
             ref="input"
             v-model="query"
             type="text"
+            :maxlength="TEXT_LIMITS.searchMenu"
             :placeholder="t('palette.searchSessionsKnowledgeOrPages')"
             role="combobox"
             aria-expanded="true"

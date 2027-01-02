@@ -1,15 +1,15 @@
 // An export that would leave rows out is refused the same way by the background child, REST and the CLI.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { BackupWorkerClient } from "../../apps/server/src/backup-worker-client.js";
 import { runDatabaseCli } from "../../apps/server/src/cli-core.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
-const root = mkdtempSync(join(tmpdir(), "work-intelligence-export-incomplete-"));
+const root = makeTemporaryDirectory("work-intelligence-export-incomplete-");
 let store: WorkIntelligenceStore;
 let worker: BackupWorkerClient;
 let server: Server;
@@ -87,7 +87,7 @@ describe("a project export that would leave rows out", () => {
   });
 
   it.each(REFUSALS)("fails the command line with the same sentence and no file, in %s", async (language, error) => {
-    const directory = mkdtempSync(join(root, "cli-"));
+    const directory = makeTemporaryDirectory("cli-", root);
     const errors: string[] = [];
     const code = await runDatabaseCli(["export", "--all"], {
       invocationDirectory: directory,

@@ -60,6 +60,8 @@ interface Session {
   content: number;
   /** Undefined when the list is not known. */
   files: string[] | undefined;
+  /** Nobody can read the list, so it may hold any file. */
+  lost: boolean;
 }
 interface Basis {
   lack: boolean;
@@ -93,6 +95,7 @@ function sessionsOf(db: DatabaseSync): Session[] {
       content: row.content_seq,
       files:
         known && ((list as string[]).length > 0 || row.changed_files_confirmed === 1) ? (list as string[]) : undefined,
+      lost: !known && Boolean(row.changed_files_json),
     };
   });
 }
@@ -147,9 +150,12 @@ function pageTruth(
     position !== null &&
     (under(session.at, position) ||
       (session.at === position && (upTo === null || session.id === upTo || under(session.id, upTo))));
-  const matters = (basis: Basis, session: Session, linked: boolean) =>
+  /** Whether it matters for some list, `lost` being what one that nobody can read counts as. */
+  const matters = (basis: Basis, session: Session, linked: boolean, lost = true) =>
     !basis.cited.includes(session.id) &&
-    (basis.lack || !session.files || linked || session.files.some((file) => basis.files.includes(file)));
+    (basis.lack ||
+      linked ||
+      (session.lost ? lost : !session.files || session.files.some((file) => basis.files.includes(file))));
   const reviewed = page.reviewed_through_revision;
   const before = parsed<Basis | null>(page.review_basis_json, null);
   let after = 0;
@@ -172,7 +178,7 @@ function pageTruth(
     } else if (before && (before.h === undefined || session.received > before.h))
       late +=
         matters(now, session, now.linked.includes(session.id)) &&
-        !matters(before, session, before.linked.includes(session.id))
+        !matters(before, session, before.linked.includes(session.id), false)
           ? 1
           : 0;
   }

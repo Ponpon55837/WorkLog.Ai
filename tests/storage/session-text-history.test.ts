@@ -1,7 +1,10 @@
 // The Sessions list's text search over random histories (#659): whatever the index has applied, every answer is the one a
 // plain substring test of the facts gives, and once settled the index is the one a build from the facts leaves.
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { runSearchHistories } from "../helpers/session-search-world.js";
+
+// What a history reaches hangs on the order of its IDs, so they come from its seed as well.
+vi.mock("node:crypto", async (original) => (await import("../helpers/seeded-ids.js")).seededIds(await original()));
 
 const COUNT = Number(process.env.WI_SEARCH_HISTORIES ?? 60);
 const FIRST = Number(process.env.WI_SEARCH_FIRST ?? 0);

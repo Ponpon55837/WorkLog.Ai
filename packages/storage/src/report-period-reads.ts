@@ -1,6 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ClosedCalendarRange, UnreadableReportSessions } from "@work-intelligence/core";
 import { reportSessionFilter } from "./report-service.js";
+import { prepared } from "./prepared-statements.js";
+import { SESSION_PATHS } from "./projector/session-paths.js";
+import { unsettledIds } from "./projector/projector.js";
+import { byIdList, idListJson, PROJECT_COLUMN_SQL } from "./query/single-candidate.js";
 import type { SessionKey, SessionStep, WalkReads } from "./session-repository.js";
 
 /** The finished Sessions of a period: what every list of a report is made of. */
@@ -61,6 +65,24 @@ export function periodSessions({ range, projectId }: ReportListScope, inProgress
   return { completedIn: range, projectId, trackedOnly: true, inProgress };
 }
 
+/**
+ * How many Sessions of the period hold what `sql` finds unreadable in their changed files or their verification. The
+ * path index passes over each such Session, so those it passed over and those it is behind on are all that is read.
+ */
+export function countUnreadable(db: DatabaseSync, scope: ReportListScope, sql: string): number {
+  const unsettled = unsettledIds(db, SESSION_PATHS, "session");
+  if (!unsettled) return sumOfSessions(db, scope, sql);
+  if (unsettled.length === 0) return 0;
+  const filter = reportSessionFilter(scope.range, scope.projectId);
+  const tracked = scope.projectId ? "" : `AND ${PROJECT_COLUMN_SQL("s", "status")} = 'tracked'`;
+  const row = prepared(
+    db,
+    `SELECT COALESCE(SUM(${sql}), 0) AS total
+       FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value WHERE ${filter.sql} ${tracked}`,
+  ).get(idListJson(unsettled), ...filter.parameters) as { total: number };
+  return row.total;
+}
+
 /** The sum of `sql` over the Sessions `s` of the period. */
 export function sumOfSessions(
   db: DatabaseSync,
@@ -69,8 +91,8 @@ export function sumOfSessions(
   state?: "in_progress",
 ): number {
   const filter = reportSessionFilter(range, projectId, state);
-  const row = db
-    .prepare(`SELECT COALESCE(SUM(${sql}), 0) AS total FROM ${filter.from} WHERE ${filter.sql}`)
-    .get(...filter.parameters) as { total: number };
+  const row = prepared(db, `SELECT COALESCE(SUM(${sql}), 0) AS total FROM ${filter.from} WHERE ${filter.sql}`).get(
+    ...filter.parameters,
+  ) as { total: number };
   return row.total;
 }

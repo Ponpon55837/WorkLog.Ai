@@ -21,10 +21,14 @@ import { useMediaQuery } from "../composables/useMediaQuery";
 import { watchKeyHints } from "../composables/useShellKeys";
 import { router } from "../router";
 import { useProjectsStore } from "../stores/projects";
+import { readStored, writeStored } from "../utils/browser-storage";
 import { manageEntries, projectsTabOf, systemSectionOf, type ManageSection, type SystemSection } from "../utils/manage";
 import { inAddedOrder } from "../utils/project-order";
 import UiStepButtons from "../components/ui/UiStepButtons.vue";
 import { t } from "../i18n";
+
+/** The port handoff carries this one to another address. */
+const POLICY_DISMISSED_KEY = "wi.projects.policyDismissed";
 
 const route = useRoute();
 const wide = useMediaQuery("(min-width: 768px)");
@@ -33,7 +37,7 @@ const { projects: trackedOrder, projectsLoaded } = storeToRefs(projectsStore);
 
 const reader = useTemplateRef<HTMLElement>("reader");
 const addOpen = ref(false);
-const policyDismissed = ref(readDismissed());
+const policyDismissed = ref(readStored(POLICY_DISMISSED_KEY) === "1");
 const selectedProjectId = ref("");
 /** On a narrow screen the list and a project share the address, so the choice has to be remembered. */
 const projectOpened = ref(false);
@@ -51,21 +55,9 @@ const sectionTitle = computed(() => {
   return entry ? t(entry.title) : t("nav.projects");
 });
 
-function readDismissed(): boolean {
-  try {
-    return window.localStorage.getItem("wi.projects.policyDismissed") === "1";
-  } catch {
-    return false;
-  }
-}
-
 function dismissPolicy(): void {
   policyDismissed.value = true;
-  try {
-    window.localStorage.setItem("wi.projects.policyDismissed", "1");
-  } catch {
-    // Storage may be unavailable (private mode); the flash simply returns next visit.
-  }
+  writeStored(POLICY_DISMISSED_KEY, "1");
 }
 
 function sectionOf(): ManageSection {

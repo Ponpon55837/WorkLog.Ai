@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore; directory: string }> = [];
 
@@ -19,7 +19,7 @@ afterEach(async () => {
 
 /** An API over one tracked project with the thread first ← second. */
 async function startApi() {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-threads-")));
+  const directory = makeTemporaryDirectory("work-intelligence-threads-");
   const root = join(directory, "project");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(":memory:");

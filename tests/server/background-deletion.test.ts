@@ -11,6 +11,8 @@ import { databaseName, isLongWriteAnnounced } from "../../packages/storage/src/d
 import { LATEST_SCHEMA_VERSION, type WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { finalize, LongWriteWorld, MARKER } from "../helpers/long-write.js";
 import { freePort } from "../helpers/old-writer-barrier.js";
+import { letPass } from "../helpers/waits.js";
+import { eventually } from "../helpers/eventually.js";
 
 /*
  * A permanent deletion runs in the background worker: the thread that answers requests has none of its work, and a
@@ -141,7 +143,7 @@ describe("a permanent deletion in the background worker", () => {
       expect((await ask("GET", "/api/projects")).body).toHaveLength(1);
 
       const deleting = ask("DELETE", made.paths[kind], CONFIRMED[kind]);
-      await vi.waitFor(() => expect(worker.activity()).toEqual(["deletion"]), { interval: 1 });
+      await eventually(() => expect(worker.activity()).toEqual(["deletion"]), { interval: 1 });
       const { status, body } = await deleting;
 
       expect(status).toBe(200);
@@ -240,7 +242,7 @@ describe("a permanent deletion in the background worker", () => {
     const writer = new DatabaseSync(made.world.databasePath);
     writer.exec("BEGIN IMMEDIATE");
     const deleting = worker.deleteSession(made.paths.session.split("/").at(-1)!).catch((error: unknown) => error);
-    await new Promise((wake) => setTimeout(wake, 1_500));
+    await letPass(1_500, "a deletion that could end by then would have");
     expect(worker.activity()).toEqual(["deletion"]);
     kill(worker);
     expect(await deleting).toBeInstanceOf(Error);
@@ -262,13 +264,13 @@ describe("a permanent deletion in the background worker", () => {
     const ask = await serve(made.store, worker);
     const reader = lingeringReader(made);
     const deleting = ask("DELETE", made.paths.session, CONFIRMED.session);
-    await vi.waitFor(async () => expect((await ask("GET", made.paths.session)).status).toBe(404), 20_000);
+    await eventually(async () => expect((await ask("GET", made.paths.session)).status).toBe(404));
     kill(worker);
 
     expect(await deleting).toMatchObject({ status: 500, body: { code: "internal_error" } });
     expect(made.world.markerInFile()).toBe(true);
     reader.end();
-    await vi.waitFor(() => expect(made.store.owesFileRewrite()).toBe(false), 20_000);
+    await eventually(() => expect(made.store.owesFileRewrite()).toBe(false));
     expect(made.world.markerInFile()).toBe(false);
     expect((await ask("DELETE", made.paths.session, CONFIRMED.session)).body.code).toBe("session_not_found");
     await catchUp.stop();
@@ -340,10 +342,10 @@ describe("a deletion that waits behind one that does not end", () => {
       });
       const inTheWay = committed ? lingeringReader(made) : lingeringWriter(made);
       const first = worker.deleteProject(orchard.id, "orchard").catch((error: unknown) => error);
-      await new Promise((wake) => setTimeout(wake, 200));
+      await letPass(200, "the first deletion is begun before the second is sent");
       const second = worker.deleteSession(made.paths.session.split("/").at(-1)!).catch((error: unknown) => error);
       if (committed) {
-        await vi.waitFor(async () => expect((await ask("GET", inOrchard)).status).toBe(404), 20_000);
+        await eventually(async () => expect((await ask("GET", inOrchard)).status).toBe(404));
       }
       if (timesOut) runOut!();
       else kill(worker);
@@ -362,7 +364,7 @@ describe("a deletion that waits behind one that does not end", () => {
       expect(await ask("GET", made.paths.session)).toEqual(before[1]);
 
       // What is owed is paid with nobody asking; the text of what was not deleted is not lost with it.
-      await vi.waitFor(() => expect(made.store.owesFileRewrite()).toBe(false), 20_000);
+      await eventually(() => expect(made.store.owesFileRewrite()).toBe(false));
       expect(made.world.markerInFile(OTHER_MARKER)).toBe(!committed);
       expect(made.world.markerInFile()).toBe(true);
 
@@ -443,9 +445,9 @@ describe("the catch-up of owed rewrites", () => {
     debt.close();
     const reader = lingeringReader(made);
     catchUp.start();
-    await vi.waitFor(() => expect(isLongWriteAnnounced(databaseName(made.world.databasePath))).toBe(true), 10_000);
+    await eventually(() => expect(isLongWriteAnnounced(databaseName(made.world.databasePath))).toBe(true));
     const deleting = ask("DELETE", made.paths.session, CONFIRMED.session);
-    await vi.waitFor(async () => expect((await ask("GET", made.paths.session)).status).toBe(404), 20_000);
+    await eventually(async () => expect((await ask("GET", made.paths.session)).status).toBe(404));
     reader.end();
     expect(await deleting).toMatchObject({ status: 200, body: { fileRewritten: true } });
     expect(made.store.owesFileRewrite()).toBe(false);

@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -7,6 +6,7 @@ import {
   UsageScanAbortedError,
   UsageScanTimeoutError,
 } from "../../packages/shared/src/agent-usage/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const PARENT = "aaaaaaaa-0000-4000-8000-000000000001";
 const CHILD = "bbbbbbbb-0000-4000-8000-000000000002";
@@ -26,7 +26,7 @@ vi.mock("../../packages/shared/src/agent-usage/extract.js", async (importOrigina
   };
 });
 
-const root = mkdtempSync(join(tmpdir(), "wi-usage-probe-"));
+const root = makeTemporaryDirectory("wi-usage-probe-");
 const line = (timestamp: string, type: string, payload: object) => `${JSON.stringify({ timestamp, type, payload })}\n`;
 const count = (timestamp: string) =>
   line(timestamp, "event_msg", {

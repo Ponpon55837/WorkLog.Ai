@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { storeToRefs } from "pinia";
-import { computed, onBeforeUnmount, onMounted } from "vue";
+import { computed, onBeforeUnmount, onMounted, watch } from "vue";
 import { PhChartBar } from "@phosphor-icons/vue";
 import type { ReportPage } from "@work-intelligence/core";
 import ActivityHeatmap from "./ActivityHeatmap.vue";
@@ -25,9 +25,9 @@ import { intlLocale, t } from "../../i18n";
 const { report } = defineProps<{ report: ReportPage }>();
 const emit = defineEmits<{ "open-day": [date: string]; "open-period": [range: { from: string; to: string }] }>();
 const reportsStore = useReportsStore();
-const { reportTrendBars } = storeToRefs(reportsStore);
+const { reportTrendBars, reportProjectId } = storeToRefs(reportsStore);
 const activity = useActivityStore();
-const { days, activityLoaded, activityError } = storeToRefs(activity);
+const { finishedDays, activityLoaded, activityError } = storeToRefs(activity);
 
 const periods = computed(() =>
   (reportTrendBars.value ?? []).map((bar) => ({
@@ -88,8 +88,10 @@ function bucketSegments(bucket: { label: string; count: number }): { value: numb
   return [{ value: bucket.count, tone: "accent", label: bucket.label }];
 }
 
+watch(reportProjectId, (project) => activity.setActive(true, project));
+
 onMounted(() => {
-  activity.setActive(true);
+  activity.setActive(true, reportProjectId.value);
   reportsStore.setReportTrendActive(true);
 });
 onBeforeUnmount(() => {
@@ -151,7 +153,7 @@ onBeforeUnmount(() => {
     <ReportSection :title="t('reports.lastYear')">
       <UiFlash v-if="activityError" tone="danger">{{ activityError }}</UiFlash>
       <UiSkeleton v-else-if="!activityLoaded" variant="text" :count="3" :label="t('dashboard.activityLoading')" />
-      <ActivityHeatmap v-else plain :days="days" @select="emit('open-day', $event)" />
+      <ActivityHeatmap v-else plain :days="finishedDays" @select="emit('open-day', $event)" />
     </ReportSection>
     <ReportSection v-if="report.period === 'day'" :title="t('reports.workRhythm')">
       <div class="reports__day-trend">

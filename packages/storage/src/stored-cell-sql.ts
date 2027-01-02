@@ -10,6 +10,12 @@ interface Answers {
 const JSON_TYPES: readonly StoredJsonType[] = ["null", "true", "false", "integer", "real", "text", "array", "object"];
 const takesAll = ({ types }: Cell<unknown>) => JSON_TYPES.every((type) => types.includes(type));
 
+/**
+ * How much of a cell is asked. `index`: what an index may hold, which takes no subquery, so no more of a list than its
+ * first entries, and NULL for a longer one; `rest`: that one's entries alone, where `index` was NULL.
+ */
+type Part = "whole" | "index" | "rest";
+
 /** A place in the JSON text of `json`, with the expression of its type. */
 interface Place {
   readonly json: string;
@@ -17,12 +23,16 @@ interface Place {
   readonly type: string;
   /** How many lists it is inside of, which names their rows apart. */
   readonly depth: number;
+  readonly part: Part;
 }
 
+/** How many entries of a list an index asks for. A longer list is read from its row. */
+const INDEXED_ENTRIES = 8;
+
 /** The part `key` of the object at `place`; `missing` is the type it has where it is not there. */
-const at = ({ json, path, depth }: Place, key: string, missing: "" | "null"): Place => {
+const at = ({ path, ...place }: Place, key: string, missing: "" | "null"): Place => {
   const inner = `${path}.${key}`;
-  return { json, path: inner, type: `COALESCE(json_type(${json}, '${inner}'), '${missing}')`, depth };
+  return { ...place, path: inner, type: `COALESCE(json_type(${place.json}, '${inner}'), '${missing}')` };
 };
 
 const quoted = (names: readonly string[]) => names.map((name) => `'${name}'`).join(", ");
@@ -33,6 +43,8 @@ type Asked = Pick<Cell<unknown>, "types" | "values" | "whole" | "inside">;
 /** SQL: `cell` takes what is at `place`, a JSON null before anything else is asked of it. */
 function fitsSql(place: Place, cell: Asked): string {
   const inside = insideSql(place, cell);
+  // None of the named texts is what JSON of another type is read as.
+  if (cell.values && !cell.types.includes("null")) return `IFNULL(${inside}, 0)`;
   if (inside === "") return `${place.type} IN (${quoted(cell.types)})`;
   const nulls = cell.types.includes("null") ? "WHEN 'null' THEN 1 " : "";
   const taken = cell.types.filter((type) => type !== "null").map((type) => `WHEN '${type}' THEN ${inside}`);
@@ -53,17 +65,51 @@ function insideSql(place: Place, { types, values, whole, inside }: Asked): strin
     const row = `entry${place.depth}`;
     const { entry } = inside;
     if (takesAll(entry)) return "";
-    const fits = fitsSql({ json: `${row}.value`, path: "$", type: `${row}.type`, depth: place.depth + 1 }, entry);
+    if (place.part === "index")
+      return types.includes("object")
+        ? `(json_extract(${place.json}, '${place.path}') IN ('{}', '[]') OR NULL)`
+        : firstEntriesSql(place, entry);
+    const inner = {
+      json: `${row}.value`,
+      path: "$",
+      type: `${row}.type`,
+      depth: place.depth + 1,
+      part: "whole" as const,
+    };
+    const fits = fitsSql(inner, entry);
     // Most lists inside another value are empty, and a subquery costs more than their length.
     const empty =
-      place.path === "$" || !types.includes("array") ? "" : `json_array_length(${place.json}, '${place.path}') = 0 OR `;
+      place.part === "rest" || place.path === "$" || !types.includes("array")
+        ? ""
+        : `json_array_length(${place.json}, '${place.path}') = 0 OR `;
     return `${empty}NOT EXISTS (SELECT 1 FROM json_each(${place.json}, '${place.path}') AS ${row} WHERE NOT ${fits})`;
   }
-  const required = Object.entries(inside.required).map(([key, cell]) => fitsSql(at(place, key, ""), cell));
+  const isAsked = ([, { inside }]: [string, Asked]) => place.part !== "rest" || inside !== undefined;
+  const required = Object.entries(inside.required)
+    .filter(isAsked)
+    .map(([key, cell]) => fitsSql(at(place, key, ""), cell));
   const optional = Object.entries(inside.optional)
     .filter(([, cell]) => !takesAll(cell))
+    .filter(isAsked)
     .map(([key, cell]) => fitsSql(at(place, key, "null"), { ...cell, types: ["null", ...cell.types] }));
   return [...required, ...optional].map((condition) => `(${condition})`).join(" AND ");
+}
+
+/**
+ * SQL: `entry` takes each entry of the list at `place`; NULL for a long list, and for entries of which more than their
+ * type is asked. A place past the end counts as one it takes.
+ */
+function firstEntriesSql(place: Place, entry: Cell<unknown>): string {
+  const length = `json_array_length(${place.json}, '${place.path}')`;
+  if (entry.values || entry.whole || entry.inside) return `CASE ${length} WHEN 0 THEN 1 END`;
+  const fits = Array.from({ length: INDEXED_ENTRIES }, (_, index) => {
+    const path = `${place.path}[${index}]`;
+    return fitsSql(
+      { ...place, path, type: `IFNULL(json_type(${place.json}, '${path}'), '${entry.types[0]!}')` },
+      entry,
+    );
+  });
+  return `CASE WHEN ${length} = 0 THEN 1 WHEN ${length} <= ${INDEXED_ENTRIES} THEN ${fits.join(" AND ")} END`;
 }
 
 /**
@@ -72,13 +118,38 @@ function insideSql(place: Place, { types, values, whole, inside }: Asked): strin
  * keeps the JSON functions off a text they would fail on. `value` is in it once, so it may hold a parameter. There is no
  * question with two answers here: "not a value" and "not unreadable" both hold the third, and say nothing of it.
  */
-export function storedCaseSql(column: string, cell: Cell<unknown>, { value, absent, unreadable }: Answers): string {
-  const place = { json: column, path: "$", type: `json_type(${column})`, depth: 0 };
-  const inside = insideSql(place, cell);
+export const storedCaseSql = (column: string, cell: Cell<unknown>, answers: Answers): string =>
+  caseSql(column, "whole", cell, answers);
+
+const rootOf = (json: string, part: Part): Place => ({ json, path: "$", type: `json_type(${json})`, depth: 0, part });
+
+/**
+ * `storedCaseSql` as far as an index can hold it, which takes no subquery: the same answer, or NULL where a list is too
+ * long to tell.
+ */
+export const indexedCaseSql = (column: string, cell: Cell<unknown>, answers: Answers): string =>
+  caseSql(column, "index", cell, answers);
+
+/** `storedCaseSql` for a reader through an index that holds `indexedCaseSql`: the row is read where that is NULL. */
+export const throughIndexCaseSql = (column: string, cell: Cell<unknown>, answers: Answers): string =>
+  `COALESCE(${indexedCaseSql(column, cell, answers)}, CASE WHEN ${insideSql(rootOf(column, "rest"), cell)} THEN ${answers.value} ELSE ${answers.unreadable} END)`;
+
+/**
+ * SQL: no NUL is in `column`. SQLite reads JSON up to one and takes what is before it, where `JSON.parse` refuses the
+ * text. `printf` copies a text up to its NUL too, which costs less than a search for it.
+ */
+const hasNoNulSql = (column: string) => `octet_length(printf('%s', ${column})) = octet_length(${column})`;
+
+function caseSql(column: string, part: Part, cell: Cell<unknown>, { value, absent, unreadable }: Answers): string {
+  const inside = insideSql(rootOf(column, part), cell);
   const types = cell.types.filter((type) => type !== "null");
-  const whole = inside === "" ? value : `CASE WHEN ${inside} THEN ${value} ELSE ${unreadable} END`;
+  const fits =
+    part === "index"
+      ? `CASE ${inside} WHEN 1 THEN ${value} WHEN 0 THEN ${unreadable} END`
+      : `CASE WHEN ${inside} THEN ${value} ELSE ${unreadable} END`;
+  const whole = inside === "" ? value : fits;
   const ofNull = cell.types.includes("null") ? `WHEN json_type(${column}) = 'null' THEN ${absent} ` : "";
-  return `(CASE WHEN json_valid(${column}) THEN CASE WHEN json_type(${column}) IN (${quoted(types)}) THEN ${whole}
+  return `(CASE WHEN json_valid(${column}) AND ${hasNoNulSql(column)} THEN CASE WHEN json_type(${column}) IN (${quoted(types)}) THEN ${whole}
       ${ofNull}ELSE ${unreadable} END
     WHEN COALESCE(${column}, '') = '' THEN ${absent} ELSE ${unreadable} END)`;
 }

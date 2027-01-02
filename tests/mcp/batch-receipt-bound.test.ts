@@ -1104,6 +1104,13 @@ describe(CANDIDATES, () => {
       candidates: { source_not_in_request: [1, 3] },
       idRule: ID_RULE,
     });
+    const list = database(world).prepare("UPDATE knowledge_candidate_requests SET source_session_ids_json = ?");
+    list.run("{");
+    expect(await submit([draft(source)])).toMatchObject({
+      outcome: "stored_value_unreadable",
+      field: "sourceSessionIds",
+    });
+    list.run(JSON.stringify([source]));
     expect(await submit([])).toMatchObject({
       outcome: "knowledge_candidates_submitted",
       request: { candidateCount: 0 },

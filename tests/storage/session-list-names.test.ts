@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { itemWeight, type WorkSessionRecord } from "../../packages/core/src/index.js";
@@ -10,6 +9,7 @@ import { agentReportFrameLength, agentSourceWeight } from "../../packages/storag
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { CONNECTION_IDENTITY_SQL } from "../../packages/storage/src/data-revision-cache.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // A Session list's project names (G1, G2). Across projects a page without a budget reads its rows, then the names of the
 // projects on that page in one statement; a walk of P pages is exec = P + Σ[d_i > 0] + [P >= 2] (P page statements, a name
@@ -86,7 +86,7 @@ function reopen(directory: string) {
 }
 
 function fixture(counts: Record<string, number>, options: { paused?: boolean } = {}) {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-session-names-"));
+  const directory = makeTemporaryDirectory("work-intelligence-session-names-");
   directories.push(directory);
   const store = new WorkIntelligenceStore(join(directory, "work-intelligence.sqlite"));
   stores.push(store);
@@ -670,6 +670,8 @@ describe("a page cut by a budget reads the names its weight asks for, or one sta
         projectRead: { executions: 0, rows: 0 },
         // A filter that tests rows reads its projects and their keys apart from the rows (`testedInOrder`).
         merge: { executions: 0, rows: 0 },
+        // How many of the filter have a searched text nobody can read: one count, with the first page.
+        unread: { executions: 0, rows: 0 },
       };
       for (const [sql, total] of totals.bySql) {
         const kind =
@@ -681,7 +683,9 @@ describe("a page cut by a budget reads the names its weight asks for, or one sta
                 ? "projectRead"
                 : /^SELECT (tracked\.value AS id|part\.key AS part)/.test(sql)
                   ? "merge"
-                  : "main";
+                  : /^SELECT COUNT\(\*\) AS count FROM/.test(sql)
+                    ? "unread"
+                    : "main";
         by[kind].executions += total.executions;
         by[kind].rows += total.rows;
       }
@@ -697,6 +701,7 @@ describe("a page cut by a budget reads the names its weight asks for, or one sta
       const tested = (options as { query?: string }).query !== undefined;
       if (tested) expect(by.main.executions).toBeLessThanOrEqual(by.merge.executions);
       else expect([by.main.executions, by.merge.executions]).toEqual([1, 0]);
+      expect(by.unread.executions).toBe(tested && cursor === undefined ? 1 : 0);
       expect(by.main.rows).toBe(m + (kL === L && L < N ? 1 : 0));
       expect(by.projectRead.executions).toBe(known.size);
       expect(totals.executions).toBe(Object.values(by).reduce((sum, { executions }) => sum + executions, 0));

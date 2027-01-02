@@ -1,17 +1,16 @@
 // One stored text that is not JSON costs the read of that text only: the rest of the answer is as it was.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { fakeClock, tick, verdictWorld } from "../helpers/agent-verdict-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const BROKEN = ["{broken", "", "{status:'passed'}", '["a"'];
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-unreadable-"));
+  const root = makeTemporaryDirectory("work-intelligence-unreadable-");
   directories.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);

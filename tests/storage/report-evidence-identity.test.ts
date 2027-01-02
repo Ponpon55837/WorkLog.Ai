@@ -1,11 +1,11 @@
 // #636: a report's attachment names its own evidence row, by an id that the row keeps through upgrade, export and import.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ReportEvidence } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copySample } from "../helpers/sample-copy.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Storage tests run with TZ=UTC.
 const stores: WorkIntelligenceStore[] = [];
@@ -34,7 +34,7 @@ function attachments(store: WorkIntelligenceStore, day: string, projectId?: stri
 }
 
 function twoAttachments() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-evidence-identity-"));
+  const root = makeTemporaryDirectory("work-intelligence-evidence-identity-");
   tempDirs.push(root);
   const store = open(join(root, "source.sqlite"));
   const project = store.addProject("Boundary", root);
@@ -80,7 +80,7 @@ describe("a report attachment's identity", () => {
   it("is kept by export and import, and a voided attachment leaves the report but keeps its id in the Session", () => {
     const { store, projectId, sessionId, ids } = twoAttachments();
     const bundle = store.exportProjectData({ projectIds: [projectId] });
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-evidence-identity-import-"));
+    const directory = makeTemporaryDirectory("work-intelligence-evidence-identity-import-");
     tempDirs.push(directory);
     const target = open(join(directory, "target.sqlite"));
     target.importProjectData({ bundle, remap: [] });

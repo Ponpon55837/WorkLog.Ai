@@ -1,18 +1,17 @@
 // The one table of stored JSON shapes: complete against the schema, and read alike by TypeScript and SQL.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 import { decode, type Cell } from "../../packages/core/src/index.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
-import { storedCaseSql } from "../../packages/storage/src/stored-cell-sql.js";
+import { indexedCaseSql, storedCaseSql } from "../../packages/storage/src/stored-cell-sql.js";
 import { CELLS, cellOf } from "../../packages/storage/src/stored-cells.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { DAMAGED_TEXTS } from "../helpers/damaged-texts.js";
 import { drawCell, oneOffAtRandom, textOf } from "../helpers/random-cells.js";
 import { mulberry32 } from "../helpers/graph-world.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const EVERY_CELL = Object.entries(CELLS).flatMap(([table, columns]) =>
   Object.entries(columns as Record<string, Cell<unknown>>).map(([column, cell]) => ({ table, column, cell })),
@@ -74,7 +73,7 @@ describe("the table of stored cells", () => {
 });
 
 describe("a database the product wrote", () => {
-  const folder = mkdtempSync(join(tmpdir(), "wi-stored-cells-"));
+  const folder = makeTemporaryDirectory("wi-stored-cells-");
   const { store } = seedProjectDataWorld(folder);
   buildProjections(store);
   const world = store.databaseHandle;
@@ -171,6 +170,16 @@ describe("SQL and TypeScript", () => {
     });
     return (db.prepare(`SELECT ${answer} AS answer FROM (SELECT ? AS value) t`).get(text) as { answer: string }).answer;
   };
+  /** What an index can hold of `ask`: null where only the row tells. */
+  const known = (cell: Cell<unknown>, text: string | null) => {
+    const answer = indexedCaseSql("t.value", cell, {
+      value: "'value'",
+      absent: "'absent'",
+      unreadable: "'unreadable'",
+    });
+    return (db.prepare(`SELECT ${answer} AS answer FROM (SELECT ? AS value) t`).get(text) as { answer: string | null })
+      .answer;
+  };
   const BY_BOTH = EVERY_CELL.map(({ table, column, cell }) => ({ name: `${table}.${column}`, cell })).filter(
     ({ name }) => !ASKED_BY_TYPESCRIPT.includes(name),
   );
@@ -186,10 +195,24 @@ describe("SQL and TypeScript", () => {
     expect(answers.value).toBeGreaterThan(0);
   });
 
-  it("give random cells the same answer for random texts", () => {
+  it("tell a verification with up to eight gaps without its row", () => {
+    const cell = CELLS.sessions.verification_json;
+    const withGaps = (count: number, last: unknown = "gap") =>
+      JSON.stringify({ status: "passed", summary: "", gaps: [...Array<string>(count).fill("gap"), last] });
+    for (let before = 0; before < 8; before += 1) {
+      expect(known(cell, withGaps(before))).toBe("value");
+      expect(known(cell, withGaps(before, 7))).toBe("unreadable");
+    }
+    for (const last of ["gap", 7]) expect(known(cell, withGaps(8, last))).toBeNull();
+    for (const text of [null, "", "null"]) expect(known(cell, text)).toBe("absent");
+    for (const text of ["BROKEN", '{"status":"failed","gaps":7}']) expect(known(cell, text)).toBe("unreadable");
+  });
+
+  it("give random cells the same answer for random texts, with the part of it an index can hold", () => {
     const random = mulberry32(RANDOM_SEED);
     const wrong: string[] = [];
     const answers = { absent: 0, value: 0, unreadable: 0 };
+    const byIndex = { absent: 0, value: 0, unreadable: 0 };
     const seen = new Set<string>();
     for (let drawn = 0; drawn < RANDOM_CELLS; drawn += 1) {
       const { cell, drawn: names, sample } = drawCell(random);
@@ -201,10 +224,15 @@ describe("SQL and TypeScript", () => {
         answers[kind] += 1;
         const inSql = ask(cell, text);
         if (inSql !== kind) wrong.push(`${describeCell(cell)} ${text}: TypeScript ${kind}, SQL ${inSql}`);
+        const indexed = known(cell, text);
+        if (indexed === kind) byIndex[kind] += 1;
+        else if (indexed !== null) wrong.push(`${describeCell(cell)} ${text}: the index says ${indexed} of ${kind}`);
       }
     }
     expect(wrong.slice(0, 5), `${wrong.length} differ`).toEqual([]);
     expect(answers.absent + answers.value + answers.unreadable).toBeGreaterThanOrEqual(10_000);
+    expect(byIndex.absent).toBe(answers.absent);
+    for (const count of Object.values(byIndex)) expect(count).toBeGreaterThan(200);
     for (const count of Object.values(answers)) expect(count).toBeGreaterThan(200);
     expect(MUST_BE_DRAWN.filter((name) => !seen.has(name))).toEqual([]);
   });

@@ -17,8 +17,8 @@ import {
   sourceStateOf,
 } from "../../packages/storage/src/query/validity.js";
 import { sourceBlocksKnowledge } from "../../packages/storage/src/knowledge-candidates.js";
-import { recordedVerification } from "../../packages/storage/src/session-verification.js";
-import { readVerification, withoutWord } from "../../packages/storage/src/stored-json.js";
+import { verificationState } from "../../packages/storage/src/session-verification.js";
+import { readVerification } from "../../packages/storage/src/stored-json.js";
 
 const STATES = [null, "", "2026-10-01T00:00:00.000Z", 0] as const;
 
@@ -61,6 +61,11 @@ describe("a Session something rests on", () => {
     '{"status":"not_run"}',
     '{"status":"retired"}',
   ];
+  /** The recorded status, a pass with gaps being one that passed. */
+  const recordedIn = (json: string | null) => {
+    const state = verificationState(readVerification(json));
+    return state === "partial" ? "passed" : state;
+  };
   const stored = VOIDED.flatMap((voided_at) =>
     VERIFICATIONS.map((verification_json) => ({ voided_at, verification_json })),
   );
@@ -90,7 +95,7 @@ describe("a Session something rests on", () => {
             sourceStateOf(
               row && {
                 ...row,
-                ...recordedVerification(withoutWord(readVerification(row.verification_json), "beside")),
+                verificationStatus: recordedIn(row.verification_json),
               },
             ) ?? null,
         })),

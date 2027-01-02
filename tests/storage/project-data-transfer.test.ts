@@ -1,9 +1,8 @@
 import { Buffer } from "node:buffer";
 import { indexSearch } from "../helpers/build-projections.js";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -30,6 +29,8 @@ import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
 import { countedUp } from "../helpers/row-versions.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -44,7 +45,7 @@ afterEach(() => {
 });
 
 function createRoot(prefix: string): string {
-  const root = mkdtempSync(join(tmpdir(), prefix));
+  const root = makeTemporaryDirectory(prefix);
   tempDirs.push(root);
   return root;
 }
@@ -1665,12 +1666,12 @@ describe("portable project data transfer", () => {
       throw new Error("The fixture should contain a project.");
     }
     const targetRoot = join(source.root, "project-path-auto-remap.sqlite");
-    const localRoot = join(source.root, "different-project-location");
+    const localRoot = canonicalizeProjectRoot(join(source.root, "different-project-location"));
     const destination = new WorkIntelligenceStore(targetRoot);
     stores.push(destination);
     const db = new DatabaseSync(targetRoot);
     try {
-      insertRow(db, "projects", row("projects", { ...project, root_path: localRoot }));
+      insertRow(db, "projects", row("projects", { ...project, root_path: canonicalizeProjectRoot(localRoot) }));
     } finally {
       db.close();
     }
@@ -1711,7 +1712,7 @@ describe("portable project data transfer", () => {
     stores.push(destination);
     destination.importProjectData({ bundle, remap: [{ from: source.projectRoot, to: windowsRoot }] });
     // A Windows database keeps its root lowercase (canonical) while the handoff path keeps the original case.
-    runSql(destination, "UPDATE projects SET root_path = ?", windowsRoot.toLowerCase());
+    setProjectRoot(destination.databaseHandle, windowsRoot.toLowerCase(), { form: "as-written" });
     runSql(destination, "UPDATE raw_snapshots SET source_path = ?", "C:\\USERS\\Dev\\Portable\\handoff.md");
 
     const preview = destination.previewProjectDataImport({ bundle, strategy: "newer-wins" });

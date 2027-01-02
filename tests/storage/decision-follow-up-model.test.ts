@@ -1,14 +1,14 @@
 // Random histories of saves, edits, closings, voids, old files and imports, told to one, two or three real databases and to a
 // model of plain maps. After every step each database gives each decision the state the model gives it:
 //   state(d) = max over left(d) of s(item),   done < not_needed < unknown < open,   s(nobody spoke for it) = unknown.
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { DecisionFollowUpState } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { FollowUpWorld, type Says, type Step, type WriteStep } from "../helpers/decision-follow-up-world.js";
 import { randomFrom } from "../helpers/random-text.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const HISTORIES = Number(process.env.FOLLOW_UP_HISTORIES ?? 48);
 const FIRST_SEED = Number(process.env.FOLLOW_UP_SEED ?? 1);
@@ -219,7 +219,7 @@ class Teller {
 }
 
 describe("the state of every decision, against a model of plain maps", () => {
-  const directory = mkdtempSync(join(tmpdir(), "follow-up-model-"));
+  const directory = makeTemporaryDirectory("follow-up-model-");
   const template = join(directory, "empty.sqlite");
   beforeAll(() => new WorkIntelligenceStore(template).close());
   afterAll(() => rmSync(directory, { recursive: true, force: true }));

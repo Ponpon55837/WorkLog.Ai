@@ -1,10 +1,10 @@
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { localTimeZone } from "../../packages/shared/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** Values of TZ under which Node reports a fixed offset, a slashless name, nothing or `Etc/Unknown`. */
 const HOSTS = ["GMT", "EST5EDT", "CST-8", "UTC0", ""];
@@ -22,7 +22,7 @@ afterEach(() => {
 });
 
 function upgradedCopy(): string {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-local-zone-"));
+  const directory = makeTemporaryDirectory("work-intelligence-local-zone-");
   directories.push(directory);
   const path = join(directory, "work.db");
   copyFileSync(RELEASED_SAMPLE, path);
@@ -51,7 +51,7 @@ describe("a host set to a fixed whole-hour offset without a zone name", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-07-01T19:00:00.000Z"));
     const path = database === "upgraded" ? upgradedCopy() : ":memory:";
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-local-zone-project-"));
+    const root = makeTemporaryDirectory("work-intelligence-local-zone-project-");
     directories.push(root);
     const store = new WorkIntelligenceStore(path);
     try {

@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import { announceLongWrite } from "../../packages/storage/src/database-open.js";
@@ -12,8 +11,9 @@ import {
 } from "../../packages/storage/src/index.js";
 import { PROCESS_TEXT } from "../../apps/mcp/src/process-text.js";
 import { McpStoreAccess } from "../../apps/mcp/src/store-access.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
-const directory = mkdtempSync(join(tmpdir(), "store-access-"));
+const directory = makeTemporaryDirectory("store-access-");
 /** No database is here: what `open` answers stands in for it, and nobody announced a long write on it. */
 const databasePath = join(directory, "none.sqlite");
 /** What a call opens with, each time it tries. */

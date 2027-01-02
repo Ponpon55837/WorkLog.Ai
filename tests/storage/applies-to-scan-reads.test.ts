@@ -1,12 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { coldReadBytes } from "../helpers/cold-read-bytes.js";
 import { capture, explain, type Captured } from "../helpers/query-plan.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659 mcp-a round 5 (advice-p1-closeout 1.3): the appliesTo scans test whether a row has a list by its stored length.
 // Comparing the value (`<> '[]'`) read every overflow page of a row above the load bound, which the CASE in the SELECT
@@ -25,7 +25,7 @@ function seeded(
   oversized: number,
   characters: number,
 ): { path: string; store: WorkIntelligenceStore; db: DatabaseSync; projectId: string } {
-  const directory = mkdtempSync(join(tmpdir(), "wi-scan-reads-"));
+  const directory = makeTemporaryDirectory("wi-scan-reads-");
   directories.push(directory);
   const path = join(directory, "work-intelligence.sqlite");
   const store = builtBeforeReads(

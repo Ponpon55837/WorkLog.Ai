@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -10,6 +9,7 @@ import type {
 } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SLUG = "architecture";
 const ROUTES = "src/harbor/routes.ts";
@@ -63,7 +63,7 @@ function exportOf(store: WorkIntelligenceStore, projectId: string): ProjectDataE
 function setup() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2030, 10, 20));
-  const root = mkdtempSync(join(tmpdir(), "wi-late-sessions-"));
+  const root = makeTemporaryDirectory("wi-late-sessions-");
   tempDirs.push(root);
   mkdirSync(join(root, "harbor"));
   const projectRoot = canonicalizeProjectRoot(join(root, "harbor"));

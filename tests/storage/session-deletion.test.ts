@@ -1,9 +1,9 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { SessionDeletionError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 function createTrackedDiskStore(): { store: WorkIntelligenceStore; root: string; databasePath: string } {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-session-delete-"));
+  const directory = makeTemporaryDirectory("work-intelligence-session-delete-");
   tempDirs.push(directory);
   const root = join(directory, "workspace");
   mkdirSync(root);
@@ -89,7 +89,7 @@ describe("Session permanent deletion", () => {
   // The backup is written under the deletion's write lock (#659 M-r1); one that cannot be written answers
   // session_backup_failed and deletes nothing.
   it("answers session_backup_failed and keeps the Session when the backup directory is unusable", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-session-delete-backup-"));
+    const directory = makeTemporaryDirectory("work-intelligence-session-delete-backup-");
     tempDirs.push(directory);
     const blocked = join(directory, "not-a-directory");
     writeFileSync(blocked, "synthetic file where the backup directory should be", "utf8");
@@ -253,7 +253,7 @@ describe("Session title update", () => {
   it("renames in place, keeps the previous title as a note, and is a no-op when unchanged", () => {
     const store = new WorkIntelligenceStore(":memory:");
     stores.push(store);
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-session-title-"));
+    const directory = makeTemporaryDirectory("work-intelligence-session-title-");
     tempDirs.push(directory);
     const project = store.addProject("Title Fixture", directory);
     store.updateProject(project.id, { status: "tracked" });
@@ -287,7 +287,7 @@ describe("Session title update", () => {
   it("masks secrets, writes voided Sessions, skips untracked projects, and reports missing Sessions", () => {
     const store = new WorkIntelligenceStore(":memory:");
     stores.push(store);
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-session-title-"));
+    const directory = makeTemporaryDirectory("work-intelligence-session-title-");
     tempDirs.push(directory);
     const project = store.addProject("Title Fixture", directory);
     store.updateProject(project.id, { status: "tracked" });

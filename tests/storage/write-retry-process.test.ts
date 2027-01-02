@@ -10,6 +10,7 @@ import { FlowBase } from "../helpers/write-retry-contract.js";
 import { DELETION_FLOWS, WRITE_FLOWS } from "../helpers/write-retry-flows.js";
 import { REVIEW_FLOWS } from "../helpers/write-retry-flows-reviews.js";
 import type { RecordedCall } from "../helpers/write-retry-worker.js";
+import { letPass } from "../helpers/waits.js";
 
 const WORKER = join(REPOSITORY_ROOT, "tests/helpers/write-retry-worker.ts");
 const RUNS = 20;
@@ -130,7 +131,7 @@ describe("two processes that send one key at once", () => {
         const holder = new DatabaseSync(path);
         holder.exec("BEGIN IMMEDIATE");
         await each("calling", { type: "send", ...call });
-        await new Promise((done) => setTimeout(done, 20));
+        await letPass(20, "both calls have reached the lock, which a blocked process cannot report");
         holder.exec("ROLLBACK");
         holder.close();
         const replies = await answered("answered");

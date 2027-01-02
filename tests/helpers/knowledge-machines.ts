@@ -1,6 +1,5 @@
 // Computers of their own that replace, decide on and carry Knowledge to one another.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, vi } from "vitest";
 import type { AttentionItem } from "../../packages/core/src/index.js";
@@ -8,6 +7,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyReminder } from "./attention-pages.js";
 import { importThrough, type ImportPath } from "./import-paths.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 export interface Machine {
   store: WorkIntelligenceStore;
@@ -27,7 +27,7 @@ afterEach(() => {
 
 /** A computer of its own: its database and its checkout of the project. */
 export function machine(): Machine {
-  const directory = mkdtempSync(join(tmpdir(), "wi-forks-"));
+  const directory = makeTemporaryDirectory("wi-forks-");
   directories.push(directory);
   const root = join(directory, "orchard");
   mkdirSync(root);

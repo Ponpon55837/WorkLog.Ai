@@ -1,11 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type { OutstandingItem } from "../../packages/core/src/index.js";
 import type { OutstandingItemFocus } from "../../packages/storage/src/outstanding-item-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface SessionFixture {
   key: string;
@@ -105,10 +105,10 @@ const SESSIONS: SessionFixture[] = [
 ];
 
 function setup() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-related-pending-"));
+  const directory = makeTemporaryDirectory("work-intelligence-related-pending-");
   tempDirs.push(directory);
-  const root = mkdtempSync(join(directory, "project-"));
-  const otherRoot = mkdtempSync(join(directory, "other-"));
+  const root = makeTemporaryDirectory("project-", directory);
+  const otherRoot = makeTemporaryDirectory("other-", directory);
   const databasePath = join(directory, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
   stores.push(store);

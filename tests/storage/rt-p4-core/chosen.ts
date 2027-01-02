@@ -3,8 +3,7 @@
  * Each copy of a row is followed with the set of edits it knows; an answer is an edit made knowing both copies.
  */
 import { Buffer } from "node:buffer";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import {
   standingOf,
@@ -24,6 +23,9 @@ import { choicesOf, previewWithDifferences } from "../../helpers/import-choices.
 import { OPS, placeOf, proposed, random, read, type Found } from "./fuzz.js";
 import { union, within } from "./model.js";
 import { DIAGRAM, fileOf, first, twin, type Pc } from "./world.js";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
+import { mulberry32 } from "../../helpers/graph-world.js";
+import { idsFrom } from "../../helpers/seeded-ids.js";
 
 type Side = "file" | "local" | "undecided";
 type Strategy = "newer-wins" | "merge";
@@ -220,7 +222,7 @@ function withInput<T>(
   work: (input: Parameters<Pc["store"]["importProjectData"]>[0]) => T,
 ): T {
   if (!streamed) return work(sent);
-  const directory = mkdtempSync(join(tmpdir(), "wi-chosen-"));
+  const directory = makeTemporaryDirectory("wi-chosen-");
   const input = readProjectDataImportBytes(Buffer.from(JSON.stringify(sent)), {
     envelope: "request",
     spillPath: join(directory, "import.spill"),
@@ -418,6 +420,7 @@ export function playChosen(
   tally: Tally,
 ): Found[] {
   const r = random(seed);
+  idsFrom(mulberry32(seed));
   const a = started(ops, r);
   const pcs = [a, ...["B", "C"].slice(0, computers - 1).map((name) => twin(a, name))];
   const knows = pcs.map((pc) => new Map([...read(pc).keys()].map((key) => [key, new Set(["0"])])));

@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let root = "";
 let projectId = "";
@@ -14,7 +13,7 @@ async function editBlock(page: Page, section: Locator, locale: "zh-TW" | "en-US"
 }
 
 test.beforeAll(async ({ request }) => {
-  root = mkdtempSync(join(tmpdir(), "wi-e2e-presentation-"));
+  root = makeTemporaryDirectory("wi-e2e-presentation-");
   const project = await (
     await request.post("/api/projects", { data: { name: "Fictional report presentation", rootPath: root } })
   ).json();

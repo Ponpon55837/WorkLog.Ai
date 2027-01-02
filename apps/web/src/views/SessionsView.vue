@@ -62,7 +62,7 @@ const narrow = useMediaQuery("(max-width: 639px)");
 const sessionsStore = useSessionsStore();
 const { today } = storeToRefs(useTodayStore());
 const activityStore = useActivityStore();
-const { days: activityDays, activityLoaded, activityError } = storeToRefs(activityStore);
+const { listedDays, activityLoaded, activityError } = storeToRefs(activityStore);
 const {
   sessions,
   sessionsLoading,
@@ -213,7 +213,18 @@ const moreShown = computed(
     Boolean(searchTerm.value || dateFrom.value || dateTo.value) ||
     voidedFilter.value !== "exclude",
 );
+const leftOutNotes = computed(() => {
+  const { verification = 0, searchedText = 0 } = sessionsUnreadable.value ?? {};
+  return [
+    ...(verification > 0 ? [t("unreadable.sessionsLeftOut", { count: verification })] : []),
+    ...(searchedText > 0 ? [t("unreadable.sessionsNotSearched", { count: searchedText })] : []),
+  ];
+});
 const selectedDay = computed(() => (dateFrom.value && dateFrom.value === dateTo.value ? dateFrom.value : ""));
+/** The week's numbers follow the project alone. */
+const listFilteredFurther = computed(() =>
+  Boolean(searchTerm.value || selectedAgent.value || verificationFilter.value || voidedFilter.value !== "exclude"),
+);
 const dateRange = computed({
   get: () => ({ from: dateFrom.value, to: dateTo.value }),
   set: (range) => {
@@ -377,8 +388,10 @@ watchListPreview({
   firstId: () => sessions.value[0]?.id,
 });
 
+watch(selectedProjectId, (project) => activityStore.setActive(true, project));
+
 onMounted(() => {
-  activityStore.setActive(true);
+  activityStore.setActive(true, selectedProjectId.value);
   setPendingOutstandingTotalActive(true);
 });
 onBeforeUnmount(() => {
@@ -404,9 +417,10 @@ onBeforeUnmount(() => {
         <UiSegmentedControl v-model="tab" class="page-toolbar__tabs" v-bind="tabSwitch" />
       </PageToolbar>
       <TodayWeek
-        :days="activityDays"
+        :days="listedDays"
         :today="today"
         :known="activityLoaded && !activityError"
+        :unfiltered="listFilteredFurther"
         :selected="selectedDay"
         @select="selectDay"
       />
@@ -452,9 +466,9 @@ onBeforeUnmount(() => {
           ><UiButton size="sm" @click="retrySessions">{{ t("common.retry") }}</UiButton></template
         >
       </UiFlash>
-      <UiFlash v-else-if="sessionsUnreadable > 0" tone="attention" data-testid="sessions-unreadable">{{
-        t("unreadable.sessionsLeftOut", { count: sessionsUnreadable })
-      }}</UiFlash>
+      <UiFlash v-else-if="leftOutNotes.length > 0" tone="attention" data-testid="sessions-unreadable">
+        <p v-for="note in leftOutNotes" :key="note">{{ note }}</p>
+      </UiFlash>
     </template>
 
     <section id="sessions-panel-sessions" ref="listTop" role="tabpanel" aria-labelledby="sessions-tab-sessions">

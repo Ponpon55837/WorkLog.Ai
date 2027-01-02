@@ -1342,7 +1342,10 @@ export class SessionRecordService {
         asSent: asSent.decisions[position] ?? decision.text,
       }));
       const keeps = keepsLeftOut(effects, unreadable !== undefined);
-      ({ retired } = replaceSessionDecisions(this.db, sessionId, projectId, persistedDecisions, keeps));
+      ({ retired } = replaceSessionDecisions(this.db, sessionId, projectId, persistedDecisions, {
+        keepsLeftOut: keeps,
+        source,
+      }));
     }
     alignSessionDecisionTexts(this.db, sessionId, appliedWorkSummary.decisions);
     const {

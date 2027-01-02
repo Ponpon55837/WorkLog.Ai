@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -15,6 +13,7 @@ import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { setListSearchScanProbe } from "../../packages/storage/src/list-search-scan.js";
 import { WINDOW_REGISTRY } from "../../packages/storage/src/query/window-registry.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** The completeness resource is read on demand; it stays small enough to read in one go. */
 const COMPLETENESS_RESOURCE_CHARACTER_LIMIT = 3_000;
@@ -39,7 +38,7 @@ afterEach(async () => {
 });
 
 async function connect() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-mcp-completeness-"));
+  const root = makeTemporaryDirectory("work-intelligence-mcp-completeness-");
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   const project = store.addProject("Synthetic Orchard", root);
   store.updateProject(project.id, { status: "tracked" });

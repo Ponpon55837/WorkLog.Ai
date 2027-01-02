@@ -8,6 +8,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { BarrierSandbox } from "../helpers/old-writer-barrier.js";
 import { initializeStaging } from "../helpers/restore-world.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { projectInsertSql } from "../helpers/project-rows.js";
 
 /*
  * #659 M-r2, advice-p1x5 Y5: the holder of the name is killed at each of seven points; then, in order, another process opens a store
@@ -68,6 +69,13 @@ afterEach(async () => {
   }
 });
 
+/** The statement a process runs just before it is killed, so the row is only in the WAL. */
+function onlyInWal(): string {
+  const at = "2026-12-01T00:00:00.000Z";
+  const project = { id: "00000000-0000-4000-8000-0000000000aa", name: "OnlyInWal", root_path: "/synthetic/wal" };
+  return projectInsertSql({ ...project, status: "tracked", created_at: at, updated_at: at });
+}
+
 describe("#659 M-r2: the holder is killed at each of seven points (advice-p1x5 Y5)", () => {
   it.each(POINTS)(
     "%s",
@@ -92,7 +100,7 @@ describe("#659 M-r2: the holder is killed at each of seven points (advice-p1x5 Y
         `
       const { DatabaseSync } = require("node:sqlite");
       const db = new DatabaseSync(${JSON.stringify(path)}, { timeout: 5000 });
-      db.exec("INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('00000000-0000-4000-8000-0000000000aa', 'OnlyInWal', '/synthetic/wal', 'tracked', '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')");
+      db.exec(${JSON.stringify(onlyInWal())});
       process.kill(process.pid, "SIGKILL");`,
       ]);
       const killed = await killWhenReached(sandbox, [sources[0], path, backupDirectory, point]);

@@ -1,7 +1,10 @@
 import type { DatabaseSync } from "node:sqlite";
-import { gapTexts, LIVE_DECISION_SQL, SESSION_GAPS_SQL, STORED_VERIFICATION_SQL } from "./validity.js";
+import { LIVE_DECISION_SQL } from "./validity.js";
 import { byIdList, PROJECT_COLUMN_SQL, idListJson } from "./single-candidate.js";
-import type { StoredVerificationState } from "../session-verification.js";
+import { shownGaps, type StoredVerificationState } from "../session-verification.js";
+import { storedCaseSql } from "../stored-cell-sql.js";
+import { CELLS } from "../stored-cells.js";
+import { rowVerificationSql } from "./session-index-sql.js";
 
 /** A Session as a thread's walk holds it, with its project as it is now. */
 export interface ThreadSessionRow {
@@ -53,6 +56,13 @@ function grouped(
   return groups;
 }
 
+/** The gaps of a Session's verification as the text of their list, NULL where it names none or nobody can read it. */
+const GAPS_SQL = storedCaseSql("s.verification_json", CELLS.sessions.verification_json, {
+  value: "json_extract(s.verification_json, '$.gaps')",
+  absent: "NULL",
+  unreadable: "NULL",
+});
+
 /** One statement per kind of fact, each driven by the members' ids: no query per member. */
 export function readThreadMemberFacts(
   db: DatabaseSync,
@@ -60,10 +70,10 @@ export function readThreadMemberFacts(
   latestId: string | undefined,
 ): ThreadMemberFacts {
   const list = idListJson(sessionIds);
-  const gaps = latestId === undefined ? "" : `, CASE WHEN s.id = ? THEN ${SESSION_GAPS_SQL("s")} END AS gaps`;
+  const gaps = latestId === undefined ? "" : `, CASE WHEN s.id = ? THEN ${GAPS_SQL} END AS gaps`;
   const sessions = db
     .prepare(
-      `SELECT s.id, ${STORED_VERIFICATION_SQL("s")} AS status, s.checkout${gaps}
+      `SELECT s.id, ${rowVerificationSql("s.verification_json")} AS status, s.checkout${gaps}
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
     )
     .all(...(latestId === undefined ? [] : [latestId]), list) as Array<{
@@ -105,7 +115,9 @@ export function readThreadMemberFacts(
   }
   return {
     verification: new Map(sessions.map((row) => [row.id, row.status])),
-    latestGaps: sessions.flatMap((row) => gapTexts(row.gaps)),
+    latestGaps: sessions.flatMap(({ gaps: texts }) =>
+      texts ? shownGaps({ gaps: JSON.parse(texts) as string[] }) : [],
+    ),
     checkout: new Map(sessions.flatMap((row) => (row.checkout === null ? [] : [[row.id, row.checkout]]))),
     openItems: grouped(items),
     pendingDecisions: grouped(

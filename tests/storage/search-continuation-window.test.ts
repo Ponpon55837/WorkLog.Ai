@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { SearchRepository } from "../../packages/storage/src/search-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Ranked = { doc: { type: "session" | "knowledge"; id: string }; score: number };
 const resources: Array<{ root: string; store: WorkIntelligenceStore }> = [];
@@ -16,7 +15,7 @@ afterEach(() => {
 });
 
 function sessions(count: number) {
-  const root = mkdtempSync(join(tmpdir(), "wi-continuation-"));
+  const root = makeTemporaryDirectory("wi-continuation-");
   const store = new WorkIntelligenceStore(":memory:");
   resources.push({ root, store });
   const project = store.addProject("Continuation orchard", root);

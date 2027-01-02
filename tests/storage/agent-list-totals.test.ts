@@ -373,6 +373,8 @@ describe("the work of a total", () => {
   it.each(Object.entries(LISTS))("%s: a list that ends on its first page is not counted", (_name, list) => {
     const { store, db, seeded } = world(list);
     const { input } = seeded({ listed: LIMIT - 1 });
+    // Until its index is built, a search also counts what it cannot read.
+    buildProjections(store);
     const { totals } = withReadProbe(db, () => pageOf(list, store, { ...input, limit: LIMIT }));
     expect([...totals.bySql.keys()].filter((sql) => /^\s*SELECT COUNT\(\*\) AS count/u.test(sql))).toEqual([]);
   });

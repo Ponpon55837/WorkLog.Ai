@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -13,6 +12,7 @@ import { mulberry32 } from "../../packages/storage/bench/lib/synthetic-scale.mjs
 import { parseQueryWords, tokenize } from "../../packages/storage/src/search-text.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const tempDirs: string[] = [];
 
@@ -91,7 +91,7 @@ const VOCABULARY = [
 
 function corpus(seed: number) {
   const random = mulberry32(seed);
-  const dir = mkdtempSync(join(tmpdir(), "work-intelligence-context-truth-"));
+  const dir = makeTemporaryDirectory("work-intelligence-context-truth-");
   tempDirs.push(dir);
   const store = builtBeforeReads(new WorkIntelligenceStore(join(dir, "data.sqlite")));
   const words = (count: number) => Array.from({ length: count }, () => pick(random, VOCABULARY)).join(" ");

@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +10,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * A Session has a content time <=> this schema or a later one wrote its content (#659): 1.7.x did not move the column for
@@ -43,7 +43,7 @@ function clock(hours: number) {
 function computers() {
   vi.useFakeTimers({ toFake: ["Date"] });
   clock(0);
-  const directory = mkdtempSync(join(tmpdir(), "wi-content-time-"));
+  const directory = makeTemporaryDirectory("wi-content-time-");
   roots.push(directory);
   const projectRoot = join(directory, "orchard");
   mkdirSync(projectRoot);

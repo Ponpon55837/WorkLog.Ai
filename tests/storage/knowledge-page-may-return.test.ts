@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { candidateUnder, mayReturn, type ReviewBasis } from "../../packages/storage/src/knowledge-page-progress.js";
+import { mayReturn, returnsUnder, type ReviewBasis } from "../../packages/storage/src/knowledge-page-progress.js";
 
 const subsets = <T>(items: readonly T[]): T[][] =>
   Array.from({ length: 1 << items.length }, (_, mask) => items.filter((_, index) => mask & (1 << index)));
@@ -18,15 +18,39 @@ describe("whether a passed Session can have come back", () => {
     );
     const wrong: Array<{ now: ReviewBasis; before: ReviewBasis; truth: boolean }> = [];
     for (const now of bases) {
-      const isCandidate = candidateUnder(now);
       for (const before of bases) {
-        const wasCandidate = candidateUnder(before);
-        const truth = ids.some((id) => fileLists.some((files) => isCandidate(id, files) && !wasCandidate(id, files)));
+        const returns = returnsUnder(now, before);
+        const truth = ids.some((id) => fileLists.some((files) => returns(id, files).possible));
         if (mayReturn(now, before) !== truth) wrong.push({ now, before, truth });
       }
     }
 
     expect(bases).toHaveLength(72);
+    expect(wrong.slice(0, 3)).toEqual([]);
+  });
+
+  it("is possible of a Session whose files nobody can read wherever some files would bring it back, and sure only where all would", () => {
+    const lists = [undefined, ...subsets(["f", "g"]).map((files) => new Set(files))];
+    const bases: ReviewBasis[] = [false, true].flatMap((lack) =>
+      subsets(["a", "b"]).flatMap((cited) =>
+        subsets(["a", "b"])
+          .filter((linked) => !linked.some((id) => cited.includes(id)))
+          .flatMap((linked) => subsets(["f", "g"]).map((files) => ({ lack, cited, linked, files }))),
+      ),
+    );
+    const wrong: unknown[] = [];
+    let moved = 0;
+    for (const now of bases)
+      for (const before of bases) {
+        const returns = returnsUnder(now, before);
+        for (const id of ["a", "b", "c"]) {
+          const each = lists.map((files) => returns(id, files).possible);
+          const { sure, possible } = returns(id, "unreadable");
+          if (each.includes(true)) moved += 1;
+          if ((each.includes(true) && !possible) || (sure && each.includes(false))) wrong.push({ now, before, id });
+        }
+      }
+    expect(moved).toBeGreaterThan(1_000);
     expect(wrong.slice(0, 3)).toEqual([]);
   });
 });

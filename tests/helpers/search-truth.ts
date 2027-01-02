@@ -2,6 +2,8 @@
 // its own word cutting, path spelling, sections and full-text filling, sharing nothing with the projection or the indexer.
 import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { decode } from "../../packages/core/src/index.js";
+import { cellOf } from "../../packages/storage/src/stored-cells.js";
 import { fileKeyTruth } from "./file-key-truth.js";
 
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}ー]/u;
@@ -111,6 +113,12 @@ const byKey = (left: Row, right: Row): number => {
   return key(left) < key(right) ? -1 : 1;
 };
 
+/** The stored JSON the index takes words from: a word of one that nobody can read is not found, which the skip says. */
+const INDEXED_CELLS = {
+  sessions: ["work_summary_json", "verification_json", "changed_files_json"],
+  knowledge: ["tags_json", "references_json"],
+} as const;
+
 export function searchTruth(db: DatabaseSync): SearchTruth {
   const all = (sql: string, ...values: string[]) =>
     db.prepare(sql).all(...values) as unknown as Array<Record<string, string> & { walk_seq: number; r: number }>;
@@ -129,6 +137,9 @@ export function searchTruth(db: DatabaseSync): SearchTruth {
     paths: string[],
     weight: number,
   ): void => {
+    const table = type === "session" ? "sessions" : "knowledge";
+    if (INDEXED_CELLS[table].some((column) => decode(cellOf(table, column)!, row[column]!).kind === "unreadable"))
+      truth.skips.push({ entity_type: type, entity_id: row.id!, reason: "invalid_json", project_id: row.project_id! });
     const kept = texts.filter(({ content }) => words(content).length > 0);
     const common = { doc_type: type, doc_id: row.id!, project_id: row.project_id!, doc_date: date };
     if (kept.length > PER_DOCUMENT) {

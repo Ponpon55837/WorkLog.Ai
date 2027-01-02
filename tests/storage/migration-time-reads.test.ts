@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copyOf17Database, hashOutcomes, TIME_HASH_FACTS } from "../helpers/time-hash-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { EXERCISED_MIGRATION, INTERRUPTED_UPGRADE_FROM } from "../helpers/schema-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * A read that runs while an upgrade is under way names only columns the database has at that step. Migration 57 reads
@@ -58,7 +58,7 @@ describe("the reads an upgrade makes before its schema is whole", () => {
 
   // The snapshot read on the schema of every step the upgrade passes through, from the one migration 57 reads on.
   it("read the open snapshots on the schema of every version from 56 to the latest", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-time-reads-"));
+    const directory = makeTemporaryDirectory("work-intelligence-time-reads-");
     directories.push(directory);
     const root = join(directory, "orchard");
     mkdirSync(root);

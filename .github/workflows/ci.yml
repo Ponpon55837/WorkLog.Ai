@@ -25,11 +25,11 @@ env:
   WI_TEST_REPORT_DIR: test-reports
 
 jobs:
-  # Each OS runs the suite in two legs on separate runners: the storage package (the longest suite) and the rest;
-  # Ubuntu has a third leg for the performance and retrieval-quality gates, so the storage leg is not their wait.
+  # Each OS runs the suite on separate runners: the storage package (the longest suite) in shards, `storage-part-<OS>`
+  # below, and the rest here; Ubuntu has one more leg for the performance and retrieval-quality gates.
   # They run on 24.24.0, the lowest supported 24.x and the one the desktop App bundles, pinned exactly: a runner image's
   # cached older 24.x would refuse to open the store.
-  # Every test file runs in exactly one leg: `pnpm test` is `test:rest` plus `test:storage`. The primary Windows
+  # Every test file runs in exactly one leg or shard: `pnpm test` is `test:rest` plus `test:storage`. The primary Windows
   # platform plus macOS and Linux. One job per OS, the steps shared through a YAML anchor, so each OS's
   # `Quality (<OS>)` below reads its legs' result from `needs` (one value per job, not per matrix entry).
   quality-part-ubuntu-latest:
@@ -39,7 +39,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        part: [storage, rest, performance]
+        part: [rest, performance]
     steps: &quality-leg-steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -54,55 +54,68 @@ jobs:
           node-version: 24.24.0
           cache: pnpm
 
-      - run: pnpm install --frozen-lockfile
+      # A check runs whatever the checks before it said, and the job is red if any of them was (docs/testing.md, "一項紅，
+      # 其餘照跑"): each waits for the step it needs, by id, not for every step before it.
+      - id: install
+        run: pnpm install --frozen-lockfile
 
       - name: Production dependency audit
-        if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
+        if: steps.install.outcome == 'success' && !cancelled() && matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
         run: pnpm audit --prod --audit-level high
 
       # Fails once an audit exception in pnpm-workspace.yaml is stale (docs/security/audit-exceptions.md).
       - name: Audit exceptions still needed
-        if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
+        if: steps.install.outcome == 'success' && !cancelled() && matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
         run: node scripts/check-audit-ignores.mjs
 
       # Workspace packages resolve each other through dist/, so build before testing.
-      - run: pnpm build
+      - id: build
+        if: steps.install.outcome == 'success' && !cancelled()
+        run: pnpm build
 
       # Static checks do not depend on the OS: lint, unused exports and types run once, on Ubuntu, first, so a broken
-      # push fails within minutes. Formatting also runs on Windows and macOS, where the checkout's line endings differ.
-      - name: Lint and format
-        if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
-        run: pnpm lint && pnpm format:check && pnpm check:unused-exports
+      # push shows within minutes. Formatting also runs on Windows and macOS, where the checkout's line endings differ.
+      - name: Lint
+        if: steps.install.outcome == 'success' && !cancelled() && matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
+        run: pnpm lint
+
+      - name: Unused exports
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
+        run: pnpm check:unused-exports
 
       # THIRD_PARTY_LICENSES.txt ships inside every package, so it must list what the bundles hold now.
       - name: Third-party license list
-        if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
         run: pnpm check:licenses
 
       - name: Format
-        if: matrix.part == 'rest' && matrix.os != 'ubuntu-latest'
+        if: steps.install.outcome == 'success' && !cancelled() && matrix.part == 'rest'
         run: pnpm format:check
 
       - name: Types
-        if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
         run: pnpm typecheck
 
       # Prints the SQLite bundled with this Node.js and fails when it has the WAL-reset corruption bug.
       - name: Check bundled SQLite version
+        if: steps.build.outcome == 'success' && !cancelled()
         run: node scripts/check-sqlite-version.mjs
 
-      # The coverage run executes the same test files as the plain run, so each leg runs its files once:
+      # The coverage run executes the same test files as the plain run, so each OS runs its files once:
       # Ubuntu with coverage, Windows and macOS without.
       # Windows also records SQLite call timings (tests/helpers/sqlite-timing.ts; test-only, '' means off) to find lock stalls.
-      - name: Unit and integration tests (${{ matrix.part }})
-        if: matrix.part != 'performance' && matrix.os != 'ubuntu-latest'
+      # macOS builds every test database from nothing, the others copy one built before the run (docs/testing.md,
+      # "測試資料庫的範本"): the shortest of the three legs can carry it.
+      - name: Unit and integration tests
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'rest' && matrix.os != 'ubuntu-latest'
         env:
           WI_SQLITE_TIMING: ${{ matrix.os == 'windows-latest' && '1' || '' }}
-        run: pnpm run test:${{ matrix.part }}
+          TEST_DATABASES_FROM_NOTHING: ${{ matrix.os == 'macos-latest' && '1' || '' }}
+        run: pnpm run test:rest
 
-      - name: Unit and integration tests with coverage (${{ matrix.part }})
-        if: matrix.part != 'performance' && matrix.os == 'ubuntu-latest'
-        run: pnpm run test:coverage:${{ matrix.part }}
+      - name: Unit and integration tests with coverage
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
+        run: pnpm run test:coverage:rest
 
       # The slowest calls and the long BEGIN IMMEDIATE waits with their likely holders, readable from the job log.
       - name: SQLite timing report
@@ -118,35 +131,35 @@ jobs:
           retention-days: 14
 
       - name: Performance regression gates
-        if: matrix.part == 'performance'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'performance'
         shell: bash
         run: |
           mkdir -p "$WI_TEST_REPORT_DIR"
           pnpm run test:performance 2>&1 | tee "$WI_TEST_REPORT_DIR/performance.log"
 
       - name: Retrieval quality regression
-        if: matrix.part == 'performance'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'performance'
         run: pnpm run test:retrieval-quality
 
       - name: Verify production backup worker build
-        if: matrix.part == 'rest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'rest'
         run: pnpm run verify:backup-worker-build
 
       # Builds the checkout-free package, unpacks the tarball and runs it with a temporary HOME on a free port.
       - name: Standalone package smoke test
-        if: matrix.part == 'rest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'rest'
         run: pnpm run test:standalone
 
       # The real `pnpm start` entry (scripts/start.mjs) on a temporary database and free port; E2E no longer covers it.
       - name: Start entry smoke test
-        if: matrix.part == 'rest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'rest'
         run: pnpm run test:start-smoke
 
       # Windows PowerShell 5.1 under Constrained Language Mode (the machine-level lockdown policy): tier one of the ACL
       # check must report it by exit code and tier two (Get-Acl) must read the descriptors. The variable is removed
       # again even when the test fails.
       - name: Windows ACL check under Constrained Language Mode
-        if: matrix.part == 'rest' && matrix.os == 'windows-latest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'rest' && matrix.os == 'windows-latest'
         shell: pwsh
         working-directory: packages/desktop-core
         env:
@@ -163,15 +176,15 @@ jobs:
           exit $code
 
       - name: MCP response-size budgets
-        if: matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'rest' && matrix.os == 'ubuntu-latest'
         run: pnpm run test:response-size
 
       - name: Recall evaluator synthetic smoke test
-        if: matrix.part == 'rest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'rest'
         run: pnpm run test:recall-eval:example
 
       - name: Script unit tests
-        if: matrix.part == 'rest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'rest'
         run: pnpm run test:scripts
 
       # Which tests are slow on Windows, where the runner's file system is what makes them time out.
@@ -198,7 +211,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest]
-        part: [storage, rest]
+        part: [rest]
     steps: *quality-leg-steps
 
   quality-part-macos-latest:
@@ -208,11 +221,170 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest]
-        part: [storage, rest]
+        part: [rest]
     steps: *quality-leg-steps
 
+  # The storage suite in shards (`vitest --shard`), each on a runner of its own. How many: the fewest whose longest one
+  # ends no later than the longest other job of this file; macOS has few runners, so one waits less than several
+  # (docs/testing.md, "儲存測試的分片"). The total of `--shard` is the number of matrix entries, so a shard added or
+  # removed cannot leave files that no runner takes; tests/scripts/storage-shards.test.ts compares them with the suite.
+  storage-part-ubuntu-latest:
+    name: Quality (${{ matrix.os }}, storage ${{ matrix.shard }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest]
+        shard: [1, 2, 3]
+    steps: &storage-part-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: pnpm
+
+      - id: install
+        run: pnpm install --frozen-lockfile
+
+      - id: build
+        if: steps.install.outcome == 'success' && !cancelled()
+        run: pnpm build
+
+      - name: Check bundled SQLite version
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: node scripts/check-sqlite-version.mjs
+
+      # Windows also records SQLite call timings (tests/helpers/sqlite-timing.ts; test-only, '' means off).
+      - name: Storage tests
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.os != 'ubuntu-latest'
+        env:
+          WI_SQLITE_TIMING: ${{ matrix.os == 'windows-latest' && '1' || '' }}
+        run: pnpm run test:storage --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      # Measured here, judged by `storage-coverage`: a floor holds for the whole suite, not for a shard.
+      - name: Storage tests with coverage
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.os == 'ubuntu-latest'
+        run: pnpm --filter @work-intelligence/storage test:coverage:shard --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+
+      - if: matrix.os == 'ubuntu-latest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: storage-coverage-${{ matrix.shard }}
+          path: .vitest/blob/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: SQLite timing report
+        if: always() && matrix.os == 'windows-latest'
+        run: node tests/helpers/sqlite-timing-report.mjs perf-results
+
+      - if: always() && matrix.os == 'windows-latest'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sqlite-timing-${{ matrix.os }}-storage-${{ matrix.shard }}
+          path: perf-results/sqlite-timing-*.jsonl
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Slow tests
+        if: always() && matrix.os == 'windows-latest'
+        run: node tests/helpers/slow-test-report.mjs test-reports
+
+      - if: failure() || (always() && matrix.os == 'windows-latest')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-${{ matrix.os }}-storage-${{ matrix.shard }}
+          path: test-reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun
+
+  storage-part-windows-latest:
+    name: Quality (${{ matrix.os }}, storage ${{ matrix.shard }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest]
+        shard: [1, 2, 3]
+    steps: *storage-part-steps
+
+  storage-part-macos-latest:
+    name: Quality (${{ matrix.os }}, storage ${{ matrix.shard }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest]
+        shard: [1]
+    steps: *storage-part-steps
+
+  # The coverage floors of the storage package on the shards' coverage put together. `always()`, so that a red shard
+  # leaves this job red and not skipped; no build: it reads what the shards measured and runs no test.
+  storage-coverage:
+    name: Storage coverage (every shard)
+    runs-on: ubuntu-latest
+    needs: storage-part-ubuntu-latest
+    if: always()
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24.24.0
+          cache: pnpm
+
+      - id: install
+        run: pnpm install --frozen-lockfile
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: storage-coverage-*
+          path: storage-coverage
+          merge-multiple: true
+
+      # A file is named blob-<shard>-<total>.json. Vitest merges whatever files it finds.
+      - name: Every shard sent its coverage
+        if: ${{ !cancelled() }}
+        run: |
+          ls storage-coverage
+          total=$(ls storage-coverage | sed -E 's/^blob-[0-9]+-([0-9]+)\.json$/\1/' | sort -u)
+          [ "$(ls storage-coverage | wc -l)" -eq "$total" ]
+
+      - name: Coverage floors
+        if: steps.install.outcome == 'success' && !cancelled()
+        run: pnpm --filter @work-intelligence/storage test:coverage --merge-reports="$GITHUB_WORKSPACE/storage-coverage"
+
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-storage-coverage
+          path: test-reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun
+
   # Keeps the required status check names stable for branch protection and the release check: each passes only when
-  # every Quality leg of its OS passed and Storage (Node 26) passed. That job is the only one that checks VM steps, the
+  # every Quality leg and storage shard of its OS passed (on Ubuntu with the coverage floors) and Storage (Node 26)
+  # passed. That job sums up the only ones that checks VM steps, the
   # read-work baseline and its recorded raises (docs/testing.md, "讀取工作量"); requiring it here makes those gates
   # required without changing branch protection, and adds no runner time (this job only waits for it). The SQLite stress
   # is here for the same reason, on all three systems for each name: GitHub counts a skipped required check as passed, so
@@ -228,6 +400,10 @@ jobs:
         quality-part-ubuntu-latest,
         quality-part-windows-latest,
         quality-part-macos-latest,
+        storage-part-ubuntu-latest,
+        storage-part-windows-latest,
+        storage-part-macos-latest,
+        storage-coverage,
         storage-node-next,
         work-cold-stable,
         sqlite-stress,
@@ -239,24 +415,87 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     steps:
-      - name: Require this OS's Quality legs, Storage (Node 26), the cold and stable read work and the SQLite stress to pass
+      - name: Require this OS's Quality legs and storage shards, Storage (Node 26), the cold and stable read work and the SQLite stress to pass
         env:
           LEGS: ${{ needs[format('quality-part-{0}', matrix.os)].result }}
+          SHARDS: ${{ needs[format('storage-part-{0}', matrix.os)].result }}
+          COVERAGE: ${{ matrix.os == 'ubuntu-latest' && needs.storage-coverage.result || 'success' }}
           NODE_NEXT: ${{ needs.storage-node-next.result }}
           COLD_STABLE: ${{ needs.work-cold-stable.result }}
           STRESS: ${{ needs.sqlite-stress.result }}
         run: |
           echo "Quality (${{ matrix.os }}, every leg): $LEGS"
+          echo "Quality (${{ matrix.os }}, every storage shard): $SHARDS"
+          echo "Storage coverage (Ubuntu only): $COVERAGE"
           echo "Storage (Node 26): $NODE_NEXT"
           echo "Read work cold and stable (Node 26.15.1): $COLD_STABLE"
           echo "SQLite stress (every OS): $STRESS"
-          [ "$LEGS" = success ] && [ "$NODE_NEXT" = success ] && [ "$COLD_STABLE" = success ] && [ "$STRESS" = success ]
+          [ "$LEGS" = success ] && [ "$SHARDS" = success ] && [ "$COVERAGE" = success ] && [ "$NODE_NEXT" = success ] && [ "$COLD_STABLE" = success ] && [ "$STRESS" = success ]
 
-  # The storage suite on the newest Node line: node:sqlite and its bundled SQLite change between
-  # majors (Node 26 exposed FTS5 tombstone rowids above 2^53 to StatementSync.run()). It is also the leg that checks
+  # The storage suite on the newest Node line, in shards: node:sqlite and its bundled SQLite change between
+  # majors (Node 26 exposed FTS5 tombstone rowids above 2^53 to StatementSync.run()). It is also the run that checks
   # VM steps (docs/testing.md, "讀取工作量").
-  storage-node-next:
-    name: Storage (Node 26)
+  storage-node-next-tests:
+    name: Storage (Node 26, tests ${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.16.0
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.15.1
+          cache: pnpm
+
+      - id: install
+        run: pnpm install --frozen-lockfile
+
+      - id: build
+        if: steps.install.outcome == 'success' && !cancelled()
+        run: pnpm build
+
+      - name: Check bundled SQLite version
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: node scripts/check-sqlite-version.mjs
+
+      # withReadProbe reports VM steps here (StatementSync.stat, Node 26.8+); without them every probe throws instead
+      # of skipping the VM-step assertions.
+      # The clock stands 5,200 days ahead, so a date written into a test is red before it comes (docs/testing.md,
+      # "撥快的時鐘"). Every other job keeps the real clock.
+      # Every test database is built from nothing here, where the work is measured; the other systems copy one built
+      # before the run (docs/testing.md, "測試資料庫的範本").
+      - name: Storage tests
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: pnpm --filter @work-intelligence/storage test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
+        env:
+          WI_REQUIRE_VM_STEPS: "1"
+          TEST_DATABASES_FROM_NOTHING: "1"
+          TEST_CLOCK_AHEAD_DAYS: "5200"
+          NODE_OPTIONS: --require=${{ github.workspace }}/tests/helpers/clock-ahead.mjs
+
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-report-storage-node-next-${{ matrix.shard }}
+          path: test-reports/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - if: github.run_attempt > 1
+        uses: ./.github/actions/note-rerun
+
+  # What needs Node 26 or the whole history and is not a storage test.
+  storage-node-next-work:
+    name: Storage (Node 26, read work and upgrade)
     runs-on: ubuntu-latest
     steps:
       # Full history: the work-ledger check below judges every ancestor version of the three record files.
@@ -274,7 +513,8 @@ jobs:
           node-version: 26.15.1
           cache: pnpm
 
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
 
       # work-baseline.json, scale-known-violations.json and read-budget-known-growth.json are ledgers: tables of
       # sequences, each an ordered, append-only log of events (scripts/check-work-baseline.mjs, docs/testing.md). The
@@ -283,35 +523,31 @@ jobs:
       # not have. No base is chosen: the same check runs for every event, branch and merge shape, from the whole history
       # (a shallow clone fails). What the run measures against the last event of each log (R1) is the bench steps above and
       # in the scale workflow.
-      # First, so a red read-work step below does not hide it (it needs no build).
+      # It needs the whole history and no package.
       - name: Work ledgers hold every earlier event
+        if: ${{ !cancelled() }}
         run: node scripts/check-work-baseline.mjs
 
-      - run: pnpm build
+      - id: build
+        if: steps.install.outcome == 'success' && !cancelled()
+        run: pnpm build
 
       # Prints the SQLite bundled with this Node.js and fails when it has the WAL-reset corruption bug.
       - name: Check bundled SQLite version
+        if: steps.build.outcome == 'success' && !cancelled()
         run: node scripts/check-sqlite-version.mjs
-
-      # withReadProbe reports VM steps here (StatementSync.stat, Node 26.8+); without them every probe throws instead
-      # of skipping the VM-step assertions.
-      # The clock stands 5,200 days ahead, so a date written into a test is red before it comes (docs/testing.md,
-      # "撥快的時鐘"). Every other job keeps the real clock.
-      - run: pnpm --filter @work-intelligence/storage test
-        env:
-          WI_REQUIRE_VM_STEPS: "1"
-          TEST_CLOCK_AHEAD_DAYS: "5200"
-          NODE_OPTIONS: --require=${{ github.workspace }}/tests/helpers/clock-ahead.mjs
 
       # The read work of every read-paths case against packages/storage/bench/work-baseline.json (docs/testing.md,
       # "讀取工作量"). VM steps follow the SQLite bundled with Node, so this step runs on the exact Node the baseline was
       # measured with (its `(measuredWith)` sequence). A baseline moved to another Node without this pin moving too fails loudly
       # on the version check.
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.build.outcome == 'success' && !cancelled()
         with:
           node-version: 26.15.1
 
       - name: Read work against the committed baseline
+        if: steps.build.outcome == 'success' && !cancelled()
         shell: bash
         run: |
           mkdir -p "$WI_TEST_REPORT_DIR"
@@ -323,19 +559,53 @@ jobs:
       # search index, the other projections and the time copies must equal a full rebuild (docs/testing.md,
       # "升級量測"). About two minutes; here because this job has the history and every `Quality (<OS>)` requires it.
       - name: Upgrade of an old database equals a full rebuild
+        if: steps.build.outcome == 'success' && !cancelled()
         run: node packages/storage/bench/upgrade-scale.bench.mjs --tier=S --variants=W --runs=1
         timeout-minutes: 8
+
+      # Benches that no suite covers, run so that one that no longer starts is seen (docs/testing.md, "bench 在哪裡跑").
+      # The first two hold a relation of VM steps; the third only has to finish.
+      - name: Timeline page under a hub of ineligible neighbours
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: pnpm run bench:timeline-links-vmsteps
+        timeout-minutes: 3
+
+      - name: Timeline month in a long history
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: pnpm run bench:timeline-range-in-history-vmsteps
+        timeout-minutes: 3
+
+      - name: Recall among 1,000 alike Sessions
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: pnpm run bench:recall-scale 1000
+        timeout-minutes: 3
 
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: test-report-storage-node-next
+          name: test-report-storage-node-next-work
           path: test-reports/
           if-no-files-found: ignore
           retention-days: 14
 
       - if: github.run_attempt > 1
         uses: ./.github/actions/note-rerun
+
+  # Keeps the required status check name stable for branch protection.
+  storage-node-next:
+    name: Storage (Node 26)
+    runs-on: ubuntu-latest
+    needs: [storage-node-next-tests, storage-node-next-work]
+    if: always()
+    steps:
+      - name: Require every storage shard and the read work on Node 26 to pass
+        env:
+          TESTS: ${{ needs.storage-node-next-tests.result }}
+          WORK: ${{ needs.storage-node-next-work.result }}
+        run: |
+          echo "Storage tests (Node 26, every shard): $TESTS"
+          echo "Read work and upgrade (Node 26): $WORK"
+          [ "$TESTS" = success ] && [ "$WORK" = success ]
 
   # The two checks of the baseline's definition, on the Node the baseline was measured with. They are separate from
   # "Storage (Node 26)" so that a failing one is named on its own and the two run beside the storage suite, not after it.
@@ -358,12 +628,14 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
 
-      - run: pnpm build
+      - id: build
+        run: pnpm build
 
       # What the baseline's definition rests on (docs/testing.md, "冷路徑的量測定義與真相來源"): the value measured after
       # advancing data_revision equals the one from a new instance, and the same commit measured twice in two
       # processes says the same thing, `result` and `(fixture)` included. Node 26.15.1, the one of `(measuredWith)`.
       - name: Cold read work equals a new instance
+        if: steps.build.outcome == 'success' && !cancelled()
         shell: bash
         run: |
           mkdir -p "$WI_TEST_REPORT_DIR"
@@ -372,6 +644,7 @@ jobs:
           WI_REQUIRE_VM_STEPS: "1"
 
       - name: Read work is the same in two runs
+        if: steps.build.outcome == 'success' && !cancelled()
         shell: bash
         run: |
           mkdir -p "$WI_TEST_REPORT_DIR"

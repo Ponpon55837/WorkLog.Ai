@@ -1,8 +1,6 @@
 // h(g(x)) = y: what an import into an empty database stores for a row x is x as the export masks it. Only the columns
 // listed below may differ, each of them does differ here, and a wrong value in any other column is found.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -16,6 +14,7 @@ import { redactRow, runReadTransaction } from "../../packages/storage/src/projec
 import { rowsOfProjects, withExportSessions } from "../../packages/storage/src/project-data-export-rows.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Rows = Record<ProjectDataCarriedTable, ProjectDataRow[]>;
 
@@ -78,7 +77,7 @@ const EMPTY = [
   "agent_review_request_items.knowledge_id",
 ];
 
-const directory = mkdtempSync(join(tmpdir(), "wi-row-round-trip-"));
+const directory = makeTemporaryDirectory("wi-row-round-trip-");
 let world: SeededProjectDataWorld;
 let target: WorkIntelligenceStore;
 let source: Rows;

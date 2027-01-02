@@ -1,6 +1,5 @@
 // The computers of one person that keep one Knowledge page, each reached through its store and the files it exports.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, vi } from "vitest";
@@ -8,6 +7,7 @@ import type { KnowledgePageContext, KnowledgePageSection, ProjectDataExport } fr
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importChoosing } from "./import-choices.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 export const SLUG = "architecture";
 const stores: WorkIntelligenceStore[] = [];
@@ -32,7 +32,7 @@ export const at = (hour: number, minute = 0) => new Date(Date.UTC(2030, 0, 1, ho
 
 /** Machines of one person: the same folder, one database each, one clock. */
 export function setup() {
-  const root = mkdtempSync(join(tmpdir(), "wi-import-progress-"));
+  const root = makeTemporaryDirectory("wi-import-progress-");
   tempDirs.push(root);
   mkdirSync(join(root, "apiary"));
   const projectRoot = canonicalizeProjectRoot(join(root, "apiary"));

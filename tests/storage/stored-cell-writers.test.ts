@@ -1,5 +1,5 @@
 // Every statement that gives a stored cell another text is listed here with what becomes of one nobody can read: never an
-// empty answer written back in silence. A new statement, or one that names its column in a substitution, is red.
+// empty answer written back in silence; the same of every one that deletes its row. A new statement, or one that names its column in a substitution, is red.
 import { existsSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -10,7 +10,7 @@ import { receiptRevisionAssignment } from "../../packages/storage/src/session-re
 import { CELLS } from "../../packages/storage/src/stored-cells.js";
 import { fixture } from "../helpers/repro-fixture.js";
 import { storageSources } from "../helpers/stored-read-scan.js";
-import { scanStoredWrites } from "../helpers/stored-write-scan.js";
+import { scanStoredDeletions, scanStoredWrites } from "../helpers/stored-write-scan.js";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const COLUMNS = new Set(Object.values(CELLS).flatMap((cells) => Object.keys(cells)));
@@ -93,7 +93,7 @@ const RULINGS: readonly Ruling[] = [
     },
   },
   {
-    rule: "a basis says what its reader knew: one nobody can read is as none, which returns more Sessions and never fewer",
+    rule: "a basis nobody can read gives every Session that may be late; a deletion puts a text in its place that nobody can read either",
     guard: ["tests/storage/unreadable-deleted-names.test.ts", "is in no cell nobody can read either: a %s"],
     writes: {
       "knowledge-page-import.ts PageImport.settle knowledge_pages review_basis_json": 2,
@@ -102,7 +102,7 @@ const RULINGS: readonly Ruling[] = [
     },
   },
   {
-    rule: "a list of what a confirmation saw that holds the deleted name says from then on that nothing was seen",
+    rule: "a list of what a confirmation saw that may hold the deleted name becomes one that nobody can read",
     guard: [
       "tests/storage/knowledge-feedback-rule.test.ts",
       "keeps no id of a deleted Session in a list nobody can read, here or from a file",
@@ -227,6 +227,82 @@ const RULINGS: readonly Ruling[] = [
   },
 ];
 
+/** What becomes of a text nobody can read in a row that a statement deletes. */
+const DELETION_RULINGS: readonly Ruling[] = [
+  {
+    rule: "the history of the Session keeps what the decision left first",
+    guard: ["tests/storage/unreadable-left-kept.test.ts"],
+    writes: {
+      "project-data-decision-sets.ts applyDecisionSets session_decisions": 1,
+      "session-decision-service.ts replaceSessionDecisions session_decisions": 1,
+    },
+  },
+  {
+    rule: "a person deletes the record for good, and nothing of it may stay",
+    guard: ["tests/server/damaged-cell-deletions.test.ts"],
+    writes: {
+      "knowledge-page-deletion-service.ts KnowledgePageDeletionService.removePage knowledge_page_versions": 1,
+      "knowledge-page-deletion-service.ts KnowledgePageDeletionService.removePage knowledge_pages": 1,
+      "project-deletion-service.ts ProjectDeletionService.removeProject agent_read_audit": 1,
+      "project-deletion-service.ts ProjectDeletionService.removeProject agent_review_requests": 1,
+      "project-deletion-service.ts ProjectDeletionService.removeProject agent_review_submissions": 1,
+      "project-deletion-service.ts ProjectDeletionService.removeProject knowledge_feedback": 1,
+      "project-deletion-service.ts ProjectDeletionService.removeProject knowledge_page_versions": 1,
+      "project-deletion-service.ts ProjectDeletionService.removeProject knowledge_pages": 1,
+      "project-deletion-service.ts ProjectDeletionService.removeProject session_decisions": 1,
+      "project-deletion-service.ts ProjectDeletionService.removeProject session_diagrams": 1,
+      "project-deletion-service.ts ProjectDeletionService.removeProject session_links": 1,
+      "project-deletion-service.ts deleteByIds $": 1,
+      "report-synthesis-service.ts ReportSynthesisService.deleteReportSummary report_summaries": 1,
+      "session-deletion-service.ts SessionDeletionService.removeSession outstanding_items": 1,
+      "session-deletion-service.ts SessionDeletionService.removeSession sessions": 1,
+    },
+  },
+  {
+    rule: "a drawing goes whole for what the same call, or the newer computer, drew in its place, read or not",
+    guard: ["tests/storage/finalize-drawings.test.ts", "stay out once taken out, whatever an earlier file says"],
+    writes: {
+      "diagram-service.ts DiagramService.replaceWithFinalize session_diagrams": 2,
+      "project-data-diagram-sets.ts applyDiagramSets session_diagrams": 1,
+    },
+  },
+  {
+    rule: "only an event whose details read and say what it is of: one nobody can read stays",
+    guard: ["tests/mcp/damaged-cell-writes.test.ts"],
+    writes: {
+      "server-facts.ts deleteLocalFacts work_events": 1,
+      "server-facts.ts deleteReplacedEvents work_events": 1,
+    },
+  },
+  {
+    rule: "a record of a read past its retention goes by its time alone",
+    guard: ["tests/storage/agent-read-audit.test.ts"],
+    writes: { "agent-read-audit-service.ts AgentReadAuditService.prune agent_read_audit": 1 },
+  },
+  {
+    rule: "an upgrade: the same report or link stands in another row",
+    guard: ["tests/storage/damaged-cell-upgrade.test.ts"],
+    writes: {
+      "knowledge-feedback.ts convertStoredReports knowledge_feedback": 1,
+      "schema-migrations.ts settleStoredLinks session_links": 1,
+    },
+  },
+  {
+    rule: "a projection is made from the facts again, and what it keeps for itself is no fact",
+    guard: ["tests/storage/damaged-cell-rebuild.test.ts"],
+    writes: {
+      "projector/knowledge-page-state.ts forgetProject $": 1,
+      "projector/projector.ts replaceRows $": 1,
+      "projector/projector.ts resetProjection $": 1,
+      "projector/session-paths.ts forgetProject knowledge_waiting": 1,
+      "projector/session-paths.ts forgetProject session_paths": 1,
+      "projector/session-paths.ts writePaths session_paths": 1,
+      "query/page-anchors.ts CLEAR_SQL $": 1,
+      "sqlite-fts.ts emptyDerivedTables $": 1,
+    },
+  },
+];
+
 it("the cell of a call nobody can read", () => {
   const { store, db, project } = fixture();
   const { root } = project("writers");
@@ -262,16 +338,21 @@ it("names no cell in a substitution that is said to name none", () => {
   expect(receiptRevisionAssignment("1", "2", { json: "3", confirmed: "4" })).toMatch(/^receipt_revision = CASE/u);
 });
 
-describe("every statement that gives a stored cell another text", () => {
-  const found = scanStoredWrites(storageSources(ROOT), COLUMNS);
-
+describe.each([
+  ["gives a stored cell another text", RULINGS, scanStoredWrites(storageSources(ROOT), COLUMNS)],
+  [
+    "deletes a row with a stored cell",
+    DELETION_RULINGS,
+    scanStoredDeletions(storageSources(ROOT), new Set(Object.keys(CELLS))),
+  ],
+])("every statement that %s", (_name, rulings, found) => {
   it("has a ruling, and each ruling a statement", () => {
-    const ruled = RULINGS.flatMap(({ writes }) => Object.entries(writes));
+    const ruled = rulings.flatMap(({ writes }) => Object.entries(writes));
     expect(new Set(ruled.map(([key]) => key)).size).toBe(ruled.length);
     expect(Object.fromEntries([...found].sort())).toEqual(Object.fromEntries(ruled.sort()));
   });
 
-  it.each(RULINGS.map(({ rule, guard }) => [rule, guard] as const))("is guarded: %s", (_rule, [file, title]) => {
+  it.each(rulings.map(({ rule, guard }) => [rule, guard] as const))("is guarded: %s", (_rule, [file, title]) => {
     expect(existsSync(`${ROOT}${file}`)).toBe(true);
     if (title) expect(readFileSync(`${ROOT}${file}`, "utf8")).toContain(`"${title}"`);
   });

@@ -1,7 +1,6 @@
 // A computer that takes its own export back is left as it was, also where a record's summary and the rows of its decisions
 // or next steps do not agree: neither side of such an import is newer, so nothing is replaced. Synthetic data only.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,6 +12,7 @@ import {
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -20,7 +20,7 @@ afterEach(() => {
 });
 
 function database() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-own-export-"));
+  const directory = makeTemporaryDirectory("wi-own-export-");
   undo.push(() => rmSync(directory, { recursive: true, force: true }));
   const root = join(directory, "project");
   mkdirSync(root);

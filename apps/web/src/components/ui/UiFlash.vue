@@ -21,11 +21,13 @@ const icon = computed(
 <template>
   <div :class="['ui-flash', `ui-flash--${tone}`]" :role="tone === 'danger' ? 'alert' : 'status'">
     <component :is="icon" :size="18" class="ui-flash__icon" aria-hidden="true" />
-    <div class="ui-flash__body">
-      <strong v-if="title">{{ title }}</strong>
-      <slot />
+    <div class="ui-flash__content">
+      <div class="ui-flash__body">
+        <strong v-if="title">{{ title }}</strong>
+        <slot />
+      </div>
+      <div v-if="$slots.actions" class="ui-flash__actions"><slot name="actions" /></div>
     </div>
-    <div v-if="$slots.actions" class="ui-flash__actions"><slot name="actions" /></div>
     <button
       v-if="dismissible"
       type="button"
@@ -83,12 +85,22 @@ const icon = computed(
 }
 
 .ui-flash__icon {
+  flex: none;
   margin-top: 3px;
 }
 
+.ui-flash__content {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+/* Buttons that leave the words less than this go to a line of their own. */
 .ui-flash__body {
   display: grid;
-  flex: 1;
+  flex: 1 1 10rem;
   /* As wide as the notice, never as its longest line asks. */
   grid-template-columns: minmax(0, 1fr);
   gap: 2px;
@@ -98,6 +110,7 @@ const icon = computed(
 
 .ui-flash__actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 

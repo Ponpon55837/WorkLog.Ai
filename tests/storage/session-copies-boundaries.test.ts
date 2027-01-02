@@ -2,8 +2,7 @@
 //   copies   a copy is an occurrence of a hidden block's text, tags included: nested, repeated, empty, escaped
 //   identity an item is the row it was by its text as sent: repeated items, a block of two hidden, an edit with a hide
 // Synthetic data only.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -12,6 +11,7 @@ import { blockStretches, hideSessionCopies } from "../../packages/storage/src/da
 import { pairSameWords } from "../../packages/core/src/outstanding-item-matching.js";
 import { hiddenBlocks } from "../../packages/storage/src/session-text-writes.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Any = Record<string, any>;
 const MARK = "[REDACTED:private_block]";
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function world() {
-  const dir = mkdtempSync(join(tmpdir(), "copies675-edges-"));
+  const dir = makeTemporaryDirectory("copies675-edges-");
   directories.push(dir);
   const root = join(dir, "project");
   mkdirSync(root);
@@ -303,7 +303,7 @@ describe("a part of a block is no copy of it (red team, design round 1, M-1)", (
     const w = world();
     const s = w.complete("k", {
       workSummary: { nextSteps: ["<private>", "HIDEME-1", "</private>"] },
-      verification: { status: "partial", summary: "v", gaps: ["<private>", "KEEPOLD-3", "</private>"] },
+      verification: { status: "passed", summary: "v", gaps: ["<private>", "KEEPOLD-3", "</private>"] },
     });
     // The verification changes without a selection: the gaps it held go into the verification history.
     const changed = w.store.saveSessionEdits(

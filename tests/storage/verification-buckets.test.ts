@@ -62,12 +62,12 @@ const GAPS = [
 
 /** One stored value and what it means: of a repeated key the database reads the first. */
 function written(): Written {
-  const unreadable = (json: string | null, open = false): Written => ({
+  const unreadable = (json: string | null): Written => ({
     json,
     state: "not_supplied",
     gaps: [],
     unreadable: json !== null && json !== "" && json !== "null",
-    open,
+    open: false,
   });
   const shape = next(12);
   if (shape === 0) return unreadable(null);
@@ -94,7 +94,7 @@ function written(): Written {
     list === undefined || list === null || (Array.isArray(list) && list.every((gap) => typeof gap === "string"));
   const json = `{${pairs.map(([key, value]) => `"${key}":${JSON.stringify(value)}`).join(",")}}`;
   // One part of another shape makes the whole verification one nobody can read, which no state claims.
-  if (state === "not_supplied" || !isGapList) return unreadable(json, state === "in_progress");
+  if (state === "not_supplied" || !isGapList) return unreadable(json);
   return {
     json,
     state,
@@ -209,7 +209,7 @@ describe("the verification buckets of every surface", () => {
       const { verification, passedWithGaps, sessions: finished, unreadableSessions } = report.totals;
       const readable = (state: State) =>
         sessions.filter((session) => session.state === state && !session.unreadable).length;
-      const unread = sessions.filter((session) => session.unreadable && !session.open).length;
+      const unread = sessions.filter((session) => session.unreadable).length;
       const running = sessions.filter((session) => session.open).length;
       expect(
         {

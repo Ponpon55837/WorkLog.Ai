@@ -3,15 +3,15 @@
  *
  *   a full disk => the fixed answer, and nothing of the batch is stored
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { DATABASE_DISK_FULL_MESSAGE, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
@@ -19,7 +19,7 @@ afterEach(async () => {
 });
 
 async function world() {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-batch-api-")));
+  const directory = makeTemporaryDirectory("work-intelligence-batch-api-");
   cleanups.push(() => rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const root = join(directory, "orchard");
   mkdirSync(join(root, ".openspec/handoffs"), { recursive: true });

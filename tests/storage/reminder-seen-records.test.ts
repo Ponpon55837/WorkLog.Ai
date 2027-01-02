@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { withholdStaleness } from "../helpers/staleness-pending.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { everyReminder, shownReminders } from "../helpers/attention-pages.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /* A hidden reminder comes back only for something about it that the user has not seen (#725). */
 
@@ -29,7 +29,7 @@ let keys = 0;
 function hive() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2030, 0, 1, 8));
-  const root = mkdtempSync(join(tmpdir(), "wi-reminder-"));
+  const root = makeTemporaryDirectory("wi-reminder-");
   roots.push(root);
   const projectRoot = join(root, "apiary");
   mkdirSync(projectRoot);

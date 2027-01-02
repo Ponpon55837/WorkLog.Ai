@@ -1,6 +1,5 @@
 // An overturn before 1.8 emptied the verdict time: migration 75 and an import give it back the overturn's own.
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 import { asRead } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -60,7 +60,7 @@ function world() {
   vi.useFakeTimers({ toFake: ["Date"] });
   minutes = 0;
   later();
-  const parent = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-overturned-")));
+  const parent = makeTemporaryDirectory("wi-overturned-");
   tempDirs.push(parent);
   const [a, b] = ["a", "b"].map((name) => {
     const root = join(parent, name);

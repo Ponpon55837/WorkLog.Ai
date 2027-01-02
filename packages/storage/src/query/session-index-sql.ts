@@ -1,30 +1,47 @@
 /**
  * The SQL an index definition and the statements that read through it both write: SQLite uses an expression or a partial
- * index only where a statement writes the same text. A module with no import: the index definitions need these, and
+ * index only where a statement writes the same text. It imports the cells alone: the index definitions need these, and
  * `validity.ts` reads through them.
  */
 
-/** The state for the `status` of the stored verification report `json`, which is an object where there is a status. */
-const stateOfStatusSql = (status: string, json: string): string => `CASE ${status}
-  WHEN 'passed' THEN CASE WHEN json_array_length(${json}, '$.gaps') > 0 THEN 'partial' ELSE 'passed' END
-  WHEN 'failed' THEN 'failed' WHEN 'in_progress' THEN 'in_progress' WHEN 'not_run' THEN 'not_run'
-  ELSE 'not_supplied' END`;
+import { indexedCaseSql, storedCaseSql, throughIndexCaseSql } from "../stored-cell-sql.js";
+import { CELLS } from "../stored-cells.js";
+
+/** The states of the stored verification report `json`: a pass with open gaps is `partial`. */
+const states = (json: string) => ({
+  value: `iif(json_extract(${json}, '$.status') = 'passed' AND json_array_length(${json}, '$.gaps') > 0, 'partial', json_extract(${json}, '$.status'))`,
+  absent: "'not_supplied'",
+  unreadable: "'unreadable'",
+});
+
+/** `verificationStateSql` as the indexes hold it: NULL for a report whose gaps are too many to tell without its row. */
+export const indexedVerificationSql = (json: string): string =>
+  indexedCaseSql(json, CELLS.sessions.verification_json, states(json));
+
+/** `verificationStateSql` for a report stored elsewhere. */
+export const rowVerificationSql = (json: string): string =>
+  storedCaseSql(json, CELLS.sessions.verification_json, states(json));
 
 /**
- * The state of a stored verification report, over the column written as `json`: the one expression every reader,
- * predicate and index definition writes (`SESSION_VERIFICATION_SQL` qualifies it with an alias). The completion index
- * holds it over the bare column.
+ * The state of the stored verification report `json`, its `SessionVerificationFilter` or `unreadable`: the one
+ * definition every reader, predicate and index writes. Through an index that holds `indexedVerificationSql` it reads
+ * the row only where that is NULL.
  */
 export const verificationStateSql = (json: string): string =>
-  stateOfStatusSql(`CASE WHEN json_valid(${json}) THEN json_extract(${json}, '$.status') END`, json);
+  throughIndexCaseSql(json, CELLS.sessions.verification_json, states(json));
 
-/** The same of a text already known to be JSON. */
-export const readVerificationStateSql = (json: string): string =>
-  stateOfStatusSql(`json_extract(${json}, '$.status')`, json);
-
-/** The row is not in progress; `row` qualifies its column (`s.`, or nothing in an `UPDATE` of the table itself). */
+/** The row is not known to be in progress; `row` qualifies its column (`s.`, or nothing in the table itself). */
 export function sessionNotInProgressSql(row: string): string {
   return `${verificationStateSql(`${row}verification_json`)} <> 'in_progress'`;
+}
+
+/**
+ * `sessionNotInProgressSql` for a statement that has the row anyway: a status that is not that one tells it alone, and
+ * the whole state is asked of the few others.
+ */
+export function rowNotInProgressSql(row: string): string {
+  const json = `${row}verification_json`;
+  return `iif(json_valid(${json}) AND json_extract(${json}, '$.status') = 'in_progress', ${rowVerificationSql(json)} <> 'in_progress', 1)`;
 }
 
 /** `T`: the length from which a Session is in the long-Session index, one day. */

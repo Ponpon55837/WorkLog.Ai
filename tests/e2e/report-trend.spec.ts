@@ -1,14 +1,13 @@
 // The trend chapter's last eight periods, the bars that open their period, and what the risks and work chapters say.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const made: { root: string; projectId: string }[] = [];
 
 async function project(request: APIRequestContext): Promise<{ root: string; projectId: string }> {
-  const root = mkdtempSync(join(tmpdir(), "wi-e2e-trend-"));
+  const root = makeTemporaryDirectory("wi-e2e-trend-");
   const created = (await (
     await request.post("/api/projects", { data: { name: `Fictional trend ${root.slice(-6)}`, rootPath: root } })
   ).json()) as { id: string };

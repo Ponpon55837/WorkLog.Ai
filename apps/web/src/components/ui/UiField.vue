@@ -1,16 +1,23 @@
 <script setup lang="ts">
-import { computed, provide, useId } from "vue";
-import { fieldDescriptionKey } from "./field";
+import { computed, provide, ref, useId } from "vue";
+import { fieldDescriptionKey, fieldProblemKey } from "./field";
 
 /** A `group` field is a labelled group, not a <label>: a wrapping <label> would hand its text to the first button only. */
 const props = defineProps<{ label: string; hint?: string; error?: string; group?: boolean }>();
 
 const labelId = useId();
 const hintId = useId();
+const controlProblems = ref(new Map<string, string>());
+const problem = computed(() => props.error || [...controlProblems.value.values()][0]);
+
 provide(
   fieldDescriptionKey,
-  computed(() => (!props.group && (props.error || props.hint) ? hintId : undefined)),
+  computed(() => (!props.group && (problem.value || props.hint) ? hintId : undefined)),
 );
+provide(fieldProblemKey, (control, message) => {
+  if (message) controlProblems.value.set(control, message);
+  else controlProblems.value.delete(control);
+});
 </script>
 
 <template>
@@ -19,11 +26,11 @@ provide(
     class="ui-field"
     :role="group ? 'group' : undefined"
     :aria-labelledby="group ? labelId : undefined"
-    :aria-describedby="group && (error || hint) ? hintId : undefined"
+    :aria-describedby="group && (problem || hint) ? hintId : undefined"
   >
     <span :id="labelId" class="ui-field__label">{{ label }}</span>
     <slot />
-    <span v-if="error" :id="hintId" class="ui-field__error" role="alert">{{ error }}</span>
+    <span v-if="problem" :id="hintId" class="ui-field__error" role="alert">{{ problem }}</span>
     <span v-else-if="hint" :id="hintId" class="ui-field__hint">{{ hint }}</span>
   </component>
 </template>

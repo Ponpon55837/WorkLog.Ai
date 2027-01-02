@@ -1,13 +1,14 @@
 // An older database holds no text that the cells of today take for one nobody can read.
 import { readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { decode, type Cell } from "../../packages/core/src/index.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { CELLS } from "../../packages/storage/src/stored-cells.js";
 import { copySample } from "../helpers/sample-copy.js";
 
-const SAMPLES = "tests/fixtures/upgrade";
+const SAMPLES = fileURLToPath(new URL("../fixtures/upgrade", import.meta.url));
 const COLUMNS = Object.entries(CELLS).flatMap(([table, cells]) =>
   Object.entries(cells as Readonly<Record<string, Cell<unknown>>>).map(([name, cell]) => ({ table, name, cell })),
 );

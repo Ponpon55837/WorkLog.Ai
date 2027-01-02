@@ -1,10 +1,9 @@
 import { buildProjections } from "../helpers/build-projections.js";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { readChangedFiles } from "../../packages/storage/src/stored-json.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional fixtures only. The column has no CHECK constraint, so legacy rows can hold values that are not a string array.
 const LEGACY_VALUES = [
@@ -18,7 +17,7 @@ const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 function setup(value: string) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-legacy-files-"));
+  const root = makeTemporaryDirectory("work-intelligence-legacy-files-");
   tempDirs.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);

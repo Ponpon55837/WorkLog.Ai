@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import {
   acceptanceProblems,
   caseSetProblems,
+  checkResult,
   comparedTiers,
   evaluateScale,
   JOB_TIERS,
@@ -210,5 +211,19 @@ describe("scale owed set from the static list", () => {
   it("lists every case once, with the call cases of finalizeSession", () => {
     expect(new Set(listed.map((entry) => entry.name)).size).toBe(listed.length);
     expect(listed.filter((entry) => entry.name.startsWith("finalizeSession (call)")).length).toBeGreaterThan(0);
+  });
+});
+
+describe("an answer that leaves a case nothing to measure", () => {
+  const entry = { name: "list", nonEmpty: (result: { items: unknown[] }) => result.items.length > 0 };
+
+  it("is refused: no row, no answer, or an answer that says there is none", () => {
+    expect(() => checkResult(entry, { items: ["a"] }, undefined)).not.toThrow();
+    expect(() => checkResult(entry, { items: [] }, undefined)).toThrow("measured nothing");
+    for (const result of [
+      undefined,
+      ...["skipped", "not_found", "rejected"].map((outcome) => ({ outcome, items: [1] })),
+    ])
+      expect(() => checkResult(entry, result, undefined)).toThrow("did not return data");
   });
 });

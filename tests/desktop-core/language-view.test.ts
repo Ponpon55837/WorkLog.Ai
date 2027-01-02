@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { RepairApi } from "../../packages/desktop-core/src/index.js";
 import { languageMessages } from "../../packages/desktop-core/src/index.js";
+import { eventually } from "../helpers/eventually.js";
 
 // The DOM helpers and `document` are replaced by plain records, so the card can be read without a browser.
 interface FakeNode {
@@ -75,7 +76,7 @@ describe("the 語言 card", () => {
     const view = host();
     const card = languageSection(view, { preference: "system", systemLocale: "en" }) as unknown as FakeNode;
     choose(card, "zh-TW");
-    await vi.waitFor(() => expect(view.refresh).toHaveBeenCalled());
+    await eventually(() => expect(view.refresh).toHaveBeenCalled());
     expect(view.api.setLanguage).toHaveBeenCalledWith("zh-TW");
   });
 
@@ -83,7 +84,7 @@ describe("the 語言 card", () => {
     const view = host({ ok: false });
     const card = languageSection(view, { preference: "system", systemLocale: "en" }) as unknown as FakeNode;
     choose(card, "en");
-    await vi.waitFor(() => expect(view.refresh).toHaveBeenCalled());
+    await eventually(() => expect(view.refresh).toHaveBeenCalled());
     const again = languageSection(view, { preference: "system", systemLocale: "en" }) as unknown as FakeNode;
     expect(texts(again)).toContain(languageMessages("en").failed);
   });

@@ -1,7 +1,6 @@
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
@@ -36,6 +35,8 @@ import {
   transferRoot,
 } from "../../apps/server/src/transfer-workspace.js";
 import { everyProject } from "../helpers/every-project.js";
+import { betweenPolls } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const space = vi.hoisted(() => ({ override: undefined as boolean | undefined }));
 vi.mock("../../apps/server/src/transfer-workspace.js", async (importOriginal) => {
@@ -55,7 +56,7 @@ const stores: WorkIntelligenceStore[] = [];
 const apis: StartedApi[] = [];
 
 function createRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "wi-transfer-workspace-"));
+  const root = makeTemporaryDirectory("wi-transfer-workspace-");
   roots.push(root);
   return root;
 }
@@ -113,7 +114,7 @@ async function waitFor(condition: () => boolean, what: string, timeoutMs = 10_00
   const deadline = Date.now() + timeoutMs;
   while (!condition()) {
     if (Date.now() > deadline) throw new Error(`Timed out waiting for ${what}.`);
-    await new Promise((resolveWait) => setTimeout(resolveWait, 20));
+    await betweenPolls(20);
   }
 }
 

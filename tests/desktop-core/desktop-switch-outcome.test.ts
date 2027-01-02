@@ -1,16 +1,6 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
@@ -29,6 +19,7 @@ import {
 } from "../../packages/desktop-core/dist/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/dist/index.js";
 import { freePort } from "../helpers/old-writer-barrier.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // What a switch of database answers, and what it leaves running (#666): the real supervisor and child, coordinator,
 // journal file, settings file and controller; only Electron is stood in for.
@@ -63,7 +54,7 @@ interface JournalFile {
 }
 
 async function world() {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-switch-outcome-")));
+  const root = makeTemporaryDirectory("wi-switch-outcome-");
   cleanups.push(() => rmSync(root, { recursive: true, force: true }));
   const oldPath = join(root, "old.sqlite");
   new WorkIntelligenceStore(oldPath).close();

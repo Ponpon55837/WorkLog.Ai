@@ -2,6 +2,7 @@
 import { computed, onUnmounted, ref, watch } from "vue";
 import { PhTrash } from "@phosphor-icons/vue";
 import type { ProjectRecord } from "@work-intelligence/core";
+import { TEXT_LIMITS } from "../../utils/text-limits";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
@@ -70,7 +71,8 @@ onUnmounted(() => {
       >
         <UiTextInput
           v-model="typedName"
-          :maxlength="120"
+          :maxlength="TEXT_LIMITS.projectName"
+          :stored="project.name"
           :required="true"
           :autofocus="true"
           :placeholder="project.name"

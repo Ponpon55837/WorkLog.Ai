@@ -1,9 +1,11 @@
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "./database-schema.js";
-import { LIVE_DECISION_SQL, STORED_VERIFICATION_SQL, storedVerificationSql } from "./query/validity.js";
+import { rowVerificationSql } from "./query/session-index-sql.js";
+import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { CONTINUES_FAILED_LINK_SQL, INBOUND_LINK_COUNT_SQL } from "./query/link-candidates.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { uncoveringStatusSql } from "./request-statuses.js";
+import { statesSql } from "./session-verification.js";
 import { CELLS, SUMMARY_DECISIONS } from "./stored-cells.js";
 import { type KnowledgeCandidateBacklog, type KnowledgeCandidateBacklogCounts } from "@work-intelligence/core";
 import { storedCaseSql, storedEntriesSql } from "./stored-cell-sql.js";
@@ -108,11 +110,11 @@ export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: strin
            EXISTS (
              SELECT 1 FROM ${throughIndex("idx_session_verification_updates_session", "u")}
              WHERE u.session_id = s.id
-               AND ${storedVerificationSql("u.previous_json")} = 'failed'
-               AND ${storedVerificationSql("u.resulting_json")} IN ('passed', 'partial')
+               AND ${rowVerificationSql("u.previous_json")} = 'failed'
+               AND ${rowVerificationSql("u.resulting_json")} IN ${statesSql("passes")}
            )
            OR (
-             ${STORED_VERIFICATION_SQL("s")} IN ('passed', 'partial')
+             ${SESSION_VERIFICATION_SQL("s")} IN ${statesSql("passes")}
              AND EXISTS (
                ${CONTINUES_FAILED_LINK_SQL}
              )

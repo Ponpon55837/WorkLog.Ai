@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
@@ -12,6 +11,7 @@ import { redactDatabase } from "../../packages/storage/src/database-redaction.js
 import { isDatabaseBusyError } from "../../packages/storage/src/sqlite-errors.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * #677 joins the connection factory at one place (S/redesign/advice-672-preflight.md §2, §4.2 point 7; red team 672e
@@ -29,7 +29,7 @@ import { databaseName } from "../../packages/shared/src/database-path.js";
 const NEEDS_RECOVERY = "DATABASE_NEEDS_RECOVERY";
 const UNFINISHED_CHANGE = "資料庫旁有一筆沒有完成的變更";
 
-const temporary = mkdtempSync(join(tmpdir(), "wi-unfinished-"));
+const temporary = makeTemporaryDirectory("wi-unfinished-");
 const backupDirectory = join(temporary, "backups");
 afterAll(() => rmSync(temporary, { recursive: true, force: true }));
 

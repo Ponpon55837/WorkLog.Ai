@@ -1,16 +1,6 @@
 import { buildProjections } from "../helpers/build-projections.js";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PROJECT_DATA_TABLES } from "../../packages/core/src/index.js";
@@ -21,6 +11,7 @@ import {
 } from "../../packages/storage/src/index.js";
 import { KEEPS_ROWS_NAMING_REMOVED_DATA } from "./project-data-lists.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -36,7 +27,7 @@ afterEach(() => {
 });
 
 function createDiskStore(): { store: WorkIntelligenceStore; directory: string; databasePath: string } {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-project-delete-"));
+  const directory = makeTemporaryDirectory("work-intelligence-project-delete-");
   tempDirs.push(directory);
   const databasePath = join(directory, "data", "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(databasePath);
@@ -58,7 +49,7 @@ function backupFileNames(directory: string): string[] {
 }
 
 function createDeletableProject(backupDirectory?: string) {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-project-delete-errors-"));
+  const directory = makeTemporaryDirectory("work-intelligence-project-delete-errors-");
   tempDirs.push(directory);
   const databasePath = join(directory, "work-intelligence.sqlite");
   const backups = backupDirectory ?? join(directory, "backups");
@@ -110,7 +101,7 @@ describe("project deletion", () => {
     const reopened = new WorkIntelligenceStore(join(linked, "work.sqlite"));
     stores.push(reopened);
     const { keptByRestore } = reopened.deleteProject(project.id, project.name);
-    expect(keptByRestore).toEqual({ folder: realpathSync(directory), count: 1 });
+    expect(keptByRestore).toEqual({ folder: realpathSync.native(directory), count: 1 });
   });
 
   it("keeps a report whose list of sources cannot be read, and names it before and after", () => {
@@ -677,7 +668,7 @@ describe("project deletion", () => {
   });
 
   it("refuses deletion when the backup cannot be created and leaves the project intact", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-delete-memory-"));
+    const root = makeTemporaryDirectory("work-intelligence-delete-memory-");
     tempDirs.push(root);
     const store = new WorkIntelligenceStore(":memory:");
     stores.push(store);
@@ -705,7 +696,7 @@ describe("project deletion", () => {
   });
 
   it("answers project_backup_failed and keeps the project when the backup directory is unusable", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-project-delete-backup-"));
+    const directory = makeTemporaryDirectory("work-intelligence-project-delete-backup-");
     tempDirs.push(directory);
     const blocked = join(directory, "not-a-directory");
     writeFileSync(blocked, "synthetic file where the backup directory should be", "utf8");

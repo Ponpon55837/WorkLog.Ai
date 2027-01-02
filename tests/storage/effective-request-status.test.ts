@@ -1,13 +1,13 @@
 // What a read says of a request that stalled does not depend on the write lock:
 // read(DB, t | another program writes) = read(mark(DB, t), t), for every read that tells a request's status.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AttentionQuery } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -68,7 +68,7 @@ const CALENDARS = [null, "c1", "c2"];
 const ACTIVE = [0, 1, -1, 60_000, -60_000].map((ms) => EARLIER + ms);
 
 function world(seed: number): World {
-  const parent = mkdtempSync(join(tmpdir(), "wi-effective-status-"));
+  const parent = makeTemporaryDirectory("wi-effective-status-");
   undo.push(() => rmSync(parent, { recursive: true, force: true }));
   const file = join(parent, "work.sqlite");
   const store = new WorkIntelligenceStore(file);
@@ -326,7 +326,7 @@ function told(store: WorkIntelligenceStore, id: string, projectId: string): Reco
 
 /** One tracked project, and one processing request of every queue in it that was last active at `startedAt`. */
 function oneOfEach(startedAt: number) {
-  const parent = mkdtempSync(join(tmpdir(), "wi-effective-status-"));
+  const parent = makeTemporaryDirectory("wi-effective-status-");
   undo.push(() => rmSync(parent, { recursive: true, force: true }));
   const file = join(parent, "work.sqlite");
   const root = join(parent, "one");
@@ -456,7 +456,7 @@ describe("a request that stalled", () => {
   it("is left to a read of its own project or of every one, and told as failed until then", () => {
     const { store, projectId } = oneOfEach(NOW - 2 * TIMEOUT_MS);
     vi.setSystemTime(NOW);
-    const root = mkdtempSync(join(tmpdir(), "wi-effective-status-other-"));
+    const root = makeTemporaryDirectory("wi-effective-status-other-");
     undo.push(() => rmSync(root, { recursive: true, force: true }));
     const { id: another } = store.addProject("Another", root);
     store.updateProject(another, { status: "tracked" });

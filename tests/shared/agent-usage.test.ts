@@ -1,14 +1,4 @@
-import {
-  appendFileSync,
-  chmodSync,
-  mkdirSync,
-  mkdtempSync,
-  rmSync,
-  statSync,
-  utimesSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, chmodSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { extractFile } from "../../packages/shared/src/agent-usage/extract.js";
@@ -20,6 +10,7 @@ import {
   UsageScanAbortedError,
   UsageScanTimeoutError,
 } from "../../packages/shared/src/agent-usage/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const CANARY = "AGENT-USAGE-CANARY-4242";
 const SESSION = "11111111-2222-4333-8444-555555555555";
@@ -88,7 +79,7 @@ const MORE = [
 ];
 
 beforeAll(() => {
-  base = mkdtempSync(join(tmpdir(), "usage-shared-"));
+  base = makeTemporaryDirectory("usage-shared-");
 });
 
 afterAll(() => {

@@ -2,8 +2,7 @@
 // masked like the rest: on the write, in a lookup by name (which matches the name as stored now and as given, so it
 // also finds a row stored before names were masked), and for rows an older version stored, by `db:redact`, export and import.
 // Synthetic data only.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import { redactDatabase } from "../../packages/storage/src/database-redaction.js
 import { redactCallerName, redactText } from "../../packages/storage/src/secret-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { fixture } from "../helpers/repro-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Any = Record<string, any>;
 const KEY = "AKIA" + "ABCDEFGHIJKLMNOP";
@@ -99,7 +99,7 @@ describe("item 2: the names a caller gives are masked", () => {
   });
 
   it("rows an older version stored are masked by db:redact, by export and by import", () => {
-    const directory = mkdtempSync(join(tmpdir(), "adv675-names-"));
+    const directory = makeTemporaryDirectory("adv675-names-");
     directories.push(directory);
     const databasePath = join(directory, "test.sqlite");
     const store = new WorkIntelligenceStore(databasePath);

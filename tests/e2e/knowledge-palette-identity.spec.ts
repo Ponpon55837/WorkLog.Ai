@@ -1,9 +1,8 @@
 // #630: a Knowledge result of the command palette opens that one record by id and project, not every record with its title.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Seeded = { id: string; root: string; knowledgeId: string };
 
@@ -18,7 +17,7 @@ function runTag(): string {
 
 // Every name carries a run tag: browser projects and in-place retries share one server database.
 async function seedSameTitle(request: APIRequestContext, name: string, title: string): Promise<Seeded> {
-  const root = mkdtempSync(join(tmpdir(), "palette-fictional-"));
+  const root = makeTemporaryDirectory("palette-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", { data: { name, rootPath: root } });
   const project = (await created.json()) as { id: string };
@@ -185,7 +184,7 @@ test("a write event while the project list reloads does not turn a palette link 
   });
   // Another tab or an Agent writes something: its change event leaves the view's reload on its way, and the list is
   // asked for once more when that has answered.
-  const other = mkdtempSync(join(tmpdir(), "palette-fictional-other-"));
+  const other = makeTemporaryDirectory("palette-fictional-other-");
   roots.push(other);
   expect((await request.post("/api/projects", { data: { name: `Reload Other ${tag}`, rootPath: other } })).ok()).toBe(
     true,

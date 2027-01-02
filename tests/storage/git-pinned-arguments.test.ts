@@ -1,15 +1,5 @@
 import { execFileSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readlinkSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  unlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { captureBaselineFingerprint } from "../../packages/storage/src/baseline-fingerprint.js";
@@ -25,6 +15,7 @@ import {
   standingOf,
 } from "../helpers/git-scope.js";
 import { gitSpawn, isPinnedCall, isWitnessCall, subcommandOf, type GitSpawnCall } from "../helpers/git-spawn.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -62,7 +53,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 const base = () => {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-pinned-")));
+  const root = makeTemporaryDirectory("work-intelligence-pinned-");
   directories.push(root);
   return root;
 };

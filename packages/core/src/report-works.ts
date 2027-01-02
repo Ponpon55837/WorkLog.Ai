@@ -33,13 +33,14 @@ export interface ReportLaterRecord extends Unreadable<"verification"> {
   when: ReportRecordWhen;
 }
 
-export interface ReportWork extends Unreadable<"changedFiles"> {
+export interface ReportWork extends Unreadable<"changedFiles" | "verification"> {
   /** The index of this work's block in `highlights`. */
   ordinal: number;
   state: ReportWorkState;
   /**
    * The state of the newest record, `partial` where it passed but the work still has something nothing checked; absent
-   * where no record of the work can be read, or not what the newest says of it.
+   * where no record of the work can be read, or not what the newest says of it. With `verification` in `unreadable`
+   * nobody can read what some record of the work says of it, so a pass here may have left something unchecked.
    */
   verification?: SessionVerificationFilter;
   /** Earlier failed or unfinished records nothing later picks up. */
@@ -79,7 +80,7 @@ export interface ReportOtherSource extends Unreadable<"verification"> {
   sessionId: string;
   title: string;
   projectName: string;
-  /** Its own state where a later record continues it (`next`); else the state of the work read as a block's is. */
+  /** Its own state where a later record continues it (`next`); else the state of the work read, and marked, as a block's is. */
   verification: SessionVerificationFilter;
   /** The newest record that continues this one and no block cites, with the state of the work. */
   next?: { title: string; verification: SessionVerificationFilter } & Unreadable<"verification">;

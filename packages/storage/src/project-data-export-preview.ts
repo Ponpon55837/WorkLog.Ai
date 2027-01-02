@@ -79,6 +79,7 @@ export function projectDataProjectCounts(db: DatabaseSync): ProjectDataProjectCo
     .prepare(
       `SELECT id AS projectId,
          (SELECT COUNT(*) FROM sessions WHERE project_id = projects.id) AS sessions,
+         (SELECT COUNT(*) FROM sessions WHERE project_id = projects.id AND voided_at IS NOT NULL) AS voidedSessions,
          (SELECT COUNT(*) FROM knowledge WHERE project_id = projects.id) AS knowledge,
          (SELECT COUNT(*) FROM knowledge_pages WHERE project_id = projects.id) AS knowledgePages
        FROM projects ORDER BY id`,

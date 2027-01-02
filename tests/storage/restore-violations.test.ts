@@ -1,5 +1,4 @@
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -14,6 +13,7 @@ import {
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 import { INTERRUPTED_UPGRADE_FROM } from "../helpers/schema-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 
@@ -25,7 +25,7 @@ afterEach(() => {
 const REPORTED_SCHEMA = 45;
 
 function oldDatabase(schema = INTERRUPTED_UPGRADE_FROM) {
-  const root = mkdtempSync(join(tmpdir(), "restore-violations-"));
+  const root = makeTemporaryDirectory("restore-violations-");
   directories.push(root);
   const databasePath = join(root, "live.sqlite");
   if (schema === REPORTED_SCHEMA)

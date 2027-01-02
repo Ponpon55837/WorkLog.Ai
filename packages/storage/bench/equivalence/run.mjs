@@ -1219,6 +1219,15 @@ export function pendingEntries(ledger, phase) {
     .map(([name]) => name);
 }
 
+/**
+ * A case that returns nothing on every tier proves nothing, so a synthetic run refuses it. This relies on I' (Projection.ids
+ * in classify.mjs): ids are rows of the answer, so a read that found nothing is empty, whatever label the case once carried.
+ * @param {Map<string, number>} emptyOn on how many tiers each case was empty
+ * @param {string[]} tiers
+ */
+export const emptyOnEvery = (emptyOn, tiers) =>
+  [...emptyOn].filter(([, count]) => count === tiers.length).map(([name]) => name);
+
 export async function main(args = process.argv.slice(2)) {
   options = parseRunArguments(args);
   const { phaseEnd, realCopy } = options;
@@ -1289,9 +1298,7 @@ export async function main(args = process.argv.slice(2)) {
     } else await writeRecordedDigests(recorded);
     return;
   }
-  // A case that returns nothing on every tier proves nothing, so a synthetic run refuses it. This relies on I' (Projection.ids
-  // in classify.mjs): ids are rows of the answer, so a read that found nothing is empty, whatever label the case once carried.
-  const never = [...emptyOn].filter(([, count]) => count === options.tiers.length).map(([name]) => name);
+  const never = emptyOnEvery(emptyOn, options.tiers);
   for (const name of never) console.log(`  ${name}: empty on every tier`);
   if (never.length > 0) failed = true;
   // E5 check 3(c): a file exported by this build is refused by the base build, which stays byte-identical.

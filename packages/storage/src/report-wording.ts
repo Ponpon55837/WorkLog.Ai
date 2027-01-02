@@ -44,7 +44,7 @@ function reportEvidenceIn(item: ReportEvidence, session: WorkSessionRecord, lang
 
 /**
  * The data risks of a period by its counts, in the order the report gives them, naming the Sessions it lists. Each test
- * holds for the stored values its count does, damaged ones too (`STORED_VERIFICATION_SQL`, `FILES_UNREADABLE_SQL`).
+ * holds for the stored values its count does, damaged ones too (`SESSION_VERIFICATION_SQL`, `FILES_UNREADABLE_SQL`).
  */
 export function reportRiskFacts(
   counts: Readonly<Record<ReportRiskCode, number>>,

@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
@@ -8,6 +7,7 @@ import { withProcessReadProbe, type ReadProbeTotals } from "../../packages/stora
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { insertSyntheticSessions } from "../helpers/synthetic-project-export.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** The work of one export of one project, beside a second project in the same database. */
 interface Measured {
@@ -21,7 +21,7 @@ const measured = new Map<keyof typeof SIZES, Measured>();
 const directories: string[] = [];
 
 async function measure([sessions, otherSessions]: readonly [number, number]): Promise<Measured> {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-export-work-"));
+  const directory = makeTemporaryDirectory("work-intelligence-export-work-");
   directories.push(directory);
   const databasePath = join(directory, "source.sqlite");
   const seed = new WorkIntelligenceStore(databasePath);
@@ -140,7 +140,7 @@ describe("the Sessions of an export", () => {
 // The Sessions wait in a side file that is read back through a buffer of 1 MiB.
 describe("Sessions longer than the export's buffer", () => {
   it("are written as the whole-file export writes them", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-export-long-"));
+    const directory = makeTemporaryDirectory("work-intelligence-export-long-");
     directories.push(directory);
     const projectRoot = join(directory, "long");
     mkdirSync(projectRoot);

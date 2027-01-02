@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -9,6 +8,7 @@ import {
   RESTORE_STAGING_MARK,
 } from "../../packages/shared/src/database-path.js";
 import { isSideFileName, SQLITE_SIDE_FILE_SUFFIXES } from "../../packages/shared/src/sqlite-side-files.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 describe("SQLite side files", () => {
   it("is one list, read the same through database-path", () => {
@@ -30,7 +30,7 @@ describe("leftoversWithoutDatabase", () => {
     for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
   });
   function databaseIn(...names: string[]): string {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-leftovers-"));
+    const root = makeTemporaryDirectory("work-intelligence-leftovers-");
     roots.push(root);
     for (const name of names) writeFileSync(join(root, name), "");
     return join(root, "work.sqlite");

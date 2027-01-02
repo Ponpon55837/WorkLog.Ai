@@ -4,12 +4,12 @@
 // and both themes: every row shows the part of its block that differs from the others, the field name keeps one line,
 // and nothing makes the dialog scroll sideways. Synthetic data only. A screenshot of each case is written to the
 // folder named by E2E_SHOTS_DIR when it is set.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, type Locator } from "@playwright/test";
 import { withAgentStore } from "./helpers/agent-store.js";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const STEM = "FICTIONAL-VALUE-THAT-IS-LONG-ENOUGH-TO-BE-CUT-AT-375-PX-";
 const FIRST = `<private>${STEM}ALPHA-ONE</private>`;
@@ -26,7 +26,7 @@ for (const width of [375, 768, 1280]) {
   test(`private blocks that share a beginning are told apart at ${width} px`, async ({ page, request }, info) => {
     await page.setViewportSize({ width, height: 900 });
     const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const root = mkdtempSync(join(tmpdir(), "private-blocks-fictional-"));
+    const root = makeTemporaryDirectory("private-blocks-fictional-");
     roots.push(root);
     const project = (await (
       await request.post("/api/projects", { data: { name: `Private blocks ${tag}`, rootPath: root } })

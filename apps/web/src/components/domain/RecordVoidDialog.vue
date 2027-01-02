@@ -1,16 +1,29 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import type { RouteLocationRaw } from "vue-router";
+import { useDraftBaseline, useDraftGuard } from "../../composables/useDraftGuard";
 import { useRecordVoid } from "../../composables/useRecordVoid";
+import { TEXT_LIMITS } from "../../utils/text-limits";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
 import UiFlash from "../ui/UiFlash.vue";
 import UiTextarea from "../ui/UiTextarea.vue";
 import SessionVoidImpact from "./SessionVoidImpact.vue";
+import { router } from "../../router";
 import { t } from "../../i18n";
 
 const { voidTarget, voidReason, voidSaving, voidError, impact, impactFailed, closeVoidDialog, submitVoid } =
   useRecordVoid();
+
+const { requestClose } = useDraftGuard({
+  dirty: useDraftBaseline(
+    () => Boolean(voidTarget.value),
+    () => voidReason.value,
+  ),
+  discard: closeVoidDialog,
+  busy: () => voidSaving.value,
+});
 
 const copy = {
   session: {
@@ -31,6 +44,11 @@ const copy = {
 } as const;
 
 const current = computed(() => copy[voidTarget.value?.type ?? "session"]);
+
+/** A link in the list closes the dialog over the page it opens; during a save the dialog stays there by itself. */
+async function openCiting(to: RouteLocationRaw): Promise<void> {
+  if (voidSaving.value || (await requestClose())) await router.push(to);
+}
 </script>
 
 <template>
@@ -39,7 +57,7 @@ const current = computed(() => copy[voidTarget.value?.type ?? "session"]);
     :title="current.title"
     :description="voidTarget?.title"
     :busy="voidSaving"
-    @close="closeVoidDialog"
+    @close="requestClose"
   >
     <form id="record-void-form" class="record-void" @submit.prevent="submitVoid">
       <UiFlash v-if="voidError" tone="danger">{{ voidError }}</UiFlash>
@@ -48,14 +66,14 @@ const current = computed(() => copy[voidTarget.value?.type ?? "session"]);
         v-if="voidTarget?.type === 'session'"
         :impact="impact"
         :failed="impactFailed"
-        @navigate="closeVoidDialog"
+        @navigate="openCiting"
       />
       <UiField :label="t('session.reasonLabel')" :hint="t('session.eGRecordedByMistake')"
-        ><UiTextarea v-model="voidReason" :rows="3" :maxlength="1000" required autofocus
+        ><UiTextarea v-model="voidReason" :rows="3" :maxlength="TEXT_LIMITS.voidReason" required autofocus
       /></UiField>
     </form>
     <template #footer>
-      <UiButton :disabled="voidSaving" @click="closeVoidDialog">{{ t("common.cancel") }}</UiButton>
+      <UiButton :disabled="voidSaving" @click="requestClose">{{ t("common.cancel") }}</UiButton>
       <UiButton variant="danger" type="submit" form="record-void-form" :loading="voidSaving">{{
         current.action
       }}</UiButton>

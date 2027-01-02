@@ -1,7 +1,6 @@
 // The edges of the Sessions text search and its index (#659), one named case each; `session-text-history.test.ts` asks
 // the same of random histories.
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -15,13 +14,14 @@ import { SESSION_TEXT } from "../../packages/storage/src/projector/session-text.
 import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import type { SessionListQuery } from "../../packages/storage/src/session-repository.js";
 import { ScannedTextMatches, type SessionTextQuery } from "../../packages/storage/src/session-text-matches.js";
-import { sessionTextMatches } from "../../packages/storage/src/session-text-search.js";
+import { sessionTextMatches, textIndexState } from "../../packages/storage/src/session-text-search.js";
 import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { randomFrom } from "../helpers/random-text.js";
 import { copyRows } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { closeStore, openStore, settle, slice, type Opened } from "../helpers/session-paths-world.js";
 import { assertTextIndexMatchesFacts } from "../helpers/session-text-truth.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const opened: Opened[] = [];
 const directories: string[] = [];
@@ -355,6 +355,7 @@ describe("the weeks the index is read by", () => {
             clauses: ["s.completed_at >= ?", "s.completed_at < ?"],
             parameters: [completed.from, completed.before],
           },
+          unsettled: textIndexState(db),
         };
         const found = runReadTransaction(db, () => sessionTextMatches(db, query).first(50));
         expect(found).toEqual(sessions.filter(({ at }) => at >= from.at && at < before.at).map(({ id }) => id));
@@ -467,6 +468,7 @@ describe("the index and the substring test in one snapshot", () => {
           searched: "every",
           completed: {},
           filter: { clauses: ["s.voided_at IS NULL"], parameters: [] },
+          unsettled: textIndexState(db),
         };
         const found = sessionTextMatches(db, query).first(100);
         expect(found, JSON.stringify(words)).toEqual(new ScannedTextMatches(db, query).first(100));
@@ -480,7 +482,7 @@ describe("the index and the substring test in one snapshot", () => {
 describe("the build of the index", () => {
   /** The files as they are now, as a computer that lost its power would find them. */
   function crashed(directory: string): string {
-    const copy = mkdtempSync(join(tmpdir(), "work-intelligence-crash-"));
+    const copy = makeTemporaryDirectory("work-intelligence-crash-");
     directories.push(copy);
     for (const name of ["w.sqlite", "w.sqlite-wal"]) {
       if (existsSync(join(directory, name))) copyFileSync(join(directory, name), join(copy, name));

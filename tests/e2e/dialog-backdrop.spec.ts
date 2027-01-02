@@ -1,9 +1,8 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const TYPED = "Fictional text not saved yet";
 // The dialogs are centred, so the left edge of the page is backdrop.
@@ -12,7 +11,7 @@ let root = "";
 let projectId = "";
 
 test.beforeAll(async ({ request }) => {
-  root = mkdtempSync(join(tmpdir(), "dialog-backdrop-fictional-"));
+  root = makeTemporaryDirectory("dialog-backdrop-fictional-");
   const created = await request.post("/api/projects", { data: { name: "Backdrop Orchard", rootPath: root } });
   projectId = ((await created.json()) as { id: string }).id;
   expect((await request.patch(`/api/projects/${projectId}`, { data: { status: "tracked" } })).ok()).toBeTruthy();
@@ -51,6 +50,14 @@ async function openPalette(page: Page): Promise<{ dialog: Locator; field: Locato
   return { dialog, field };
 }
 
+/** What was typed is asked about first; the palette's search is not text anyone keeps. */
+async function discardDraft(page: Page): Promise<void> {
+  await page
+    .getByRole("dialog", { name: tt("presentation.discard") })
+    .getByRole("button", { name: tt("presentation.discardButton") })
+    .click();
+}
+
 async function centerOf(field: Locator): Promise<{ x: number; y: number }> {
   const box = (await field.boundingBox())!;
   return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
@@ -81,6 +88,7 @@ for (const [name, open] of [
     await expect(field).toHaveValue(TYPED);
 
     await page.mouse.click(OUTSIDE.x, OUTSIDE.y);
+    if (name === "dialog") await discardDraft(page);
     await expect(dialog).toBeHidden();
   });
 }
@@ -88,10 +96,12 @@ for (const [name, open] of [
 test("@cross-browser Esc and the close button still close the dialog", async ({ page }) => {
   const { dialog } = await openDialog(page);
   await page.keyboard.press("Escape");
+  await discardDraft(page);
   await expect(dialog).toBeHidden();
 
   await openDialog(page);
   await dialog.getByRole("button", { name: tt("ui.closeDialog") }).click();
+  await discardDraft(page);
   await expect(dialog).toBeHidden();
 });
 
@@ -127,6 +137,7 @@ test("@cross-browser a busy dialog ignores the backdrop", async ({ page }) => {
   await expect(field).toHaveValue(TYPED);
 
   await page.mouse.click(OUTSIDE.x, OUTSIDE.y);
+  await discardDraft(page);
   await expect(dialog).toBeHidden();
 });
 
@@ -147,5 +158,6 @@ test("@cross-browser a backdrop click while a page request saves waits for the a
   await expect(field).toHaveValue(TYPED);
 
   await page.mouse.click(OUTSIDE.x, OUTSIDE.y);
+  await discardDraft(page);
   await expect(dialog).toBeHidden();
 });

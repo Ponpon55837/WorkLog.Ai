@@ -7,6 +7,7 @@ import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { WorkIntelligenceStore } from "../dist/index.js";
 import { ftsTermExpression, parseQueryWords } from "../dist/search-text.js";
+import { projectionSettler } from "./lib/settle-projections.mjs";
 import { evaluateRecallQuestions, parseRecallEvaluationQuestions } from "../../../apps/mcp/dist/recall-evaluation.js";
 
 const args = process.argv.slice(2);
@@ -398,7 +399,7 @@ const buildQuestions = () =>
       const base = {
         query: entry.query,
         projectRoot,
-        ...(entry.paths ? { paths: entry.paths.map((path) => join(projectRoot, path)) } : {}),
+        ...(entry.paths ? { paths: entry.paths } : {}),
       };
       if (entry.category === "X") {
         return ["recall", "context"].map((mode) => ({
@@ -505,16 +506,15 @@ function recallLosses(report) {
       const result = store.recall({
         q: entry.query,
         projectRoot,
-        ...(entry.paths ? { paths: entry.paths.map((path) => join(projectRoot, path)) } : {}),
+        ...(entry.paths ? { paths: entry.paths } : {}),
         limit: 1,
       });
-      const top = result.hits?.[0];
+      const top = result.hits[0];
       return {
         key: entry.key,
         rank: question.expectedIdRanks[0]?.rank ?? null,
         hardNearMisses: hardNearMisses.get(entry.key) ?? 0,
-        topTitle: top?.title,
-        topMatchedIn: top?.matchedIn,
+        ...(top ? { topTitle: top.title, topMatchedIn: top.matchedIn } : {}),
       };
     });
 }
@@ -544,6 +544,7 @@ function summarizeStage(report) {
   );
 }
 
+const settleProjections = await projectionSettler(join(import.meta.dirname, "..", "..", ".."));
 const stages = [];
 try {
   seedTargets();
@@ -554,6 +555,8 @@ try {
     const started = performance.now();
     for (; seeded < scale; seeded += 1) seedDistractor(seeded, finalScale);
     const seedMs = performance.now() - started;
+    // This connection's own reads below answer from the search index, which the seeding writes leave behind.
+    settleProjections(store);
     const report = await evaluateRecallQuestions(databasePath, questions);
     const recallTimes = report.questions.filter((question) => question.mode === "recall").map((q) => q.elapsedMs);
     const contextTimes = report.questions.filter((question) => question.mode === "context").map((q) => q.elapsedMs);
@@ -605,8 +608,8 @@ try {
     }
     for (const loss of stage.recallLosses) {
       console.log(
-        `  recall loss ${loss.key}: rank ${loss.rank ?? "miss"}, ${loss.hardNearMisses} hard near misses,` +
-          ` first "${loss.topTitle}" via ${loss.topMatchedIn}`,
+        `  recall loss ${loss.key}: rank ${loss.rank ?? "miss"}, ${loss.hardNearMisses} hard near misses, ` +
+          (loss.topTitle ? `first "${loss.topTitle}" via ${loss.topMatchedIn}` : "nothing found"),
       );
     }
     if (stage.noHitWithHighConfidence.length) {

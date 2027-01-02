@@ -1899,8 +1899,13 @@ export class AgentReviewService {
       : undefined;
     if (!current) return { ...(knowledgeId ? { id: knowledgeId } : {}), action: "missing" };
     if (current.status !== "active") return { id: current.id, action: "unchanged", status: current.status };
-    if (takenOver(this.db, current.id))
-      return { outcome: "rejected", reason: "created_knowledge_kept", knowledgeId: current.id };
+    const taken = takenOver(this.db, current.id);
+    if (taken)
+      return {
+        outcome: "rejected",
+        reason: taken === "unreadable" ? "history_unreadable" : "created_knowledge_kept",
+        knowledgeId: current.id,
+      };
     const updated = this.dependencies.updateKnowledge(
       { projectRoot, knowledgeId: current.id, status: "archived" },
       "user",
@@ -1923,12 +1928,13 @@ export class AgentReviewService {
       const withdrawn = this.dependencies.withdrawConfirmation(projectId, knowledgeId, since, decision.id);
       if (withdrawn?.withdrawn) undone = { action: "confirmation_withdrawn" };
     } else {
+      const archive = standingArchive(this.db, knowledgeId, decision);
+      if (archive === "unreadable") return { outcome: "rejected", reason: "history_unreadable", knowledgeId };
       if (decision.verdict === "supersede") {
         const successor = this.archiveCreated(projectId, projectRoot, decision.knowledge_id ?? undefined);
         if ("outcome" in successor) return successor;
         created = successor;
       }
-      const archive = standingArchive(this.db, knowledgeId, decision);
       if (archive) undone = this.restoreArchived(projectId, projectRoot, knowledgeId, archive);
     }
     const knowledge = this.knowledgeRows(projectId, [knowledgeId])[0]!;

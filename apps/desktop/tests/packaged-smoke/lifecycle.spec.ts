@@ -5,14 +5,12 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readlinkSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import os from "node:os";
 import { dirname, join } from "node:path";
 import { windowsCommandShell } from "@work-intelligence/shared/windows-system-tool";
 import {
@@ -36,6 +34,7 @@ import {
   type RunningApp,
 } from "./helpers.js";
 import { decideInstallerProfile } from "./installer-profile.js";
+import { makeTemporaryDirectory } from "../../../../tests/helpers/temporary-directory.js";
 
 const SETUP_TIMEOUT_MS = 180_000;
 const UNINSTALL_TIMEOUT_MS = 90_000;
@@ -182,7 +181,7 @@ test("the uninstaller removes the program files and keeps the user's data", asyn
 test("the DMG holds the app and an Applications link", () => {
   test.skip(process.platform !== "darwin", "macOS only");
   const dmg = requiredEnvironment("WORK_INTELLIGENCE_PACKAGED_DMG");
-  const mountPoint = mkdtempSync(join(os.tmpdir(), "wi-packaged-dmg-"));
+  const mountPoint = makeTemporaryDirectory("wi-packaged-dmg-");
   cleanupPaths.push(mountPoint);
   const attach = spawnSync("hdiutil", ["attach", "-nobrowse", "-readonly", "-mountpoint", mountPoint, dmg], {
     encoding: "utf8",

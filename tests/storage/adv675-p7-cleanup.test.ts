@@ -2,8 +2,7 @@
 // A stored text read back later hides no block (A = ∅). The cleanup is the one exception, and it is a command the
 // user runs with a scope: cleanup(x) = E(x) with the whole of x authorised, for the fields the scope names, and
 // nothing else changes.
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import { DatabaseRedactionError, redactDatabase } from "../../packages/storage/s
 import { redactJsonText, redactStoredText, redactText } from "../../packages/storage/src/secret-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { glueFragments, seededRandom } from "../storage/fixtures/redaction-fragments.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Any = Record<string, any>;
 const PB = "[REDACTED:private_block]";
@@ -22,7 +22,7 @@ afterEach(() => {
 
 /** Two projects; Sessions a1, a2 (project A) and b1 (project B), each holding the legacy text in summary and title. */
 function legacyDatabase() {
-  const directory = mkdtempSync(join(tmpdir(), "adv675-cleanup-"));
+  const directory = makeTemporaryDirectory("adv675-cleanup-");
   directories.push(directory);
   const databasePath = join(directory, "test.sqlite");
   const store = new WorkIntelligenceStore(databasePath);

@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { assertNothingLeftAt } from "../../packages/storage/src/database-connection.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Listing the backups folder fails as it would without permission (or with the folder locked on Windows); root, which
 // runs these tests here, is never refused.
@@ -27,7 +27,7 @@ afterEach(() => {
 
 describe("the recovery message", () => {
   it("still stops with DATABASE_NEEDS_RECOVERY when the backups folder cannot be listed", () => {
-    const root = mkdtempSync(join(tmpdir(), "wi-recovery-message-"));
+    const root = makeTemporaryDirectory("wi-recovery-message-");
     roots.push(root);
     const databasePath = join(root, "work.sqlite");
     const backupDirectory = join(root, "unlistable-backups");

@@ -1,8 +1,7 @@
 // A Session both computers changed, its drawings among the changes: what a person answers is what every computer ends
 // with, and nothing of the other side comes back (#659, #614). What is expected is written out here, not asked of the
 // functions that plan an import.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import type {
@@ -15,11 +14,12 @@ import { newVersionAuthor } from "../../packages/storage/src/row-versions.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { choicesOf, importChoosing, previewWithDifferences } from "../helpers/import-choices.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const START = Date.parse("2026-03-02T09:00:00.000Z");
 const DECISIONS = ["Keep the valve dry.", "Keep the valve cold."];
 const undo: Array<() => void> = [];
-const emptyDirectory = mkdtempSync(join(tmpdir(), "wi-answered-empty-"));
+const emptyDirectory = makeTemporaryDirectory("wi-answered-empty-");
 const EMPTY = join(emptyDirectory, "work.sqlite");
 
 // Each test opens three databases, and making one takes longer than all that is done with it.
@@ -37,7 +37,7 @@ const tick = () => vi.advanceTimersByTime(1000);
 class Computer {
   public store: WorkIntelligenceStore;
   public projectId = "";
-  private readonly directory = mkdtempSync(join(tmpdir(), "wi-answered-drawings-"));
+  private readonly directory = makeTemporaryDirectory("wi-answered-drawings-");
   private readonly root = join(this.directory, "root");
 
   public constructor() {

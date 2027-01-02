@@ -1,8 +1,8 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { discoverHandoffCandidates } from "../../packages/storage/src/handoff-importer.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const UNREADABLE_NAME = "unreadable-fixture.md";
 
@@ -31,7 +31,7 @@ afterEach(() => {
 
 describe("unreadable handoff files", () => {
   it("answer with fixed text and the relative path, never the file-system message", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-handoff-unreadable-"));
+    const root = makeTemporaryDirectory("work-intelligence-handoff-unreadable-");
     tempDirs.push(root);
     mkdirSync(join(root, ".openspec", "handoffs"), { recursive: true });
     writeFileSync(join(root, ".openspec", "handoffs", UNREADABLE_NAME), "# Synthetic\nStatus: complete\n", "utf8");

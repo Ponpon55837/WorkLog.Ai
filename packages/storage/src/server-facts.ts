@@ -176,6 +176,17 @@ export function readServerFact(
   return withoutWord(readEventDetails(row?.details_json), "again");
 }
 
+/** Whether the server may have noted this `field` of the Session: what nobody can read of its notes may be that one. */
+export function mayHoldServerFact(db: DatabaseSync, sessionId: string, field: string): boolean {
+  const found = db
+    .prepare(
+      `SELECT 1 FROM work_events AS e WHERE e.session_id = ? AND e.origin = 'server'
+         AND ${detailsCaseSql({ value: "json_extract(e.details_json, '$.field') IS ?", absent: "0", unreadable: "1" })}`,
+    )
+    .get(sessionId, field);
+  return found !== undefined;
+}
+
 /** Removes the events of K_local, `unverified` ones too (older, imported); an Agent's of the same field stays. */
 export function deleteLocalFacts(db: DatabaseSync, sessionId: string): void {
   db.prepare(

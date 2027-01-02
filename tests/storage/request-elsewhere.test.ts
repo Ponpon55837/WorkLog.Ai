@@ -1,11 +1,11 @@
 // A request a file brought here as work of another computer: it is listed, and nothing here acts on it or waits for it.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const undo: Array<() => void> = [];
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -22,7 +22,7 @@ afterEach(() => {
 const wait = (ms = 60_000) => vi.setSystemTime(Date.now() + ms);
 
 function open() {
-  const parent = mkdtempSync(join(tmpdir(), "wi-elsewhere-"));
+  const parent = makeTemporaryDirectory("wi-elsewhere-");
   undo.push(() => rmSync(parent, { recursive: true, force: true }));
   const root = join(parent, "p");
   mkdirSync(root);

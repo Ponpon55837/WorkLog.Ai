@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageContextSession, KnowledgePageSection } from "../../packages/core/src/index.js";
@@ -8,6 +7,7 @@ import { PAGE_WAITS_HINT } from "../../packages/storage/src/knowledge-page-remin
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { currentReviewToken } from "../helpers/knowledge-page-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 function setup(databasePath = ":memory:") {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-knowledge-pages-"));
+  const root = makeTemporaryDirectory("work-intelligence-knowledge-pages-");
   tempDirs.push(root);
   const projectRoot = join(root, "apiary");
   const otherRoot = join(root, "orchard");

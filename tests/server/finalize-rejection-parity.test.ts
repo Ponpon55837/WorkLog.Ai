@@ -1,12 +1,11 @@
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { finalizeSessionInputSchema } from "../../packages/schema/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { FINALIZE_CONTRADICTIONS, finalizeRequest } from "../helpers/finalize-contradictions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => Promise<void> | void> = [];
 
@@ -15,7 +14,7 @@ afterEach(async () => {
 });
 
 async function startApi() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-finalize-parity-"));
+  const root = makeTemporaryDirectory("work-intelligence-finalize-parity-");
   const store = new WorkIntelligenceStore(":memory:");
   store.updateProject(store.addProject("Lighthouse", root).id, { status: "tracked" });
   const server: Server = createServer(createApiHandler(store));

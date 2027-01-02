@@ -48,8 +48,8 @@ it("is set years ahead by one step of CI, the storage tests on Node 26", () => {
 
   expect(moved).toEqual([
     {
-      job: "storage-node-next",
-      run: "pnpm --filter @work-intelligence/storage test",
+      job: "storage-node-next-tests",
+      run: "pnpm --filter @work-intelligence/storage test --shard=${{ matrix.shard }}/${{ strategy.job-total }}",
       days: "5200",
       options: "--require=${{ github.workspace }}/tests/helpers/clock-ahead.mjs",
     },

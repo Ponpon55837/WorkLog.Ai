@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { insertProject } from "./project-rows.js";
 
 const TIME = "2026-02-01T00:00:00.000Z";
 
@@ -8,10 +9,8 @@ const TIME = "2026-02-01T00:00:00.000Z";
  * it runs before migration 67 and after it.
  */
 export function seedSessionStampWorld(db: DatabaseSync): void {
-  db.prepare(
-    `INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-     VALUES ('p1', 'P1', '/fictional/p1', 'tracked', ?, ?)`,
-  ).run(TIME, TIME);
+  const project = { id: "p1", name: "P1", root_path: "/fictional/p1", status: "tracked" };
+  insertProject(db, { ...project, created_at: TIME, updated_at: TIME }, "as-written");
   for (const id of ["s1", "s2", "s3"]) {
     db.prepare(
       `INSERT INTO sessions (id, project_id, idempotency_key, title, summary, completed_at, status, created_at)

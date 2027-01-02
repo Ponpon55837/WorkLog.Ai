@@ -5,7 +5,7 @@
  *   it takes away only itself; it is never said to be absent or 0; what depends on it does not move on and says so;
  *   its text is not overwritten unseen, and is gone with its record; a side that can be read is the one that is used
  *
- * `it.fails` holds a finding by its number; the other tests are attacks that found nothing.
+ * `it` holds a finding by its number; the other tests are attacks that found nothing.
  */
 import { describe, expect, it } from "vitest";
 import {
@@ -295,7 +295,7 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
   const verification = (c: EntryComputer, text: string, id: string) =>
     expect(write(c, "sessions.verification_json", text, `id = '${id}'`)).toBe(1);
 
-  it.fails("R2-H1: a Session whose status alone can be read leaves the report without a word", async () => {
+  it("R2-H1: a Session whose status alone can be read leaves the report without a word", async () => {
     const c = await entryComputer();
     const one = await c.finalize("one", { changedFiles: [FILE] });
     await c.finalize("two");
@@ -304,7 +304,7 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     expect([report.totals.sessions, report.unreadableSessions]).not.toEqual([1, undefined]);
   });
 
-  it.fails("R2-H1: a Session whose status alone can be read is listed as passed", async () => {
+  it("R2-H1: a Session whose status alone can be read is listed as passed", async () => {
     const c = await entryComputer();
     verification(c, '{"status":"passed","gaps":7}', await c.finalize("one"));
     const { items } = await c.person("GET", "/sessions?verification=passed");
@@ -336,7 +336,7 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     return other;
   }
 
-  it.fails.each([
+  it.each([
     ["R2-H2", "knowledge_pages.review_basis_json", BAD],
     ["R2-H2", "knowledge_pages.review_basis_json", "[1]"],
     ["R2-H7", "sessions.changed_files_json", BAD],
@@ -346,10 +346,12 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     const late = await lateSession(c);
     expect(write(c, column, text, column.startsWith("sessions.") ? `id = '${late}'` : "1")).toBe(1);
     const { items } = await c.person("GET", "/knowledge-pages");
-    expect(items[0]).toMatchObject({ status: "has_new_data", lateSessionCount: 1 });
+    // Under a lost basis what was seen is not known, so the one checked before is listed again too.
+    const lateSessionCount = column.startsWith("sessions.") ? 1 : 2;
+    expect(items[0]).toMatchObject({ status: "has_new_data", lateSessionCount });
   });
 
-  it.fails.each([BAD, "[1]"])("R2-H7: an Agent that reads the page is not given the late Session %s", async (text) => {
+  it.each([BAD, "[1]"])("R2-H7: an Agent that reads the page is not given the late Session %s", async (text) => {
     const c = await entryComputer();
     const late = await lateSession(c);
     expect(write(c, "sessions.changed_files_json", text, `id = '${late}'`)).toBe(1);
@@ -364,7 +366,7 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     expect(sessions.map(({ id }: Answered) => id)).toContain(late);
   });
 
-  it.fails("R2-H3: a report takes a Session from outside its request", async () => {
+  it("R2-H3: a report takes a Session from outside its request", async () => {
     const c = await entryComputer();
     const old = await c.finalize("old", workSummary({ outcomes: ["Painted"] }));
     tick(40 * 86_400_000);
@@ -388,7 +390,7 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     expect(saved.outcome).not.toBe("report_summary_saved");
   });
 
-  it.fails("R2-H3: a request for candidates takes a Session from outside it", async () => {
+  it("R2-H3: a request for candidates takes a Session from outside it", async () => {
     const c = await entryComputer();
     await c.finalize("asked", workSummary({ outcomes: ["Painted"], decisions: ["Green"] }));
     const { request } = await c.agent("work_request_knowledge_candidates", { projectRoot: c.root });
@@ -402,7 +404,7 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     expect(c.store.databaseHandle.prepare("SELECT 1 FROM knowledge_candidates").all()).toEqual([]);
   });
 
-  it.fails.each([BAD, '{"status":"failed","gaps":7}'])("R2-H4: a thread owes nothing by %s", async (text) => {
+  it.each([BAD, '{"status":"failed","gaps":7}'])("R2-H4: a thread owes nothing by %s", async (text) => {
     const c = await entryComputer();
     const first = await c.finalize("first");
     tick();
@@ -419,11 +421,11 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     });
   });
 
-  it.fails("R2-M1: contradictions a person has seen stay unread though the file has them", async () => {
+  it("R2-M1: contradictions a person has seen stay unread though the file has them", async () => {
     const a = await entryComputer();
     const text = { kind: "gotcha", title: "Gate rule", body: "The gate stays shut.", tags: ["gate"] };
     await a.agent("work_record_knowledge", { projectRoot: a.root, idempotencyKey: "rule", ...text });
-    const [{ id }] = await a.knowledge("active");
+    const [{ id }] = (await a.knowledge("active")) as [Answered];
     tick();
     const against = await a.finalize("against", { contradictedKnowledgeIds: [id] });
     tick();
@@ -435,11 +437,11 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     expect(holders(b)).not.toContain("knowledge_feedback.seen_json");
   });
 
-  it.fails("R2-L3: how a convention was withdrawn stays unread though the file has it", async () => {
+  it("R2-L3: how a convention was withdrawn stays unread though the file has it", async () => {
     const a = await entryComputer();
     const text = { kind: "gotcha", title: "Gate rule", body: "The gate stays shut." };
     await a.agent("work_record_knowledge", { projectRoot: a.root, idempotencyKey: "rule", ...text });
-    const [{ id }] = await a.knowledge("active");
+    const [{ id }] = (await a.knowledge("active")) as [Answered];
     for (const confirmed of [true, false]) {
       tick();
       await a.person("PUT", `/knowledge/${id}/convention`, { projectRoot: a.root, confirmed });
@@ -475,7 +477,7 @@ describe("round 2: what nobody can read stands under a NOT", () => {
     expect(left.drain()).toContain(late);
   });
 
-  it.fails.each([BAD, "[1]"])("R2-H8: a page taken from a file passes what its bad source %s never showed", (text) => {
+  it.each([BAD, "[1]"])("R2-H8: a page taken from a file passes what its bad source %s never showed", (text) => {
     const { left, late, b, file } = pageFromFile();
     file.tables.sessions.find(({ id }) => id === b)!.changed_files_json = text;
     left.load(file);
@@ -499,12 +501,12 @@ describe("round 2: what nobody can read stands under a NOT", () => {
     expect(given).toContain(changed);
   });
 
-  it.fails.each([BAD, "[1]"])("R2-H2: a source that changed unseen is known by the basis %s", (basis) => {
+  it.each([BAD, "[1]"])("R2-H2: a source that changed unseen is known by the basis %s", (basis) => {
     const { given, changed } = droppedSource(basis);
     expect(given).toContain(changed);
   });
 
-  it.fails("R2-M5: a work is passed though an earlier record of it may name gaps", () => {
+  it("R2-M5: a work is passed though an earlier record of it may name gaps", () => {
     const { db, add, ask, read, close } = reportWorksWorld();
     try {
       const earlier = add("Earlier", 8, "partial");
@@ -541,7 +543,7 @@ describe("round 2: what nobody can read decides an answer, or is lost by another
     });
   };
 
-  it.fails("R2-H5: an overturn says it is done and leaves the Knowledge archived", async () => {
+  it("R2-H5: an overturn says it is done and leaves the Knowledge archived", async () => {
     const c = await entryComputer();
     const id = await rule(c);
     await c.finalize("against", { contradictedKnowledgeIds: [id] });
@@ -561,7 +563,7 @@ describe("round 2: what nobody can read decides an answer, or is lost by another
     expect([answer.outcome, active.length]).not.toEqual(["agent_review_overturned", 0]);
   });
 
-  it.fails.each(["before_json", "changed_fields_json"])(
+  it.each(["before_json", "changed_fields_json"])(
     "R2-M2: an overturn loses the mark of a convention without a word where %s cannot be read",
     async (column) => {
       const c = await entryComputer();
@@ -579,17 +581,22 @@ describe("round 2: what nobody can read decides an answer, or is lost by another
     },
   );
 
-  it.fails("R2-H6: a search that could not read a summary says there is nothing", async () => {
+  it("R2-H6: a search that could not read a summary says there is nothing", async () => {
     const c = await entryComputer();
     const id = await c.finalize("one", workSummary({ outcomes: ["Painted gate"] }));
     write(c, "sessions.work_summary_json", '{"outcomes":["Painted gate"', `id = '${id}'`);
     buildProjections(c.store);
     const found = await c.person("GET", "/search?q=painted");
-    expect(found.completeness).toEqual({ state: "complete" });
-    expect(found.hits.length > 0 || Object.keys(found).some((key) => key.startsWith("unreadable"))).toBe(true);
+    expect(found.hits).toEqual([]);
+    expect(found.completeness).toEqual({
+      state: "pending",
+      projection: "search",
+      reason: "skipped",
+      skippedRecords: 1,
+    });
   });
 
-  it.fails("R2-M3: a text with a NUL behind it is counted as read and shown as unreadable", async () => {
+  it("R2-M3: a text with a NUL behind it is unreadable to SQL and to the program", async () => {
     const c = await entryComputer();
     const id = await c.finalize("one", { changedFiles: [FILE] });
     write(c, "sessions.verification_json", '{"status":"passed"}\u0000', `id = '${id}'`);
@@ -599,7 +606,7 @@ describe("round 2: what nobody can read decides an answer, or is lost by another
     expect([totals.verification.passed, unreadableSessions ?? totals.unreadableSessions]).not.toEqual([1, undefined]);
   });
 
-  it.fails("R2-M4: a long text that an edit replaces is cut, and the event says it is kept", async () => {
+  it("R2-M4: a long text that an edit replaces is cut, and the event says so", async () => {
     const c = await entryComputer();
     const id = await c.finalize("one");
     const text = `{"outcomes":["${'\\"x'.repeat(400_000)} zebracorn`;
@@ -611,11 +618,13 @@ describe("round 2: what nobody can read decides an answer, or is lost by another
       ...workSummary({ outcomes: ["Painted"] }),
     });
     const [event] = textOf(c, "SELECT summary FROM work_events WHERE summary LIKE '%could not be read%'");
-    expect(event!.summary).toContain("keeps its text");
-    expect(holders(c)).toContain("work_events.details_json");
+    expect(event!.summary).toContain(
+      `its text of ${text.length} characters was too long to keep, so this event has only the start of it`,
+    );
+    expect(holders(c)).not.toContain("work_events.details_json");
   });
 
-  it.fails("R2-L1: what a decision left is gone with the decision, unsaid", async () => {
+  it("R2-L1: what a decision left is gone with the decision, unsaid", async () => {
     const c = await entryComputer();
     const id = await c.finalize("one", workSummary({ decisions: [{ text: "Green", origin: "agent_autonomous" }] }));
     expect(write(c, "session_decisions.left_json", '{"zebracorn":1}')).toBe(1);
@@ -629,7 +638,7 @@ describe("round 2: what nobody can read decides an answer, or is lost by another
     expect(holders(c)).not.toEqual([]);
   });
 
-  it.fails("R2-L2: deleting a Session empties the basis of a page that does not name it", async () => {
+  it("R2-L2: deleting a Session leaves the basis of a page unreadable where it may name it", async () => {
     const c = await entryComputer();
     const page = { projectRoot: c.root, slug: "gates" };
     const about = await c.finalize("about", { changedFiles: ["src/gate.tsx"] });
@@ -644,6 +653,8 @@ describe("round 2: what nobody can read decides an answer, or is lost by another
     write(c, "knowledge_pages.review_basis_json", bad);
     await c.agent("work_void_session", { sessionId: other, voided: true, reason: "Mistake." });
     await c.person("DELETE", `/sessions/${other}`, { confirm: true });
-    expect(textOf(c, "SELECT review_basis_json AS basis FROM knowledge_pages")).toEqual([{ basis: bad }]);
+    expect(holders(c)).toEqual([]);
+    const { items } = await c.person("GET", "/knowledge-pages");
+    expect(items[0].unreadable).toEqual(["reviewBasis"]);
   });
 });

@@ -1,5 +1,5 @@
 import { existsSync, promises as fsPromises, realpathSync } from "node:fs";
-import { dirname, posix, relative, resolve, sep, win32 } from "node:path";
+import { dirname, posix, resolve, win32 } from "node:path";
 import type { GrantedProject, PolicyDecision, ProjectReader, RefusalCause } from "@work-intelligence/core";
 
 export interface RegisteredRootCandidate {
@@ -56,18 +56,20 @@ export function canonicalizeProjectRoot(input: string, platform: NodeJS.Platform
   return platform === "win32" ? withoutTrailingSeparator.toLowerCase() : withoutTrailingSeparator;
 }
 
-export function isPathWithinProject(projectRoot: string, candidatePath: string): boolean {
-  const root = resolve(projectRoot);
-  const candidate = resolve(root, candidatePath);
-  const relativePath = relative(root, candidate);
-  return (
-    relativePath === "" ||
-    (relativePath !== ".." &&
-      !relativePath.startsWith(`..${sep}`) &&
-      !relativePath.startsWith("..\\") &&
-      !relativePath.startsWith("../") &&
-      !relativePath.includes(":\\"))
-  );
+/**
+ * p is in the project at r ⟺ the path from r to p neither goes up nor is absolute. On Windows it is absolute exactly
+ * when p is on another drive or share. A path written with a drive is refused on every system, where elsewhere it would
+ * be an odd name.
+ */
+export function isPathWithinProject(
+  projectRoot: string,
+  candidatePath: string,
+  platform: NodeJS.Platform = process.platform,
+): boolean {
+  const pathApi = platform === "win32" ? win32 : posix;
+  const from = pathApi.resolve(projectRoot);
+  const way = pathApi.relative(from, pathApi.resolve(from, candidatePath));
+  return way !== ".." && !/^\.\.[\\/]/.test(way) && !pathApi.isAbsolute(way) && !way.includes(":\\");
 }
 
 /**

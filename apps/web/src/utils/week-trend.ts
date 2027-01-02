@@ -1,7 +1,7 @@
-import type { ActivityDay } from "@work-intelligence/core";
+import type { DayCount } from "./day-counts";
 import { mondayOf, toDateInputValue } from "./format";
 
-export function weeklySessionTotals(days: readonly ActivityDay[], today: Date, weeks: number): number[] {
+export function weeklySessionTotals(days: readonly DayCount[], today: Date, weeks: number): number[] {
   const monday = mondayOf(today);
   const starts = Array.from({ length: weeks }, (_, index) =>
     toDateInputValue(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() - (weeks - 1 - index) * 7)),
@@ -13,7 +13,7 @@ export function weeklySessionTotals(days: readonly ActivityDay[], today: Date, w
     // Week starts are ISO dates, so the last start not after the day is its week.
     let index = starts.length - 1;
     while (starts[index]! > day.date) index -= 1;
-    totals[index] = (totals[index] ?? 0) + day.sessions;
+    totals[index] = (totals[index] ?? 0) + day.count;
   }
   return totals;
 }

@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -15,6 +13,7 @@ import {
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
 import { referenceGlobMatches } from "../helpers/glob-reference.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const ORDINARY_PATTERNS = [
   "src/*.ts",
@@ -125,7 +124,7 @@ function randomGlobTable(seed: number, rounds: number, maxPattern: number, maxPa
 function syntheticStore(): { store: WorkIntelligenceStore; root: string; otherRoot: string } {
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   buildProjections(store);
-  const roots = ["wi-glob-a-", "wi-glob-b-"].map((prefix) => mkdtempSync(join(tmpdir(), prefix)));
+  const roots = ["wi-glob-a-", "wi-glob-b-"].map((prefix) => makeTemporaryDirectory(prefix));
   cleanups.push(
     () => roots.forEach((root) => rmSync(root, { recursive: true, force: true })),
     () => store.close(),
@@ -289,7 +288,7 @@ describe("appliesTo glob matching", () => {
   });
 
   it("keeps file history and relaxed Knowledge search linear in the path when stored appliesTo is star-heavy", () => {
-    const root = mkdtempSync(join(tmpdir(), "wi-glob-"));
+    const root = makeTemporaryDirectory("wi-glob-");
     const store = new WorkIntelligenceStore(":memory:");
     buildProjections(store);
     cleanups.push(

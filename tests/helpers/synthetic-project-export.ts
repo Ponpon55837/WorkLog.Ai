@@ -1,10 +1,10 @@
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { closeSync, mkdirSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { isStampColumn } from "./stamp-invariant.js";
 import { everyProject } from "./every-project.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 /** About 8.3 KiB per Session (a long summary and 13 work events), so 2,120 Sessions make about 17.5 MiB. */
 export function writeSyntheticProjectExport(
@@ -12,7 +12,7 @@ export function writeSyntheticProjectExport(
   sessionCount: number,
   knowledgeCount = 0,
 ): { bytes: number } {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-synthetic-export-"));
+  const directory = makeTemporaryDirectory("work-intelligence-synthetic-export-");
   try {
     const databasePath = join(directory, "source.sqlite");
     const projectRoot = join(directory, "synthetic-project");

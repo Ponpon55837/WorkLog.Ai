@@ -1,5 +1,5 @@
 // The pages the timeline's totals read, on a cold connection, against bounds from the data: the day counts are answered
-// by the completion index alone, and the count after the period by the entries up to a day past its end plus, for each
+// by the completion index, and by the rows alone whose verification only the row can tell; and the count after the period by the entries up to a day past its end plus, for each
 // length class, the long Sessions completed within twice the class's longest length of the end. A count of pages, not a time, so it is the same on every computer; it reads
 // /proc/self/io, so it runs on Linux.
 import { readFileSync } from "node:fs";
@@ -98,15 +98,40 @@ describe.skipIf(process.platform !== "linux")("pages the timeline's totals read"
     expect(long).toBeGreaterThan(20 * windows);
     expect(count(completed, at(E), at(FIRST + 2000 * DAY))).toBeGreaterThan(5 * n);
 
-    // Each Session counted has its verification read from its own row, to tell a damaged one from one that passed: a
-    // page a row, and the inner pages of the table once.
-    const inner = count("SELECT COUNT(*) AS n FROM dbstat WHERE name = 'sessions' AND pagetype = 'internal'");
     const dailyPages = coldPages(file, daily);
     const latePages = coldPages(file, late);
-    expect(dailyPages).toBeLessThanOrEqual(8 + 3 * P + (1.5 * n) / e + n + inner);
+    expect(dailyPages).toBeLessThanOrEqual(8 + 3 * P + (1.5 * n) / e);
     // No term grows with the long Sessions after the period as a whole.
     expect(latePages).toBeLessThanOrEqual(
       8 + 4 * P + (1.5 * near) / e + windows / perPage("idx_sessions_long_completed") + 2 * crossing,
     );
+
+    // A list filtered by the state is counted from the index too, not from its rows.
+    const filtered = capture(f.db, /SELECT COUNT\(\*\)[^]*idx_sessions_project_voided_completed/, () =>
+      f.store.listSessionsPage({ projectId: owners[0]!.id, verification: "passed", page: 1, pageSize: 5 }),
+    );
+    expect(filtered).toHaveLength(2);
+    for (const call of filtered) expect(coldPages(file, call)).toBeLessThanOrEqual(8 + 3 + (1.5 * 6_000) / e);
+
+    // Damaged verifications, and ones with more gaps than the index looks at: each costs its own row, no other does.
+    const march = "completed_at >= ? AND completed_at < ?";
+    const gaps = JSON.stringify({ status: "passed", gaps: Array.from({ length: 9 }, (_, index) => `gap ${index}`) });
+    for (const [text, rest] of [
+      ['{"status":"passed","gaps":"none"}', 0],
+      [gaps, 20],
+    ] as const)
+      f.db
+        .prepare(`UPDATE sessions SET verification_json = ? WHERE ${march} AND rowid % 40 = ${rest}`)
+        .run(text, at(Date.parse("2031-03-01T00:00:00.000Z")), at(E));
+    f.db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
+    const fromRows = count(
+      `SELECT COUNT(*) AS n FROM sessions WHERE ${march} AND rowid % 20 = 0`,
+      at(Date.parse("2031-03-01T00:00:00.000Z")),
+      at(E),
+    );
+    expect(fromRows).toBeGreaterThan(10);
+    // A page of each such row, and at most one of the table's inner pages with it.
+    expect(coldPages(file, daily)).toBeLessThanOrEqual(8 + 3 * P + (1.5 * n) / e + 2 * fromRows);
+    expect(JSON.stringify(f.store.getTimeline({ ...QUERY, limit: 1 }))).toContain('"unreadable"');
   });
 });

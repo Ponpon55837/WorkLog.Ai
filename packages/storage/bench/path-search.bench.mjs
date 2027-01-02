@@ -165,6 +165,8 @@ try {
   const identity = identityReport(WorkIntelligenceStore, await projectionSettler(repositoryRoot));
   if (identity.questions.some((question) => question.wrongComplete))
     violations.push("identity: a complete answer differs from the truth");
+  if (!identity.questions.some((question) => question.complete))
+    violations.push("identity: no answer is complete, so none is compared with the truth");
   const report = {
     tier,
     node: process.version,

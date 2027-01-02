@@ -1,20 +1,11 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
-import { buildSync } from "esbuild";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildSync, stop } from "esbuild";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { stagingDirectoryNameFor } from "../../packages/shared/src/database-path.js";
 import { BackupExportStore } from "../../packages/storage/src/backup-export-store.js";
 import {
@@ -38,6 +29,10 @@ import {
   projectNames,
   revisionsOf,
 } from "../helpers/restore-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+
+// esbuild keeps a process running for the next build.
+afterAll(() => stop());
 
 /*
  * #659 p1x6 M-1 (advice-p1x6 §2, §6 A1–A5, A7–A16, A18; red team p1c p2, p7, p1): one readers-writer lock per database
@@ -83,7 +78,7 @@ class Opener {
   public readonly child: ChildProcess;
 
   public constructor(sandbox: BarrierSandbox, path: string, kind: "writable" | "read-only", wait: number | "default") {
-    this.dir = mkdtempSync(join(sandbox.root, "opener-"));
+    this.dir = makeTemporaryDirectory("opener-", sandbox.root);
     this.child = spawn(process.execPath, ["--import", sandbox.loaderUrl, OPENER, path, kind, String(wait), this.dir], {
       env: sandbox.environment(),
       stdio: ["ignore", "ignore", "inherit"],

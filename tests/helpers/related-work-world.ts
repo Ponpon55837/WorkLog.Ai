@@ -11,6 +11,7 @@ import { runImmediateTransaction } from "../../packages/storage/src/sqlite-trans
 import { randomFrom } from "./random-text.js";
 import { relatedWorkTruth } from "./related-work-truth.js";
 import { closeStore, openStore, settle, slice, type Opened } from "./session-paths-world.js";
+import { setProjectRoot } from "./project-rows.js";
 
 const FILES = [
   ...["src/a.ts", "SRC/a.ts", "src/b.ts", "src/lib/c.ts", "src", "src.ts", "src-old/a.ts", "a.ts", "a.ts.map", "b"],
@@ -181,7 +182,13 @@ class RelatedHistory {
       ["unlink", link(false)],
       ["delete", () => this.onSession((id) => store.deleteSession(id), "voided_at IS NOT NULL")],
       ["rename project", () => project("name", this.pick(NAMES))],
-      ["move root", () => project("root_path", this.pick(["/srv/one", "C:\\Work\\One\\", "/", "/caf\u00e9/X"]))],
+      [
+        "move root",
+        () => {
+          const root = this.pick(["/srv/one", "C:\\Work\\One\\", "/", "/caf\u00e9/X"]);
+          setProjectRoot(this.db, root, { id: this.projects[0]!.id, form: "as-written" });
+        },
+      ],
       [
         "pause",
         () => store.updateProject(this.projects[0]!.id, { status: this.pick(["paused", "tracked", "tracked"]) }),

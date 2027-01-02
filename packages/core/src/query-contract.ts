@@ -19,6 +19,8 @@ export type PendingReason = (typeof PENDING_REASONS)[number];
 export interface PendingProjection {
   projection: string;
   reason: PendingReason;
+  /** Of a search, with the reason `skipped`: how many records its index could not read whole. */
+  skippedRecords?: number;
 }
 
 /** The most severe of the projections behind an answer, any others beside it; the cuts and cursor of the read stay. */
@@ -109,7 +111,10 @@ function combinePending(
 ): PendingCompleteness {
   const severity = ({ reason }: PendingProjection): number => PENDING_REASONS.indexOf(reason);
   const [worst, ...others] = pending
-    .flatMap(({ projection, reason, alsoPending = [] }) => [{ projection, reason }, ...alsoPending])
+    .flatMap(({ projection, reason, skippedRecords, alsoPending = [] }) => [
+      { projection, reason, ...(skippedRecords === undefined ? {} : { skippedRecords }) },
+      ...alsoPending,
+    ])
     .sort((a, b) => severity(a) - severity(b))
     .filter(({ projection }, index, all) => all.findIndex((other) => other.projection === projection) === index) as [
     PendingProjection,

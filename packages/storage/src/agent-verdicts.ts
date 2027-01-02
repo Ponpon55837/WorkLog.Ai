@@ -1,13 +1,13 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgeVerdictRefusal } from "@work-intelligence/core";
+import { decode, type KnowledgeVerdictRefusal, type Read } from "@work-intelligence/core";
 import { nextDecisionSequence, readKnowledgeRevision } from "./agent-decision-order.js";
 import { throughIndex } from "./database-schema.js";
 import { ownStatusSql } from "./knowledge-own-status.js";
 import { LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { recordKeyOf } from "./record-key.js";
+import { compareSqlText } from "./sql-text-order.js";
 import { CELLS } from "./stored-cells.js";
-import { storedCaseSql, storedEntriesSql } from "./stored-cell-sql.js";
 
 /**
  * One Agent verdict is one `agent_review_request_items` row, and the Knowledge audit row (and confirmation report) its
@@ -20,108 +20,139 @@ interface Change {
   id: string;
   action: string;
   occurred_at: string;
-  from_version: string | null;
-  from_status: string | null;
-  to_version: string | null;
-  to_status: string | null;
+}
+
+interface AuditRow extends Change {
+  sequence: number;
+  changed_fields_json: string;
+  before_json: string | null;
+  after_json: string;
+}
+
+/** What an audit row's snapshot says of the row it is of; neither where nobody can read it. */
+interface RowState {
+  readonly version: string | null;
+  readonly status: string | null;
+}
+
+interface StatusChanges {
+  /** Newest first. */
+  readonly changes: readonly Change[];
+  /** Nobody can read what would say which changes came before these. */
+  readonly lost: boolean;
 }
 
 const AUDIT = CELLS.knowledge_audit;
-/** The changed fields of `a`; where nobody can read them the text may be one. */
-const CHANGED_OR_ALL_SQL = storedCaseSql("a.changed_fields_json", AUDIT.changed_fields_json, {
-  value: "a.changed_fields_json",
-  absent: "'[]'",
-  unreadable: `'["body"]'`,
+const textOf = (value: unknown) => (typeof value === "string" ? value : null);
+
+const stateOf = (snapshot: Read<{ updatedAt?: unknown; status?: unknown }>): RowState => ({
+  version: snapshot.kind === "value" ? textOf(snapshot.value.updatedAt) : null,
+  status: snapshot.kind === "value" ? textOf(snapshot.value.status) : null,
 });
 
-/** A snapshot nobody can read holds no version and no status: its write is not on the path back. */
-const snapshotValueSql = (snapshot: string, field: "updatedAt" | "status") =>
-  storedCaseSql(snapshot, AUDIT.before_json, {
-    value: `json_extract(${snapshot}, '$.${field}')`,
-    absent: "NULL",
-    unreadable: "NULL",
-  });
-
 /**
- * The status changes behind the row a Knowledge record has now, newest first. Each audit row names the row version it
+ * The status changes behind the row a Knowledge record has now. Each audit row names the row version it
  * was written over and the one it wrote (`updatedAt`, which every write advances, on every computer), so the walk goes
  * from the row back through them. What an import brought beside a row it did not replace is not on that path. Two
  * computers can write one version each over the same row: the status tells them apart, and where it does not, the write
- * of `verdictId` comes second, so nothing is claimed for it.
+ * of `verdictId` comes second, so nothing is claimed for it. A snapshot nobody can read may be of any write the path
+ * does not show, so the walk ends where one could be.
  */
-function statusChanges(db: DatabaseSync, knowledgeId: string, verdictId: VerdictId): Change[] {
-  const changes = db
+function statusChanges(db: DatabaseSync, knowledgeId: string, verdictId: VerdictId): StatusChanges {
+  const rows = db
     .prepare(
-      `SELECT a.id, a.action, a.occurred_at, ${snapshotValueSql("a.before_json", "updatedAt")} AS from_version,
-              ${snapshotValueSql("a.before_json", "status")} AS from_status,
-              ${snapshotValueSql("a.after_json", "updatedAt")} AS to_version,
-              ${snapshotValueSql("a.after_json", "status")} AS to_status
-       FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")}
-       WHERE a.knowledge_id = ? ORDER BY to_version DESC, a.id = ?, a.sequence DESC`,
+      `SELECT a.id, a.action, a.occurred_at, a.sequence, a.changed_fields_json, a.before_json, a.after_json
+       FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")} WHERE a.knowledge_id = ?`,
     )
-    .all(knowledgeId, verdictId) as unknown as Change[];
-  const row = db
-    .prepare(`SELECT updated_at, ${ownStatusSql()} AS status FROM knowledge WHERE id = ?`)
-    .get(knowledgeId) as { updated_at: string; status: string } | undefined;
-  const behind: Change[] = [];
-  let version = row?.updated_at ?? null;
-  let status = row?.status ?? null;
-  for (const change of changes) {
-    if (version === null) break;
+    .all(knowledgeId) as unknown as AuditRow[];
+  const written = rows.map((row) => {
+    const after = decode(AUDIT.after_json, row.after_json);
+    return { row, after: stateOf(after), isLost: after.kind === "unreadable" };
+  });
+  const someLost = written.some(({ isLost }) => isLost);
+  const newestFirst = written
+    .filter(({ after }) => after.version !== null)
+    .sort(
+      (one, other) =>
+        compareSqlText(other.after.version!, one.after.version!) ||
+        Number(one.row.id === verdictId) - Number(other.row.id === verdictId) ||
+        other.row.sequence - one.row.sequence,
+    );
+  const now = db
+    .prepare(`SELECT updated_at AS version, ${ownStatusSql()} AS status FROM knowledge WHERE id = ?`)
+    .get(knowledgeId) as unknown as RowState | undefined;
+  const changes: Change[] = [];
+  let at: RowState = now ?? { version: null, status: null };
+  for (const { row, after } of newestFirst) {
     // A write without an audit row (reported feedback) leaves a gap: the next one down is the latest not after it.
-    if (change.to_version === null || change.to_version > version || change.to_status !== status) continue;
-    behind.push(change);
-    version = change.from_version;
-    status = change.from_status;
+    if (after.version! > at.version! || after.status !== at.status) continue;
+    if (after.version !== at.version && someLost) break;
+    if (row.action === "archived" || row.action === "restored") changes.push(row);
+    const before = decode(AUDIT.before_json, row.before_json);
+    if (before.kind === "unreadable") return { changes, lost: true };
+    at = stateOf(before);
+    if (at.version === null) return { changes, lost: false };
   }
-  return behind.filter((change) => change.action === "archived" || change.action === "restored");
+  return { changes, lost: someLost };
 }
 
 /**
  * The archive verdict `d` made, while the archived state of a Knowledge record is that one: `audit(d)` is the record's
  * last status change. A verdict from before the link existed has no such row: its own archive is one of
  * those dated at or after the verdict, so when the first of them is also the last change, that is it; otherwise nothing
- * is claimed.
+ * is claimed. `unreadable` where the history that would tell cannot be read.
  */
 export function standingArchive(
   db: DatabaseSync,
   knowledgeId: string,
   verdict: { id: VerdictId; decided_at: string | null },
-): { id: string } | undefined {
-  const changes = statusChanges(db, knowledgeId, verdict.id);
+): { id: string } | "unreadable" | undefined {
+  const { changes, lost } = statusChanges(db, knowledgeId, verdict.id);
   const last = changes[0];
-  if (last?.action !== "archived") return undefined;
+  if (!last) return lost ? "unreadable" : undefined;
+  if (last.action !== "archived") return undefined;
   if (db.prepare("SELECT 1 FROM knowledge_audit WHERE id = ?").get(verdict.id))
     return last.id === verdict.id ? last : undefined;
   const since = changes.filter(
     (change) => change.action === "archived" && change.occurred_at >= (verdict.decided_at ?? ""),
   );
-  return last === since.at(-1) ? last : undefined;
+  if (last !== since.at(-1)) return undefined;
+  return lost ? "unreadable" : last;
 }
 
 /** A convention mark an archive withdrew: when it was given, and the text it was given to. */
-export type WithdrawnMark = Partial<Record<"confirmedAt" | "title" | "body", string | null>>;
+export interface WithdrawnMark {
+  confirmedAt: string;
+  title: string;
+  body: string;
+}
 
 /** mark(a) = the convention mark in `before(a)`, when `a` withdrew it; the archive's own audit row says both. */
-export function markWithdrawnBy(db: DatabaseSync, archive: { id: string }): WithdrawnMark | undefined {
-  return db
-    .prepare(
-      `SELECT json_extract(before_json, '$.conventionConfirmedAt') AS confirmedAt,
-              json_extract(before_json, '$.title') AS title, json_extract(before_json, '$.body') AS body
-       FROM knowledge_audit
-       WHERE id = ? AND ${storedCaseSql("before_json", AUDIT.before_json, { value: "1", absent: "0", unreadable: "0" })}
-         AND EXISTS (SELECT 1 FROM json_each(${storedEntriesSql("changed_fields_json", AUDIT.changed_fields_json)}) WHERE value = 'convention')`,
-    )
-    .get(archive.id) as WithdrawnMark | undefined;
+export function markWithdrawnBy(db: DatabaseSync, archive: { id: string }): WithdrawnMark | "unreadable" | undefined {
+  const row = db
+    .prepare("SELECT changed_fields_json, before_json FROM knowledge_audit WHERE id = ?")
+    .get(archive.id) as Pick<AuditRow, "changed_fields_json" | "before_json"> | undefined;
+  const fields = decode(AUDIT.changed_fields_json, row?.changed_fields_json);
+  if (fields.kind === "absent" || (fields.kind === "value" && !fields.value.includes("convention"))) return undefined;
+  const before = decode(AUDIT.before_json, row?.before_json);
+  if (before.kind === "unreadable") return "unreadable";
+  const said: { conventionConfirmedAt?: unknown; title?: unknown; body?: unknown } =
+    before.kind === "value" ? before.value : {};
+  const [confirmedAt, title, body] = [said.conventionConfirmedAt, said.title, said.body].map(textOf);
+  // A record that was no convention lost no mark, whatever its changed fields say.
+  if (!confirmedAt) return undefined;
+  if (fields.kind === "unreadable" || typeof title !== "string" || typeof body !== "string") return "unreadable";
+  return { confirmedAt, title, body };
 }
 
 /** The mark that an archived record lost with the last of its archives that took one. */
-export function markLostToArchive(db: DatabaseSync, knowledgeId: string): WithdrawnMark | undefined {
-  for (const change of statusChanges(db, knowledgeId, "")) {
+export function markLostToArchive(db: DatabaseSync, knowledgeId: string): WithdrawnMark | "unreadable" | undefined {
+  const { changes, lost } = statusChanges(db, knowledgeId, "");
+  for (const change of changes) {
     const mark = change.action === "archived" ? markWithdrawnBy(db, change) : undefined;
-    if (mark?.confirmedAt) return mark;
+    if (mark) return mark;
   }
-  return undefined;
+  return lost ? "unreadable" : undefined;
 }
 
 /**
@@ -157,24 +188,25 @@ export function personStanding(db: DatabaseSync, knowledgeId: string): "confirme
 /**
  * Whether a rule a verdict created is someone else's decision by now: a person stands behind it, or an audit row no
  * Agent verdict wrote archived it, restored it or changed its title or body. An audit row does not say who wrote it, so
- * an Agent's edit through a general tool counts too; fields that cannot be read count as a change of the text.
+ * an Agent's edit through a general tool counts too. `unreadable` where only an edit nobody can read may be one.
  */
-export function takenOver(db: DatabaseSync, knowledgeId: string): boolean {
+export function takenOver(db: DatabaseSync, knowledgeId: string): boolean | "unreadable" {
   if (personStanding(db, knowledgeId) !== undefined) return true;
-  return (
-    db
-      .prepare(
-        `SELECT 1 FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")}
-         WHERE a.knowledge_id = ?
-           AND NOT EXISTS (SELECT 1 FROM agent_review_request_items i WHERE i.id = a.id)
-           AND (a.action IN ('archived', 'restored')
-                OR (a.action = 'updated'
-                    AND EXISTS (SELECT 1 FROM json_each(${CHANGED_OR_ALL_SQL})
-                                WHERE value IN ('title', 'body'))))
-         LIMIT 1`,
-      )
-      .get(knowledgeId) !== undefined
-  );
+  const changes = db
+    .prepare(
+      `SELECT a.action, a.changed_fields_json FROM ${throughIndex("idx_knowledge_audit_knowledge_occurred", "a")}
+         WHERE a.knowledge_id = ? AND a.action IN ('archived', 'restored', 'updated')
+           AND NOT EXISTS (SELECT 1 FROM agent_review_request_items i WHERE i.id = a.id)`,
+    )
+    .all(knowledgeId) as unknown as Array<Pick<AuditRow, "action" | "changed_fields_json">>;
+  let isLost = false;
+  for (const { action, changed_fields_json } of changes) {
+    if (action !== "updated") return true;
+    const fields = decode(AUDIT.changed_fields_json, changed_fields_json);
+    if (fields.kind === "value" && fields.value.some((field) => field === "title" || field === "body")) return true;
+    isLost ||= fields.kind === "unreadable";
+  }
+  return isLost && "unreadable";
 }
 
 /**

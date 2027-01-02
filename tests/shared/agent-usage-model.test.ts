@@ -1,5 +1,4 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -10,6 +9,7 @@ import {
   UsageCache,
   type UsageEvent,
 } from "../../packages/shared/src/agent-usage/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const CANARY = "MODEL-CANARY-4242";
 const SESSION = "11111111-2222-4333-8444-555555555555";
@@ -44,7 +44,7 @@ const assistant = (second: number, id: string, model: unknown, usage: Record<str
 });
 
 beforeAll(() => {
-  base = mkdtempSync(join(tmpdir(), "usage-model-"));
+  base = makeTemporaryDirectory("usage-model-");
 });
 
 afterAll(() => {

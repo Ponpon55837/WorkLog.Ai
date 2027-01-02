@@ -1,10 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ContextResult } from "../../packages/core/src/index.js";
 import { servedLength as measured } from "../../packages/storage/src/context-recall-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Context = Extract<ContextResult, { outcome: "context" }>;
 
@@ -23,7 +22,7 @@ function servedLength(context: Context): number {
  * the response. Returns the Session ids newest first, the order getContext lists recent Sessions in.
  */
 function setup(summaryRepeat: number, stepRepeat = 12) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-trim-order-"));
+  const root = makeTemporaryDirectory("work-intelligence-trim-order-");
   tempDirs.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);

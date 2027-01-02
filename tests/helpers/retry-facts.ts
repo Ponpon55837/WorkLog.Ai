@@ -1,5 +1,4 @@
-import { copyFileSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { vi } from "vitest";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -8,6 +7,7 @@ import { buildProjections } from "./build-projections.js";
 import { fingerprintConnection, type DatabaseFingerprint } from "./database-fingerprint.js";
 import { expectProjectionsMatchFacts } from "./projection-truth.js";
 import { sequentialIds } from "./sequential-ids.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 const QUEUE = "record_changes";
 const RECORD_ID = /\b[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\b/g;
@@ -68,7 +68,7 @@ export class TemplateDatabase {
   private copies = 0;
 
   public constructor(prefix: string) {
-    this.directory = realpathSync.native(mkdtempSync(join(tmpdir(), prefix)));
+    this.directory = makeTemporaryDirectory(prefix);
     this.template = join(this.directory, "template.sqlite");
   }
 

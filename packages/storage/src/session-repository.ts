@@ -38,9 +38,9 @@ import {
   type KeysetSpec,
 } from "./query/keyset.js";
 import { refusal } from "./policy-helper.js";
-import type { SessionTextMatches, SessionTextQuery } from "./session-text-matches.js";
+import type { SessionTextMatches, SessionTextQuery, TextIndexState } from "./session-text-matches.js";
 import { withWords, type SearchedText, type SessionConditions } from "./session-text-predicate.js";
-import { indexedTextMatches, sessionTextMatches } from "./session-text-search.js";
+import { indexedTextMatches, sessionTextMatches, textIndexState, unreadableTextCount } from "./session-text-search.js";
 import { readFinalizeCell, type StoredCall } from "./finalize-log-entry.js";
 import { sessionRevision } from "./session-text-writes.js";
 import {
@@ -53,6 +53,8 @@ import {
   SESSION_BY_KEY,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
+import { SESSION_PATHS } from "./projector/session-paths.js";
+import { unsettledIds } from "./projector/projector.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { OPEN_ITEMS_KEY_SQL, openItemsCondition } from "./query/open-items.js";
 import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "./query/keyset-specs.js";
@@ -67,9 +69,7 @@ import {
 } from "./query/session-order.js";
 import type { SpanningRead } from "./query/spanning-sessions.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
-import { storedCaseSql } from "./stored-cell-sql.js";
-import { CELLS } from "./stored-cells.js";
-import { sessionNotInProgressSql } from "./query/session-index-sql.js";
+import { rowNotInProgressSql, sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { storedCallerNames } from "./secret-redaction.js";
 import { readVerification, withoutWord } from "./stored-json.js";
 import type { StoredVerificationState } from "./session-verification.js";
@@ -351,24 +351,16 @@ interface SessionFilter extends SessionConditions {
   readonly names: Map<string, string | null>;
 }
 
-/** The conditions no index of the display order holds as a key. */
-function rowTestConditions(options: SessionListOptions) {
+/** The conditions no index of the display order holds as a key; `finished`: the Session is not in progress. */
+function rowTestConditions(options: SessionListOptions, finished: string) {
   const clauses: string[] = [];
   const parameters: Array<string | number | null> = [];
-  if (options.inProgress === "exclude") clauses.push(SESSION_NOT_IN_PROGRESS_SQL);
-  else if (options.inProgress === "only") clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
-  if (options.verification === "unreadable") {
-    // The index holds such a row as one without any, so only those rows are read.
-    clauses.push(
-      `${SESSION_VERIFICATION_SQL("s")} = 'not_supplied'`,
-      storedCaseSql("s.verification_json", CELLS.sessions.verification_json, {
-        value: "0",
-        absent: "0",
-        unreadable: "1",
-      }),
-    );
-  } else if (options.verification) {
-    clauses.push(`${SESSION_VERIFICATION_SQL("s")} = ?`);
+  if (options.inProgress === "exclude") clauses.push(finished);
+  else if (options.inProgress === "only") clauses.push(`NOT (${finished})`);
+  if (options.verification) {
+    // One nobody can read is shown as not supplied, with a mark (`shownState`), and is in no other list.
+    const states = options.verification === "not_supplied" ? "IN (?, 'unreadable')" : "= ?";
+    clauses.push(`${SESSION_VERIFICATION_SQL("s")} ${states}`);
     parameters.push(options.verification);
   }
   // The order of the open next steps does not hold the Agent, so there it is a test.
@@ -599,8 +591,9 @@ export class SessionRepository {
       range: completed,
       ...(keysetBudget ? { budget: keysetBudget } : {}),
     };
+    const index = textIndexState(this.db);
     const read = () => {
-      const indexed = indexedTextMatches(this.db, this.textQuery(options, parsed, request.searched));
+      const indexed = indexedTextMatches(this.db, this.textQuery(options, parsed, request.searched, index));
       if (indexed)
         return runKeysetRows<ListedSessionRow>(this.db, SESSIONS_BY_COMPLETED, keysetRequest, (plan) =>
           this.readByIds<ListedSessionRow>(
@@ -632,14 +625,14 @@ export class SessionRepository {
         ? runListSearchScan(this.db, 1, read, SESSION_SEARCH_ROW_BYTES)
         : { value: read(), scan: undefined };
     if ("outcome" in page) return { outcome: "invalid_cursor", reason: page.reason };
-    const count = request.counted ? () => this.count(options, request.searched) : undefined;
+    const count = request.counted ? () => this.count(options, index, request.searched) : undefined;
     const said = searchedPageFields({ cursor: request.cursor, page, scan, count, warnings }, SESSION_SEARCH_CAP);
     return {
       outcome: "sessions",
       items: toRecords(page.items),
       ...said,
       ...zoneEcho(options),
-      ...(request.cursor === undefined ? this.unreadableLeftOut(options) : {}),
+      ...(request.cursor === undefined ? this.unreadableLeftOut(options, index) : {}),
     };
   }
 
@@ -743,34 +736,72 @@ export class SessionRepository {
   }
 
   public listPage(options: SessionListOptions = {}): SessionListResult {
-    return { ...this.listPageRows(options), ...zoneEcho(options), ...this.unreadableLeftOut(options) };
+    const index = textIndexState(this.db);
+    return { ...this.listPageRows(options, index), ...zoneEcho(options), ...this.unreadableLeftOut(options, index) };
   }
 
-  /** The Sessions a filter by verification cannot place. One that asks for those without any lists them, marked. */
-  private unreadableLeftOut(options: SessionListOptions): Pick<SessionListResult, "unreadableSessions"> {
-    if (!options.verification || options.verification === "not_supplied") return {};
-    const unreadable: SessionListOptions = { ...options, verification: "unreadable" };
+  /** The Sessions a list may miss because nobody can read what its filter, or its search, asks of them. */
+  private unreadableLeftOut(
+    options: SessionListOptions,
+    index: TextIndexState,
+  ): Pick<SessionListResult, "unreadableSessions"> {
+    const verification = this.unplacedCount(options, index);
+    const searchedText = options.query ? this.unsearchedCount(options, index) : 0;
+    return verification + searchedText === 0
+      ? {}
+      : {
+          unreadableSessions: { ...(verification ? { verification } : {}), ...(searchedText ? { searchedText } : {}) },
+        };
+  }
+
+  private unsearchedCount(options: SessionListOptions, index: TextIndexState): number {
+    const { filter } = this.wholeFilter(options);
+    return filter.terms.length > 0 ? unreadableTextCount(this.db, this.textQuery(options, filter, "every", index)) : 0;
+  }
+
+  /** Those a filter by verification, or for the ones in progress, cannot place. One that asks for those without any lists them, marked. */
+  private unplacedCount(options: SessionListOptions, index: TextIndexState): number {
+    const placed =
+      options.verification === undefined ? options.inProgress !== "only" : options.verification === "not_supplied";
+    if (placed) return 0;
+    const unreadable: SessionListOptions = { ...options, verification: "unreadable", inProgress: undefined };
     // Nearly always none: the words are looked for only where there is one.
-    const any = this.count({ ...unreadable, query: undefined }).count;
-    const count = any > 0 && options.query ? this.count(unreadable).count : any;
-    return count > 0 ? { unreadableSessions: { verification: count } } : {};
+    const any = this.unreadableStates({ ...unreadable, query: undefined });
+    return any > 0 && options.query ? this.count(unreadable, index).count : any;
   }
 
-  private listPageRows(options: SessionListOptions): SessionListResult {
+  /**
+   * How many `options`, a filter without words by a verification nobody can read, finds. The path index passes over each
+   * such Session, so no others are read than those it passed over or is behind on.
+   */
+  private unreadableStates(options: SessionListOptions): number {
+    const unsettled = options.commitSha ? undefined : unsettledIds(this.db, SESSION_PATHS, "session");
+    if (unsettled?.length === 0) return 0;
+    if (!unsettled) {
+      const { from, filter } = this.wholeFilter(options);
+      return this.countFiltered(from, filter);
+    }
+    const { clauses, parameters } = this.buildFilter(options);
+    const from = `${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`;
+    return this.countFiltered(from, { clauses, parameters: [idListJson(unsettled), ...parameters] });
+  }
+
+  private listPageRows(options: SessionListOptions, index: TextIndexState): SessionListResult {
     // One parse serves the total and the page: they differ only in what drives them.
     const { from, filter } = this.wholeFilter(options);
     const { warnings, names } = filter;
-    // The completion index holds the verification state, so a filter by it is counted and paged without its rows.
+    // The completion index holds the verification state, so a filter by it is counted and paged without the rows, but for
+    // those whose state only the row can tell.
     const countedInIndex = !filter.tests || usesOnly(options, COMPLETION_INDEX_FILTERS);
     // Any other total reads every row of the scope, so the same pass gives the page.
     if (!countedInIndex || filter.terms.length > 0) {
-      return { ...this.listMatchesPage(options, filter), ...(warnings.length > 0 ? { warnings } : {}) };
+      return { ...this.listMatchesPage(options, filter, index), ...(warnings.length > 0 ? { warnings } : {}) };
     }
     const pageInfo = this.buildPageInfo(options.page, options.pageSize, this.countFiltered(from, filter), 100);
     // The page's place is counted in keys: no row before it is read.
     const place = { limit: pageInfo.pageSize, offset: (pageInfo.page - 1) * pageInfo.pageSize };
     const page = filter.tests ? this.indexPage(from, filter, place) : this.display(options, filter, place);
-    const rows = this.db.prepare(`SELECT ${sessionColumns("s")} ${page.sql}`).all(...page.parameters) as SessionRow[];
+    const rows = prepared(this.db, `SELECT ${sessionColumns("s")} ${page.sql}`).all(...page.parameters) as SessionRow[];
     return {
       outcome: "sessions",
       items: this.withProjectNames(rows, names).map(this.mapSession),
@@ -783,17 +814,17 @@ export class SessionRepository {
    * total. Without words, O(the Sessions the filter's keys name), read from the index alone where it holds them. With
    * words, by `matches`; `capped` leaves out the Sessions over the size cap, as the pages do, and counts them.
    */
-  private count(options: SessionListOptions, searched?: SearchedText): SearchCount {
+  private count(options: SessionListOptions, index: TextIndexState, searched?: SearchedText): SearchCount {
     const { from, filter } = this.wholeFilter(options);
     if (filter.terms.length === 0) return { count: this.countFiltered(from, filter), overBound: 0 };
-    const count = () => this.matches(options, filter, searched).count();
+    const count = () => this.matches(options, filter, index, searched).count();
     const { value, scan } = runListSearchScan(this.db, 1, count, SESSION_SEARCH_ROW_BYTES);
     return { count: value, overBound: scan.overBound };
   }
 
   /** The Sessions of a filter without words. */
-  private countFiltered(from: string, { clauses, parameters }: SessionFilter): number {
-    const row = this.db.prepare(`SELECT COUNT(*) AS count FROM ${from} ${whereOf(clauses)}`).get(...parameters);
+  private countFiltered(from: string, { clauses, parameters }: SessionConditions): number {
+    const row = prepared(this.db, `SELECT COUNT(*) AS count FROM ${from} ${whereOf(clauses)}`).get(...parameters);
     return (row as { count: number }).count;
   }
 
@@ -838,20 +869,22 @@ export class SessionRepository {
     // The one project of the filter is the Session's, checked above, so the filter need not read it again.
     const scope = options.projectId ? { ...options, trackedOnly: false } : options;
     const { from, filter } = this.wholeFilter(scope);
+    const index = textIndexState(this.db);
     const place =
       filter.tests || filter.terms.length > 0
-        ? this.adjacentInPass(current, scope, filter)
+        ? this.adjacentInPass(current, scope, filter, index)
         : this.adjacentByKey(current, scope, from, filter);
-    return { ...place, ...this.unreadableLeftOut(scope) };
+    return { ...place, ...this.unreadableLeftOut(scope, index) };
   }
 
   private adjacentInPass(
     current: SessionKeyRow,
     options: SessionListOptions,
     filter: SessionFilter,
+    index: TextIndexState,
   ): AdjacentSessionsResult {
     const { warnings } = filter;
-    const row = this.matches(options, filter).place(current);
+    const row = this.matches(options, filter, index).place(current);
     if (!row) return { outcome: "not_found" };
     return {
       outcome: "adjacent",
@@ -1135,8 +1168,12 @@ export class SessionRepository {
     return row ? this.withRevision(row) : undefined;
   }
 
-  private listMatchesPage(options: SessionListOptions, filter: SessionFilter): SessionListResult {
-    const { pageInfo, ids } = this.matches(options, filter).page((total) =>
+  private listMatchesPage(
+    options: SessionListOptions,
+    filter: SessionFilter,
+    index: TextIndexState,
+  ): SessionListResult {
+    const { pageInfo, ids } = this.matches(options, filter, index).page((total) =>
       this.buildPageInfo(options.page, options.pageSize, total, 100),
     );
     const rows = [...this.readByIds<SessionRow>(sessionColumns("s"), ids)];
@@ -1152,14 +1189,20 @@ export class SessionRepository {
   }
 
   /** The Sessions that meet the filter and hold its words, when every one of them has to be found. */
-  private matches(options: SessionListOptions, filter: SessionFilter, searched?: SearchedText): SessionTextMatches {
-    return sessionTextMatches(this.db, this.textQuery(options, filter, searched));
+  private matches(
+    options: SessionListOptions,
+    filter: SessionFilter,
+    index: TextIndexState,
+    searched?: SearchedText,
+  ): SessionTextMatches {
+    return sessionTextMatches(this.db, this.textQuery(options, filter, searched, index));
   }
 
   private textQuery(
     options: SessionListOptions,
     filter: SessionFilter,
     searched: SearchedText = "every",
+    unsettled = textIndexState(this.db),
   ): SessionTextQuery {
     return {
       words: filter.terms,
@@ -1168,6 +1211,7 @@ export class SessionRepository {
       completed: filter.completed,
       searched,
       filter,
+      unsettled,
     };
   }
 
@@ -1234,7 +1278,7 @@ export class SessionRepository {
       open = false,
     }: { tracked?: TrackedCheck; names?: Map<string, string | null>; open?: boolean } = {},
   ): SessionFilter {
-    const rowTests = rowTestConditions(options);
+    const rowTests = rowTestConditions(options, SESSION_NOT_IN_PROGRESS_SQL);
     // A list of tracked projects reads its one project here, once: the check is a clause (`0` when the project is not
     // tracked), and the name is a constant of the list. Any other list reads no project here: a name is read by need,
     // when a row or a weight asks for it (`readProjectNames`), so a walk of ids or an empty page reads none.
@@ -1255,7 +1299,8 @@ export class SessionRepository {
       ],
       parameters: [...sourceParameters, ...keys.parameters, ...range.parameters, ...rowTests.parameters],
       sessions: sessionKeys(options, inScope),
-      rowTests,
+      // These statements have the row by then, and the list's own may read the index alone.
+      rowTests: rowTestConditions(options, rowNotInProgressSql("s.")),
       tests: Boolean(options.commitSha) || rowTests.clauses.length > 0,
       terms,
       warnings,

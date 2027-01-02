@@ -1,3 +1,4 @@
+import { useQueryCache } from "@pinia/colada";
 import { defineStore } from "pinia";
 import { computed, nextTick, ref, watch } from "vue";
 import { KNOWLEDGE_WRITE_BASIS } from "@work-intelligence/core";
@@ -76,6 +77,7 @@ const STALE_LISTED = 50;
 const CONVENTION_PAGE = 100;
 
 export const useKnowledgeStore = defineStore("knowledge", () => {
+  const queryCache = useQueryCache();
   const sendOnce = createOperationIds();
   const listEnabled = ref(false);
   const conventionsEnabled = ref(false);
@@ -164,8 +166,11 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     query: ({ signal }): Promise<KnowledgeSearchResult> =>
       useApi().client.searchKnowledge({ status: knowledgeStatus.value, page: 1, pageSize: 1 }, signal),
   });
+  function historyKey(): string[] {
+    return [...queryKeys.knowledge.history, historyKnowledgeId.value, historyProjectRoot.value];
+  }
   const historyQuery = useQuery({
-    key: () => [...queryKeys.knowledge.history, historyKnowledgeId.value, historyProjectRoot.value],
+    key: historyKey,
     enabled: computed(() => historyEnabled.value && Boolean(historyKnowledgeId.value && historyProjectRoot.value)),
     query: ({ signal }): Promise<KnowledgeHistoryResult> => {
       if (!historyKnowledgeId.value || !historyProjectRoot.value) {
@@ -425,7 +430,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     historyProjectRoot.value = projectRoot;
     historyEnabled.value = true;
     // A failure stays on the query, where `knowledgeHistoryError` shows it.
-    const answer = await queryAnswer(historyQuery).catch(() => undefined);
+    const answer = await queryAnswer(queryCache, historyQuery, historyKey()).catch(() => undefined);
     const current = historyKnowledgeId.value === knowledgeId && historyProjectRoot.value === projectRoot;
     return current && answer?.outcome === "knowledge_history" ? answer.knowledge : undefined;
   }

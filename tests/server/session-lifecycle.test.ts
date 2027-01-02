@@ -1,10 +1,10 @@
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore; root: string }> = [];
 
@@ -17,7 +17,7 @@ afterEach(async () => {
 });
 
 async function startFixture(): Promise<{ baseUrl: string; store: WorkIntelligenceStore; sessionId: string }> {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-session-lifecycle-"));
+  const root = makeTemporaryDirectory("work-intelligence-api-session-lifecycle-");
   const workspace = join(root, "workspace");
   mkdirSync(workspace);
   const store = new WorkIntelligenceStore(join(root, "data", "work-intelligence.sqlite"));

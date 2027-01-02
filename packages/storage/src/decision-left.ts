@@ -57,12 +57,12 @@ export function withUnsaidPart<Value>(json: Value): Value | string {
 }
 
 /**
- * What is left of one decision two rows tell of: all that either left. A row nobody spoke for left what nobody knows,
- * and a value of `one` that nobody can read stays as it is.
+ * What is left of one decision two rows tell of: all that either left. A row nobody spoke for, or nobody can read, left
+ * what nobody knows. A text nobody can read stays only where the other row says nothing either.
  */
 export function joinedLeft(one: LeftJson, other: LeftJson): LeftJson {
   const both = [storedLeft(one), storedLeft(other)];
-  if (both.every((left) => !left) || isUnreadableLeft(one)) return one;
+  if (both.every((left) => !left)) return isUnreadableLeft(other) && !isUnreadableLeft(one) ? other : one;
   return JSON.stringify({
     items: [...new Set(both.flatMap((left) => left?.items ?? [null]))],
     ...(both.some((left) => left?.rule) ? { rule: true } : {}),
@@ -88,6 +88,18 @@ const NAMES_EVERY_ITEM_SQL = storedCaseSql("left_json", CELLS.session_decisions.
   absent: "0",
   unreadable: "0",
 });
+
+/** Keeps in the history of the Session what `rows`, which a write deletes or gives another value, say that nobody can read. */
+export function keepLostLeft(
+  db: DatabaseSync,
+  sessionId: string,
+  rows: readonly { left_json: string | null }[],
+  source: TextSource | "import",
+  at: string,
+): void {
+  for (const { left_json: left } of rows)
+    if (left !== null && isUnreadableLeft(left)) keepUnreadableLeft(db, sessionId, left, source, at);
+}
 
 /**
  * Stores what a write says is left of its decisions, once their rows and the Session's items are written: `decisions`
@@ -117,8 +129,7 @@ export function storeDecisionsLeft(
     `SELECT left_json FROM session_decisions
      WHERE session_id = ? AND retired_at IS NULL AND position IN (SELECT value FROM json_each(?))`,
   ).all(sessionId, JSON.stringify(places)) as Array<{ left_json: string | null }>;
-  for (const { left_json: left } of before)
-    if (isUnreadableLeft(left)) keepUnreadableLeft(db, sessionId, String(left), source, at);
+  keepLostLeft(db, sessionId, before, source, at);
   const items = prepared(
     db,
     `SELECT i.position, i.id FROM ${throughIndex("idx_outstanding_items_session", "i")}

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import * as fs from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -16,6 +16,7 @@ import {
   registerMcpLease,
 } from "../../packages/shared/src/mcp-runtime.js";
 import { createMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:fs", async (importOriginal) => {
   const original = await importOriginal<typeof import("node:fs")>();
@@ -28,7 +29,7 @@ const savedEnvironment = { ...process.env };
 const now = new Date("2026-11-19T10:00:00.000Z");
 
 function fixture(): string {
-  const root = mkdtempSync(join(tmpdir(), "wi-lease-location-"));
+  const root = makeTemporaryDirectory("wi-lease-location-");
   roots.push(root);
   return createMcpRuntimeFixture(join(root, "install"));
 }
@@ -92,8 +93,9 @@ describe("the lease sits where the backend looks, whatever TEMP the Agent passes
   it("still counts a process of 1.6.59 that keeps its lease in the system temp directory", () => {
     const root = fixture();
     // The old location: <tmpdir>/work-intelligence/mcp-runtime/<hash of the JavaScript realpath of the root>.
-    const legacyPath =
-      process.platform === "win32" ? realpathSync(root).replace(/\\/g, "/").toLowerCase() : realpathSync(root);
+    const javascriptRealpath = realpathSync;
+    const real = javascriptRealpath(root);
+    const legacyPath = process.platform === "win32" ? real.replace(/\\/g, "/").toLowerCase() : real;
     const legacyScope = createHash("sha256").update(legacyPath).digest("hex").slice(0, 24);
     const legacyDirectory = join(tmpdir(), "work-intelligence", "mcp-runtime", legacyScope);
     mkdirSync(legacyDirectory, { recursive: true, mode: 0o700 });

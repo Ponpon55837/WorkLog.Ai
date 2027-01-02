@@ -64,15 +64,19 @@ export const useProjectsStore = defineStore("projects", () => {
   function displayName(id: string, fallback: string): string {
     return displayNames.value.get(id) ?? fallback;
   }
-  /** The project whose own page is open: its recorded work is counted while it is. */
+  /** The project whose own page is open: its records are counted while it is. */
   const countedProjectId = ref("");
-  // Under the Session list prefix, so whatever adds or removes a Session counts again.
-  const projectSessionsQuery = useQuery({
-    key: () => [...queryKeys.sessions.list, "count", countedProjectId.value],
-    enabled: () => countedProjectId.value !== "",
-    query: ({ signal }) => useApi().client.listSessions({ projectId: countedProjectId.value, pageSize: 1 }, signal),
+  /** Whether the export page is open, which shows the same counts. */
+  const exportCountsShown = ref(false);
+  const projectCountsQuery = useQuery({
+    key: queryKeys.projects.exportCounts,
+    enabled: () => countedProjectId.value !== "" || exportCountsShown.value,
+    query: ({ signal }) => useApi().client.listProjectExportCounts(signal),
   });
-  const projectSessionCount = computed(() => projectSessionsQuery.data.value?.pageInfo.total);
+  const projectCounts = computed(
+    () => new Map((projectCountsQuery.data.value ?? []).map((counts) => [counts.projectId, counts])),
+  );
+  const projectCountsFailed = computed(() => projectCountsQuery.error.value !== null);
   const countedProject = computed(() =>
     projects.value.find((project) => project.id === countedProjectId.value && project.status === "tracked"),
   );
@@ -175,7 +179,7 @@ export const useProjectsStore = defineStore("projects", () => {
 
   async function loadDashboard(): Promise<void> {
     dashboardEnabled.value = true;
-    await queryAnswer(dashboardQuery);
+    await queryAnswer(queryCache, dashboardQuery, queryKeys.dashboard.summary);
   }
 
   /**
@@ -184,7 +188,7 @@ export const useProjectsStore = defineStore("projects", () => {
    */
   async function loadProjects(): Promise<ProjectRecord[] | undefined> {
     projectsEnabled.value = true;
-    return await queryAnswer(projectsQuery);
+    return await queryAnswer(queryCache, projectsQuery, queryKeys.projects.list);
   }
 
   /** Asks for the list again; a failure stays on `projectsFailed`. */
@@ -212,6 +216,10 @@ export const useProjectsStore = defineStore("projects", () => {
       project = find(current);
     }
     return project ? { outcome: "tracked", project } : { outcome: "not_tracked" };
+  }
+
+  function reloadProjectCounts(): void {
+    void projectCountsQuery.refetch();
   }
 
   async function loadProjectDeletionAudits(): Promise<void> {
@@ -395,7 +403,9 @@ export const useProjectsStore = defineStore("projects", () => {
 
   return {
     countedProjectId,
-    projectSessionCount,
+    exportCountsShown,
+    projectCounts,
+    projectCountsFailed,
     projectGapCount,
     dashboard,
     projects,
@@ -414,6 +424,7 @@ export const useProjectsStore = defineStore("projects", () => {
     loadDashboard,
     loadProjects,
     reloadProjects,
+    reloadProjectCounts,
     findTrackedProject,
     loadProjectDeletionAudits,
     setProjectDeletionAuditsActive,

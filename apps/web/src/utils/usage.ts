@@ -15,6 +15,7 @@ import type {
 } from "@work-intelligence/core";
 import type { ChartTone } from "../components/ui/types";
 import { toDateInputValue } from "./format";
+import { TEXT_LIMITS } from "./text-limits";
 import { t, type MessageKey } from "../i18n";
 
 export const MAX_MANUAL_FOLDERS = 20;
@@ -344,6 +345,14 @@ export function buildUsageScanRequest(controls: UsageScanControls): UsageScanReq
 }
 
 /** True when a scan has something to read: a chosen project, All projects, or a manual folder. */
-export function canScanUsage(controls: UsageScanControls): boolean {
+export function hasUsageSource(controls: UsageScanControls): boolean {
   return controls.all || controls.projectIds.length > 0 || controls.manualFolders.some((folder) => folder.trim());
+}
+
+/** Whether the server would take the scan: one folder too long refuses all of it. */
+export function canScanUsage(controls: UsageScanControls): boolean {
+  return (
+    hasUsageSource(controls) &&
+    controls.manualFolders.every((folder) => folder.trim().length <= TEXT_LIMITS.usageFolder)
+  );
 }

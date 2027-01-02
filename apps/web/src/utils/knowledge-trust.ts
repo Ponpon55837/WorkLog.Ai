@@ -2,6 +2,7 @@ import {
   KNOWLEDGE_CONVENTION_LIMIT,
   type KnowledgeConventionPutBack,
   type KnowledgeRecord,
+  type KnowledgeSourceState,
 } from "@work-intelligence/core";
 import { t, type MessageKey } from "../i18n";
 
@@ -14,6 +15,7 @@ const PUT_BACK_MESSAGES = {
   restored: "knowledge.overturnedConventionRestored",
   convention_limit_reached: "knowledge.overturnedConventionLimit",
   needs_review: "knowledge.overturnedConventionNeedsReview",
+  unreadable: "knowledge.overturnedConventionUnreadable",
   text_changed: "knowledge.overturnedConventionChanged",
   not_active: "knowledge.overturnedConventionChanged",
 } as const satisfies Record<KnowledgeConventionPutBack, MessageKey>;
@@ -48,10 +50,16 @@ export function withConventionPutBack(message: string, putBack: KnowledgeConvent
   return putBack ? t(PUT_BACK_MESSAGES[putBack], { message, limit: KNOWLEDGE_CONVENTION_LIMIT }) : message;
 }
 
+const SOURCE_NOTES: Record<KnowledgeSourceState, MessageKey> = {
+  voided: "knowledge.sourceIsVoided",
+  verification_failed: "knowledge.sourceVerificationFailed",
+  unreadable: "knowledge.sourceVerificationUnreadable",
+};
+
 /** What is wrong with the Session a record came from, unless its review already says so; no closing period. */
 export function sourceStateNote({ sourceState, review }: Pick<KnowledgeRecord, "sourceState" | "review">): string {
   if (!sourceState || review?.reason === "source_voided") return "";
-  return t(sourceState === "voided" ? "knowledge.sourceIsVoided" : "knowledge.sourceVerificationFailed");
+  return t(SOURCE_NOTES[sourceState]);
 }
 
 /** How much later work changed what one opened record covers; a list only tells the newest change. */

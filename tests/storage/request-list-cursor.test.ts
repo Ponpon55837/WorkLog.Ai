@@ -15,6 +15,7 @@ import { at, fixture, type Fixture } from "../helpers/repro-fixture.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { expectStampInvariant } from "../helpers/stamp-invariant.js";
 import { copyOf17Database } from "../helpers/time-hash-fixture.js";
+import { insertProject } from "../helpers/project-rows.js";
 
 type Store = Fixture["store"];
 type Table = "report_synthesis_requests" | "metadata_backfill_requests";
@@ -152,8 +153,9 @@ describe("migration 65: report synthesis and metadata backfill requests carry wa
     closers.push(() => db.close());
     initializeWorkIntelligenceDatabase(db, ":memory:");
     undoMigrationsAfter(db, 64);
-    db.exec(`INSERT INTO projects (id, name, root_path, status, created_at, updated_at)
-      VALUES ('project-1', 'One', '/one', 'tracked', '2026-01-01T00:00:00.000Z', '2026-01-01T00:00:00.000Z')`);
+    const at0 = "2026-01-01T00:00:00.000Z";
+    const project = { id: "project-1", name: "One", root_path: "/one", status: "tracked" };
+    insertProject(db, { ...project, created_at: at0, updated_at: at0 }, "as-written");
     // Out of time order, with ties on requested_at, so neither the rowid nor the ID gives the order alone.
     const rows = [
       ["c", at(2)],

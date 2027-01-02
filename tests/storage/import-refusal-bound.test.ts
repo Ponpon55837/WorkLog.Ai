@@ -1,20 +1,18 @@
 // #659 R L-3: the import's refusal is one message (REST `error`), and its size must not follow the file's. A caller's
 // string enters it only through `boundedText`; this file feeds both import paths the worst inputs and compares sizes.
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BOUNDED_MESSAGE_UNITS, type ProjectDataExport } from "../../packages/core/src/index.js";
 import { MAX_PROJECT_DATA_VALUE_LENGTH } from "../../packages/schema/src/index.js";
 import { ProjectDataTransferError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Rows = Array<Record<string, unknown>>;
 
 function exportedBundle(sessions: number): ProjectDataExport {
   const source = new WorkIntelligenceStore(":memory:");
-  const root = mkdtempSync(join(tmpdir(), "wi-import-bound-"));
+  const root = makeTemporaryDirectory("wi-import-bound-");
   const project = source.addProject("Synthetic bound project", root);
   source.updateProject(project.id, { status: "tracked" });
   for (let index = 0; index < sessions; index += 1) {

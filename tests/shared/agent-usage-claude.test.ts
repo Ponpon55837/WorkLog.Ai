@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { summarizeFiles } from "../../packages/shared/src/agent-usage/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SESSION = "11111111-2222-4333-8444-555555555555";
 const stamp = (second: number) => new Date(Date.UTC(2026, 2, 1, 0, 0, second)).toISOString();
@@ -10,7 +10,7 @@ const stamp = (second: number) => new Date(Date.UTC(2026, 2, 1, 0, 0, second)).t
 let base = "";
 
 beforeAll(() => {
-  base = mkdtempSync(join(tmpdir(), "usage-claude-"));
+  base = makeTemporaryDirectory("usage-claude-");
 });
 
 afterAll(() => {

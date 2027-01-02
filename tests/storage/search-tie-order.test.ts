@@ -1,12 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { SearchRepository } from "../../packages/storage/src/search-repository.js";
 import { indexSearch, rebuildSearch } from "../helpers/build-projections.js";
 import { insertSearchPaths } from "../helpers/search-path-rows.js";
 import { compareSqlText } from "../../packages/storage/src/sql-text-order.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * Equally ranked answers are ordered by the records, never by the order the index rows were written in: documents of one
@@ -18,7 +17,7 @@ const AT = "2026-03-01T00:00:00.000Z";
 const FULL_WIDTH = "lib/\u{ff41}.ts";
 const ASTRAL = "lib/\u{1d41a}.ts";
 
-const base = mkdtempSync(join(tmpdir(), "wi-tie-order-"));
+const base = makeTemporaryDirectory("wi-tie-order-");
 const stores: WorkIntelligenceStore[] = [];
 
 beforeAll(() => {

@@ -45,6 +45,8 @@ import {
   type UnreadableReportSessions,
 } from "@work-intelligence/core";
 import { windowScan } from "./query/scan-window.js";
+import { rowVerificationSql } from "./query/session-index-sql.js";
+import { prepared } from "./prepared-statements.js";
 import {
   buildSourceReportEvidence,
   filterReportEvidence,
@@ -68,7 +70,7 @@ import {
   type ReportTimelineRow,
 } from "./report-utils.js";
 import { OPEN_DECISION_SQL } from "./query/attention-index-sql.js";
-import { LIVE_DECISION_SQL, LIVE_FEEDBACK_SQL, STORED_VERIFICATION_SQL } from "./query/validity.js";
+import { LIVE_DECISION_SQL, LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL, GIVEN_PROJECT_TRACKED_SQL } from "./query/single-candidate.js";
 import {
@@ -80,6 +82,7 @@ import {
   type SpanningRead,
 } from "./query/spanning-sessions.js";
 import { refusal } from "./policy-helper.js";
+import { statesSql } from "./session-verification.js";
 import { CELLS, WHOLE_CHANGED_FILES } from "./stored-cells.js";
 import { mapRead } from "./stored-json.js";
 import { storedCaseSql, storedCountSql } from "./stored-cell-sql.js";
@@ -419,9 +422,9 @@ export class ReportReadService {
     limit: number | undefined,
   ): ReportInProgressSessions {
     const filter = reportSessionFilter(range, projectId, "in_progress");
-    const total = this.db
-      .prepare(`SELECT COUNT(*) AS count FROM ${filter.from} WHERE ${filter.sql}`)
-      .get(...filter.parameters) as { count: number };
+    const total = prepared(this.db, `SELECT COUNT(*) AS count FROM ${filter.from} WHERE ${filter.sql}`).get(
+      ...filter.parameters,
+    ) as { count: number };
     if (total.count === 0) {
       return { total: 0, sessions: [] };
     }
@@ -464,9 +467,9 @@ export class ReportReadService {
     const given = projectId !== undefined;
     const scope = given ? [projectId] : [];
     const within = [...scope, range.start, range.end];
-    return this.db
-      .prepare(
-        `SELECT
+    return prepared(
+      this.db,
+      `SELECT
            (SELECT COUNT(*) FROM ${perTrackedProject("idx_knowledge_project_created_walk", "k", given)}
              WHERE k.created_at >= ? AND k.created_at < ?) AS created,
            (SELECT COUNT(*) FROM (
@@ -478,8 +481,7 @@ export class ReportReadService {
              SELECT f.knowledge_id FROM ${perTrackedProject("idx_knowledge_feedback_project_occurred_walk", "f", given)}
                WHERE f.occurred_at >= ? AND f.occurred_at < ? AND f.kind = 'contradicted' AND ${LIVE_FEEDBACK_SQL("f")}
            )) AS revised`,
-      )
-      .get(...within, ...within, ...within) as unknown as ReportKnowledgeCounts;
+    ).get(...within, ...within, ...within) as unknown as ReportKnowledgeCounts;
   }
 
   /**
@@ -635,12 +637,12 @@ export class ReportReadService {
     read: keyof typeof PERIOD_READ_SQL,
   ): ReportPeriodMetrics {
     const { from: sessions, sql: sessionFilter, parameters } = reportSessionFilter(range, projectId);
-    const rows = this.db
-      .prepare(
-        `SELECT project_id, ${PROJECT_NAME_SQL("period")} AS project_name, COUNT(*) AS sessions, SUM(events) AS events,
+    const rows = prepared(
+      this.db,
+      `SELECT project_id, ${PROJECT_NAME_SQL("period")} AS project_name, COUNT(*) AS sessions, SUM(events) AS events,
                 SUM(CASE WHEN files <= ${CHANGED_FILES_NORMAL} THEN files ELSE 0 END) AS changed_files,
                 TOTAL(files > ${CHANGED_FILES_NORMAL}) AS oversized,
-                SUM(status IN ('passed', 'partial')) AS passed, SUM(status = 'partial') AS passed_with_gaps, SUM(status = 'failed') AS failed,
+                SUM(status IN ${statesSql("passes")}) AS passed, SUM(status = 'partial') AS passed_with_gaps, SUM(status = 'failed') AS failed,
                 SUM(status = 'in_progress') AS in_progress, SUM(status = 'not_run') AS not_run, SUM(status = 'not_supplied') AS not_supplied,
                 SUM(files IS NULL) AS unreadable_files, SUM(status = 'unreadable') AS unreadable_verification,
                 ${PERIOD_READ_SQL[read]}
@@ -649,13 +651,12 @@ export class ReportReadService {
                   (SELECT COUNT(*) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = s.id)
                     AS events,
                   ${FILES_SQL} AS files,
-                  ${read === "sessions" ? "s.id, " : ""}${read !== "totals" ? `${NO_HANDOFF_SQL} AS no_handoff,` : ""} ${STORED_VERIFICATION_SQL("s")} AS status
+                  ${read === "sessions" ? "s.id, " : ""}${read !== "totals" ? `${NO_HANDOFF_SQL} AS no_handoff,` : ""} ${rowVerificationSql("s.verification_json")} AS status
            FROM ${sessions}
            WHERE ${sessionFilter} LIMIT -1
          ) period
          GROUP BY project_id`,
-      )
-      .all(...parameters) as unknown as ReportProjectMetricsRow[];
+    ).all(...parameters) as unknown as ReportProjectMetricsRow[];
 
     const metrics: ReportPeriodMetrics = {
       sessions: 0,
@@ -721,17 +722,16 @@ export class ReportReadService {
     const notes = `FROM ${from} CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = +s.id
          WHERE ${sql} AND ${AGENT_NOTE_SQL}`;
     const k = limit ?? -1;
-    const rows = this.db
-      .prepare(
-        `SELECT e.session_id, s.title, s.project_id, e.summary, e.occurred_at
+    const rows = prepared(
+      this.db,
+      `SELECT e.session_id, s.title, s.project_id, e.summary, e.occurred_at
          ${notes} AND e.occurred_at >= (
            SELECT CASE WHEN COUNT(*) = ? THEN MIN(occurred_at) ELSE '' END FROM (
              SELECT e.occurred_at
              FROM json_each(?) ids CROSS JOIN ${throughIndex("idx_events_session_occurred", "e")} ON e.session_id = ids.value
              WHERE ${AGENT_NOTE_SQL} ORDER BY e.occurred_at DESC LIMIT ?))
          ORDER BY e.occurred_at DESC, e.id DESC LIMIT ?`,
-      )
-      .all(...parameters, k, JSON.stringify(limit === undefined ? [] : some), k, k) as Array<{
+    ).all(...parameters, k, JSON.stringify(limit === undefined ? [] : some), k, k) as Array<{
       session_id: string;
       title: string;
       project_id: string;
@@ -746,7 +746,7 @@ export class ReportReadService {
       occurredAt: row.occurred_at,
     }));
     if (items.length !== limit) return { total: items.length, items };
-    const { total } = this.db.prepare(`SELECT COUNT(*) AS total ${notes}`).get(...parameters) as { total: number };
+    const { total } = prepared(this.db, `SELECT COUNT(*) AS total ${notes}`).get(...parameters) as { total: number };
     return { total, items };
   }
 
@@ -761,21 +761,20 @@ export class ReportReadService {
     const given = projectId !== undefined;
     // |all| = |reviewed| + |pending|. The reviewed ones are counted from the decisions, each tracked project's through
     // its partial index, then each one's Session by its key: a year covers every Session, and most have no reviewed one.
-    const reviewed = this.db
-      .prepare(
-        `SELECT COUNT(*) AS total
+    const reviewed = prepared(
+      this.db,
+      `SELECT COUNT(*) AS total
          FROM ${perTrackedProject("idx_session_decisions_pending_project", "d", given)}
          CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = d.session_id
          WHERE s.voided_at IS NULL AND ${SESSION_NOT_IN_PROGRESS_SQL}
            AND d.origin = 'agent_autonomous' AND d.review_status IN (${REVIEWED_STATUSES_SQL}) AND ${LIVE_DECISION_SQL("d")}
            AND s.completed_at >= ? AND s.completed_at < ?`,
-      )
-      .get(...scopeParams, from, to) as { total: number };
+    ).get(...scopeParams, from, to) as { total: number };
     // The pending ones from the period's Sessions that have one (`open_sessions`, live ones only): none of another
     // period is read. O(P log 20) for the P that wait.
-    const rows = this.db
-      .prepare(
-        `SELECT d.id, d.session_id, d.project_id, d.position, d.text, d.origin, d.review_status,
+    const rows = prepared(
+      this.db,
+      `SELECT d.id, d.session_id, d.project_id, d.position, d.text, d.origin, d.review_status,
                 d.knowledge_id, s.title AS session_title,
                 s.completed_at AS session_completed_at, COUNT(*) OVER () AS pending
          FROM ${perTrackedProject("idx_open_sessions_order", "o", given)}
@@ -785,8 +784,7 @@ export class ReportReadService {
            AND ${SESSION_NOT_IN_PROGRESS_SQL} AND ${OPEN_DECISION_SQL("d.")}
          ORDER BY s.completed_at DESC, d.session_id DESC, d.position ASC
          LIMIT ?`,
-      )
-      .all(...scopeParams, from, to, limit ?? -1) as Array<{
+    ).all(...scopeParams, from, to, limit ?? -1) as Array<{
       id: string;
       session_id: string;
       project_id: string;

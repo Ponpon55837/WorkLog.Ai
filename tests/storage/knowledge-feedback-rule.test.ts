@@ -664,12 +664,12 @@ describe("two rules at a time", () => {
     expect(m.review(rule)).toBe("in doubt");
     m.setVoided(session, true);
     expect(m.store.deleteSession(session).outcome).toBe("session_deleted");
-    expect(lists(m)).toEqual(["[]", '["another",7]']);
+    expect(lists(m)).toEqual(["{}", '["another",7]']);
 
     // The file has the confirmation that is gone here, with the id of the Session that is.
     m.db.prepare("DELETE FROM knowledge_feedback WHERE knowledge_id = ? AND session_id IS NULL").run(rule);
     m.receive(other.file());
-    expect(lists(m)).toEqual(["[]", '["another",7]']);
+    expect(lists(m)).toEqual(["{}", '["another",7]']);
   });
 
   it("23 and 24: a mark never stays beside a doubt that returns", () => {

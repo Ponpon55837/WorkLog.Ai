@@ -20,6 +20,7 @@ import {
   type PagePoint,
   type ProgressSession,
   type ProgressSessionRow,
+  type SessionFiles,
 } from "./knowledge-page-progress.js";
 import {
   adoptedProgress,
@@ -132,9 +133,10 @@ function sessionFacts(row: ProjectDataRow): SessionFacts {
   };
 }
 
-const sameFiles = (first: ReadonlySet<string> | undefined, second: ReadonlySet<string> | undefined) =>
-  first === undefined || second === undefined
-    ? first === second
+/** Whether two lists are surely one: nobody can say that of a list that cannot be read. */
+const sameFiles = (first: SessionFiles, second: SessionFiles) =>
+  typeof first !== "object" || typeof second !== "object"
+    ? first === undefined && second === undefined
     : first.size === second.size && [...first].every((file) => second.has(file));
 
 function readPage(db: DatabaseSync, pageId: string): StoredPage {
@@ -289,7 +291,9 @@ export class PageImport {
         // What this machine already knew stays known, so only a later change can lower the file's claim.
         const known = knownRevision(page.reviewed_through_revision, before);
         const w = Math.max(known, knownUpTo(known));
-        raise.run(revision, serializeBasis({ ...basis, h: before?.h, w }), transfer.pageId);
+        // The file tells what its writer passed, not under what this page was: that stays unknown.
+        const passedUnder = before?.unknown ? page.review_basis_json : serializeBasis({ ...basis, h: before?.h, w });
+        raise.run(revision, passedUnder, transfer.pageId);
         continue;
       }
       const progress = adoptedProgress(after, basis, transfer.through, page.reviewed_through_revision, vouched);

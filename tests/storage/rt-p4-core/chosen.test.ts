@@ -1,6 +1,9 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { CHOSEN_OPS, playChosen } from "./chosen.js";
 import { cleanup } from "./world.js";
+
+// What a history reaches hangs on the order of its IDs, so they come from its seed as well.
+vi.mock("node:crypto", async (original) => (await import("../../helpers/seeded-ids.js")).seededIds(await original()));
 
 afterAll(cleanup);
 const seeds = Number(process.env.RT_SEEDS ?? 25);

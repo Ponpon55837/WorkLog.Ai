@@ -4,6 +4,7 @@ import { useActivityStore } from "../../../apps/web/src/stores/activity.js";
 import { useHotspotsStore } from "../../../apps/web/src/stores/hotspots.js";
 import { useTimelineStore } from "../../../apps/web/src/stores/timeline.js";
 import { useTodayStore } from "../../../apps/web/src/stores/today.js";
+import { eventually } from "../../helpers/eventually.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 
@@ -27,10 +28,10 @@ describe("stores whose range ends today", () => {
     const asked = () =>
       harness.calls.filter(({ url }) => url.pathname === path).map(({ url }) => url.searchParams.get(param));
     use().setActive(true);
-    await vi.waitFor(() => expect(asked()).toEqual([before]));
+    await eventually(() => expect(asked()).toEqual([before]));
 
     vi.setSystemTime(new Date(2026, 11, 1, 0, 10));
     useTodayStore().refresh();
-    await vi.waitFor(() => expect(asked()).toEqual([before, after]));
+    await eventually(() => expect(asked()).toEqual([before, after]));
   });
 });

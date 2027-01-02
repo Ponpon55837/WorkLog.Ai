@@ -2,7 +2,7 @@ import type { ClosingSession, ItemClosing, NextStepStatus } from "@work-intellig
 import type { Tone } from "../components/ui/types";
 import { t } from "../i18n";
 import { formatCount } from "./format";
-import { rowVerificationVisual } from "./status";
+import { rowVerificationVisual, unreadableStatus } from "./status";
 
 type ClosedItem = ItemClosing & Pick<NextStepStatus, "status">;
 
@@ -96,6 +96,8 @@ export function closingLabel(item: ClosedItem): ClosingMark | undefined {
   if (closingDoubt) return { tone: "neutral", label: t(DOUBT_LABEL[closingDoubt]) };
   if (item.closedBySession?.verification === "failed")
     return { tone: "danger", label: t("outstanding.closedByFailed") };
+  if (item.closedBySession?.unreadable?.includes("verification"))
+    return { tone: "neutral", label: t("outstanding.closerVerification", { status: unreadableStatus.label }) };
   return { tone: "neutral", label: closedBy === "user" ? handSentence(item) : t(LABEL[closedBy]) };
 }
 

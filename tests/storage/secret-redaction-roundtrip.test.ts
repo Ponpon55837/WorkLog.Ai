@@ -1,12 +1,12 @@
 import { Buffer } from "node:buffer";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { redactDatabase } from "../../packages/storage/src/database-redaction.js";
 import { readProjectDataImportBytes } from "../../packages/storage/src/project-data-import-stream.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional data only. A Session whose private-key header and footer sit in different sections of its work summary,
 // and an event whose details name credential keys, must come out of write, export, import and db:redact with the same
@@ -41,7 +41,7 @@ const MASKED_DETAILS = {
 };
 
 function createSource(): { root: string; databasePath: string; store: WorkIntelligenceStore; projectId: string } {
-  const root = mkdtempSync(join(tmpdir(), "wi-redaction-roundtrip-"));
+  const root = makeTemporaryDirectory("wi-redaction-roundtrip-");
   roots.push(root);
   const projectRoot = join(root, "project");
   mkdirSync(projectRoot);

@@ -208,8 +208,9 @@ function saidWrongly(
   const reachable = isTold && DERIVED.test(column) ? new Set() : idsIn((isTold ? empty : whole).answer.body);
   const atFirst = idsIn(whole.answer.body);
   const missed = [...atFirst].filter((id) => reachable.has(id) && !named.has(id) && !own.has(id));
-  // On a page that ends at its limit, the record comes in place of the last one.
-  const isIn = typeof row === "string" && named.has(row) && !atFirst.has(row) && isLimited;
+  // On a page that ends at its limit, the record comes, or comes once more, in place of the last one.
+  const timesIn = (text: string) => (typeof row === "string" ? text.split(row).length : 0);
+  const isIn = isLimited && timesIn(said) > timesIn(saidBy(whole.answer));
   const wholeBody: unknown = JSON.parse(saidBy(whole.answer));
   const saidBody: unknown = JSON.parse(said);
   const isAsIfEmpty = said === saidBy(empty.answer) && !isTold && !isOnlyRight(wholeBody, saidBody, column);

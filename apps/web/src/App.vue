@@ -18,6 +18,9 @@ import { useProjectsStore } from "./stores/projects";
 import { errorMessage as toErrorMessage } from "./utils/format";
 import { locale, t } from "./i18n";
 
+/** A page that is never idle still gets its overlays: until then the search shortcut opens nothing. */
+const OVERLAYS_WAIT_MS = 1_000;
+
 const AppOverlays = defineAsyncComponent(() => import("./components/layout/AppOverlays.vue"));
 
 const projectsStore = useProjectsStore();
@@ -84,7 +87,8 @@ watch(appHealthError, (message) => {
 onMounted(() => {
   void loadRootData();
   desktopLanguageStore.loadStatus();
-  if (typeof requestIdleCallback === "function") requestIdleCallback(() => (overlaysReady.value = true));
+  if (typeof requestIdleCallback === "function")
+    requestIdleCallback(() => (overlaysReady.value = true), { timeout: OVERLAYS_WAIT_MS });
   else setTimeout(() => (overlaysReady.value = true), 0);
 });
 

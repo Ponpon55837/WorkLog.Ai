@@ -1,14 +1,14 @@
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const posixOnly = it.skipIf(process.platform === "win32");
 const directories: string[] = [];
 
 function temporaryRoot(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-permissions-"));
+  const directory = makeTemporaryDirectory("wi-permissions-");
   directories.push(directory);
   return directory;
 }

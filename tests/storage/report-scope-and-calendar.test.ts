@@ -1,8 +1,7 @@
 // Gate B rows that had no test (C4 list): B12 (restart in another zone), B23 (a summary's scope is its request's), B24
 // (source list without zone rules), B25 (the upgrade is a function of the file; a 1.7 backup into its own upgraded
 // database).
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +10,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { copyOf17Database, export17 } from "../helpers/time-hash-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -30,7 +30,7 @@ type Rows = Record<string, Array<Record<string, unknown>>>;
 const rowsOf = (bundle: ProjectDataExport) => bundle.tables as unknown as Rows;
 
 function workspace(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-phase1-close-"));
+  const directory = makeTemporaryDirectory("wi-phase1-close-");
   directories.push(directory);
   return directory;
 }

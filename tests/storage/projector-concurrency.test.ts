@@ -1,7 +1,6 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { DatabaseSync } from "node:sqlite";
@@ -14,6 +13,7 @@ import {
 } from "../../packages/storage/src/projector/projector.js";
 import { endChildren } from "../helpers/end-children.js";
 import { addItem, addRef, checkpointOf, F, openToy, rebuilt, seed, stored } from "../helpers/projector-toy.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const ROOT = resolve(import.meta.dirname, "../..");
 const WORKER = join(ROOT, "tests/helpers/projector-worker.ts");
@@ -33,7 +33,7 @@ const BUSY_TIMEOUT = 4321;
 
 /** A file database with F's state row; its own busy_timeout is long. */
 function file(): { path: string; db: DatabaseSync } {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-projector-"));
+  const directory = makeTemporaryDirectory("work-intelligence-projector-");
   directories.push(directory);
   const path = join(directory, "toy.sqlite");
   const db = openToy(path);

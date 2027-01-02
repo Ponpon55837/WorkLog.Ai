@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from "vue";
+import type { RouteLocationRaw } from "vue-router";
 import type { SessionVoidImpactResult, VoidImpactReport } from "@work-intelligence/core";
 import { formatDateRangeText } from "../../utils/format";
 import { knowledgePageTitle } from "../../utils/knowledge-page-words";
@@ -14,7 +15,7 @@ const props = defineProps<{
   failed: boolean;
 }>();
 
-const emit = defineEmits<{ navigate: [] }>();
+const emit = defineEmits<{ navigate: [to: RouteLocationRaw] }>();
 
 /** Each list as the read cut it, and how many there are. */
 const lists = computed(() => {
@@ -43,6 +44,17 @@ function reportLocation(report: VoidImpactReport) {
       report: report.id,
     },
   };
+}
+
+function pageLocation(pageId: string) {
+  return { name: "knowledge", params: { tab: "pages" }, query: { knowledgePage: pageId } };
+}
+
+/** A plain click is the dialog's to answer, which may hold an unsaved reason; one for a new tab leaves nothing. */
+function open(event: MouseEvent, to: RouteLocationRaw): void {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  emit("navigate", to);
 }
 </script>
 
@@ -77,21 +89,25 @@ function reportLocation(report: VoidImpactReport) {
       <UiDisclosure v-if="listed" :title="t('session.voidImpactShowList')">
         <ul class="void-impact__list">
           <li v-for="page in impact.pages.items" :key="page.id">
-            <RouterLink
-              :to="{ name: 'knowledge', params: { tab: 'pages' }, query: { knowledgePage: page.id } }"
-              @click="emit('navigate')"
-              >{{ knowledgePageTitle(page.title, page.slug) }}</RouterLink
-            >
+            <RouterLink :to="pageLocation(page.id)" @click.capture="open($event, pageLocation(page.id))">{{
+              knowledgePageTitle(page.title, page.slug)
+            }}</RouterLink>
             <span class="void-impact__meta">{{ page.sections.join(t("common.listSeparator")) }}</span>
           </li>
           <li v-for="report in impact.reports.items" :key="report.id">
-            <RouterLink :to="reportLocation(report)" @click="emit('navigate')">{{ report.title }}</RouterLink>
+            <RouterLink :to="reportLocation(report)" @click.capture="open($event, reportLocation(report))">{{
+              report.title
+            }}</RouterLink>
             <span class="void-impact__meta">{{
               formatDateRangeText({ from: report.rangeFrom, to: report.rangeTo })
             }}</span>
           </li>
           <li v-for="item in impact.knowledge.items" :key="item.id">
-            <RouterLink :to="knowledgeRoute(undefined, item.id)" @click="emit('navigate')">{{ item.title }}</RouterLink>
+            <RouterLink
+              :to="knowledgeRoute(undefined, item.id)"
+              @click.capture="open($event, knowledgeRoute(undefined, item.id))"
+              >{{ item.title }}</RouterLink
+            >
             <span v-if="item.replaced" class="void-impact__meta">{{
               t("session.voidImpactReplaced", { title: item.replaced.title })
             }}</span>

@@ -1,6 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -11,6 +10,7 @@ import {
   liveLocations,
 } from "../../packages/storage/bench/equivalence/guards.mjs";
 import { formatTable, formatTotals } from "../../packages/storage/bench/equivalence/printer.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const runScript = fileURLToPath(new URL("../../packages/storage/bench/equivalence/run.mjs", import.meta.url));
 
@@ -20,7 +20,7 @@ describe("real-copy mode refusals", () => {
   let locations: ReturnType<typeof liveLocations>;
 
   beforeEach(() => {
-    directory = mkdtempSync(join(tmpdir(), "wi-real-copy-test-"));
+    directory = makeTemporaryDirectory("wi-real-copy-test-");
     copy = join(directory, "copy.sqlite");
     const db = new DatabaseSync(copy);
     db.exec("CREATE TABLE schema_migrations (version INTEGER); INSERT INTO schema_migrations VALUES (46), (48);");

@@ -1,8 +1,6 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { indexSearch } from "../helpers/build-projections.js";
 import { insertSearchPaths, searchPathRows } from "../helpers/search-path-rows.js";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   appliesToStrength,
@@ -14,6 +12,8 @@ import { normalizePath } from "../../packages/storage/src/search-text.js";
 import type { WeightedPathKnowledge } from "../../packages/storage/src/search-repository.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import type { ScanCompleteness } from "../../packages/core/src/index.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface SearchInternals {
   knowledgeForWeightedPaths: (
@@ -30,7 +30,7 @@ const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-weighted-paths-"));
+  const root = makeTemporaryDirectory("work-intelligence-weighted-paths-");
   tempDirs.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
@@ -171,7 +171,7 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
     const active = record("Active rule", ["src/loom/**"]);
     const archived = record("Archived rule", ["src/loom/**"]);
     store.updateKnowledge({ projectRoot: root, knowledgeId: archived.id, status: "archived" }, "agent");
-    const otherRoot = mkdtempSync(join(tmpdir(), "work-intelligence-weighted-other-"));
+    const otherRoot = makeTemporaryDirectory("work-intelligence-weighted-other-");
     tempDirs.push(otherRoot);
     const other = store.addProject("Fictional Other Works", otherRoot);
     store.updateProject(other.id, { status: "tracked" });
@@ -328,7 +328,7 @@ describe("SearchRepository.knowledgeForWeightedPaths", () => {
     );
     // Normalizing an entry is charged per character of the stored project root, and the temporary directory's path
     // length differs by machine (macOS runners have long ones). A fixed root keeps the units spent the same everywhere.
-    db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run("/fictional/weaving-works", project.id);
+    setProjectRoot(db, "/fictional/weaving-works", { id: project.id, form: "as-written" });
     const now = new Date().toISOString();
     for (let index = 0; index < 2_000; index += 1) {
       const globs = Array.from({ length: 10 }, (_, part) => `src/mod${index % 50}/**/part${part}/*.ts`);

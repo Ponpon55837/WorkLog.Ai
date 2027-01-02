@@ -1,8 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 test.afterAll(() => {
@@ -61,7 +60,7 @@ for (const locale of ["zh-TW", "en-US"] as const) {
 }
 
 test("a chosen name with spaces stays on one line inside its box @cross-browser", async ({ page, request }) => {
-  const root = mkdtempSync(join(tmpdir(), "long-choice-fictional-"));
+  const root = makeTemporaryDirectory("long-choice-fictional-");
   roots.push(root);
   const name = "Fictional project whose name is several words long";
   const { id } = (await (await request.post("/api/projects", { data: { name, rootPath: root } })).json()) as {
@@ -88,7 +87,7 @@ test("a record names its Agent by product, not by the name it connected with @cr
   page,
   request,
 }) => {
-  const root = mkdtempSync(join(tmpdir(), "agent-name-fictional-"));
+  const root = makeTemporaryDirectory("agent-name-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", {
     data: { name: `Agent names ${root.slice(-6)}`, rootPath: root },

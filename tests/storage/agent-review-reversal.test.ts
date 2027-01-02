@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
@@ -25,6 +24,7 @@ import { databaseName } from "../../packages/shared/src/database-path.js";
 import { everyProject } from "../helpers/every-project.js";
 import { asRead } from "../helpers/submit-as-read.js";
 import { countedUp } from "../helpers/row-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // One effective Agent decision per item (review F1): the list, its count, the reversal read and the reversal write
 // agree on it, a reversal undoes exactly the decision the person saw, and only while it and the record still stand.
@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-reversal-"));
+  const directory = makeTemporaryDirectory("work-intelligence-agent-review-reversal-");
   tempDirs.push(directory);
   const root = join(directory, "workspace");
   mkdirSync(root);
@@ -501,7 +501,7 @@ describe("decision order", () => {
 
 describe("decision sequence in export and import", () => {
   function importInto(bundle: ProjectDataExport) {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-reversal-import-"));
+    const directory = makeTemporaryDirectory("work-intelligence-agent-review-reversal-import-");
     tempDirs.push(directory);
     const target = new WorkIntelligenceStore(join(directory, "target.sqlite"));
     stores.push(target);

@@ -1,8 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page, type Route } from "@playwright/test";
 import { textIn, type Locale } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 test.afterAll(() => {
@@ -14,7 +13,7 @@ type Seeded = { first: string; second: string; firstTerm: string; secondTerm: st
 // Every name carries a run tag: browser projects and in-place retries share one server database.
 async function seed(request: APIRequestContext): Promise<Seeded> {
   const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  const root = mkdtempSync(join(tmpdir(), "palette-terms-fictional-"));
+  const root = makeTemporaryDirectory("palette-terms-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", { data: { name: `Palette Terms ${tag}`, rootPath: root } });
   const project = (await created.json()) as { id: string };
@@ -154,3 +153,17 @@ for (const locale of ["zh-TW", "en-US"] as const) {
     await held.release();
   });
 }
+
+test("the palette opens on a page that never reports itself idle", async ({ page }) => {
+  // A browser may give no idle time for many seconds; only the wait the page asks for is then kept.
+  await page.addInitScript(() => {
+    window.requestIdleCallback = (callback, options) =>
+      options?.timeout === undefined
+        ? 0
+        : window.setTimeout(() => callback({ didTimeout: true, timeRemaining: () => 0 }), options.timeout);
+  });
+  await page.goto("/sessions");
+  await expect(page.getByTestId("page-view")).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await expect(page.getByRole("dialog").getByRole("combobox")).toBeVisible();
+});

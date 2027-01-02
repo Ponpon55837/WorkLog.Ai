@@ -46,6 +46,9 @@ describe("completedToday", () => {
     expect(completedToday(recent.slice(0, 2), "2026-12-25", "", 2).truncated).toBe(true);
     expect(completedToday(recent.slice(0, 2), "2026-12-25", "", 6).truncated).toBe(false);
     expect(completedToday([], "2026-12-25", "", 0).truncated).toBe(false);
+    // One in progress is not listed and still took a place.
+    const open = { ...record("o", "2026-12-25"), verification: { status: "in_progress" } } as WorkSessionRecord;
+    expect(completedToday([open, recent[0]!], "2026-12-25", "", 2)).toEqual({ sessions: [recent[0]], truncated: true });
     // Records dated after today take places too.
     const later = [record("z", "2099-01-01"), record("y", "2099-01-01")];
     expect(completedToday(later, "2026-12-25", "", 2)).toEqual({ sessions: [], truncated: true });

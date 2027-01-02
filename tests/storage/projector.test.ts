@@ -35,6 +35,7 @@ import {
   stored,
 } from "../helpers/projector-toy.js";
 import { RANKED_TABLES } from "../helpers/version-rank.js";
+import { insertProject } from "../helpers/project-rows.js";
 
 const open: DatabaseSync[] = [];
 function toy(...projections: ProjectionDefinition[]): DatabaseSync {
@@ -762,8 +763,7 @@ describe("build", () => {
   it("the product's projections tell the project of every owner", () => {
     const db = toy();
     const at = "2026-01-01T00:00:00.000Z";
-    const project = "INSERT INTO projects (id, name, root_path, status, created_at, updated_at)";
-    run(db, `${project} VALUES ('p', 'p', '/p', 'tracked', ?, ?)`, at, at);
+    insertProject(db, { id: "p", name: "p", root_path: "/p", status: "tracked", created_at: at, updated_at: at });
     run(
       db,
       `INSERT INTO sessions (id, project_id, idempotency_key, title, summary, status, completed_at, created_at)

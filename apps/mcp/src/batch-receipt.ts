@@ -42,6 +42,7 @@ import {
   REDACTIONS,
   SERVER,
   SKIPPED,
+  SOURCES_UNREADABLE,
   answerBounds,
   notFoundReceipt,
   putBacklog,
@@ -49,6 +50,7 @@ import {
   putServer,
   putUnresumable,
   skippedReceipt,
+  sourcesUnreadableReceipt,
   storedInstant,
   unresumableOf,
   type ReceiptSurroundings,
@@ -592,6 +594,7 @@ const CANDIDATE_SHAPES = {
     request: { status: oneOf(...KNOWLEDGE_CANDIDATE_REQUEST_STATUSES) },
     server: SERVER,
   },
+  stored_value_unreadable: SOURCES_UNREADABLE,
   not_found: NOT_FOUND,
   skipped: SKIPPED,
 } as const satisfies Record<CandidatesResult["outcome"], Shape>;
@@ -635,6 +638,7 @@ export function toKnowledgeCandidatesReceipt(
 ): Record<string, unknown> {
   if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "stored_value_unreadable") return sourcesUnreadableReceipt(result, around);
   if (result.outcome === "request_not_open") {
     const refused = new Receipt(CANDIDATE_SHAPES.request_not_open);
     refused.put("outcome", result.outcome);

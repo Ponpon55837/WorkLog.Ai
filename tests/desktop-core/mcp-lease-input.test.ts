@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -8,6 +7,7 @@ import {
   registerMcpLease,
 } from "../../packages/shared/src/mcp-runtime.js";
 import { readMcpLeaseInput } from "../../packages/desktop-core/src/shell/mcp-lease-input.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let base = "";
 let runtimeRoot = "";
@@ -15,7 +15,7 @@ let configDirectory = "";
 const releases: Array<() => void> = [];
 
 beforeEach(() => {
-  base = mkdtempSync(join(tmpdir(), "wi-lease-input-"));
+  base = makeTemporaryDirectory("wi-lease-input-");
   runtimeRoot = join(base, "App Runtime Root");
   configDirectory = join(base, "config");
   mkdirSync(runtimeRoot, { recursive: true });

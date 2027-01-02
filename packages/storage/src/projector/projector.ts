@@ -824,6 +824,12 @@ export interface ProjectionStanding {
 /** The projects an answer is about: these, or every tracked one, found from the skips so that no list of them is read. */
 export type ProjectsAsked = readonly string[] | "tracked";
 
+/** True for a skip `k` of one of these projects; a list of them is one `?`. */
+const askedSql = (projects: ProjectsAsked): string =>
+  projects === "tracked"
+    ? `${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'`
+    : "k.project_id IN (SELECT value FROM json_each(?))";
+
 /**
  * How the stored rows stand for one reader (`ProjectionRead`): it is behind only by what can change the rows it reads.
  *
@@ -837,16 +843,12 @@ export function projectionStanding(
   { projection, types = projection.entityTypes }: ProjectionRead,
   projects?: ProjectsAsked,
 ): ProjectionStanding | undefined {
-  const asked =
-    projects === "tracked"
-      ? `${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'`
-      : "k.project_id IN (SELECT value FROM json_each(?))";
   const ofTypes = types === projection.entityTypes ? undefined : types;
   const among = (alias: string) =>
     ofTypes ? ` AND ${alias}.entity_type IN (${ofTypes.map(() => "?").join(", ")})` : "";
   const skipped = projects
     ? `EXISTS (SELECT 1 FROM projection_skips AS k
-         WHERE k.name = s.name${among("k")} AND (k.project_id IS NULL OR ${asked}))`
+         WHERE k.name = s.name${among("k")} AND (k.project_id IS NULL OR ${askedSql(projects)}))`
     : "0";
   const skipParameters = [
     ...(projects && ofTypes ? ofTypes : []),
@@ -872,6 +874,17 @@ export function projectionStanding(
   );
 }
 
+/** How many records of these projects a projection passed over, whole or a part of them. O(the projection's skips). */
+export function skippedRecordCount(db: DatabaseSync, { name }: ProjectionDefinition, projects: ProjectsAsked): number {
+  const row = prepared(
+    db,
+    `SELECT COUNT(*) AS records FROM (
+       SELECT DISTINCT k.entity_type, k.entity_id FROM projection_skips AS k
+       WHERE k.name = ? AND (k.project_id IS NULL OR ${askedSql(projects)}))`,
+  ).get(name, ...(projects === "tracked" ? [] : [JSON.stringify(projects)])) as { records: number };
+  return row.records;
+}
+
 /**
  * Why this build may not answer from the stored rows at all, or undefined: it may from a state row at its version, past
  * the first build.
@@ -884,6 +897,22 @@ export function unreadableReason(
 ): "newer_version" | "rebuilding" | undefined {
   if (standing && standing.version > projection.version) return "newer_version";
   return standing?.version === projection.version && !standing.building ? undefined : "rebuilding";
+}
+
+/**
+ * The owners of `type` whose stored rows may be wrong or not there: those queued above the checkpoint and those the
+ * projection passed over, whole or in part. What it stores of any other is what the facts say. Undefined where the rows
+ * cannot be read, or no snapshot holds them and their state together.
+ */
+export function unsettledIds(db: DatabaseSync, projection: ProjectionDefinition, type: string): string[] | undefined {
+  if (!db.isTransaction || unreadableReason(projectionStanding(db, { projection }), projection)) return undefined;
+  const rows = prepared(
+    db,
+    `SELECT entity_id AS id FROM record_changes
+       WHERE ${queuedAbove([type], "(SELECT last_revision FROM projection_state WHERE name = ?)")}
+       UNION SELECT entity_id FROM projection_skips WHERE name = ? AND entity_type = ?`,
+  ).all(projection.name, type, projection.name, type) as Array<{ id: string }>;
+  return rows.map(({ id }) => id);
 }
 
 /**

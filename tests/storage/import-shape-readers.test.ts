@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -8,11 +7,12 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659: a value an import takes is a value its readers read, and a value an older version wrote is one it takes.
 // Synthetic data only.
 
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-shape-readers-"));
+const directory = makeTemporaryDirectory("work-intelligence-shape-readers-");
 const stores: WorkIntelligenceStore[] = [];
 let world: ProjectDataExport;
 
@@ -125,8 +125,10 @@ describe.each(IMPORT_PATHS)("what an import takes is read (%s)", (path) => {
       expect(world.tables[table].length).toBeGreaterThan(0);
       const store = run();
       expect(
-        store.writeProjectDataExport(everyProject(store), join(mkdtempSync(join(directory, "export-")), "all.json"))
-          .unreadableCells,
+        store.writeProjectDataExport(
+          everyProject(store),
+          join(makeTemporaryDirectory("export-", directory), "all.json"),
+        ).unreadableCells,
       ).toBe(readable ? 0 : world.tables[table].length);
       expect(store.exportProjectData(everyProject(store)).tables[table][0]![column]).toBe(cell);
     },

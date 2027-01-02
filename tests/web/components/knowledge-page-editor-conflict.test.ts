@@ -1,3 +1,4 @@
+import { createPinia, setActivePinia } from "pinia";
 import { createRenderer, createSSRApp, h, nextTick, reactive, type RendererOptions } from "vue";
 import { renderToString, type SSRContext } from "vue/server-renderer";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -59,6 +60,11 @@ async function render(component: Parameters<typeof h>[0], props: Record<string, 
   const html = await renderToString(createSSRApp({ render: () => h(component, props) }), context);
   return html + String(context.teleports?.["body"] ?? "");
 }
+
+beforeEach(() => {
+  setActivePinia(createPinia());
+  vi.stubGlobal("window", { addEventListener: () => undefined, removeEventListener: () => undefined });
+});
 
 beforeAll(async () => {
   await loadCatalog("zh-TW");

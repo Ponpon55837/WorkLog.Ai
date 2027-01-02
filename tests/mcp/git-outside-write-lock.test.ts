@@ -1,8 +1,7 @@
 // #706 A4: no tool call starts Git while a write transaction is open. Every Git process the product starts is probed
 // by a second connection that tries to take the write lock without waiting.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -11,6 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { gitSpawn } from "../helpers/git-spawn.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -37,7 +37,7 @@ const FINALIZE_PROCESSES = 3;
 type Any = Record<string, any>;
 
 async function world() {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-lock-")));
+  const directory = makeTemporaryDirectory("work-intelligence-lock-");
   cleanups.push(() => rmSync(directory, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const root = join(directory, "orchard");
   mkdirSync(root);

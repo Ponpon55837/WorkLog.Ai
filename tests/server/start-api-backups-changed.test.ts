@@ -1,11 +1,12 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "@work-intelligence/storage";
 import { preflightDatabase } from "../../apps/server/src/database-preflight.js";
 import { startApi, type StartedApi } from "../../apps/server/src/start-api.js";
 import { freePort } from "../helpers/old-writer-barrier.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { eventually } from "../helpers/eventually.js";
 
 const directories: string[] = [];
 const started: StartedApi[] = [];
@@ -19,7 +20,7 @@ afterEach(async () => {
 
 async function run(onBackupsChanged: () => void): Promise<number> {
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-backups-changed-")));
+  const root = makeTemporaryDirectory("wi-backups-changed-");
   directories.push(root);
   const path = join(root, "work.sqlite");
   new WorkIntelligenceStore(path).close();
@@ -55,7 +56,7 @@ describe("startApi onBackupsChanged", () => {
     });
     expect(created.status).toBeLessThan(300);
     await created.arrayBuffer();
-    await vi.waitFor(() => expect(changed).toHaveBeenCalledTimes(1));
+    await eventually(() => expect(changed).toHaveBeenCalledTimes(1));
   });
 
   it("never lets a throwing listener disturb the response", async () => {

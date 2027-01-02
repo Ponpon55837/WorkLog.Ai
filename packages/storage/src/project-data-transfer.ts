@@ -138,6 +138,7 @@ import { importedForm, importedRow, type SessionLists } from "./project-data-sto
 import { hideInTextHistory, noteReplacedValues, sessionsBeforeImport } from "./project-data-overwritten.js";
 import {
   keepReplacedCells,
+  filledByFile,
   replacedCells,
   settleCopies,
   tornReason,
@@ -290,7 +291,7 @@ export const LOCAL_DERIVED_FIELDS: Partial<Record<ProjectDataTable, readonly str
   ...REQUEST_DERIVED_FIELDS,
 };
 
-/** What an update leaves as this machine has it. A Session's derived columns describe its text; see planExistingRow. */
+/** What an update leaves as this machine has it, where somebody can read that. A Session's derived columns describe its text; see planExistingRow. */
 function keptLocalFields(table: ProjectDataTable): readonly string[] {
   return table === "sessions" ? [] : (LOCAL_DERIVED_FIELDS[table] ?? []);
 }
@@ -1643,7 +1644,10 @@ function onlyPathsDiffer(table: ProjectDataTable, current: ProjectDataRow, full:
 
 /** What the stored row keeps when the file's newer copy replaces it. */
 function keepLocalValues(table: ProjectDataTable, current: ProjectDataRow, row: ProjectDataRow): void {
-  for (const field of keptLocalFields(table)) {
+  const kept = keptLocalFields(table);
+  const filled = filledByFile(table, current, row, kept);
+  for (const field of kept) {
+    if (filled.includes(field)) continue;
     row[field] = projectDataColumnValue(table, current, field) ?? null;
   }
   // Either side may have masked values the other never saw; the count only grows, so the larger one never says fewer.
@@ -1778,6 +1782,13 @@ function countsChoice(
   return !sameContent(table, here, hydrateRow(row), []);
 }
 
+/** Whether the file, no older than the row here, says what this has in a column that is not compared and cannot be read. */
+function fillsUncompared(table: VersionedTable, current: ProjectDataRow, full: ProjectDataRow): boolean {
+  const standing = standingOf(String(full.vv), String(current.vv));
+  if (standing !== "same" && standing !== "newer") return false;
+  return filledByFile(table, current, full, keptLocalFields(table)).length > 0;
+}
+
 /** Reads one copy of an item with the status of the other. */
 function takeStatus(from: ProjectDataRow, to: ProjectDataRow): void {
   for (const column of ["status", "updated_at", "retired_at"]) to[column] = from[column] ?? null;
@@ -1858,7 +1869,8 @@ function planVersionedRow(
   }
   const full = hydrateRow(row);
   const drawnAlike = table !== "sessions" || rules.drawings.alike(String(row.id));
-  if (!rules.asks && drawnAlike && sameContent(table, current, full, rules.citations)) {
+  const alike = !rules.asks && drawnAlike && sameContent(table, current, full, rules.citations);
+  if (alike && !fillsUncompared(table, current, full)) {
     planSameContent(table, current, full, rules);
     return;
   }
@@ -3545,8 +3557,9 @@ function insertRow(table: ProjectDataTable, row: ProjectDataRow, statement: Inse
 }
 
 function updatableColumns(table: ProjectDataTable): string[] {
-  // The planner puts this machine's convention (or its withdrawal) into the row, so an update writes it back unchanged.
-  const derived = table === "knowledge" ? [] : keptLocalFields(table);
+  // The planner puts what this machine has of its own into the row of a versioned table, so an update writes it back
+  // unchanged, or as the file says it where nobody can read it here.
+  const derived = isVersionedTable(table) ? [] : keptLocalFields(table);
   // project_id is never rewritten: an update must not be able to move a row to another project.
   return projectDataExportTableColumns[table].filter(
     (column) => !["id", "project_id", VERSION_COLUMN].includes(column) && !derived.includes(column),
@@ -3778,11 +3791,12 @@ export class ProjectDataTransferService {
         this.db,
         plan.rows.sessions.filter((entry) => entry.disposition === "update").map(({ row }) => String(row.id)),
       );
-      const replacedUnreadable = keepReplacedCells(this.db, plan.replacedCells, nowIso());
+      const writtenAt = nowIso();
+      const replacedUnreadable = keepReplacedCells(this.db, plan.replacedCells, writtenAt);
       if (plan.newAuthor) writeVersionAuthor(this.db, plan.newAuthor);
       takeBackProjects(this.db, plan.takenBack);
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
-      applyDecisionSets(this.db, plan.decisionSets, plan.sameWords);
+      applyDecisionSets(this.db, plan.decisionSets, plan.sameWords, plan.replacedCells, writtenAt);
       applyDiagramSets(this.db, plan.diagramSets);
       applyItemSets(this.db, plan.itemSets);
       for (const table of TABLE_ORDER) writeRows(this.db, table, plan.rows[table]);

@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentReviewRequest, SubmitAgentReviewVerdictsResult } from "../../packages/core/src/index.js";
@@ -13,6 +11,7 @@ import { refusal } from "../../packages/storage/src/policy-helper.js";
 import { everyProject } from "../helpers/every-project.js";
 import { liveSourceReads } from "../helpers/live-source-reads.js";
 import { asRead, type UnreadVerdict } from "../helpers/submit-as-read.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -32,7 +31,7 @@ afterEach(() => {
 });
 
 function trackedProject(store: WorkIntelligenceStore, name: string): { root: string; projectId: string } {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-"));
+  const root = makeTemporaryDirectory("work-intelligence-agent-review-");
   tempDirs.push(root);
   const project = store.addProject(name, root);
   store.updateProject(project.id, { status: "tracked" });
@@ -1270,7 +1269,7 @@ describe("Agent review data lifecycle", () => {
 
     const target = new WorkIntelligenceStore(":memory:");
     stores.push(target);
-    const targetRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-review-import-"));
+    const targetRoot = makeTemporaryDirectory("work-intelligence-agent-review-import-");
     tempDirs.push(targetRoot);
     const input = { bundle, remap: [{ from: source.root, to: targetRoot }], strategy: "merge" as const };
     expect(target.importProjectData(input).conflicts).toEqual(

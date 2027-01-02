@@ -189,20 +189,33 @@ test("chooses a side for each record, and reads the list again after a change he
 
 test("says in English why a file or an export is refused", async ({ page }) => {
   const good = everything(here);
-  const altered = (alter: (bundle: ProjectDataExport) => void) => {
-    const bundle = structuredClone(good);
+  there.importProjectData({ bundle: good, strategy: "newer-wins" });
+  there.updateProject(projectId, { status: "tracked" });
+  // A value is written from the file only where this computer has none to keep: in a record it does not have.
+  const title = "Mend the gate";
+  const projectRoot = there.listProjects()[0]!.rootPath;
+  const added = there.finalizeSession({ projectRoot, idempotencyKey: title, title, summary: "Synthetic." });
+  if (added.outcome !== "finalized") throw new Error("Expected a Session");
+  const altered = (alter: (bundle: ProjectDataExport) => void, from = good) => {
+    const bundle = structuredClone(from);
     alter(bundle);
     return bundle;
   };
-  // Read, and previewed with the reason its record stays out.
-  const previewed = "missing project";
+  // Read, and previewed: with the reason its record stays out, or with the value of it that nobody can read.
+  const previewed = ["missing project", "damaged value"];
   const files: [string, unknown][] = [
     ["not JSON", "{ not json"],
     ["not an export", { hello: "world" }],
     ["newer schema", altered((bundle) => (bundle.schemaVersion += 1))],
     ["old schema", altered((bundle) => (bundle.schemaVersion = 1))],
     ["wrong value", altered((bundle) => (bundle.tables.sessions[0]!.title = 7))],
-    ["wrong shape", altered((bundle) => (bundle.tables.sessions[0]!.work_summary_json = "7"))],
+    ["wrong shape", altered((bundle) => Object.assign(bundle.tables.sessions, { 0: "a text" }))],
+    [
+      "damaged value",
+      altered(({ tables }) => {
+        tables.sessions.find(({ id }) => id === added.session.id)!.work_summary_json = "7";
+      }, everything(there)),
+    ],
     ["missing project", altered((bundle) => (bundle.tables.sessions[0]!.project_id = "absent"))],
   ];
   const answers = await listen(page);
@@ -211,16 +224,21 @@ test("says in English why a file or an export is refused", async ({ page }) => {
   for (const [name, content] of files) {
     answers.length = 0;
     await chooseFile(page, content);
-    const staged = () => answers.filter(({ url }) => url.includes("/api/import/staged"));
+    // A new file first drops the one before, which answers without a text.
+    const staged = () => answers.filter(({ url, text }) => url.includes("/api/import/staged") && text !== "");
     await expect.poll(() => staged().length, name).toBe(1);
     const [{ ok, text }] = staged() as [Answer];
-    expect(ok, name).toBe(name === previewed);
+    expect(ok, name).toBe(previewed.includes(name));
     expect(text, name).not.toMatch(CHINESE);
-    if (ok) await expect(page.getByTestId("project-import-conflict-groups"), name).toBeVisible();
+    const damaged = en("projects.unreadableCellsOnImport", { count: 1 });
+    if (name === "missing project") await expect(page.getByTestId("project-import-conflict-groups")).toBeVisible();
+    if (name === "damaged value") await expect(page.getByText(damaged)).toBeVisible();
     await expectEnglish(page);
-    said[name] = ok
-      ? (JSON.parse(text) as ProjectDataImportStaged).preview.conflictGroups.map(({ reason }) => reason).join(" ")
-      : (JSON.parse(text) as { error: string }).error;
+    if (!ok) said[name] = (JSON.parse(text) as { error: string }).error;
+    else {
+      const { conflictGroups, unreadableCells } = (JSON.parse(text) as ProjectDataImportStaged).preview;
+      said[name] = unreadableCells === 1 ? damaged : conflictGroups.map(({ reason }) => reason).join(" ");
+    }
   }
   expect(new Set(Object.values(said)).size).toBe(files.length);
   if (process.env.WI_SHOTS) writeFileSync(`${process.env.WI_SHOTS}/refusals.json`, JSON.stringify(said, null, 1));

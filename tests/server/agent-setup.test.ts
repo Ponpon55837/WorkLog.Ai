@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
@@ -16,6 +16,7 @@ import {
 import { runAgentSetupCli } from "../../apps/server/src/agent-setup.js";
 import { allConflicts, unitConflicts } from "../agent-setup/conflicts.js";
 import { recordEntries, writtenUnits } from "../agent-setup/conflicts.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface Fixture {
   temporaryRoot: string;
@@ -66,7 +67,7 @@ function skillCopyStates(fixture: Fixture): Record<string, string> {
 }
 
 function createFixture(repositoryDirectoryName = "repo with space's name"): Fixture {
-  const temporaryRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-setup-test-"));
+  const temporaryRoot = makeTemporaryDirectory("work-intelligence-agent-setup-test-");
   temporaryRoots.push(temporaryRoot);
   const homeDirectory = join(temporaryRoot, "home");
   const repositoryRoot = join(temporaryRoot, repositoryDirectoryName);

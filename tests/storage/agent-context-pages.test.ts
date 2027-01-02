@@ -2,9 +2,7 @@
 // context and the outstanding cleanup context. Each page is the longest prefix of the snapshot (position order) whose
 // answer fits B, so a snapshot read in pages of any budget is the snapshot read in one.
 import { builtBeforeReads } from "../helpers/build-projections.js";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentReviewContextResult, OutstandingCleanupContextResult } from "../../packages/core/src/index.js";
@@ -12,6 +10,7 @@ import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { useSequentialIds } from "../helpers/sequential-ids.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The page-cost tests compare pages away from the snapshot's first and last pages (useSequentialIds).
 useSequentialIds();
@@ -38,7 +37,7 @@ afterEach(() => {
 function project(name: string) {
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-context-pages-"));
+  const root = makeTemporaryDirectory("work-intelligence-context-pages-");
   directories.push(root);
   const created = store.addProject(name, root);
   store.updateProject(created.id, { status: "tracked" });

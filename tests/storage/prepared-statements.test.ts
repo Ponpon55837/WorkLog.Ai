@@ -1,12 +1,12 @@
 // Statements kept compiled between calls (#659): what they answer is what a statement compiled anew would.
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { forgetStatements, keepStatements, prepared, rowsOf } from "../../packages/storage/src/prepared-statements.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const NUMBERS = "SELECT value FROM numbers ORDER BY value";
 const cleanups: Array<() => void> = [];
@@ -16,7 +16,7 @@ afterEach(() => {
 });
 
 function database(): { db: DatabaseSync; path: string } {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-statements-"));
+  const directory = makeTemporaryDirectory("work-intelligence-statements-");
   const path = join(directory, "n.sqlite");
   const db = new DatabaseSync(path);
   cleanups.push(() => {
@@ -128,7 +128,7 @@ describe("statements kept between calls", () => {
   });
 
   it("are given up when their store closes", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-statements-"));
+    const directory = makeTemporaryDirectory("work-intelligence-statements-");
     cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
     const store = new WorkIntelligenceStore(join(directory, "s.sqlite"));
     const { db } = store as unknown as { db: DatabaseSync };

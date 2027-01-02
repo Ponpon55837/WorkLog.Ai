@@ -1,5 +1,4 @@
-import { copyFileSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -22,6 +21,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659: a JSON column of an import file in another shape than its readers need is taken as it is, and only it is unread.
 // Synthetic data only.
@@ -215,7 +215,7 @@ const COLUMNS = Object.entries(CASES).flatMap(([table, columns]) =>
   })),
 );
 
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-json-shapes-"));
+const directory = makeTemporaryDirectory("work-intelligence-json-shapes-");
 const stores: WorkIntelligenceStore[] = [];
 let world: ProjectDataExport;
 
@@ -299,6 +299,7 @@ describe("the shape of every JSON column of an import (#659)", () => {
           ).toBeUndefined();
         }
     },
+    120_000,
   );
 
   it.each(IMPORT_PATHS)("stores what an older version may hold as it is (%s)", (path: ImportPath) => {

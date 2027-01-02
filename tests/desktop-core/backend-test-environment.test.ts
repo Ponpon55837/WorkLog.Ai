@@ -1,5 +1,5 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,7 @@ import {
   type BackendInfo,
   type DesktopSettingsV1,
 } from "../../packages/desktop-core/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const HOLD_VARIABLE = "WORK_INTELLIGENCE_DESKTOP_TEST_HOLD_MIGRATION_FILE";
 const CHILD_VARIABLE = "WORK_INTELLIGENCE_TEST_HOLD_MIGRATION_FILE";
@@ -75,8 +76,11 @@ describe("what reaches the backend child", () => {
 });
 
 describe("the backend controller", () => {
-  function startRequests(backendEnvironment?: Readonly<Record<string, string>>): Array<Record<string, unknown>> {
-    const root = mkdtempSync(join(tmpdir(), "wi-backend-test-environment-"));
+  /** What the service was asked to start, once the start is over: it still writes the settings after the service runs. */
+  async function startRequests(
+    backendEnvironment?: Readonly<Record<string, string>>,
+  ): Promise<Array<Record<string, unknown>>> {
+    const root = makeTemporaryDirectory("wi-backend-test-environment-");
     directories.push(root);
     const settingsFile = join(root, "settings.json");
     const identity = {
@@ -129,15 +133,15 @@ describe("the backend controller", () => {
       whenReady: async () => undefined,
       ...(backendEnvironment ? { backendEnvironment } : {}),
     } as unknown as BackendControllerOptions);
-    void controller.start("restart");
+    expect(await controller.start("restart")).toEqual({ ok: true });
     return requests;
   }
 
   it("hands the extra environment to every start and adds none otherwise", async () => {
-    const withHold = startRequests({ [CHILD_VARIABLE]: RELEASE });
-    const without = startRequests();
-    await vi.waitFor(() => expect(withHold).toHaveLength(1));
-    await vi.waitFor(() => expect(without).toHaveLength(1));
+    const withHold = await startRequests({ [CHILD_VARIABLE]: RELEASE });
+    const without = await startRequests();
+    expect(withHold).toHaveLength(1);
+    expect(without).toHaveLength(1);
     expect((withHold[0]?.backend as Record<string, unknown>).environment).toEqual({ [CHILD_VARIABLE]: RELEASE });
     expect(without[0]?.backend).not.toHaveProperty("environment");
   });

@@ -3,12 +3,12 @@
  *
  *   RT_SEGMENTS=6000 RT_SEED=1 npx vitest run --config packages/storage/vitest.config.ts tests/storage/rt-stale-write/interleave.test.ts
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../../packages/storage/src/index.js";
 import { interleave, type Tally } from "./model.js";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
 
 const SEGMENTS = Number(process.env.RT_SEGMENTS ?? 200);
 const FIRST_SEED = Number(process.env.RT_SEED ?? 1);
@@ -20,7 +20,7 @@ it(
   "stores a write exactly when what it rests on is as the screen showed it, and never twice",
   { timeout: 600_000 },
   () => {
-    const directory = mkdtempSync(join(tmpdir(), "rt-stale-write-"));
+    const directory = makeTemporaryDirectory("rt-stale-write-");
     const tally: Tally = {};
     try {
       for (let done = 0; done < SEGMENTS; done += PER_DATABASE) {

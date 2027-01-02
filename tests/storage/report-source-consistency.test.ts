@@ -1,13 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ root: string; store: WorkIntelligenceStore }> = [];
 
 function fixture() {
-  const root = mkdtempSync(join(tmpdir(), "wi-report-sources-"));
+  const root = makeTemporaryDirectory("wi-report-sources-");
   const store = new WorkIntelligenceStore(":memory:");
   resources.push({ root, store });
   const project = store.addProject("Fictional consistency orchard", root);

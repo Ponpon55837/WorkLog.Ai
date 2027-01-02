@@ -6,14 +6,7 @@
 
 import { LAST_INSTANT, type KnowledgeSourceState, type ReportVerificationStatus } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
-import {
-  LONG_SESSION_SECONDS,
-  readVerificationStateSql,
-  TOP_LENGTH_CLASS,
-  verificationStateSql,
-} from "./session-index-sql.js";
-import { CELLS } from "../stored-cells.js";
-import { storedCaseSql } from "../stored-cell-sql.js";
+import { LONG_SESSION_SECONDS, TOP_LENGTH_CLASS, verificationStateSql } from "./session-index-sql.js";
 
 type StateValue = string | number | null | undefined;
 
@@ -42,11 +35,11 @@ export function sessionStands(row: { voided_at?: StateValue } | undefined): bool
 
 /**
  * What a reader says of a Session something rests on, NULL for nothing: `voided` where it does not stand; where it does,
- * `verification_failed` only marks what rests on it.
+ * `verification_failed` and `unreadable` only mark what rests on it. The order of the letters is that of what says most.
  */
 export function SOURCE_STATE_SQL(alias: string): string {
   return `CASE WHEN NOT ${SESSION_STANDS_SQL(alias)} THEN 'voided'
-    WHEN ${STORED_VERIFICATION_SQL(alias)} = 'failed' THEN 'verification_failed' END`;
+    ELSE CASE ${SESSION_VERIFICATION_SQL(alias)} WHEN 'failed' THEN 'verification_failed' WHEN 'unreadable' THEN 'unreadable' END END`;
 }
 
 /**
@@ -65,9 +58,10 @@ export function groupStands(sessions: readonly ({ voided_at?: StateValue } | und
 
 /** `SOURCE_STATE_SQL` for a row in memory; only the test that holds the two together reads it. @internal test-only */
 export function sourceStateOf(
-  row: { voided_at?: StateValue; verificationStatus?: ReportVerificationStatus } | undefined,
+  row: { voided_at?: StateValue; verificationStatus?: ReportVerificationStatus | "unreadable" } | undefined,
 ): KnowledgeSourceState | undefined {
   if (!sessionStands(row)) return "voided";
+  if (row?.verificationStatus === "unreadable") return "unreadable";
   return row?.verificationStatus === "failed" ? "verification_failed" : undefined;
 }
 
@@ -155,47 +149,7 @@ export function effectiveStart(row: { started_at: string | null; completed_at: s
   return row.started_at !== null && row.started_at < row.completed_at ? row.started_at : row.completed_at;
 }
 
-/**
- * The state a Session's verification is shown in, its `SessionVerificationFilter`: a pass with open gaps is `partial`;
- * a missing or unreadable verification is `not_supplied`, never `not_run`.
- */
+/** The state of a Session's verification (`verificationStateSql`): `unreadable` is none of those a person can give it. */
 export function SESSION_VERIFICATION_SQL(alias: string): string {
   return verificationStateSql(`${alias}.verification_json`);
-}
-
-const VERIFICATION = CELLS.sessions.verification_json;
-
-/** `SESSION_VERIFICATION_SQL`, or `unreadable` for a stored verification that nobody can read. */
-export function STORED_VERIFICATION_SQL(alias: string): string {
-  return storedVerificationSql(`${alias}.verification_json`);
-}
-
-/** The same of any place that holds a verification. */
-export function storedVerificationSql(json: string): string {
-  return storedCaseSql(json, VERIFICATION, {
-    value: readVerificationStateSql(json),
-    absent: "'not_supplied'",
-    unreadable: "'unreadable'",
-  });
-}
-
-/**
- * The gaps of a Session's verification, as the JSON text of their array: with any recorded status (a run not started or
- * still going can name what it leaves out) and stored as an array, else NULL. A reader keeps the non-blank strings
- * (`gapTexts`); any other element of a stored array is not a gap anyone can read.
- */
-export function SESSION_GAPS_SQL(alias: string): string {
-  const json = `${alias}.verification_json`;
-  return storedCaseSql(json, VERIFICATION, {
-    value: `CASE WHEN json_type(${json}, '$.gaps') = 'array' AND ${SESSION_VERIFICATION_SQL(alias)} <> 'not_supplied'
-  THEN json_extract(${json}, '$.gaps') END`,
-    absent: "NULL",
-    unreadable: "NULL",
-  });
-}
-
-/** The non-blank strings of what `SESSION_GAPS_SQL` answered. */
-export function gapTexts(array: string | null | undefined): string[] {
-  if (array === null || array === undefined) return [];
-  return (JSON.parse(array) as unknown[]).filter((gap): gap is string => typeof gap === "string" && gap.trim() !== "");
 }

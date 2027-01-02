@@ -35,6 +35,8 @@ export interface SearchDocument {
   chunks: SearchChunk[];
   /** Each once. */
   paths: string[];
+  /** Nobody can read one of its indexed columns, so words and paths of it may be missing here. */
+  isUnreadable: boolean;
 }
 
 /** The columns of a record's project; NULL when it has none. */
@@ -333,7 +335,7 @@ function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocum
       ? rowsOf[table].map((stored) => stored[column] ?? null)
       : [row[column] ?? null],
   );
-  const changedFiles = listedFiles(row.changed_files_json);
+  const { files: changedFiles, unreadable: isListUnreadable } = readChangedFiles(row.changed_files_json);
   const contexts = contextsOf(row);
   return {
     projectId: row.project_id,
@@ -341,6 +343,10 @@ function sessionDocument(reads: SearchFactReads, sessionId: string): SearchDocum
     walkSeq: row.walk_seq,
     date: row.completed_at,
     fileWeight: changedFilesWeight(changedFiles),
+    isUnreadable:
+      decode(CELLS.sessions.work_summary_json, row.work_summary_json).kind === "unreadable" ||
+      readVerification(row.verification_json).kind === "unreadable" ||
+      isListUnreadable,
     chunks,
     paths: storedPaths(changedFiles.map((path) => normalizePath(path, contexts)).filter(Boolean)),
   };
@@ -363,6 +369,9 @@ function knowledgeDocument(reads: SearchFactReads, knowledgeId: string): SearchD
     walkSeq: row.walk_seq,
     date: row.updated_at,
     fileWeight: 1,
+    isUnreadable:
+      decode(CELLS.knowledge.tags_json, row.tags_json).kind === "unreadable" ||
+      decode(CELLS.knowledge.references_json, row.references_json).kind === "unreadable",
     chunks,
     paths: storedPaths(paths),
   };

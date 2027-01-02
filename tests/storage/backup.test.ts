@@ -3,7 +3,6 @@ import {
   existsSync,
   linkSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -13,7 +12,6 @@ import {
   writeFileSync,
 } from "node:fs";
 import { dirname, join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -40,6 +38,8 @@ import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/d
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { LAST_RELEASED_SCHEMA_VERSION, migrationsAfter } from "../helpers/schema-versions.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const fileSystemFailures = vi.hoisted(() => ({
   link: undefined as { code: string; message: string } | undefined,
@@ -86,7 +86,7 @@ afterEach(() => {
 });
 
 function setup(backup?: { keep?: number; automaticKeep?: number }) {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-backup-"));
+  const root = makeTemporaryDirectory("work-intelligence-backup-");
   tempDirs.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(databasePath, { backup });
@@ -444,7 +444,7 @@ describe("database backups", () => {
   });
 
   it("cleans only staging directories owned by a process that is no longer running", () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-orphaned-backup-staging-"));
+    const root = makeTemporaryDirectory("work-intelligence-orphaned-backup-staging-");
     tempDirs.push(root);
     const activeName = `.wi-${process.pid}-11111111-1111-1111-1111-111111111111.tmp`;
     const orphanName = ".wi-2147483647-22222222-2222-2222-2222-222222222222.tmp";
@@ -749,7 +749,7 @@ describe("moving the database to another computer", () => {
     store.addProject("Apiary Tools", join(root, "apiary-tools"));
     const exported = exportFrom(store, root);
 
-    const newRoot = mkdtempSync(join(tmpdir(), "work-intelligence-restore-"));
+    const newRoot = makeTemporaryDirectory("work-intelligence-restore-");
     tempDirs.push(newRoot);
     const target = join(newRoot, "work-intelligence.sqlite");
     new WorkIntelligenceStore(target).close();
@@ -806,7 +806,7 @@ describe("moving the database to another computer", () => {
     const { root, store, databasePath } = setup();
     // The open store keeps its latest write in the WAL, not yet in the main file.
     store.addProject("Late Project", join(root, "late"));
-    const target = join(mkdtempSync(join(tmpdir(), "work-intelligence-restore-")), "work-intelligence.sqlite");
+    const target = join(makeTemporaryDirectory("work-intelligence-restore-"), "work-intelligence.sqlite");
     tempDirs.push(join(target, ".."));
     expect(
       restoreDatabase({
@@ -828,7 +828,7 @@ describe("moving the database to another computer", () => {
     undoMigrationsAfter(source, 30);
     source.close();
 
-    const target = join(mkdtempSync(join(tmpdir(), "work-intelligence-restore-revision-")), "work-intelligence.sqlite");
+    const target = join(makeTemporaryDirectory("work-intelligence-restore-revision-"), "work-intelligence.sqlite");
     tempDirs.push(join(target, ".."));
     const replacedStore = new WorkIntelligenceStore(target);
     stores.push(replacedStore);
@@ -860,7 +860,7 @@ describe("moving the database to another computer", () => {
     const { root, store } = setup();
     store.addProject("Apiary Tools", join(root, "apiary-tools"));
     const exported = exportFrom(store, root);
-    const target = join(mkdtempSync(join(tmpdir(), "work-intelligence-restore-")), "work-intelligence.sqlite");
+    const target = join(makeTemporaryDirectory("work-intelligence-restore-"), "work-intelligence.sqlite");
     tempDirs.push(join(target, ".."));
     const result = restoreDatabase({
       source: exported,
@@ -933,9 +933,9 @@ describe("moving the database to another computer", () => {
     const { root, store } = setup();
     const exported = exportFrom(store, root);
     const db = new DatabaseSync(exported);
-    db.prepare("UPDATE projects SET root_path = ?").run("C:\\Users\\Me\\Code\\apiary");
+    setProjectRoot(db, "C:\\Users\\Me\\Code\\apiary", { form: "as-written" });
     db.close();
-    const target = join(mkdtempSync(join(tmpdir(), "work-intelligence-restore-")), "work-intelligence.sqlite");
+    const target = join(makeTemporaryDirectory("work-intelligence-restore-"), "work-intelligence.sqlite");
     tempDirs.push(join(target, ".."));
     const result = restoreDatabase({
       source: exported,

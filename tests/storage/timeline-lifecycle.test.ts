@@ -1,8 +1,7 @@
 // A timeline read leaves nothing behind on its connection, however the page ends: the read transaction is over, every
 // statement it opened is closed, another connection can write and truncate the WAL, the reader sees that write, and the
 // writer saw no write from the read. Through the full entry `getTimeline`, on a WAL database file with two connections.
-import { mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -11,6 +10,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrati
 import { databaseUnavailableReason } from "../../packages/storage/src/sqlite-errors.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copyRows } from "../helpers/repro-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // These rules are about a spent meter, whatever the constant: at 1 the meter is the page's own limit, so small worlds
 // reach it. link-candidate-limit.test.ts runs the real constant.
@@ -19,7 +19,11 @@ vi.mock("../../packages/storage/src/query/link-candidates.js", async (importOrig
   LINK_CANDIDATE_METER: 1,
 }));
 
-type Injection = { prepare?: (sql: string) => boolean; rowOf?: { sql: RegExp; at: number } };
+type Injection = {
+  prepare?: (sql: string) => boolean;
+  execute?: (sql: string) => boolean;
+  rowOf?: { sql: RegExp; at: number };
+};
 
 const RANGE = { from: "2031-03-01", to: "2031-03-31", timeZone: "UTC" } as const;
 const minute = (index: number) => new Date(Date.UTC(2031, 2, 2) + index * 60_000).toISOString();
@@ -27,7 +31,7 @@ const ANCHOR_STATEMENTS = /page_anchors/;
 const ANCHORED_READ = /CROSS JOIN session_links l\b/;
 const DAY_BUCKETS = /FROM json_each\(\?\) day/;
 
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-timeline-lifecycle-"));
+const directory = makeTemporaryDirectory("work-intelligence-timeline-lifecycle-");
 const path = join(directory, "timeline.sqlite");
 let store: WorkIntelligenceStore;
 let reader: DatabaseSync;
@@ -57,6 +61,7 @@ function instrument(db: DatabaseSync): void {
       const original = statement[method].bind(statement) as (...values: never[]) => unknown;
       (statement as unknown as Record<string, unknown>)[method] = (...values: never[]) => {
         if (counted) anchorExecutions += 1;
+        if (injection.execute?.(sql)) throw new Error("injected execution failure");
         return original(...values);
       };
     }
@@ -296,7 +301,7 @@ describe("timeline read lifecycle: reads that throw", () => {
     ],
     ["the third row of an anchored read, pulled lazily", () => ({ rowOf: { sql: ANCHORED_READ, at: 3 } })],
     ["the first row of an anchored read", () => ({ rowOf: { sql: ANCHORED_READ, at: 1 } })],
-    ["the totals after the page", () => ({ prepare: (sql: string) => DAY_BUCKETS.test(sql) })],
+    ["the totals after the page", () => ({ execute: (sql: string) => DAY_BUCKETS.test(sql) })],
   ] as const)("rethrows a failure of %s and leaves nothing open", (_, failure: () => Injection) => {
     injection = failure();
     const { error } = settled(() => store.getTimeline({ ...RANGE, limit: 50 }), { limit: 50 });

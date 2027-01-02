@@ -1,16 +1,5 @@
 import { spawnSync } from "node:child_process";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-  existsSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -18,11 +7,12 @@ import { WorkIntelligenceStore } from "@work-intelligence/storage";
 import { copyDatabaseConsistently, removeMadeDatabase } from "../../apps/server/src/database-copy.js";
 import { databaseName, holdDatabaseName } from "../../packages/storage/src/database-open.js";
 import { readFileIdentity } from "../../packages/shared/src/file-identity.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 
 function tempDir(): string {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-copy-")));
+  const directory = makeTemporaryDirectory("wi-copy-");
   directories.push(directory);
   return directory;
 }

@@ -97,6 +97,7 @@ export function reportWorkLabel(reading: ReportWorksReading, work: ReportWork): 
   const { t } = reading;
   return [
     stateText(reading, work),
+    ...(work.unreadable?.includes("verification") ? [t.statusUnreadable] : []),
     ...(work.laterUnread ? [t.unread] : []),
     ...(isUnfinished(work.state) && work.continuedIn !== undefined
       ? [t.continuedIn(workTitle(reading, work.continuedIn))]

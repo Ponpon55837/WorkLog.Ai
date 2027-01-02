@@ -1,8 +1,6 @@
 // #734: a report written by work reads as one table, one paragraph per work with its sources folded under it, and the
 // rest. Screenshots for review: UI_SCREENSHOTS=<label> pnpm test:e2e report-works writes docs/ui-baseline/<label>/.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import type { ReportPresentation, ReportPresentationExport } from "../../packages/core/dist/index.js";
@@ -14,6 +12,7 @@ import {
   seedWorkReport,
   type SeededReport,
 } from "./helpers/report-works-seed.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const LOCALES = ["zh-TW", "en-US"] as const;
 const WIDTHS = [1280, 390] as const;
@@ -23,7 +22,7 @@ let works: SeededReport;
 let sections: SeededReport;
 
 function newRoot(): string {
-  const root = mkdtempSync(join(tmpdir(), "wi-e2e-report-works-"));
+  const root = makeTemporaryDirectory("wi-e2e-report-works-");
   roots.push(root);
   return root;
 }

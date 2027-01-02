@@ -66,6 +66,9 @@ const hostRenderer = createRenderer<HostNode, HostNode>({
     element.props[key] = next;
   },
   insert(child, parent, anchor) {
+    // As in a browser, a node that is already somewhere moves.
+    const before = child.parent?.children;
+    if (before?.includes(child)) before.splice(before.indexOf(child), 1);
     child.parent = parent;
     const index = anchor ? parent.children.indexOf(anchor) : -1;
     if (index < 0) parent.children.push(child);
@@ -168,9 +171,18 @@ async function mountPalette() {
       void useQueryCache(pinia).invalidateQueries({ key: queryKeys.commandPalette.search });
       await wait();
     },
+    refetchPages: async () => {
+      void useQueryCache(pinia).invalidateQueries({ key: queryKeys.commandPalette.pageSearch });
+      await wait();
+    },
     options: () => options().map((element) => textOf(element)),
     selected: () => textOf(options().find((element) => element.props["aria-selected"] === true) ?? node("none")),
     active: () => input().props["aria-activedescendant"],
+    /** Moves the mouse over the row at `index`. */
+    async point(index: number) {
+      (options()[index]!.props["onMousemove"] as () => void)();
+      await wait();
+    },
     status: () =>
       descendants(body)
         .filter((element) => element.props["role"] === "status")
@@ -499,5 +511,169 @@ describe("what is said when a source could not search everything", () => {
     const palette = await searched();
     expect(palette.options().join()).toContain("Kept");
     expect(palette.status()).toEqual([sourceFailed("Session")]);
+  });
+});
+
+describe("CommandPalette when a page changes under the chosen section", () => {
+  type Listed = { heading: string; index: number; headingUnique?: boolean };
+  let version: number;
+
+  const pageOf = (sections: Listed[]) => ({
+    pageId: "harbour",
+    projectId: "project-1",
+    projectName: "Harbour",
+    title: "Notes",
+    version,
+    titleMatched: false,
+    sections: sections.map((section) => ({ headingUnique: true, excerpt: "rope", ...section })),
+  });
+  const list = (sections: Listed[]) => {
+    answerPages = () =>
+      Response.json({
+        outcome: "knowledge_page_search",
+        items: [pageOf(sections)],
+        completeness: { state: "complete" },
+      });
+  };
+
+  /** The palette with only the sections of one page listed. */
+  async function showing(sections: Listed[]) {
+    version = 1;
+    positions = [];
+    list(sections);
+    const palette = await mountPalette();
+    await palette.type("rope");
+    await palette.wait(200);
+    await palette.answer("rope");
+    await palette.wait();
+    expect(palette.options()).toHaveLength(sections.length);
+    return {
+      ...palette,
+      async change(next: Listed[]) {
+        version += 1;
+        list(next);
+        await palette.refetchPages();
+        await palette.wait();
+        expect(palette.options()).toHaveLength(next.length);
+      },
+    };
+  }
+  const opened = () => app.openFromSearch.mock.calls.map(([, section]) => (section as Listed).index);
+
+  const FENDERS = { heading: "Fenders", index: 0 };
+  const WINTER = { heading: "Winter", index: 1 };
+
+  it.each([
+    [
+      "a section is put before it",
+      [
+        { heading: "Anchors", index: 0 },
+        { ...FENDERS, index: 1 },
+        { ...WINTER, index: 2 },
+      ],
+      2,
+    ],
+    [
+      "the sections trade places",
+      [
+        { ...WINTER, index: 0 },
+        { ...FENDERS, index: 1 },
+      ],
+      0,
+    ],
+  ])("stays on that section when %s", async (_name, next, index) => {
+    const palette = await showing([FENDERS, WINTER]);
+    await palette.press("ArrowDown");
+
+    await palette.change(next);
+
+    expect(palette.selected()).toContain("Winter");
+    await palette.press("Enter");
+    expect(opened()).toEqual([index]);
+  });
+
+  it("stays on the section the mouse chose, the first one too", async () => {
+    const palette = await showing([FENDERS, WINTER]);
+    await palette.point(0);
+
+    await palette.change([
+      { ...WINTER, index: 0 },
+      { ...FENDERS, index: 1 },
+    ]);
+
+    expect(palette.selected()).toContain("Fenders");
+  });
+
+  it("selects nothing once the chosen section is gone, and the arrows go on from where it was", async () => {
+    const [A, B, C, D] = ["A", "B", "C", "D"].map((heading, index) => ({ heading, index }));
+    for (const [key, expected] of [
+      ["ArrowDown", "› D"],
+      ["ArrowUp", "› B"],
+    ] as const) {
+      const palette = await showing([A!, B!, C!, D!]);
+      await palette.press("ArrowDown");
+      await palette.press("ArrowDown");
+
+      await palette.change([A!, B!, { ...D!, index: 2 }]);
+
+      expect(palette.selected()).toBe("");
+      expect(palette.active()).toBeUndefined();
+      await palette.press("Enter");
+      expect(opened()).toEqual([]);
+      expect(open.value).toBe(true);
+      await palette.press(key);
+      expect(palette.selected()).toContain(expected);
+      unmount();
+    }
+  });
+
+  it("selects the last row with an arrow when the chosen section was the last", async () => {
+    const palette = await showing([FENDERS, WINTER]);
+    await palette.press("ArrowDown");
+    await palette.change([FENDERS]);
+    expect(palette.selected()).toBe("");
+    await palette.press("ArrowDown");
+    expect(palette.selected()).toContain("Fenders");
+  });
+
+  it("knows a section whose heading is there twice by its place in that version only", async () => {
+    const twice = [
+      { heading: "Winter", index: 0, headingUnique: false },
+      { heading: "Winter", index: 1, headingUnique: false },
+    ];
+    const palette = await showing(twice);
+    await palette.press("ArrowDown");
+    await palette.refetchPages();
+    expect(palette.active()).toBeDefined();
+    await palette.press("ArrowUp");
+    await palette.press("ArrowDown");
+
+    await palette.change(twice);
+
+    expect(palette.selected()).toBe("");
+    await palette.press("Enter");
+    expect(opened()).toEqual([]);
+  });
+
+  it("does not take one of two equal headings for the section chosen while it was the only one", async () => {
+    const palette = await showing([FENDERS, WINTER]);
+    await palette.press("ArrowDown");
+    await palette.change([
+      { ...WINTER, index: 0, headingUnique: false },
+      { ...WINTER, index: 1, headingUnique: false },
+    ]);
+    expect(palette.selected()).toBe("");
+  });
+
+  it("selects the first row when nothing was chosen, and again after the term changes", async () => {
+    const palette = await showing([FENDERS, WINTER]);
+    await palette.change([WINTER]);
+    expect(palette.selected()).toContain("Winter");
+
+    await palette.press("ArrowDown");
+    await palette.change([FENDERS]);
+    expect(palette.selected()).toBe("");
+    await palette.type("rope ");
+    expect(palette.selected()).toContain("Fenders");
   });
 });
