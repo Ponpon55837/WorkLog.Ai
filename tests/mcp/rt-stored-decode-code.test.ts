@@ -658,3 +658,57 @@ describe("round 2: what nobody can read decides an answer, or is lost by another
     expect(items[0].unreadable).toEqual(["reviewBasis"]);
   });
 });
+
+describe("a page that a file brings with sections nobody can read", () => {
+  /** What a computer with a Session of its own links to the page's source sees of that page once it took the file. */
+  async function taken(sections?: string) {
+    const from = await entryComputer();
+    const to = await entryComputer({ tracked: false });
+    const page = { projectRoot: from.root, slug: "gates" };
+    const other = await from.finalize("other", { changedFiles: ["docs/other.md"] });
+    tick();
+    const about = await from.finalize("about", { changedFiles: ["src/gate.tsx"] });
+    await carry(from, to);
+    await to.agent("work_link_sessions", { sessionId: other, relatedSessionId: about, relation: "related" });
+    await from.agent("work_request_knowledge_page_update", { ...page, title: "Gates", question: "Which gates?" });
+    const { reviewToken } = await from.agent("work_get_knowledge_page_context", page);
+    await from.agent("work_save_knowledge_page", {
+      ...page,
+      idempotencyKey: "page",
+      reviewToken,
+      sections: [{ heading: "All", content: "Shut.", sourceSessionIds: [about] }],
+    });
+    const bundle = await from.file();
+    const take = async (file: Answered) => {
+      tick();
+      const remap = [{ from: from.root, to: to.root }];
+      const answer = await to.person("POST", "/import", { bundle: file, remap, strategy: "newer-wins" });
+      expect(answer.outcome, JSON.stringify(answer)).toBe("project_data_imported");
+    };
+    const bad = structuredClone(bundle);
+    if (sections !== undefined) for (const row of bad.tables.knowledge_pages) row.sections_json = sections;
+    await take(bad);
+    const listed = async () => {
+      buildProjections(to.store);
+      const context = await to.agent("work_get_knowledge_page_context", { ...page, projectRoot: to.root });
+      return (context.sessions as Answered[]).map(({ id }) => id);
+    };
+    return { other, listed, repair: () => take(bundle) };
+  }
+
+  it("lists the Session where its sections can be read", async () => {
+    const { other, listed } = await taken();
+    expect(await listed()).toContain(other);
+  });
+
+  it.fails.each([BAD, "[1]"])("R3-H9: is taken for checked up to the place the file gives: %s", async (text) => {
+    const { other, listed } = await taken(text);
+    expect(await listed()).toContain(other);
+  });
+
+  it.fails.each([BAD, "[1]"])("R3-H9: stays so once a good file brought its sections back: %s", async (text) => {
+    const { other, listed, repair } = await taken(text);
+    await repair();
+    expect(await listed()).toContain(other);
+  });
+});
