@@ -712,3 +712,26 @@ describe("a page that a file brings with sections nobody can read", () => {
     expect(await listed()).toContain(other);
   });
 });
+
+describe("a list by verification with a voided Session nobody can read the verification of", () => {
+  /** What the list says it leaves out, before and after the indexes have caught up. */
+  async function leftOut(voided: "exclude" | "include" | "only") {
+    const c = await entryComputer();
+    const id = await c.finalize("one");
+    tick();
+    write(c, "sessions.verification_json", BAD, `id = '${id}'`);
+    await c.agent("work_void_session", { sessionId: id, voided: voided !== "exclude", reason: "Mistake." });
+    const list = () => c.person("GET", `/sessions?verification=failed&voided=${voided}`);
+    const behind = await list();
+    buildProjections(c.store);
+    return [behind, await list()].map(({ unreadableSessions }) => unreadableSessions);
+  }
+
+  it("counts one that is not voided", async () => {
+    expect(await leftOut("exclude")).toEqual([{ verification: 1 }, { verification: 1 }]);
+  });
+
+  it.fails.each(["include", "only"] as const)("R3-M6: does not count it: voided=%s", async (voided) => {
+    expect(await leftOut(voided)).toEqual([{ verification: 1 }, { verification: 1 }]);
+  });
+});
