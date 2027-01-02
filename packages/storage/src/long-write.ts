@@ -1,18 +1,9 @@
 /*
- * Long writes (#659): an upgrade, a switch to WAL, a permanent deletion, an import, a rewrite of the file. Each holds the
- * write lock for as long as the data is large or the disk slow, so each announces itself first (U, `announceLongWrite`)
- * and gives U back last:
- *
- *   long(w) => U before the write lock, one order everywhere, so no two of them wait for each other in a circle
+ * long(w) => U (`announceLongWrite`) before the write lock and given back last: one order everywhere, so no two long
+ * writes wait for each other in a circle.
  *   wait(x)  = repeat { probe; busy => sleep } until free, or t >= min(D', max(begun(x), last announced(x)) + B)
  *   request  = wait(open) ; wait(write) ; write        D' = entered + D, one for the whole request
- *
- * The write runs in every case, and it alone answers for the request. B is for locks nobody announced: a request that
- * outwaited a long write, to open the file or to write, still has B for the short write it meets next. A request waits
- * on a timer, so the thread goes on answering others. After its waits, everything waits as its connection does, at most
- * B = `DEFAULT_BUSY_TIMEOUT_MS` in one synchronous call. After a wait that ended without the lock none is waited for
- * again (`runWaitedOut`): what a call sent again is owed is read without one (`writeFor`), and any other write says what
- * is running.
+ * After a wait that ended without the lock none is waited for again (`runWaitedOut`).
  */
 import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -38,18 +29,12 @@ export function usesExclusiveLocking(db: DatabaseSync): boolean {
   return row?.locking_mode?.toLowerCase() === "exclusive";
 }
 
-/**
- * `attempt()`, again every `POLL_MS` without holding the thread while it finds the database at `path` busy. Only time in
- * which no long write is announced counts towards B: what follows a long write, its process's next short write say, has
- * B again. At the request's `deadline` (`performance.now()`) it gives up in any case, with `LongWriteInProgressError`
- * while one is announced and else with the attempt's own busy error.
- */
+/** Only time in which no long write is announced counts towards B; `deadline` (`performance.now()`) ends the wait anyway. */
 export async function outwaitLongWrite<T>(path: string, deadline: number, attempt: () => T): Promise<T> {
   let until = Math.min(deadline, performance.now() + DEFAULT_BUSY_TIMEOUT_MS);
   for (let waited = false; ; waited = true) {
     const now = performance.now();
-    // Read before the attempt: a long write that ends in between leaves the attempt a free lock, not a refusal. Not
-    // before the first one, which mostly finds the lock free.
+    // Read before the attempt: a long write that ends in between leaves the attempt a free lock, not a refusal.
     const announced = (waited || now >= until) && isLongWriteAnnounced(databaseName(path));
     if (announced) until = Math.min(deadline, now + DEFAULT_BUSY_TIMEOUT_MS);
     try {
@@ -62,7 +47,6 @@ export async function outwaitLongWrite<T>(path: string, deadline: number, attemp
   }
 }
 
-/** `write`, a request's on `db`, once the write lock is free or the wait for it is used up (`outwaitLongWrite`). */
 export async function enterWrite<T>(db: DatabaseSync, deadline: number, write: () => T): Promise<Awaited<T>> {
   const name = databaseNameOf(db);
   if (name === undefined || db.isTransaction) return await write();
@@ -75,11 +59,7 @@ export async function enterWrite<T>(db: DatabaseSync, deadline: number, write: (
   return await write();
 }
 
-/**
- * U on the name of `path`, once no other process has it; `LongWriteInProgressError` when `waitMs` pass first. A
- * connection that has a lock already only tries: the next in line has U and waits for that lock, so waiting for it
- * would be a circle.
- */
+/** A connection that has a lock already only tries: the next in line has U and waits for that lock. */
 function announce(db: DatabaseSync, path: string, waitMs: number): DatabaseSync | undefined {
   const holdsLock = db.isTransaction || usesExclusiveLocking(db);
   try {
@@ -91,10 +71,7 @@ function announce(db: DatabaseSync, path: string, waitMs: number): DatabaseSync 
   }
 }
 
-/**
- * Runs `operation`, a long write on `db`, announced from before its first lock until it returns; one inside another is
- * under the first one's announcement. `path` is for a connection the product did not open.
- */
+/** `path` is for a connection the product did not open. */
 export function duringLongWrite<T>(
   db: DatabaseSync,
   operation: () => T,
