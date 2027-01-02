@@ -117,25 +117,32 @@ export function unreadableIn(answer: unknown): number {
 
 /** The fields of an answer that say what a stored cell holds, by the name a mark gives the cell. */
 const SAYS: Readonly<Record<string, readonly string[]>> = {
-  verification: ["verification", "verificationStatus", "latestVerificationStatus"],
+  verification: ["verification", "verificationStatus", "latestVerificationStatus", "executionStatus"],
   changedFiles: ["changedFiles", "changedFilesCount", "files", "fileCount"],
   changedFilesProvenance: ["changedFilesProvenance", "changedFilesProvenanceCount"],
   changedFileChanges: ["changedFileChanges", "changedFileChangesCount"],
+  workSummary: ["outcomes", "outcomesOmitted", "outcomesTruncated", "sections"],
 };
-/** A state, a number or an empty list that says by itself that there is nothing, or nothing to read. */
+/** A state, a number, a flag or an empty list that says by itself that there is nothing, or nothing to read. */
 const isNothing = (value: unknown): boolean =>
   value === "not_supplied" ||
   value === "unreadable" ||
+  value === "completed" ||
   typeof value === "number" ||
-  (Array.isArray(value) && value.length === 0);
+  typeof value === "boolean" ||
+  (Array.isArray(value) && value.length === 0) ||
+  (isObject(value) && Object.values(value).every((count) => count === 0));
 
 /**
- * A whole Session record, by what only it has. REST and an export give it with its three lists of files, each empty
- * beside its mark where nobody can read it: the page shows the mark in its place, the export and the edits take the
- * record as it is.
+ * The fields REST and an export give as they are on a whole record, each empty beside its mark where nobody can read it:
+ * a Session's three lists of files and its one status, and the sections of a report's summary. The page shows the mark
+ * in their place, and the export and the edits take the record as it is.
  */
-const isWholeRecord = (object: Json): boolean => "executionStatus" in object && "changedFileChanges" in object;
-const FILE_LISTS: ReadonlySet<string> = new Set(["changedFiles", "changedFilesProvenance", "changedFileChanges"]);
+function keptWhole(object: Json): readonly string[] {
+  if ("executionStatus" in object && "changedFileChanges" in object)
+    return ["executionStatus", "changedFiles", "changedFilesProvenance", "changedFileChanges"];
+  return "executiveSummary" in object && "themes" in object ? ["verification"] : [];
+}
 
 /** Where a record says twice what one cell holds: beside the mark that names it, a field says it has nothing. */
 export function saidTwice(answer: unknown, hasWholeRecords: boolean, path = ""): string[] {
@@ -145,10 +152,10 @@ export function saidTwice(answer: unknown, hasWholeRecords: boolean, path = ""):
   );
   const { metadata, ...object } = answer as Json;
   const marks: readonly unknown[] = Array.isArray(object.unreadable) ? object.unreadable : [];
-  const isKept = hasWholeRecords && isWholeRecord(object);
+  const kept = hasWholeRecords ? keptWhole(object) : [];
   const own = marks
     .flatMap((cell) => SAYS[String(cell)] ?? [])
-    .filter((field) => isNothing(object[field] ?? Object(metadata)[field]) && !(isKept && FILE_LISTS.has(field)));
+    .filter((field) => isNothing(object[field] ?? Object(metadata)[field]) && !kept.includes(field));
   return [...new Set([...own.map((field) => `${path}.${field}`), ...inner])];
 }
 

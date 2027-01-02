@@ -412,7 +412,7 @@ function toSourceSession(row: SourceSessionRow, hasHandoff: boolean): KnowledgeC
     title: title.text,
     completedAt: row.completed_at,
     checkout: storedSource(row.checkout),
-    sections,
+    ...(marks.unreadable ? {} : { sections }),
     hasHandoff,
     ...(summary ? { summary: summary.text } : { workSummary }),
     ...(title.truncated || summary?.truncated ? { truncated: true } : {}),

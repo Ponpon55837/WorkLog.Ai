@@ -31,4 +31,8 @@ export function toldFiles({
 }
 
 export const agentSession = (session: WorkSessionRecord): AgentSessionRecord =>
-  withSource({ ...session, ...toldFiles(session).lists });
+  withSource({
+    ...session,
+    executionStatus: session.unreadable?.includes("verification") ? undefined : session.executionStatus,
+    ...toldFiles(session).lists,
+  });

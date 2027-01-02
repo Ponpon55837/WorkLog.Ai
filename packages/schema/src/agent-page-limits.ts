@@ -149,7 +149,7 @@ export const CLEANUP_CONTEXT_ITEMS_PAGE_LIMIT = Math.floor(
 
 /**
  * The lightest later Session of a cleanup context: every free string empty, its time at the one stored width, the
- * shortest verification status, no outcome and no pull request. @internal test-only: exported for the test that holds
+ * shortest verification status, a work summary nobody can read and no pull request. @internal test-only: exported for the test that holds
  * the context's Sessions to it.
  */
 export const LIGHTEST_CLEANUP_CONTEXT_SESSION: OutstandingCleanupSession = {
@@ -157,9 +157,7 @@ export const LIGHTEST_CLEANUP_CONTEXT_SESSION: OutstandingCleanupSession = {
   title: "",
   summary: "",
   completedAt: INSTANT_LAYOUT,
-  outcomes: [],
-  outcomesOmitted: 0,
-  outcomesTruncated: true,
+  unreadable: ["workSummary"],
   verificationStatus: shortestOf([
     ...VERIFICATION_STATUSES,
     "not_supplied",

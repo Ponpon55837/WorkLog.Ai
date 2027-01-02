@@ -311,7 +311,7 @@ export class SessionAgentReadService {
         projectId: row.project_id,
         title: row.title,
         status: row.status,
-        executionStatus: row.execution_status,
+        executionStatus: full.session.executionStatus,
         completedAt: row.completed_at,
         checkout: storedSource(row.checkout),
         ...(row.updated_at ? { updatedAt: row.updated_at } : {}),

@@ -554,8 +554,8 @@
     },
     "packages/storage/src/outstanding-cleanup-service.ts": {
       "OutstandingCleanupService.laterSession": {
-        "count": 1,
-        "reason": "work summaries of later Sessions in cleanup"
+        "count": 2,
+        "reason": "the work summary and the verification of a later Session in cleanup"
       }
     },
     "packages/storage/src/outstanding-item-membership.ts": {

@@ -130,14 +130,19 @@ export function readableParts({ changedFiles, unreadable = [] }: WorkSessionReco
   };
 }
 
+/** The stored value is always "completed": left out where the work goes on, or nobody can read whether it does. */
+export function finishedStatus(session: WorkSessionRecord): ExecutionStatus | undefined {
+  const { verificationStatus } = recordedVerification(session);
+  return verificationStatus === "in_progress" || verificationStatus === "unreadable"
+    ? undefined
+    : session.executionStatus;
+}
+
 export function putSession(receipt: Holding<{ readonly session: typeof SESSION }>, session: WorkSessionRecord): void {
   const id = within(session.id, ID);
   receipt.put("session.id", id);
   if (!id) receipt.put("session.idOmitted", "too_wide");
-  // The stored value is always "completed": while verification is in_progress it would read as finished, so it is left out.
-  if (session.verification?.status !== "in_progress") {
-    receipt.put("session.executionStatus", session.executionStatus);
-  }
+  receipt.put("session.executionStatus", finishedStatus(session));
   receipt.put("session.startedAt", storedInstant(session.startedAt));
   receipt.put("session.completedAt", storedInstant(session.completedAt));
   receipt.put("session.updatedAt", storedInstant(session.updatedAt));

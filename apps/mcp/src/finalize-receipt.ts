@@ -27,6 +27,7 @@ import {
   SERVER,
   SKIPPED,
   STRUCTURED_EXTRA,
+  finishedStatus,
   putServer,
   skippedReceipt,
   type ReceiptSurroundings,
@@ -657,8 +658,7 @@ function finalizedReceipt(
   const id = within(session.id, ID);
   receipt.put("session.id", id);
   if (!id) receipt.put("session.idOmitted", "too_wide");
-  // The stored value is always "completed": while verification is in_progress it would read as finished, so it is left out.
-  if (!inProgress) receipt.put("session.executionStatus", session.executionStatus);
+  receipt.put("session.executionStatus", finishedStatus(session));
   receipt.put("session.completedAt", instant(session.completedAt));
   receipt.put("session.updatedAt", instant(session.updatedAt));
   // What the next in-place write of this Session is made against, where the receipt itself leads to one: a start record

@@ -4230,7 +4230,7 @@ export interface KnowledgeCandidateSourceSession extends Unreadable<"workSummary
   completedAt: string;
   checkout: SessionSource;
   /** How many items each section stores, whatever `workSummary` shows of them. */
-  sections: Record<KnowledgeCandidateSection, number>;
+  sections?: Record<KnowledgeCandidateSection, number>;
   /** A handoff text exists; `work_get_session` reads it. */
   hasHandoff: boolean;
   /** The longest prefix of decisions, then outcomes, then nextSteps that fits, its last item cut if need be. */
@@ -5343,9 +5343,9 @@ export interface OutstandingCleanupSession extends RecordedVerification, Unreada
   summary: string;
   summaryTruncated?: boolean;
   completedAt: string;
-  outcomes: string[];
-  outcomesOmitted: number;
-  outcomesTruncated: boolean;
+  outcomes?: string[];
+  outcomesOmitted?: number;
+  outcomesTruncated?: boolean;
   branch?: string;
   branchTruncated?: boolean;
   commitSha?: string;
@@ -5636,7 +5636,7 @@ export interface AgentReviewSessionContext extends Unreadable<"workSummary"> {
   titleTruncated?: boolean;
   completedAt: string;
   checkout: SessionSource;
-  outcomes: string[];
+  outcomes?: string[];
   outcomesTruncated?: boolean;
   otherDecisions: string[];
   otherDecisionsTruncated?: boolean;
@@ -6288,9 +6288,9 @@ export type AgentNextStepStatus = { step: string } & Omit<NextStepStatus, "close
 
 type FileListField = "changedFiles" | "changedFilesProvenance" | "changedFileChanges";
 
-/** A whole Session as an Agent is given it: a list of files nobody can read is not there, where REST has it empty. */
-export type AgentSessionRecord = Omit<WorkSessionRecord, "checkout" | FileListField> &
-  Partial<Pick<WorkSessionRecord, FileListField>> & { checkout: SessionSource };
+/** A whole Session as an Agent is given it: without the files, and without the status, that nobody can read. */
+export type AgentSessionRecord = Omit<WorkSessionRecord, "checkout" | "executionStatus" | FileListField> &
+  Partial<Pick<WorkSessionRecord, "executionStatus" | FileListField>> & { checkout: SessionSource };
 
 export interface SessionDetailResult extends Omit<
   SessionDetail,
@@ -6352,11 +6352,12 @@ export interface SessionProjectionResult {
     includedFields: SessionReadField[];
     unavailableFields: SessionReadField[];
   };
-  session: Pick<WorkSessionRecord, "id" | "projectId" | "title" | "status" | "executionStatus" | "completedAt"> &
+  session: Pick<WorkSessionRecord, "id" | "projectId" | "title" | "status" | "completedAt"> &
     AgentSessionRevision &
     Partial<
       Pick<
         WorkSessionRecord,
+        | "executionStatus"
         | "updatedAt"
         | "voided"
         | "summary"

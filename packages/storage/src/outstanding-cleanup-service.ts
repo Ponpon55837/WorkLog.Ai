@@ -555,7 +555,7 @@ export class OutstandingCleanupService {
             session.branchTruncated ||
             session.commitShaTruncated ||
             session.outcomesTruncated ||
-            session.outcomesOmitted > 0 ||
+            Boolean(session.outcomesOmitted) ||
             session.pullRequestsOmitted > 0,
         ),
       completeness,
@@ -688,9 +688,13 @@ export class OutstandingCleanupService {
       summary: summary.text,
       ...(summary.truncated ? { summaryTruncated: true } : {}),
       completedAt: row.completed_at,
-      outcomes: shownOutcomes.map((value) => value.text),
-      outcomesOmitted: Math.max(0, outcomes.length - shownOutcomes.length),
-      outcomesTruncated: shownOutcomes.some((value) => value.truncated),
+      ...(marks.unreadable
+        ? {}
+        : {
+            outcomes: shownOutcomes.map((value) => value.text),
+            outcomesOmitted: Math.max(0, outcomes.length - shownOutcomes.length),
+            outcomesTruncated: shownOutcomes.some((value) => value.truncated),
+          }),
       ...recordedState(verificationState(readVerification(row.verification_json))),
       ...marks,
       ...(row.git_branch ? { branch: sliceWholeCharacters(row.git_branch, 0, 120) } : {}),

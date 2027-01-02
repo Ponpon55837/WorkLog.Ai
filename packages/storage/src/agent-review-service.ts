@@ -1520,7 +1520,7 @@ export class AgentReviewService {
       ...(title.truncated ? { titleTruncated: true } : {}),
       completedAt: session.completed_at,
       checkout: storedSource(session.checkout),
-      outcomes: shownOutcomes.map((value) => value.text),
+      ...(marks.unreadable ? {} : { outcomes: shownOutcomes.map((value) => value.text) }),
       ...(outcomes.length > shownOutcomes.length || shownOutcomes.some((value) => value.truncated)
         ? { outcomesTruncated: true }
         : {}),

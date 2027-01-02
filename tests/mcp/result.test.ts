@@ -41,6 +41,14 @@ describe("MCP result contract", () => {
     expect(toStructuredContent({ outcome: "session", session: damaged })).not.toHaveProperty("changedFilesCount");
   });
 
+  it("says neither that the work is done nor what was verified where nobody can read the verification", () => {
+    const session = { id: "session-1", changedFiles: [] };
+    expect(toStructuredContent({ session })).toMatchObject({ executionStatus: "completed", verification: null });
+    const damaged = toStructuredContent({ session: { ...session, unreadable: ["verification"] } });
+    expect(damaged).not.toHaveProperty("executionStatus");
+    expect(damaged).not.toHaveProperty("verification");
+  });
+
   it("keeps the legacy helper conservative for non-session results", () => {
     expect(toStructuredContent({ outcome: "skipped", projectStatus: "paused" })).toBeUndefined();
     expect(toStructuredContent(null)).toBeUndefined();

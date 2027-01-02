@@ -246,7 +246,7 @@ describe("the candidate context in one answer", () => {
     const sizes = [200, 5_000, 12_000].map((width) => {
       const answer = read({ message: "m".repeat(width) });
       expect(answer.sessions.map(({ title }) => title[0])).toEqual(times(10, String));
-      expect(answer.sessions.every(({ truncated, sections }) => truncated && sections.outcomes === 20)).toBe(true);
+      expect(answer.sessions.every(({ truncated, sections }) => truncated && sections?.outcomes === 20)).toBe(true);
       expect(answer.request).toMatchObject({ projectNameTruncated: true });
       const shown = answer.existingKnowledge.active?.gotcha?.length ?? 0;
       expect(shown + (answer.existingKnowledgeOmitted?.active ?? 0)).toBe(40);

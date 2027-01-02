@@ -386,7 +386,7 @@ describe("outstanding cleanup requests", () => {
     expect(context.sessions.some((session) => session.titleTruncated)).toBe(true);
     expect(context.sessions.some((session) => session.summaryTruncated)).toBe(true);
     expect(context.sessions.some((session) => session.outcomesTruncated)).toBe(true);
-    expect(context.sessions.some((session) => session.outcomesOmitted > 0)).toBe(true);
+    expect(context.sessions.some((session) => (session.outcomesOmitted ?? 0) > 0)).toBe(true);
     expect(
       context.sessions.some((session) => session.pullRequests.length === 3 && session.pullRequestsOmitted === 1),
     ).toBe(true);

@@ -6,6 +6,7 @@
 {"place":"agent-review-service.ts AgentReviewService.knowledgeContext","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
 {"place":"agent-review-service.ts AgentReviewService.replay","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
 {"place":"agent-review-service.ts AgentReviewService.restoreArchived","asked":0,"reversed":0,"taken":0,"ruling":"refuses","why":"the convention is put back only where the mark that was taken can be read, and the answer says why not"}
+{"place":"agent-review-service.ts AgentReviewService.sessionContext","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"gives no outcomes, and the record names workSummary"}
 {"place":"agent-review-service.ts AgentReviewService.touchedPages","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
 {"place":"agent-review-service.ts AgentReviewService.undoKnowledgeVerdict","asked":1,"reversed":0,"taken":1,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
 {"place":"agent-verdicts.ts markLostToArchive","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
@@ -26,9 +27,11 @@
 {"place":"apps/mcp/knowledge-page-receipt.ts savedReceipt","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/knowledge-page-receipt.ts toKnowledgePageCheckedReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
 {"place":"apps/mcp/knowledge-page-receipt.ts toKnowledgePageSaveReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
+{"place":"apps/mcp/receipt-blocks.ts finishedStatus","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the work may go on: the receipt does not say that it is done"}
 {"place":"apps/mcp/receipt-blocks.ts putBacklog","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/request-receipt.ts putSources","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/request-receipt.ts toReportSaveReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
+{"place":"apps/mcp/result.ts buildSessionStructuredContent","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the work may go on: neither done nor a verification is said, and the Session names it"}
 {"place":"apps/mcp/result.ts changedFilesCountOf","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the number is left out, and the mark stands in its place"}
 {"place":"apps/mcp/server.ts createWorkIntelligenceMcpServer","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/session-update-receipt.ts toSessionMetadataReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
@@ -164,6 +167,7 @@
 {"place":"knowledge-candidates.ts KnowledgeCandidateService.submit","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
 {"place":"knowledge-candidates.ts KnowledgeCandidateService.unreadableRequestsOf","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
 {"place":"knowledge-candidates.ts KnowledgeCandidateService.withStoredOverlaps","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the record carries the mark of its list, or the count of those left out goes with the answer"}
+{"place":"knowledge-candidates.ts toSourceSession","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"gives no number of items, and the Session names workSummary"}
 {"place":"knowledge-context-pages.ts KnowledgeContextPages.leftOut","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"each page of the list carries its own marks"}
 {"place":"knowledge-context-pages.ts KnowledgeContextPages.texts","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"each page of the list carries its own marks"}
 {"place":"knowledge-context-pages.ts pagesToReview","asked":1,"reversed":0,"taken":1,"ruling":"possible","why":"the page needs its check: what it has seen is not known"}
@@ -326,6 +330,7 @@
 {"place":"metadata-backfill-service.ts failureOf","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
 {"place":"metadata-backfill-service.ts metadataBackfillCandidateSql","asked":0,"reversed":1,"taken":0,"ruling":"possible","why":"may lack it: stays to be backfilled, marked"}
 {"place":"metadata-backfill-service.ts toMetadataBackfillItem","asked":0,"reversed":1,"taken":2,"ruling":"possible","why":"may lack it: stays to be backfilled, marked"}
+{"place":"outstanding-cleanup-service.ts OutstandingCleanupService.laterSession","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"gives neither outcomes nor their number, and the record names workSummary"}
 {"place":"outstanding-item-membership.ts rewrittenItems","asked":0,"reversed":0,"taken":2,"ruling":"beside","why":"the whole text is masked where its parts cannot be told"}
 {"place":"outstanding-item-membership.ts rewrittenItems.stored","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the whole text is masked where its parts cannot be told"}
 {"place":"outstanding-item-service.ts OutstandingItemService.relatedOf","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
@@ -563,7 +568,7 @@
 {"place":"session-content.ts listedTexts","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"no word is said of a list nobody can read; only surely listed lines make or match rows"}
 {"place":"session-decision-list.ts countGroups","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
 {"place":"session-decision-service.ts saidOnceGone","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"a list nobody can read is kept as its text"}
-{"place":"session-files.ts agentSession","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"leaves the list out, and the record names the field"}
+{"place":"session-files.ts agentSession","asked":1,"reversed":0,"taken":1,"ruling":"says","why":"leaves the list out, and the record names the field"}
 {"place":"session-files.ts toldFiles","asked":0,"reversed":0,"taken":3,"ruling":"says","why":"gives neither a number nor an empty list; the record names the field beside it"}
 {"place":"session-files.ts toldList","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"gives neither a number nor an empty list; the record names the field beside it"}
 {"place":"session-receipt.ts receiptRevisionAssignment","asked":0,"reversed":1,"taken":0,"ruling":"possible","why":"the two lists may differ: the receipt is written again"}

@@ -20,16 +20,19 @@ function buildSessionStructuredContent(value: StructuredContent): StructuredCont
     value.verification ??
     (typeof session?.verificationStatus === "string" ? { status: session.verificationStatus } : null);
 
+  const isLost = Array.isArray(session?.unreadable) && session.unreadable.includes("verification");
+  const isDone = !isLost && !(isRecord(verification) && verification.status === "in_progress");
+
   return {
     ...value,
     outcome: typeof value.outcome === "string" ? value.outcome : "session",
     sessionId:
       typeof value.sessionId === "string" ? value.sessionId : typeof session?.id === "string" ? session.id : null,
-    ...(isRecord(verification) && verification.status === "in_progress"
-      ? {}
-      : { executionStatus: typeof session?.executionStatus === "string" ? session.executionStatus : "completed" }),
+    ...(isDone
+      ? { executionStatus: typeof session?.executionStatus === "string" ? session.executionStatus : "completed" }
+      : {}),
     ...changedFilesCountOf(value, session),
-    verification,
+    ...(isLost ? {} : { verification }),
   };
 }
 
