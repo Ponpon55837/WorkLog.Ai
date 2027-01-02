@@ -18,11 +18,16 @@ const voidedMessages = translatedRecord({
   evidence: "session.evidenceMarkedAsWrong",
   diagram: "session.diagramVoided",
 });
-const restoreCopy = {
-  session: { title: t("session.restoreThisSession"), message: t("session.onceRestoredItReappearsInTheWorkHistory") },
-  evidence: { title: t("session.restoreThisEvidence"), message: t("session.onceRestoredItReappearsIn") },
-  diagram: { title: t("session.restoreThisDiagram"), message: t("session.onceRestoredTheDiagramIs") },
-};
+const restoreTitles = translatedRecord({
+  session: "session.restoreThisSession",
+  evidence: "session.restoreThisEvidence",
+  diagram: "session.restoreThisDiagram",
+});
+const restoreEffects = translatedRecord({
+  session: "session.onceRestoredItReappearsInTheWorkHistory",
+  evidence: "session.onceRestoredItReappearsIn",
+  diagram: "session.onceRestoredTheDiagramIs",
+});
 const restoredMessages = translatedRecord({
   session: "session.sessionRestored",
   evidence: "session.evidenceRestored",
@@ -89,8 +94,8 @@ async function submitVoid(): Promise<void> {
 
 async function restoreRecord(target: VoidTarget): Promise<void> {
   const confirmed = await confirmAction({
-    title: restoreCopy[target.type].title,
-    message: `${target.title}\n${restoreCopy[target.type].message}`,
+    title: restoreTitles[target.type],
+    message: `${target.title}\n${restoreEffects[target.type]}`,
     confirmLabel: t("session.restore"),
   });
   if (!confirmed) {

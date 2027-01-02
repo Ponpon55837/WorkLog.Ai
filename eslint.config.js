@@ -63,6 +63,12 @@ const rootPathComparison = {
     "Do not compare rootPath with a raw path: storage canonicalizes roots per OS. Look projects up by id or name.",
 };
 
+// `t()` answers in the language of the moment: outside a function that is the one the App started in.
+const textReadOnce = {
+  selector: "CallExpression[callee.name='t']:not(:function CallExpression)",
+  message: "Read the text where it is shown, or keep the keys in `translatedRecord`: this is read once, at the start.",
+};
+
 const testGuards = [projectRowGuards, temporaryDirectoryGuards, unboundedWaitGuards, portabilityGuards];
 /** The refused spellings of the tests in `files`, without the groups in `except`; a later entry replaces an earlier one. */
 const testSyntax = (files, except) => ({
@@ -131,6 +137,11 @@ export default [
       (source) => `${source}/**/*.{${typescriptExtensions.join(",")}}`,
     ),
     rules: { "@typescript-eslint/no-explicit-any": "error" },
+  },
+  {
+    // A page and an overlay are built again in another language, so their `<script setup>` may read once; the shell is not.
+    files: ["apps/web/src/**/*.ts", "apps/web/src/App.vue", "apps/web/src/components/layout/*.vue"],
+    rules: { "no-restricted-syntax": ["error", textReadOnce] },
   },
   testSyntax([`tests/**/*.{${lintedExtensions.join(",")}}`], []),
   testSyntax(["tests/e2e/**"], [unboundedWaitGuards]),

@@ -8,7 +8,7 @@ import type {
 } from "@work-intelligence/core";
 import { formatShortDay } from "./format";
 import { timelineDate } from "./timeline-days";
-import { t } from "../i18n";
+import { translatedRecord } from "../i18n";
 
 export type TimelineView = "chart" | "list";
 /** One Session or one Knowledge event of the period. */
@@ -25,12 +25,12 @@ export interface TimelineDayGroup {
   entries: TimelineEntry[];
 }
 
-export const knowledgeEventLabels: Record<TimelineKnowledgeEventKind, string> = {
-  created: t("graph.knowledgeCreated"),
-  confirmed: t("graph.knowledgeConfirmed"),
-  contradicted: t("graph.knowledgeContradicted"),
-  superseded: t("graph.knowledgeSuperseded"),
-};
+export const knowledgeEventLabels: Record<TimelineKnowledgeEventKind, string> = translatedRecord({
+  created: "graph.knowledgeCreated",
+  confirmed: "graph.knowledgeConfirmed",
+  contradicted: "graph.knowledgeContradicted",
+  superseded: "graph.knowledgeSuperseded",
+});
 
 /** One icon a kind, the same in the list, the day, the chart and its legend. */
 export const knowledgeEventIcons: Record<TimelineKnowledgeEventKind, typeof PhCheck> = {

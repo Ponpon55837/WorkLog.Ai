@@ -1,21 +1,22 @@
 <script setup lang="ts">
+import { computed } from "vue";
 import { keyHints } from "../../composables/useShellKeys";
-import { t, type MessageKey } from "../../i18n";
+import { t } from "../../i18n";
 
-const hints: Record<(typeof keyHints.value)[number], { keys: string; label: MessageKey }> = {
-  step: { keys: t("manage.keyStepKeys"), label: "layout.hintStep" },
-  read: { keys: "Enter", label: "layout.hintRead" },
-  back: { keys: "Esc", label: "layout.hintBack" },
-  search: { keys: "/", label: "layout.hintSearch" },
-  full: { keys: "F", label: "layout.hintFull" },
-};
+const hints = computed<Record<(typeof keyHints.value)[number], string>>(() => ({
+  step: `${t("manage.keyStepKeys")} ${t("layout.hintStep")}`,
+  read: `Enter ${t("layout.hintRead")}`,
+  back: `Esc ${t("layout.hintBack")}`,
+  search: `/ ${t("layout.hintSearch")}`,
+  full: `F ${t("layout.hintFull")}`,
+}));
 </script>
 
 <template>
   <!-- A reminder for sighted keyboard users; each control names its own shortcut to assistive technology. -->
   <div class="shell-key-hints" aria-hidden="true" data-testid="shell-key-hints">
     <span v-for="hint in keyHints" :key="hint" :data-hint="hint">
-      {{ hints[hint].keys }} {{ t(hints[hint].label) }}
+      {{ hints[hint] }}
     </span>
   </div>
 </template>

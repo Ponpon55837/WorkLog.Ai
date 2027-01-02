@@ -24,7 +24,6 @@ test("B3: the question before a restore follows the language chosen on the page"
   const question = page.getByRole("dialog");
   await expect(question.getByRole("button", { name: textIn("en-US", "session.restore") })).toBeVisible();
   const title = (await question.getByRole("heading").first().textContent())?.trim();
-  test.fail(true, "B3: the title and the text stay in the language the App started in");
   expect(title).toBe(textIn("en-US", "session.restoreThisSession"));
 });
 

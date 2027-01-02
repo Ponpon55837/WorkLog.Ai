@@ -1,4 +1,4 @@
-// The spellings scripts/eslint-test-guards.mjs refuses in a test, each with the one to write instead. A lint is a help,
+// The spellings the lint refuses (most of them in a test, from scripts/eslint-test-guards.mjs), each with the one to write instead. A lint is a help,
 // not a proof: a statement assembled from parts, or a column named by a variable, is not seen.
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
@@ -105,6 +105,29 @@ const EXAMPLES: Record<string, { file?: string; refused: string[]; accepted: str
       `await eventually(check);`,
       `await eventually(check, { interval: 1 });`,
       `await child.waitFor("ready");`,
+    ],
+  },
+  "a text of the interface is read when it is shown": {
+    file: "apps/web/src/composables/synthetic.ts",
+    refused: [
+      `const copy = { title: t("session.restoreThisSession") };`,
+      `export const LABELS: Record<string, string> = { created: t("graph.knowledgeCreated") };`,
+      `const options = list.concat([t("common.week")]);`,
+    ],
+    accepted: [
+      `const copy = translatedRecord({ title: "session.restoreThisSession" });`,
+      `const title = () => t("session.restoreThisSession");`,
+      `function ask() { return confirmAction({ title: t("session.restoreThisSession") }); }`,
+      `const unit = { get title() { return t("reports.byDay"); } };`,
+      `const useLabels = () => ({ nested: [format(t("common.week"))] });`,
+    ],
+  },
+  "a text of the shell, which another language does not build again": {
+    file: "apps/web/src/components/layout/Synthetic.vue",
+    refused: [`<script setup lang="ts">\nconst keys = { step: t("manage.keyStepKeys") };\n</script>`],
+    accepted: [
+      `<script setup lang="ts">\nconst keys = computed(() => t("manage.keyStepKeys"));\n</script>`,
+      `<template>\n  <p>{{ t("manage.keyStepKeys") }}</p>\n</template>`,
     ],
   },
 };
