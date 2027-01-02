@@ -23,7 +23,7 @@ const dist = resolve(here, "..", "..", "dist");
 const { WorkIntelligenceStore } = await import(pathToFileURL(join(dist, "index.js")).href);
 const { vmStepsAvailable, withReadProbe } = await import(pathToFileURL(join(dist, "query", "read-probe.js")).href);
 const { openDatabaseConnection } = await import(pathToFileURL(join(dist, "database-connection.js")).href);
-const { withPageAnchors } = await import(pathToFileURL(join(dist, "query", "page-anchors.js")).href);
+const { PAGE_ANCHORS, withPageAnchors } = await import(pathToFileURL(join(dist, "query", "page-anchors.js")).href);
 const { LINK_CANDIDATE_METER } = await import(pathToFileURL(join(dist, "query", "link-candidates.js")).href);
 
 const LIMIT = 20;
@@ -36,8 +36,9 @@ const RELATIONS = ["continues", "related"];
 // The exact totals of the range visit every Session in it: their cost is a formula of scale-answer-costs.json.
 const isTotals = (sql) => sql.startsWith("SELECT date, COUNT(*) AS sessions");
 const isLinkRead = (sql) => sql.includes("session_links l");
+const [, anchorTable] = PAGE_ANCHORS.split(".");
 const isAnchorWrite = (sql) =>
-  /^(?:CREATE TEMP TABLE|DELETE FROM|INSERT INTO)\b/.test(sql) && sql.includes("page_anchors");
+  /^(?:CREATE TEMP TABLE|DELETE FROM|INSERT INTO)\b/.test(sql) && sql.includes(anchorTable);
 
 const stepsOf = (totals, wanted) =>
   [...totals.bySql].reduce((sum, [sql, { vmSteps }]) => sum + (wanted(sql) ? vmSteps : 0), 0);
