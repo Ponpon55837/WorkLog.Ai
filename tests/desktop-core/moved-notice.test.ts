@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -15,13 +14,14 @@ import { applyAgentSetupPlan, createAgentSetupPlan } from "../../packages/agent-
 import { createAgentsPage, type AgentsPage } from "../../apps/desktop/src/main/agents.js";
 import { collectDoctorFindings } from "../../apps/server/src/doctor-core.js";
 import type { UserServiceStatus } from "../../packages/core/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let root: string;
 let home: string;
 let runtimeRoot: string;
 
 beforeEach(() => {
-  root = mkdtempSync(join(tmpdir(), "wi-moved-"));
+  root = makeTemporaryDirectory("wi-moved-");
   home = join(root, "home");
   runtimeRoot = join(root, "runtime");
   mkdirSync(join(home, ".codex"), { recursive: true });

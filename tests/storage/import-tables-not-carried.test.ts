@@ -1,7 +1,6 @@
 // Reports, backfill requests and reminder choices stay out of a project data file. A file of 1.7 holds them: an import
 // leaves them out whatever their rows hold, and says how many there were. Synthetic data only.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -16,8 +15,9 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, importThrough } from "../helpers/import-paths.js";
 import { seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
-const directory = mkdtempSync(join(tmpdir(), "wi-tables-not-carried-"));
+const directory = makeTemporaryDirectory("wi-tables-not-carried-");
 const stores: WorkIntelligenceStore[] = [];
 let world: SeededProjectDataWorld;
 let current: ProjectDataExport;
@@ -91,7 +91,7 @@ describe("the kinds a project data file does not carry", () => {
   });
 
   it.each(IMPORT_PATHS)("stay as this computer has them (%s)", (path) => {
-    const root = mkdtempSync(join(directory, "local-"));
+    const root = makeTemporaryDirectory("local-", directory);
     mkdirSync(join(root, "here"));
     const local = seedProjectDataWorld(join(root, "here"));
     stores.push(local.store);

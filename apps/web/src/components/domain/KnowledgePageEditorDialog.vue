@@ -15,6 +15,7 @@ import {
   type MergedKnowledgePageSection,
   type MergeStructureConflict,
 } from "../../utils/knowledge-page-merge";
+import { LIST_LIMITS, overListLimitText, TEXT_LIMITS } from "../../utils/text-limits";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
@@ -67,7 +68,6 @@ const latestFieldKeys = {
 const pagesStore = useKnowledgePagesStore();
 const { showToast } = useToast();
 const { copyFallback, copyDraft, selectAll } = useDraftCopy(() => draftText());
-useDraftGuard({ dirty: () => isDirty(), discard: () => emit("close") });
 
 const title = ref("");
 const titleLatest = ref<string | null>(null);
@@ -92,6 +92,15 @@ const unmatchedVersion = ref<number | null>(null);
 let editSession = 0;
 /** Identifies the newest "view latest" request; only that request may write its result back. */
 let latestRequest = 0;
+
+const { requestClose } = useDraftGuard({
+  dirty: isDirty,
+  discard: () => {
+    if (!saving.value) emit("close");
+  },
+  busy: () => saving.value,
+  subject: ["knowledgePage", "project"],
+});
 
 /** Measured as `save` sends them, trimmed, so the notice and the refusal agree on the size. */
 const trimmedSections = computed(() =>
@@ -302,8 +311,13 @@ async function loadLatest(): Promise<void> {
   }
 }
 
-async function close(): Promise<void> {
-  if (!saving.value && (await mayDiscard(isDirty()))) emit("close");
+/** The first section that cites more Sessions than one can hold; empty when none does. */
+function tooManySources(payload: ReadonlyArray<{ sourceSessionIds: string[] }>): string {
+  const index = payload.findIndex(({ sourceSessionIds }) =>
+    overListLimitText("", sourceSessionIds, LIST_LIMITS.pageSources),
+  );
+  const field = `${t("knowledge.section", { value: index + 1 })} · ${t("knowledge.sourceSessionId")}`;
+  return overListLimitText(field, payload[index]?.sourceSessionIds, LIST_LIMITS.pageSources);
 }
 
 async function save(): Promise<void> {
@@ -326,8 +340,9 @@ async function save(): Promise<void> {
     });
     return;
   }
+  error.value = tooManySources(payload);
+  if (error.value) return;
   saving.value = true;
-  error.value = "";
   try {
     const result = await pagesStore.updatePage({
       pageId: page.id,
@@ -394,7 +409,7 @@ watch(
     :description="t('knowledge.savingCreatesANewVersion')"
     size="lg"
     :busy="saving"
-    @close="close"
+    @close="requestClose"
   >
     <form id="knowledge-page-editor-form" class="page-editor" @submit.prevent="save">
       <UiFlash v-if="error" tone="danger">{{ error }}</UiFlash>
@@ -439,7 +454,7 @@ watch(
       </UiField>
       <KnowledgePageLimitNotice :sections="trimmedSections" />
       <UiField :label="t('knowledge.title')"
-        ><UiTextInput :model-value="title" :maxlength="80" required @update:model-value="setTitle"
+        ><UiTextInput :model-value="title" :maxlength="TEXT_LIMITS.pageTitle" required @update:model-value="setTitle"
       /></UiField>
       <KnowledgePageLatestValue
         v-if="titleLatest !== null"
@@ -477,7 +492,7 @@ watch(
           <UiField :label="t('knowledge.sectionTitle')"
             ><UiTextInput
               :model-value="section.heading"
-              :maxlength="120"
+              :maxlength="TEXT_LIMITS.pageHeading"
               required
               @update:model-value="setField(section, 'heading', $event)"
           /></UiField>
@@ -501,7 +516,7 @@ watch(
           ><UiTextarea
             :model-value="section.content"
             :rows="4"
-            :maxlength="4000"
+            :maxlength="TEXT_LIMITS.pageContent"
             required
             @update:model-value="setField(section, 'content', $event)"
         /></UiField>
@@ -538,7 +553,7 @@ watch(
       }}</UiButton>
     </form>
     <template #footer>
-      <UiButton :disabled="saving" @click="close">{{ t("common.cancel") }}</UiButton>
+      <UiButton :disabled="saving" @click="requestClose">{{ t("common.cancel") }}</UiButton>
       <UiButton
         variant="primary"
         type="submit"

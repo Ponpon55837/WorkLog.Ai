@@ -1,8 +1,8 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 /*
  * One Git repository that holds several projects (#706 A4): `DevTools` (with an empty `.git` folder, which Git does not
@@ -43,7 +43,7 @@ export interface Monorepo {
 }
 
 export function createMonorepo(): Monorepo {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-monorepo-")));
+  const directory = makeTemporaryDirectory("work-intelligence-monorepo-");
   const top = join(directory, PARENT_FOLDER);
   mkdirSync(top);
   git(top, "init", "-q", "-b", "main");

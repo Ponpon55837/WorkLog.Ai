@@ -1,7 +1,5 @@
 // The one table of stored JSON shapes: complete against the schema, and read alike by TypeScript and SQL.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { afterAll, describe, expect, it } from "vitest";
 import { decode, type Cell } from "../../packages/core/src/index.js";
@@ -13,6 +11,7 @@ import { DAMAGED_TEXTS } from "../helpers/damaged-texts.js";
 import { drawCell, oneOffAtRandom, textOf } from "../helpers/random-cells.js";
 import { mulberry32 } from "../helpers/graph-world.js";
 import { seedProjectDataWorld } from "./project-data-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const EVERY_CELL = Object.entries(CELLS).flatMap(([table, columns]) =>
   Object.entries(columns as Record<string, Cell<unknown>>).map(([column, cell]) => ({ table, column, cell })),
@@ -74,7 +73,7 @@ describe("the table of stored cells", () => {
 });
 
 describe("a database the product wrote", () => {
-  const folder = mkdtempSync(join(tmpdir(), "wi-stored-cells-"));
+  const folder = makeTemporaryDirectory("wi-stored-cells-");
   const { store } = seedProjectDataWorld(folder);
   buildProjections(store);
   const world = store.databaseHandle;

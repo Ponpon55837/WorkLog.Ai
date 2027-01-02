@@ -1,6 +1,5 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { StorageRisk } from "../../packages/desktop-core/src/index.js";
@@ -11,6 +10,7 @@ import {
   OperationJournal,
   type OperationRecord,
 } from "../../packages/desktop-core/dist/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Only `app` and `dialog` of Electron are read by these modules, and neither runs here.
 vi.mock("electron", () => ({ app: {}, dialog: { showMessageBox: vi.fn() } }));
@@ -37,7 +37,7 @@ describe("the name of the copy", () => {
   });
 
   it.skipIf(process.platform === "win32")("passes over a link to nothing, which the publish would refuse", () => {
-    const folder = mkdtempSync(join(tmpdir(), "wi-copy-target-"));
+    const folder = makeTemporaryDirectory("wi-copy-target-");
     try {
       symlinkSync(join(folder, "nothing"), join(folder, "work-intelligence-local.sqlite"));
       expect(uniqueCopyTarget(folder)).toBe(join(folder, "work-intelligence-local-2.sqlite"));

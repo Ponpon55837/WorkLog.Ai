@@ -263,7 +263,7 @@ const COUNTS_SQL = `COUNT(*) AS sessions, COUNT(*) FILTER (WHERE verification IN
   COUNT(*) FILTER (WHERE verification = 'unreadable') AS unreadable`;
 
 /** The counts as answered: `inProgress` and `unreadable` only where there is one. */
-function toCounts<T extends TimelineSessionCounts>(row: T): T {
+export function toCounts<T extends { inProgress?: number; unreadable?: number }>(row: T): T {
   const { inProgress, unreadable, ...counts } = row;
   return { ...counts, ...(inProgress ? { inProgress } : {}), ...(unreadable ? { unreadable } : {}) } as T;
 }

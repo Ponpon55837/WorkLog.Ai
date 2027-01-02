@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -13,6 +13,7 @@ import {
 } from "../../apps/mcp/src/segment-observer.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 function clock(start: string) {
   let current = Date.parse(start);
@@ -26,7 +27,7 @@ function clock(start: string) {
 
 describe("a checkout is one segment however its folder is spelled", () => {
   it("a link to the folder and the folder itself have one key", () => {
-    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-segment-key-")));
+    const base = makeTemporaryDirectory("work-intelligence-segment-key-");
     try {
       mkdirSync(join(base, "real"));
       symlinkSync(join(base, "real"), join(base, "link"));
@@ -40,7 +41,7 @@ describe("a checkout is one segment however its folder is spelled", () => {
 
 describe("a segment's key is the file system's own spelling of the folder (Windows key)", () => {
   it("two different folders have two keys", () => {
-    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-segment-key-")));
+    const base = makeTemporaryDirectory("work-intelligence-segment-key-");
     try {
       mkdirSync(join(base, "alpha"));
       mkdirSync(join(base, "beta"));
@@ -51,7 +52,7 @@ describe("a segment's key is the file system's own spelling of the folder (Windo
   });
 
   it("another spelling of the case is one key exactly when the file system says it is one folder", () => {
-    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-segment-key-")));
+    const base = makeTemporaryDirectory("work-intelligence-segment-key-");
     try {
       mkdirSync(join(base, "Real"));
       const other = join(base, "real");
@@ -69,7 +70,7 @@ describe("a segment's key is the file system's own spelling of the folder (Windo
 
   // Windows only: a case-sensitive folder (fsutil) holds `A` and `a` as two folders; judged by CI, skipped where it cannot be made.
   it.skipIf(process.platform !== "win32")("two folders that differ only in case are two keys", (context) => {
-    const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-segment-key-")));
+    const base = makeTemporaryDirectory("work-intelligence-segment-key-");
     try {
       try {
         execFileSync("fsutil.exe", ["file", "setCaseSensitiveInfo", base, "enable"], { stdio: "ignore" });

@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
@@ -7,8 +6,9 @@ import { SearchRepository } from "../../packages/storage/src/search-repository.j
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { indexSearch } from "../helpers/build-projections.js";
 import { observeReads } from "../helpers/observe-reads.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
-const base = mkdtempSync(join(tmpdir(), "wi-search-scope-"));
+const base = makeTemporaryDirectory("wi-search-scope-");
 const SESSIONS = 60;
 let store: WorkIntelligenceStore;
 const projects: Array<{ id: string; root: string }> = [];

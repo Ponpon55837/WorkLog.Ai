@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, toRef, watch } from "vue";
 import { useFocusTrap } from "../../composables/useFocusTrap";
+import { readStored, removeStored, writeStored } from "../../utils/browser-storage";
 import { t } from "../../i18n";
 
 const props = withDefaults(
@@ -89,35 +90,18 @@ function readStoredWidth(): number | undefined {
   if (!key) {
     return undefined;
   }
-  try {
-    const value = Number(window.localStorage.getItem(key));
-    return Number.isFinite(value) && value > 0 ? value : undefined;
-  } catch {
-    // Storage can be unavailable (private mode, blocked site data); fall back to the default.
-    return undefined;
-  }
+  const value = Number(readStored(key));
+  return Number.isFinite(value) && value > 0 ? value : undefined;
 }
 
 function writeStoredWidth(value: number): void {
   const key = storageId();
-  if (!key) {
-    return;
-  }
-  try {
-    window.localStorage.setItem(key, String(Math.round(value)));
-  } catch {
-    // Remembering the width is a convenience only.
-  }
+  if (key) writeStored(key, String(Math.round(value)));
 }
 
 function forgetWidth(): void {
   const key = storageId();
-  if (!key) return;
-  try {
-    window.localStorage.removeItem(key);
-  } catch {
-    // Remembering the width is a convenience only.
-  }
+  if (key) removeStored(key);
 }
 
 function clampWidth(value: number): number {

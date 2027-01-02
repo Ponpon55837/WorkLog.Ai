@@ -9,7 +9,11 @@ import {
 } from "@work-intelligence/core";
 import { isRepositoryRelativePath } from "@work-intelligence/schema/repository-path";
 import { knowledgeKindLabels, knowledgeStatusLabels } from "./labels";
+import { LIST_LIMITS, overListLimitText } from "./text-limits";
 import { t } from "../i18n";
+
+/** What separates tags: the commas of either keyboard. */
+export const TAG_SEPARATORS = /[\n,，、]/;
 
 /** What the Knowledge editor's fields hold: the lists as the text a person types. */
 export interface KnowledgeEditorForm {
@@ -34,11 +38,12 @@ const KNOWLEDGE_FORM_FIELDS = [
   "appliesTo",
 ] as const satisfies readonly KnowledgeFormField[];
 
-function splitKnowledgeValues(value: string): string[] {
+/** The entries of a field that takes several. A file name may hold a full-width comma, so only tags are split at one. */
+export function splitKnowledgeValues(value: string, separators = /[\n,]/): string[] {
   return [
     ...new Set(
       value
-        .split(/[\n,]/)
+        .split(separators)
         .map((item) => item.trim())
         .filter(Boolean),
     ),
@@ -63,7 +68,7 @@ export function knowledgeFormWords(form: KnowledgeEditorForm) {
     kind: form.kind,
     title: form.title.trim(),
     body: form.body.trim(),
-    tags: splitKnowledgeValues(form.tags),
+    tags: splitKnowledgeValues(form.tags, TAG_SEPARATORS),
     references: splitKnowledgeValues(form.references),
     appliesTo: splitKnowledgeValues(form.appliesTo),
   };
@@ -79,6 +84,19 @@ function formValues(form: KnowledgeEditorForm): KnowledgeFormValues {
 export function outsidePathNotice(appliesTo: readonly string[] = []): string {
   const outside = appliesTo.find((path) => !isRepositoryRelativePath(path));
   return outside === undefined ? "" : t("knowledge.pathOutsideProject", { path: boundedText(outside) });
+}
+
+/** Why a save of these entries would be refused, as the field to change; empty when it would not. */
+export function refusedEntriesNotice(
+  sent: Partial<Pick<KnowledgeContent, "tags" | "references" | "appliesTo">>,
+): string {
+  const labels = knowledgeFieldLabels();
+  return (
+    outsidePathNotice(sent.appliesTo) ||
+    overListLimitText(labels.tags, sent.tags, LIST_LIMITS.tags) ||
+    overListLimitText(labels.references, sent.references, LIST_LIMITS.references) ||
+    overListLimitText(labels.appliesTo, sent.appliesTo, LIST_LIMITS.appliesTo)
+  );
 }
 
 /** The fields in which two forms would store something else. */

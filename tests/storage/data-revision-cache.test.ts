@@ -1,12 +1,12 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { DataRevisionCache } from "../../packages/storage/src/data-revision-cache.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional fixtures only. A second store or a raw connection on the same file stands in for another process
 // (the REST server and the MCP servers share one SQLite file).
@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 function setup(): { databasePath: string; first: WorkIntelligenceStore; roots: string[]; projectIds: string[] } {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-revision-cache-"));
+  const directory = makeTemporaryDirectory("work-intelligence-revision-cache-");
   tempDirs.push(directory);
   const databasePath = join(directory, "shared.sqlite");
   const first = new WorkIntelligenceStore(databasePath);

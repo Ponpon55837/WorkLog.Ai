@@ -1,10 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it } from "vitest";
 import type { WorkSessionRecord } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const roots: string[] = [];
@@ -30,7 +30,7 @@ function createProjectSession(
   content: string,
   status: "tracked" | "paused" = "tracked",
 ): { projectId: string; projectName: string; root: string; session: WorkSessionRecord } {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-cross-project-"));
+  const root = makeTemporaryDirectory("work-intelligence-cross-project-");
   roots.push(root);
   const project = store.addProject(projectName, root);
   store.updateProject(project.id, { status: "tracked" });
@@ -205,7 +205,7 @@ describe("project-scoped context as the tracking check", () => {
   it("returns only tracking status for unregistered and missing roots", () => {
     const store = createStore();
     const tracked = createProjectSession(store, "Tracked Neighbour", "neighbour fixture signal.");
-    const unregistered = mkdtempSync(join(tmpdir(), "work-intelligence-unregistered-"));
+    const unregistered = makeTemporaryDirectory("work-intelligence-unregistered-");
     roots.push(unregistered);
 
     for (const root of [unregistered, join(unregistered, "missing-folder")]) {

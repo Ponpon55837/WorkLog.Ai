@@ -1,8 +1,8 @@
-import { mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { databaseFingerprint } from "../../apps/desktop/src/main/database-fingerprint.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const refused = vi.hoisted(() => ({ path: "" }));
 
@@ -24,7 +24,7 @@ afterEach(() => {
 });
 
 function mainFile(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-fingerprint-"));
+  const directory = makeTemporaryDirectory("wi-fingerprint-");
   directories.push(directory);
   const file = join(directory, "work.sqlite");
   writeFileSync(file, "main");

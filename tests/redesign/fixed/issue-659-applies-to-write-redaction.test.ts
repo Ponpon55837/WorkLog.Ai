@@ -3,7 +3,7 @@
 // takes, and the project's own export is refused. A write now stores such an entry as its first
 // marker. Written only against calls that exist on the base ref (3028c80a); synthetic data only.
 import { describe, expect, it } from "vitest";
-import { fixture } from "../../helpers/repro-fixture.js";
+import { fixture, oneProject } from "../../helpers/repro-fixture.js";
 
 describe("#659 V2", () => {
   it("#659 V2: a 999-character credential-like appliesTo a write stores exports and imports again", () => {
@@ -21,7 +21,7 @@ describe("#659 V2", () => {
       "agent",
     );
     if (recorded.outcome !== "knowledge_recorded") return;
-    const bundle = f.store.exportProjectData({ projectIds: [id] });
+    const bundle = f.store.exportProjectData(oneProject(id));
     const destination = fixture();
     expect(() => destination.store.importProjectData({ bundle })).not.toThrow();
   });

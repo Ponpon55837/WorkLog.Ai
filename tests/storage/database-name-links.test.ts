@@ -2,22 +2,20 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
-  realpathSync,
   rmSync,
   statSync,
   symlinkSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { basename, dirname, join, relative, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
 import { databaseName, holdDatabaseName, type DatabaseName } from "../../packages/storage/src/database-open.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * T(p) = p is a link ? T(resolve(realpath(dirname p), readlink p)) : resolve(p)   (#666 M-C)
@@ -34,7 +32,7 @@ afterEach(() => {
 });
 
 function sandbox(): string {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-name-")));
+  const directory = makeTemporaryDirectory("wi-name-");
   directories.push(directory);
   return directory;
 }

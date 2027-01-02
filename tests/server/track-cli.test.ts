@@ -1,9 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runDatabaseCli, type DatabaseCliDependencies } from "../../apps/server/src/cli-core.js";
 import { canonicalizeProjectRoot, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -17,7 +18,7 @@ afterEach(() => {
 });
 
 function createTemp(): string {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-track-"));
+  const root = makeTemporaryDirectory("work-intelligence-track-");
   tempDirs.push(root);
   return root;
 }

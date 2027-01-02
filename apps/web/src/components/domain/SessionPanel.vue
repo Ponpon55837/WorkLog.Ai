@@ -31,7 +31,7 @@ const { selectedDetail, position, hasPrevious, hasNext, placeKnown, leftFilter, 
   storeToRefs(sessionsStore);
 const { closeSessionDetail, openAdjacentSession, commitPreview } = sessionsStore;
 const { openSessionEditor } = useSessionEditor();
-const { openVoidDialog, restoreRecord, deleteVoidedSession } = useRecordVoid();
+const { deletingSessionIds, openVoidDialog, restoreRecord, deleteVoidedSession } = useRecordVoid();
 const { openLinkDialog, removeLink } = useSessionLinks();
 
 watchFullTarget(() => Boolean(selectedDetail.value));
@@ -149,6 +149,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
       >
         <SessionPanelSummary
           :detail="selectedDetail"
+          :deleting="deletingSessionIds.includes(session.id)"
           @restore-record="restoreRecord"
           @delete-record="deleteVoidedSession"
         >

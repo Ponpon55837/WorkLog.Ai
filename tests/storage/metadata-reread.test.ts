@@ -1,12 +1,12 @@
 // #706 A4: a correction writes only what it was sent, computed from the row the write transaction reads.
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { UpdateSessionMetadataInput } from "../../packages/core/src/index.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 const stores: WorkIntelligenceStore[] = [];
@@ -28,7 +28,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function setup({ path }: { path?: string } = {}) {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-reread-")));
+  const directory = makeTemporaryDirectory("work-intelligence-reread-");
   directories.push(directory);
   const root = join(directory, "orchard");
   execFileSync("git", ["init", "-q", "-b", "main", root], { env: gitEnvironment() });

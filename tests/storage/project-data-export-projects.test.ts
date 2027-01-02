@@ -1,6 +1,5 @@
 // One file of any choice of projects: 1, 2, all but one, all. The preview, the file and an import of it say the same.
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -12,8 +11,9 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { observeReads } from "../helpers/observe-reads.js";
 import { fixtureId, seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
-const directory = mkdtempSync(join(tmpdir(), "wi-export-projects-"));
+const directory = makeTemporaryDirectory("wi-export-projects-");
 const stores: WorkIntelligenceStore[] = [];
 let world: SeededProjectDataWorld;
 let store: WorkIntelligenceStore;
@@ -230,7 +230,7 @@ describe("the preview of a choice", () => {
   });
 
   it("follows a project that is renamed, paused or deleted", () => {
-    const folder = mkdtempSync(join(directory, "changes-"));
+    const folder = makeTemporaryDirectory("changes-", directory);
     const target = new WorkIntelligenceStore(join(folder, "here.db"), { backup: { directory: join(folder, "b") } });
     stores.push(target);
     const one = addProject(target, folder, "one");
@@ -263,7 +263,7 @@ describe("a choice that cannot be exported", () => {
 
   it("stops at a value an import would refuse", () => {
     const target = empty();
-    const folder = mkdtempSync(join(directory, "long-"));
+    const folder = makeTemporaryDirectory("long-", directory);
     const { id } = addProject(target, folder, "long");
     const write = (length: number) =>
       target.databaseHandle.prepare("UPDATE sessions SET summary = ?").run("x".repeat(length));
@@ -280,12 +280,29 @@ describe("the counts of every project", () => {
   it("are those of each project's own file", () => {
     const counts = store.listProjectDataCounts();
     expect(counts.map(({ projectId }) => projectId)).toEqual([...projectIds].sort());
-    for (const { projectId, ...rest } of counts)
+    for (const { projectId, voidedSessions: _, ...rest } of counts)
       expect(rest).toEqual(store.previewProjectDataExport({ projectIds: [projectId] }).counts);
   });
 
+  it("say how many of the works in each file are voided", () => {
+    const [chosen] = projectIds;
+    const { sessions } = store.exportProjectData({ projectIds: [chosen!] }).tables;
+    const sessionId = String(sessions[0]!.id);
+    const voided = () =>
+      new Map(store.listProjectDataCounts().map(({ projectId, voidedSessions }) => [projectId, voidedSessions]));
+    const inFile = (projectId: string) =>
+      store
+        .exportProjectData({ projectIds: [projectId] })
+        .tables.sessions.filter((session) => session.voided_at !== null).length;
+    store.setSessionVoid({ sessionId, voided: true, reason: "Synthetic." });
+    expect(voided()).toEqual(new Map(projectIds.map((projectId) => [projectId, projectId === chosen ? 1 : 0])));
+    for (const projectId of projectIds) expect(voided().get(projectId)).toBe(inFile(projectId));
+    store.setSessionVoid({ sessionId, voided: false });
+    expect(voided().get(chosen!)).toBe(0);
+  });
+
   it("and the preview read only indexes, and no step more when projects that are not chosen grow", () => {
-    const folder = mkdtempSync(join(directory, "steps-"));
+    const folder = makeTemporaryDirectory("steps-", directory);
     const target = empty();
     const { id, session } = addProject(target, folder, "chosen");
     const { session: other } = addProject(target, folder, "linked");

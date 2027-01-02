@@ -1,11 +1,11 @@
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { appendFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { expect } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
 
 // Shared by the write receipt measurements: one world per path (an in-memory store and a tracked project in its own
 // temporary folder), the call through the real dispatcher, and the measure of the answer. Every text is synthetic.
@@ -67,7 +67,7 @@ export async function connect(store: WorkIntelligenceStore, status?: () => Serve
 export async function openWorld(projectName = wide(120)): Promise<World> {
   const folders: string[] = [];
   const folder = () => {
-    const path = mkdtempSync(join(tmpdir(), "wi-receipt-"));
+    const path = makeTemporaryDirectory("wi-receipt-");
     folders.push(path);
     return path;
   };

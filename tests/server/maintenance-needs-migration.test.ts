@@ -1,11 +1,12 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { maintainForApp } from "../../apps/server/src/database-maintenance-app.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { appendToRootSql } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Runs after every look maintenance takes before its lock: what another process does in that gap.
 const gap = vi.hoisted(() => ({ run: undefined as (() => void) | undefined }));
@@ -28,7 +29,7 @@ afterEach(() => {
 });
 
 function setup(): { file: string; backups: string } {
-  const base = mkdtempSync(join(tmpdir(), "wi-server-needs-migration-"));
+  const base = makeTemporaryDirectory("wi-server-needs-migration-");
   directories.push(base);
   return { file: join(base, "work.sqlite"), backups: join(base, "backups") };
 }
@@ -72,7 +73,7 @@ describe("maintenance in the App never upgrades", () => {
     const { file, backups } = setup();
     current(file);
     // A project root with a trailing separator is a repair the next upgrade makes; the version number does not move.
-    write(file, "UPDATE projects SET root_path = root_path || '/'");
+    write(file, appendToRootSql("/"));
     const before = state(file, backups);
     expect(await maintain(file, backups)).toEqual(needsMigration);
     expect(state(file, backups)).toEqual(before);
@@ -81,7 +82,7 @@ describe("maintenance in the App never upgrades", () => {
   it("sees a change made after its earlier looks, under the maintenance lock", async () => {
     const { file, backups } = setup();
     current(file);
-    gap.run = () => write(file, "UPDATE projects SET root_path = root_path || '/'");
+    gap.run = () => write(file, appendToRootSql("/"));
     expect(await maintain(file, backups)).toEqual(needsMigration);
     // The other process's write sits in the WAL until the last close, so the rows are compared and not the bytes.
     const database = new DatabaseSync(file, { readOnly: true });

@@ -13,6 +13,7 @@ import {
 } from "../../helpers/import-differences-server.js";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const mocks = vi.hoisted(() => ({ confirmAction: vi.fn(async (_options: { message: string }) => true) }));
 vi.mock("../../../apps/web/src/composables/useConfirm", () => ({ confirmAction: mocks.confirmAction }));
@@ -49,7 +50,7 @@ async function staged() {
   const transfer = useProjectDataTransferStore();
   const differences = useImportDifferencesStore();
   await transfer.loadImportFile(new File(["{}"], "export.json"));
-  await vi.waitFor(() => expect(differences.rowsRead || differences.rowsError !== "").toBe(true));
+  await eventually(() => expect(differences.rowsRead || differences.rowsError !== "").toBe(true));
   return { transfer, differences };
 }
 
@@ -129,14 +130,14 @@ describe("differences between this computer and the file", () => {
     expect([transfer.importReady, imports()]).toEqual([false, []]);
     rowsFail = false;
     differences.reloadRows();
-    await vi.waitFor(() => expect(transfer.importReady).toBe(true));
+    await eventually(() => expect(transfer.importReady).toBe(true));
   });
 
   it("tells rows of an older preview apart from a failure", async () => {
     const { differences } = await staged();
     server.revision += 1;
     differences.chooseScope({ projectId: "hive" });
-    await vi.waitFor(() => expect(differences.outdated).toBe(true));
+    await eventually(() => expect(differences.outdated).toBe(true));
   });
 
   it("offers the import only for something to write", async () => {

@@ -8,6 +8,7 @@ import { useRecordVoidStore } from "../../../apps/web/src/stores/record-void.js"
 import { toForm, useSessionEditorStore } from "../../../apps/web/src/stores/session-editor.js";
 import { useSessionLinkDialogStore } from "../../../apps/web/src/stores/session-link-dialog.js";
 import { useToastsStore } from "../../../apps/web/src/stores/toasts.js";
+import { eventually } from "../../helpers/eventually.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 
@@ -38,23 +39,23 @@ describe("dialog and form stores", () => {
     const shown = () => [store.impact, store.impactFailed];
 
     open();
-    await vi.waitFor(() => expect(asked).toBe(1));
+    await eventually(() => expect(asked).toBe(1));
     answers[0]!.resolve(impact);
-    await vi.waitFor(() => expect(shown()).toEqual([impact, false]));
+    await eventually(() => expect(shown()).toEqual([impact, false]));
     store.$reset();
     await nextTick();
     open();
-    await vi.waitFor(() => expect(asked).toBe(2));
+    await eventually(() => expect(asked).toBe(2));
     expect(shown()).toEqual([undefined, false]);
     answers[1]!.resolve(new Response("{}", { status: 500 }));
-    await vi.waitFor(() => expect(shown()).toEqual([undefined, true]));
+    await eventually(() => expect(shown()).toEqual([undefined, true]));
     store.$reset();
     await nextTick();
     open();
-    await vi.waitFor(() => expect(asked).toBe(3));
+    await eventually(() => expect(asked).toBe(3));
     expect(shown()).toEqual([undefined, false]);
     answers[2]!.resolve(impact);
-    await vi.waitFor(() => expect(shown()).toEqual([impact, false]));
+    await eventually(() => expect(shown()).toEqual([impact, false]));
   });
 
   it("keeps what this opening has read while a change elsewhere has it read again", async () => {
@@ -66,7 +67,7 @@ describe("dialog and form stores", () => {
     harness.setResponder(() => (asked++ === 0 ? impact(1) : again));
     const store = useRecordVoidStore();
     store.voidTarget = { type: "session", id: "s1", sessionId: "s1", title: "Heron" };
-    await vi.waitFor(() => expect(store.impact).toEqual(impact(1)));
+    await eventually(() => expect(store.impact).toEqual(impact(1)));
 
     const seen: unknown[] = [];
     const stop = watch(
@@ -75,10 +76,10 @@ describe("dialog and form stores", () => {
       { flush: "sync" },
     );
     void harness.invalidateAll();
-    await vi.waitFor(() => expect(asked).toBe(2));
+    await eventually(() => expect(asked).toBe(2));
     expect([store.impact, store.impactFailed]).toEqual([impact(1), false]);
     answerAgain(impact(2));
-    await vi.waitFor(() => expect(store.impact).toEqual(impact(2)));
+    await eventually(() => expect(store.impact).toEqual(impact(2)));
     stop();
     // From one answer straight to the next: a moment with none would close the opened list.
     expect(seen).toEqual([impact(2)]);

@@ -1,10 +1,9 @@
 // #636: choosing an attachment in a report's source evidence opens its Session at that attachment.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { filterSelect } from "./helpers/filter-select.js";
 import { textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Design change: the page names the generated verification evidence with its result.
 const verificationPassed = textIn("zh-TW", "reports.groupPassed");
@@ -20,7 +19,7 @@ function runTag(): string {
 }
 
 async function sessionWithTwoAttachments(request: APIRequestContext, tag: string) {
-  const root = mkdtempSync(join(tmpdir(), "boundary-fictional-"));
+  const root = makeTemporaryDirectory("boundary-fictional-");
   roots.push(root);
   const project = (await (
     await request.post("/api/projects", { data: { name: `Boundary ${tag}`, rootPath: root } })

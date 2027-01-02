@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -8,6 +7,7 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { git } from "../helpers/monorepo.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /**
  * A request from a followed worktree is answered with `project.rootPath` = the folder it named, so the Agent's next
@@ -24,7 +24,7 @@ let sessionId: string;
 let call: (operation: string, args: Record<string, unknown>) => Promise<string>;
 
 beforeAll(async () => {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-root-path-")));
+  const base = makeTemporaryDirectory("work-intelligence-root-path-");
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   mkdirSync(join(base, "orchard"));
   registered = canonicalizeProjectRoot(join(base, "orchard"));

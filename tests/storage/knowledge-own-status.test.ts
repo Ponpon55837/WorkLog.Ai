@@ -1,7 +1,6 @@
 // The two statuses of a Knowledge item (#659): its own, which only a person or an Agent changes, and the one shown,
 // archived too while a newer version is active. The truth of the random graphs is the definition, written here.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,6 +12,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { copyRows } from "../helpers/repro-fixture.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -22,7 +22,7 @@ afterEach(() => {
 let keys = 0;
 
 function machine(projectId?: string) {
-  const directory = mkdtempSync(join(tmpdir(), "wi-own-status-"));
+  const directory = makeTemporaryDirectory("wi-own-status-");
   undo.push(() => rmSync(directory, { recursive: true, force: true }));
   const root = join(directory, "root");
   mkdirSync(root);

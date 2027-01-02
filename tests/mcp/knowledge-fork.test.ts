@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, expect, it, vi } from "vitest";
@@ -8,6 +6,7 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { withoutForkMark } from "../helpers/without-fork-mark.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** What names a rule without saying anything about it now, and why it carries no mark. */
 const UNMARKED: Record<string, string> = {
@@ -29,7 +28,7 @@ afterEach(async () => {
 
 it("marks a rule of an undecided fork in every answer an Agent reads, and names it by id alone in a receipt", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: Date.UTC(2030, 0, 1) });
-  const root = mkdtempSync(join(tmpdir(), "wi-mcp-fork-"));
+  const root = makeTemporaryDirectory("wi-mcp-fork-");
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject("Orchard", root);
   store.updateProject(project.id, { status: "tracked" });

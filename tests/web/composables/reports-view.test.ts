@@ -8,6 +8,7 @@ import { reportTabOptions } from "../../../apps/web/src/utils/labels.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { mountComposable } from "../helpers/mount-composable.js";
 import { stubWindow } from "../helpers/fake-window.js";
+import { eventually } from "../../helpers/eventually.js";
 
 vi.mock("../../../apps/web/src/router", async () => {
   const { createTestRouter } = await import("../helpers/memory-router.js");
@@ -70,25 +71,25 @@ describe("useReportsView address", () => {
     const { view } = await openView("/reports/nothing");
     expect([view.tab.value, view.chapterOpen.value]).toEqual(["overview", true]);
     view.tab.value = "risks";
-    await vi.waitFor(() => expect(route().params.tab).toBe("risks"));
+    await eventually(() => expect(route().params.tab).toBe("risks"));
     expect(view.tab.value).toBe("risks");
     view.closeChapter();
-    await vi.waitFor(() => expect(view.chapterOpen.value).toBe(false));
+    await eventually(() => expect(view.chapterOpen.value).toBe(false));
   });
 
   it("opens a day of the overview and another stretch of the same kind of period", async () => {
     const { view } = await openView("/reports/trend?project=p-1&from=2030-01-01");
     view.openDay("2030-02-03");
-    await vi.waitFor(() => expect(route().query).toEqual({ project: "p-1", period: "day", date: "2030-02-03" }));
+    await eventually(() => expect(route().query).toEqual({ project: "p-1", period: "day", date: "2030-02-03" }));
     expect(route().params.tab).toBe("overview");
     view.reportPeriod.value = "week";
-    await vi.waitFor(() => expect(route().query.period).toBeUndefined());
+    await eventually(() => expect(route().query.period).toBeUndefined());
     view.openRange({ from: "2030-04-01", to: "2030-04-07" });
-    await vi.waitFor(() => expect(route().query.date).toBe("2030-04-01"));
+    await eventually(() => expect(route().query.date).toBe("2030-04-01"));
     view.reportPeriod.value = "custom";
-    await vi.waitFor(() => expect(route().query.period).toBe("custom"));
+    await eventually(() => expect(route().query.period).toBe("custom"));
     view.openRange({ from: "2030-05-01", to: "2030-05-09" });
-    await vi.waitFor(() => expect(route().query).toMatchObject({ from: "2030-05-01", to: "2030-05-09" }));
+    await eventually(() => expect(route().query).toMatchObject({ from: "2030-05-01", to: "2030-05-09" }));
   });
 
   it("drops the named version when the reader turns to another period, not when both change", async () => {

@@ -397,7 +397,7 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     const a = await entryComputer();
     const text = { kind: "gotcha", title: "Gate rule", body: "The gate stays shut.", tags: ["gate"] };
     await a.agent("work_record_knowledge", { projectRoot: a.root, idempotencyKey: "rule", ...text });
-    const [{ id }] = await a.knowledge("active");
+    const [{ id }] = (await a.knowledge("active")) as [Answered];
     tick();
     const against = await a.finalize("against", { contradictedKnowledgeIds: [id] });
     tick();

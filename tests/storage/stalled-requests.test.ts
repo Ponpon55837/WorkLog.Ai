@@ -2,12 +2,12 @@
 // lock, and by a write that decides by its status, or a read of its context, which do.
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 function open() {
-  const parent = mkdtempSync(join(tmpdir(), "wi-stalled-requests-"));
+  const parent = makeTemporaryDirectory("wi-stalled-requests-");
   undo.push(() => rmSync(parent, { recursive: true, force: true }));
   const root = join(parent, "project");
   mkdirSync(root);

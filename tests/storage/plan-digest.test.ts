@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataExport, ProjectDataImportInput } from "../../packages/core/src/index.js";
@@ -9,6 +8,7 @@ import { ProjectDataTransferError } from "../../packages/storage/src/project-dat
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { countedUp } from "../helpers/row-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -19,7 +19,7 @@ afterEach(() => {
 });
 
 function createDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-plan-digest-"));
+  const directory = makeTemporaryDirectory("wi-plan-digest-");
   tempDirs.push(directory);
   return directory;
 }

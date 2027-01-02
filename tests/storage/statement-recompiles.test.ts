@@ -1,8 +1,7 @@
 // A statement that one call runs once per row is compiled once (#659). Every run of a statement written with bare
 // parameters can compile it again, by the Node that runs it: some on every Node, most on Node 24 alone.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PROJECTIONS, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
@@ -12,6 +11,7 @@ import { runImmediateTransaction } from "../../packages/storage/src/sqlite-trans
 import { buildProjections } from "../helpers/build-projections.js";
 import { createReadBudgetFixture, READ_BUDGET_PATHS } from "../helpers/read-budget-fixture.js";
 import { statementRuns, type StatementRuns } from "../helpers/statement-compiles.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const RECORDS = 40;
 /** Far fewer than the runs of a statement that runs once per record, far more than a call's fixed statements run. */
@@ -106,7 +106,7 @@ describe("a statement run once per row", () => {
   let sessions: string[];
 
   beforeAll(() => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-recompiles-"));
+    const root = makeTemporaryDirectory("work-intelligence-recompiles-");
     roots.push(root);
     store = openStore();
     sessions = seed(store, root);

@@ -5,13 +5,14 @@
 // Rows are seeded straight into every table of REDACTED_TEXT_FIELDS, the same way for all of them: each row is given
 // one Session (or none), one project and one time, written into every column that could hold them, so where a row
 // stands does not depend on which column the cleanup reads. Synthetic data only.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { redactDatabase, REDACTED_TEXT_FIELDS } from "../../packages/storage/src/database-redaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Any = Record<string, any>;
 const LEGACY = "Legacy <private>vault phrase tango-7741</private> tail";
@@ -33,7 +34,7 @@ interface Seeded {
 }
 
 function world() {
-  const directory = mkdtempSync(join(tmpdir(), "adv675-p8-cleanup-"));
+  const directory = makeTemporaryDirectory("adv675-p8-cleanup-");
   directories.push(directory);
   const databasePath = join(directory, "test.sqlite");
   new WorkIntelligenceStore(databasePath).close();
@@ -78,9 +79,8 @@ function world() {
     return { id, rowid: Number(made.lastInsertRowid) };
   };
   for (const project of ["A", "B"]) {
-    db.prepare(
-      "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES (?, ?, ?, 'tracked', ?, ?)",
-    ).run(project, project, join(directory, project), EARLY, EARLY);
+    const row = { id: project, name: project, root_path: join(directory, project), status: "tracked" };
+    insertProject(db, { ...row, created_at: EARLY, updated_at: EARLY });
   }
   // Four Sessions: project A or B, completed early or late. Their rows hold the text as every other table's do.
   for (const [project, time] of [

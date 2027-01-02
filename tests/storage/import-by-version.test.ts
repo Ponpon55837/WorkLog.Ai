@@ -1,7 +1,6 @@
 // Which copy of a row an import keeps is decided by the counts of its changes (`vv`, #659) and by nothing else. The
 // truth here is the set of changes each copy was made with, which the product never sees; the clocks disagree.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -15,6 +14,7 @@ import { PROJECT_DATA_FIELDS } from "../../packages/storage/src/project-data-fie
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, importThrough, type ImportPath } from "../helpers/import-paths.js";
 import { observeReads } from "../helpers/observe-reads.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const WITH_TOKEN = `Dry. token=gh${""}p_0123456789abcdefghijABCDEFGHIJ012345`;
 const START = Date.parse("2026-03-02T09:00:00.000Z");
@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 function machine(projectId?: string) {
-  const directory = mkdtempSync(join(tmpdir(), "wi-by-version-"));
+  const directory = makeTemporaryDirectory("wi-by-version-");
   const root = join(directory, "root");
   mkdirSync(root);
   const store = new WorkIntelligenceStore(join(directory, "work.sqlite"));

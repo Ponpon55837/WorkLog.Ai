@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -11,6 +10,7 @@ import { applySchemaMigrations } from "../../packages/storage/src/schema-migrati
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 import { capturedFingerprint, observedHead, readFor, seenFor } from "../helpers/git-scope.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * M-3 (#706 A3 r3): a server fact is a row the server wrote, told by a column no Agent input reaches. A `details.field`
@@ -35,7 +35,7 @@ const git = (cwd: string, ...args: string[]) =>
   }).trim();
 
 function project(name: string) {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), `work-intelligence-origin-${name}-`)));
+  const directory = makeTemporaryDirectory(`work-intelligence-origin-${name}-`);
   directories.push(directory);
   const root = join(directory, "orchard");
   mkdirSync(root);

@@ -1,8 +1,7 @@
 // A value an import replaced is read back from the history the product already keeps of it: the one the write that made it
 // left, or a note of the import where that write left none. The note follows its record: it is masked, deleted, exported
 // and imported with it. Synthetic data only.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -18,6 +17,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importInputThrough, type ImportPath } from "../helpers/import-paths.js";
 import { everyProject } from "../helpers/every-project.js";
 import { countByTime } from "../helpers/row-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const START = Date.UTC(2031, 0, 1);
 /** The clock of both computers, in minutes. */
@@ -37,7 +37,7 @@ afterEach(() => {
 });
 
 function computer(name: string) {
-  const directory = mkdtempSync(join(tmpdir(), `wi-overwritten-${name}-`));
+  const directory = makeTemporaryDirectory(`wi-overwritten-${name}-`);
   undo.push(() => rmSync(directory, { recursive: true, force: true }));
   const root = join(directory, "project");
   mkdirSync(root);

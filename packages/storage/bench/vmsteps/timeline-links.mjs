@@ -1,13 +1,13 @@
-// VM steps of a timeline page under a hub of ineligible neighbours (#659 scale goal 7), at 1,000 and 20,000 of them,
-// on a database without planner statistics. The newest Session of the page is linked, over all four link ranges, to
-// Sessions the page passes over: in another project, completed after the range, or older than the hub. With the page
-// size fixed, the page's work must not grow with them. The page measured is the second one, after a newer Session
-// listed alone on a page of limit 1: the first page's totals cover the whole range (a phase 3 read, measured by the
-// scale bench), and the cursor at a Session also runs the cursor Session's own link read. node:sqlite exposes no
-// statement counters, so this traces every statement the page executes (text, values, rows pulled, and its plan where
-// it was run), including the three writes of the page's anchor list, with the production repository; checks executions,
-// rows and bytes in Node; and runs timeline-links.py, which replays the trace with Python's sqlite3 and counts the
-// steps through its progress handler.
+// VM steps of a timeline page under a hub of ineligible neighbours (#659 scale goal 7), at two sizes past what one page
+// may decide (LINK_CANDIDATE_METER), on a database without planner statistics. The newest Session of the page is
+// linked, over all four link ranges, to Sessions the page passes over: in another project, completed after the range,
+// or older than the hub. With the page size fixed, the page's work must not grow with them. The page measured is the
+// second one, after a newer Session listed alone on a page of limit 1: the first page's totals cover the whole range (a
+// phase 3 read, measured by the scale bench), and the cursor at a Session also runs the cursor Session's own link read.
+// node:sqlite exposes no statement counters, so this traces every statement the page executes (text, values, rows
+// pulled, and its plan where it was run), including the three writes of the page's anchor list, with the production
+// repository; checks executions, rows and bytes in Node; and runs timeline-links.py, which replays the trace with
+// Python's sqlite3 and counts the steps through its progress handler.
 // Usage (after building core and storage): node packages/storage/bench/vmsteps/timeline-links.mjs
 import { spawnSync } from "node:child_process";
 import console from "node:console";
@@ -22,9 +22,11 @@ const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(here, "..", "..", "dist");
 const { WorkIntelligenceStore } = await import(pathToFileURL(join(dist, "index.js")).href);
 const { withReadProbe } = await import(pathToFileURL(join(dist, "query", "read-probe.js")).href);
+const { LINK_CANDIDATE_METER } = await import(pathToFileURL(join(dist, "query", "link-candidates.js")).href);
 
 const LIMIT = 20;
-const SIZES = [1_000, 20_000];
+// Below the meter a page reads every candidate it passes over, so only past it is its work the same at every size.
+const SIZES = [2 * LINK_CANDIDATE_METER, 10 * LINK_CANDIDATE_METER];
 const GROUPS = ["other-project", "after-range", "older"];
 const RANGE = { from: "2031-03-01", to: "2031-03-31", timeZone: "UTC" };
 const minute = (index) => new Date(Date.UTC(2031, 2, 2) + index * 60_000).toISOString();
@@ -79,7 +81,11 @@ function build(directory, group, size) {
   for (let index = 0; index < size; index += 1) {
     const id = `o-${String(index).padStart(5, "0")}`;
     const completed =
-      group === "after-range" ? "2031-04-05T00:00:00.000Z" : group === "older" ? minute(100 + index) : minute(30_000);
+      group === "after-range"
+        ? "2031-04-05T00:00:00.000Z"
+        : group === "older"
+          ? minute(100 + Math.floor(index / 20))
+          : minute(30_000);
     addSession({
       id,
       idempotency_key: id,
@@ -174,6 +180,10 @@ try {
         `${group}: ${entry.size} neighbours: executions ${entry.node.executions}, rows ${entry.node.rows}, bytes ${entry.node.bytes}; page ${entry.page.sessions.length} Sessions, ${entry.page.links} links, ${entry.page.completeness}`,
       );
     const reference = measured[0];
+    if (reference.page.sessions.length === 0 || reference.node.rows === 0) {
+      console.log(`FAIL: ${group}: the page lists nothing to compare`);
+      failed = true;
+    }
     if (
       measured.some(
         (entry) =>

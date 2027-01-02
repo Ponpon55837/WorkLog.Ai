@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +8,7 @@ import { maintainForApp } from "../../apps/server/src/database-maintenance-app.j
 import { collectDoctorFindings } from "../../apps/server/src/doctor-core.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 afterEach(() => {
@@ -17,7 +17,7 @@ afterEach(() => {
 
 /** A current database, with `orphans` stored rows that refer to a project that is not there. */
 function database(orphans: number): { root: string; path: string } {
-  const root = mkdtempSync(join(tmpdir(), "wi-violation-report-"));
+  const root = makeTemporaryDirectory("wi-violation-report-");
   roots.push(root);
   const path = join(root, "live.sqlite");
   const store = new WorkIntelligenceStore(path);

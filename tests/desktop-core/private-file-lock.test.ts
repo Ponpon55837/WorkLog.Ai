@@ -1,8 +1,8 @@
-import { mkdtemp, readFile, rename, rm } from "node:fs/promises";
-import os from "node:os";
+import { readFile, rename, rm } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { writePrivateFile } from "../../packages/desktop-core/src/shell/private-file.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:fs/promises", async (original) => {
   const actual = await original<typeof import("node:fs/promises")>();
@@ -17,7 +17,7 @@ describe("a private file written under a brief file lock", () => {
   });
 
   it("retries the refused rename", async () => {
-    directory = await mkdtemp(path.join(os.tmpdir(), "private-lock-"));
+    directory = makeTemporaryDirectory("private-lock-");
     vi.mocked(rename).mockRejectedValueOnce(Object.assign(new Error("in use"), { code: "EPERM" }));
     const target = path.join(directory, "state.json");
 

@@ -107,7 +107,14 @@ export function identityReport(Store, settle) {
       });
       if (out.found !== back.found || out.steps !== back.steps)
         inconsistencies.push({ question: name, forward: out.steps, backward: back.steps });
-      return { name, found: out.found, steps: out.steps, truth: out.truth, wrongComplete: out.wrongComplete };
+      return {
+        name,
+        found: out.found,
+        steps: out.steps,
+        truth: out.truth,
+        complete: out.complete,
+        wrongComplete: out.wrongComplete,
+      };
     });
     return {
       storedPaths: Object.fromEntries([...sessionIds].map(([key, id]) => [key, model.sessions.get(id)?.files])),

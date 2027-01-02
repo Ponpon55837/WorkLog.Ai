@@ -92,6 +92,7 @@ const [
     toSessionDigest,
     toSessionDigests,
     compareBackup,
+    openDatabaseConnection,
     WorkIntelligenceStore,
   },
   recallEvaluation,
@@ -1661,7 +1662,7 @@ try {
       "agent",
     );
   overlapSeed.close();
-  const overlapDatabase = new DatabaseSync(overlapPath, { readOnly: true });
+  const overlapDatabase = openDatabaseConnection(overlapPath, { readOnly: true });
   const overlapCandidates = Array.from({ length: 30 }, (_, index) => ({
     title: `Synthetic module ${index * 3} cache is stale after reload`,
     body: `Synthetic module ${index * 3} returns stale cache entries after a reload until the handler clears it.`,
@@ -1771,7 +1772,7 @@ try {
   let reviewRound = 0;
   const worstText = seedStoredTextWorstCases(root);
   const unreportedFocus = seedUnreportedKnowledgeReads(worstText.path, worstText.focus.projectId);
-  const worstTextDatabase = new DatabaseSync(worstText.path);
+  const worstTextDatabase = openDatabaseConnection(worstText.path);
   const recentWideStaleness = () => {
     const result = worstText.store.searchKnowledge({
       projectRoot: worstText.root,

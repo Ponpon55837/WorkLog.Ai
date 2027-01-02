@@ -1,8 +1,7 @@
 import { _electron, expect, type ElectronApplication, type Page, type TestInfo } from "@playwright/test";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { DatabaseSync } from "node:sqlite";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import os from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
@@ -25,6 +24,7 @@ import {
   processIsAlive,
   profileDirectories,
 } from "../support/process-tools.js";
+import { makeTemporaryDirectory } from "../../../../tests/helpers/temporary-directory.js";
 
 export { freePort, portIsFree, processIsAlive, profileDirectories };
 
@@ -88,7 +88,7 @@ function writeSandboxSettings(dataDirectory: string, databasePath: string, port:
 
 export async function createSandbox(options: { withDatabase: boolean; withSettings?: boolean }): Promise<Sandbox> {
   // `.native` expands Windows 8.3 short names (`RUNNER~1`) and macOS `/var`, so derived paths match what the App reports.
-  const root = realpathSync.native(mkdtempSync(join(os.tmpdir(), "wi-desktop-smoke-")));
+  const root = makeTemporaryDirectory("wi-desktop-smoke-");
   const home = join(root, "home");
   const dataDirectory = join(root, "data");
   const emptyBin = join(root, "empty-bin");

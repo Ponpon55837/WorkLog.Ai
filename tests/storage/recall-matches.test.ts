@@ -1,11 +1,10 @@
 // The search layer hands every match to its readers, and can keep the best of each type among the hits.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import type { SearchRepository } from "../../packages/storage/src/search-repository.js";
 import { indexSearch } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -15,7 +14,7 @@ afterEach(() => {
 });
 
 function seeded(sessions: number, knowledge: number) {
-  const root = mkdtempSync(join(tmpdir(), "wi-recall-matches-"));
+  const root = makeTemporaryDirectory("wi-recall-matches-");
   directories.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);

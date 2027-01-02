@@ -2,11 +2,14 @@
 // behind, half built or passing a Session over, they are what the Sessions' own lists give.
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { totalsOfFacts } from "../helpers/graph-totals-truth.js";
 import { all } from "../helpers/projector-toy.js";
 import { runReadHistories, type Opened } from "../helpers/session-paths-world.js";
 import { whileWriteLocked } from "../helpers/write-lock.js";
+
+// What a history reaches hangs on the order of its IDs, so they come from its seed as well.
+vi.mock("node:crypto", async (original) => (await import("../helpers/seeded-ids.js")).seededIds(await original()));
 
 const HISTORIES = Number(process.env.HISTORIES ?? 30);
 const FIRST_SEED = Number(process.env.FIRST_SEED ?? 20_000);

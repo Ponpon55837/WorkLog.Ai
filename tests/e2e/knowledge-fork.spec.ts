@@ -1,10 +1,9 @@
 // #722: rules that replaced the same one all stay in effect, and the user decides about them on one screen.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { AxeBuilder } from "@axe-core/playwright";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 test.afterAll(() => {
@@ -21,7 +20,7 @@ interface Fixture {
 }
 
 async function seed(request: APIRequestContext): Promise<Fixture> {
-  const root = mkdtempSync(join(tmpdir(), "knowledge-fork-fictional-"));
+  const root = makeTemporaryDirectory("knowledge-fork-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", { data: { name: "Fictional ferry", rootPath: root } });
   const projectId = ((await created.json()) as { id: string }).id;

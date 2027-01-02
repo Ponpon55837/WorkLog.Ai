@@ -1,8 +1,8 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { runAgentSetupCli, type AgentSetupCliDependencies } from "../../apps/server/src/agent-setup.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 interface GoldenFixture {
   temporaryRoot: string;
@@ -25,7 +25,7 @@ const REPOSITORY_NAME_FORMS = [2, 1, 0]
 const WINDOWS_PATH = /(<TMP>|~)(\\+[^\\\s"'`,()（）[\]]+)+/g;
 
 function createGoldenFixture(): GoldenFixture {
-  const temporaryRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-setup-golden-"));
+  const temporaryRoot = makeTemporaryDirectory("work-intelligence-agent-setup-golden-");
   temporaryRoots.push(temporaryRoot);
   const homeDirectory = join(temporaryRoot, "home");
   const repositoryRoot = join(temporaryRoot, REPOSITORY_NAME);

@@ -62,7 +62,7 @@ const narrow = useMediaQuery("(max-width: 639px)");
 const sessionsStore = useSessionsStore();
 const { today } = storeToRefs(useTodayStore());
 const activityStore = useActivityStore();
-const { days: activityDays, activityLoaded, activityError } = storeToRefs(activityStore);
+const { listedDays, activityLoaded, activityError } = storeToRefs(activityStore);
 const {
   sessions,
   sessionsLoading,
@@ -221,6 +221,10 @@ const leftOutNotes = computed(() => {
   ];
 });
 const selectedDay = computed(() => (dateFrom.value && dateFrom.value === dateTo.value ? dateFrom.value : ""));
+/** The week's numbers follow the project alone. */
+const listFilteredFurther = computed(() =>
+  Boolean(searchTerm.value || selectedAgent.value || verificationFilter.value || voidedFilter.value !== "exclude"),
+);
 const dateRange = computed({
   get: () => ({ from: dateFrom.value, to: dateTo.value }),
   set: (range) => {
@@ -384,8 +388,10 @@ watchListPreview({
   firstId: () => sessions.value[0]?.id,
 });
 
+watch(selectedProjectId, (project) => activityStore.setActive(true, project));
+
 onMounted(() => {
-  activityStore.setActive(true);
+  activityStore.setActive(true, selectedProjectId.value);
   setPendingOutstandingTotalActive(true);
 });
 onBeforeUnmount(() => {
@@ -411,9 +417,10 @@ onBeforeUnmount(() => {
         <UiSegmentedControl v-model="tab" class="page-toolbar__tabs" v-bind="tabSwitch" />
       </PageToolbar>
       <TodayWeek
-        :days="activityDays"
+        :days="listedDays"
         :today="today"
         :known="activityLoaded && !activityError"
+        :unfiltered="listFilteredFurther"
         :selected="selectedDay"
         @select="selectDay"
       />

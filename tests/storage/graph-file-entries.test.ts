@@ -3,7 +3,7 @@
 // to tell for a file of many Sessions as for one of few.
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { pathExact, pathKey } from "../../packages/core/src/index.js";
 import { withReadProbe, vmStepsAvailable } from "../../packages/storage/src/query/read-probe.js";
 import {
@@ -21,6 +21,9 @@ import { all } from "../helpers/projector-toy.js";
 import { mulberry32 } from "../helpers/graph-world.js";
 import { at, copyRows, type Fixture, fixture } from "../helpers/repro-fixture.js";
 import { runReadHistories, settle } from "../helpers/session-paths-world.js";
+
+// What a history reaches hangs on the order of its IDs, so they come from its seed as well.
+vi.mock("node:crypto", async (original) => (await import("../helpers/seeded-ids.js")).seededIds(await original()));
 
 const HISTORIES = Number(process.env.HISTORIES ?? 30);
 const FIRST_SEED = Number(process.env.FIRST_SEED ?? 1_000);

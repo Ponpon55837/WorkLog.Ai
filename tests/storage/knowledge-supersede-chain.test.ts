@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +6,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { supersession } from "../../packages/storage/src/knowledge-service.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough, type ImportPath } from "../helpers/import-paths.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 function machine(name: string, projectId?: string) {
-  const parent = mkdtempSync(join(tmpdir(), "wi-supersede-chain-"));
+  const parent = makeTemporaryDirectory("wi-supersede-chain-");
   tempDirs.push(parent);
   const root = join(parent, name);
   mkdirSync(root);

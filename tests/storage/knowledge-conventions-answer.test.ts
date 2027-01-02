@@ -1,7 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
@@ -14,6 +12,7 @@ import { lostToDoubt } from "../../packages/storage/src/knowledge-conventions.js
 import { CONVENTION_LOST_SQL } from "../../packages/storage/src/knowledge-feedback.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -157,7 +156,7 @@ class Computer {
 }
 
 function computers(count: number): { all: Computer[]; id: string } {
-  const directory = mkdtempSync(join(tmpdir(), "wi-convention-answer-"));
+  const directory = makeTemporaryDirectory("wi-convention-answer-");
   tempDirs.push(directory);
   const first = new WorkIntelligenceStore(":memory:");
   stores.push(first);

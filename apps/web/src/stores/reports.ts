@@ -27,6 +27,7 @@ import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage } from "../utils/format";
 import { evidenceKindLabels } from "../utils/labels";
 import { useWrite } from "./api-write";
+import { onceAtATime } from "../utils/once-at-a-time";
 import { trendBars, trendPeriods, trendRequests, type TrendBar } from "../utils/report-trend";
 import { queryKeys } from "./query-keys";
 import { useTodayStore } from "./today";
@@ -81,6 +82,8 @@ export const useReportsStore = defineStore("reports", () => {
   const reportEvidenceActive = ref(false);
   const reportSynthesisLoadingState = ref(false);
   const reportSynthesisActionError = ref("");
+  /** The versions whose removal is being asked about or carried out. */
+  const removingSummaryIds = ref<string[]>([]);
   const selectedSummaryId = ref("");
   /** The version a link names: that one is shown, or none. */
   const linkedSummaryId = ref("");
@@ -541,7 +544,7 @@ export const useReportsStore = defineStore("reports", () => {
     }
   }
 
-  async function deleteReportSynthesisVersion(summary: ReportSummary): Promise<void> {
+  async function askAndRemoveVersion(summary: ReportSummary): Promise<void> {
     // Any version can be removed; removing the current one makes the latest version it did not replace current.
     if (
       !(await confirmAction({
@@ -567,6 +570,10 @@ export const useReportsStore = defineStore("reports", () => {
     } catch (error) {
       reportSynthesisActionError.value = errorMessage(error, t("reports.couldNotRemoveTheReport"));
     }
+  }
+
+  async function deleteReportSynthesisVersion(summary: ReportSummary): Promise<void> {
+    await onceAtATime(removingSummaryIds, summary.id, () => askAndRemoveVersion(summary));
   }
 
   async function prepareMarkdown(signal?: AbortSignal) {
@@ -675,6 +682,7 @@ export const useReportsStore = defineStore("reports", () => {
     createReportSynthesisRequest,
     retryReportSynthesisRequest,
     cancelReportSynthesisRequest,
+    removingSummaryIds,
     deleteReportSynthesisVersion,
     exportReport,
     prepareMarkdown,

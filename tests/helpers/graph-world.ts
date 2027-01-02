@@ -1,11 +1,11 @@
 // Randomized synthetic worlds for the graph walk tests: projects, Sessions, Knowledge, Evidence and links with ties,
 // voided and archived rows, removed links, a paused project and a hub Session. Synthetic data only.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copyRows } from "./repro-fixture.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 export interface WorldShape {
   projects: number;
@@ -74,7 +74,7 @@ const time = (ms: number) => new Date(Date.UTC(2026, 0, 1) + ms).toISOString();
 export function buildWorld(seed: number, shape: WorldShape): World {
   const random = mulberry32(seed);
   const pick = (n: number) => Math.floor(random() * n);
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-graph-world-"));
+  const directory = makeTemporaryDirectory("work-intelligence-graph-world-");
   const store = new WorkIntelligenceStore(":memory:");
   const db = store.databaseHandle;
   const projects: Array<{ id: string; root: string; template: string; sessions: string[] }> = [];

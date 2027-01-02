@@ -1,9 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { KNOWLEDGE_KINDS } from "../../../packages/core/src/index.js";
 import { useKnowledgeKindCountsStore } from "../../../apps/web/src/stores/knowledge-kind-counts.js";
 import { useSessionDayInsightsStore } from "../../../apps/web/src/stores/session-day-insights.js";
 import { useSourceSessionStore } from "../../../apps/web/src/stores/source-session.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 let harness: ReturnType<typeof createStoreHarness>;
 
@@ -31,7 +32,7 @@ describe("Knowledge kind counts", () => {
     expect([store.counts, store.loading, harness.calls.length]).toEqual([null, false, 0]);
 
     store.scope = { projectId: "", status: "active" };
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(store.counts).toEqual(Object.fromEntries(KNOWLEDGE_KINDS.map((kind, index) => [kind, index + 1]))),
     );
     expect(params(SEARCH)).toEqual(
@@ -43,8 +44,8 @@ describe("Knowledge kind counts", () => {
     harness.setResponder(() => ({ outcome: "skipped", reason: "" }));
     const store = useKnowledgeKindCountsStore();
     store.scope = { projectId: "p1", status: "active" };
-    await vi.waitFor(() => expect(harness.calls.length).toBeGreaterThan(0));
-    await vi.waitFor(() => expect(store.loading).toBe(false));
+    await eventually(() => expect(harness.calls.length).toBeGreaterThan(0));
+    await eventually(() => expect(store.loading).toBe(false));
     expect(store.counts).toBeNull();
     expect(params(SEARCH)[0]).toMatchObject({ projectId: "p1" });
   });
@@ -60,7 +61,7 @@ describe("day summaries of the Session list", () => {
     expect([store.insights, harness.calls.length]).toEqual([null, 0]);
 
     store.scope = { projectId: "", from: "2026-03-01", to: "2026-03-02" };
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(store.insights?.days.get("2026-03-02")).toEqual({ total: 3, passed: 2, failed: 1, partial: 0 }),
     );
     expect(params("/api/insights/timeline")).toEqual([
@@ -79,12 +80,12 @@ describe("the Session an open item came from", () => {
     expect([store.session, harness.calls.length]).toEqual([undefined, 0]);
 
     store.setSource("s1");
-    await vi.waitFor(() => expect(store.session).toEqual({ id: "s1" }));
+    await eventually(() => expect(store.session).toEqual({ id: "s1" }));
     store.setSource("slow");
     expect(store.session).toBeUndefined();
-    await vi.waitFor(() => expect(harness.count("/api/sessions/slow")).toBe(1));
+    await eventually(() => expect(harness.count("/api/sessions/slow")).toBe(1));
     store.setSource("s1");
-    await vi.waitFor(() => expect(store.session).toEqual({ id: "s1" }));
+    await eventually(() => expect(store.session).toEqual({ id: "s1" }));
     expect(harness.count("/api/sessions/s1")).toBe(1);
   });
 });

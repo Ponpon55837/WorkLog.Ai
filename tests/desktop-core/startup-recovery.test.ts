@@ -1,6 +1,5 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -25,6 +24,7 @@ import {
 import { recoverAtStartup } from "../../apps/desktop/src/main/recovery-startup.js";
 import { ShellState } from "../../apps/desktop/src/main/state.js";
 import { DB_A, DB_B, makeClock, newInput, probe } from "./operations-helpers.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const PATH: Record<string, ServiceOwnerState[]> = {
   PREPARING: ["PREPARING"],
@@ -312,7 +312,7 @@ describe("a start after a copy was cut off deletes nothing (#666)", () => {
 
   /** A record left open, a file at its path, and the App's own start-up recovery over both. */
   async function world(options: { file: boolean; named: boolean; key?: string }) {
-    const dir = await mkdtemp(path.join(tmpdir(), "wi-copy-"));
+    const dir = makeTemporaryDirectory("wi-copy-");
     dirs.push(dir);
     const copy = path.join(dir, "work-intelligence-local.sqlite");
     if (options.file) for (const suffix of ["", "-wal"]) await writeFile(`${copy}${suffix}`, "somebody's data");

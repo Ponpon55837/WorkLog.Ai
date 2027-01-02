@@ -1,15 +1,4 @@
-import {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  realpathSync,
-  rmSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createDatabaseIfMissing } from "../../apps/server/src/database-create.js";
@@ -20,11 +9,12 @@ import {
 } from "../../apps/server/src/desktop-child.js";
 import { preflightDatabase } from "../../apps/server/src/database-preflight.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 
 function tempDir(): string {
-  const directory = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-create-")));
+  const directory = makeTemporaryDirectory("wi-create-");
   directories.push(directory);
   return directory;
 }

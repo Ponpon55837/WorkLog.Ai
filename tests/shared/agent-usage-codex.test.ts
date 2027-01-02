@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -9,6 +8,7 @@ import {
   summarizeFiles,
   summarizeShapes,
 } from "../../packages/shared/src/agent-usage/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const FAKE_PATH = "/home/fictional/project-x";
 
@@ -64,7 +64,7 @@ const rolloutName = (id: string, stamp = "2026-02-01T00-00-00") => `rollout-${st
 
 describe("Codex rollouts", () => {
   beforeAll(() => {
-    codexRoot = mkdtempSync(join(tmpdir(), "usage-report-codex-"));
+    codexRoot = makeTemporaryDirectory("usage-report-codex-");
   });
   afterAll(() => {
     rmSync(codexRoot, { recursive: true, force: true });

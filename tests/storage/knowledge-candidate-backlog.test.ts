@@ -1,6 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import type {
@@ -14,6 +12,7 @@ import {
   selectTopBacklogSessions,
 } from "../../packages/storage/src/knowledge-candidate-backlog.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -35,7 +34,7 @@ function databaseOf(store: WorkIntelligenceStore): DatabaseSync {
 }
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-backlog-"));
+  const root = makeTemporaryDirectory("work-intelligence-backlog-");
   tempDirs.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
@@ -328,7 +327,7 @@ describe("request size and coverage", () => {
     valuable(fixture, 2);
     fixture.plain(1);
     const addProject = (name: string) => {
-      const root = mkdtempSync(join(tmpdir(), "work-intelligence-backlog-other-"));
+      const root = makeTemporaryDirectory("work-intelligence-backlog-other-");
       tempDirs.push(root);
       const project = fixture.store.addProject(name, root);
       fixture.store.updateProject(project.id, { status: "tracked" });

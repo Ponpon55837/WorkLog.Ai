@@ -8,7 +8,7 @@ import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { invalidateActiveQueries, refresh } from "../../../apps/web/src/composables/useAppRefresh.js";
 import { useTimelineStore } from "../../../apps/web/src/stores/timeline.js";
-import { timelineEntryTotal } from "../../../apps/web/src/utils/timeline-entries.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const TIMELINE = "/api/insights/timeline";
 let harness: ReturnType<typeof createStoreHarness>;
@@ -59,7 +59,7 @@ const cursorsSent = () => timelineRequests().map((call) => call.url.searchParams
 async function openTimeline() {
   const store = useTimelineStore();
   store.setActive(true);
-  await vi.waitFor(() => expect(store.timeline).not.toBeNull());
+  await eventually(() => expect(store.timeline).not.toBeNull());
   return store;
 }
 
@@ -82,9 +82,10 @@ describe("the total of the period", () => {
       c2: page([session("b", "2031-03-18T00:00:00.000Z")], "c3", [], 4),
     });
     const store = await openTimeline();
-    expect(timelineEntryTotal(store.timeline!.totals)).toBe(3);
+    const total = () => store.timeline!.totals.days[0]!.sessions;
+    expect(total()).toBe(3);
     await store.loadMoreTimeline();
-    expect(timelineEntryTotal(store.timeline!.totals)).toBe(4);
+    expect(total()).toBe(4);
   });
 });
 
@@ -159,7 +160,7 @@ describe("B10: one action is one request", () => {
     });
     const store = await openTimeline();
     const action = store.loadMoreTimeline();
-    await vi.waitFor(() => expect(timelineRequests()).toHaveLength(2));
+    await eventually(() => expect(timelineRequests()).toHaveLength(2));
     await useQueryCache().cancelQueries();
     await action;
     expect(store.timelineMoreError).toBe("");
@@ -197,7 +198,7 @@ describe("B8 (Web): the server's change event reads the loaded pages again", () 
     pages({ first: page([n], "d2"), d2: page([m], "d3"), d3: page([a], undefined, [linkNA]) });
     await invalidateActiveQueries();
     // Design change: the one later page that was loaded is read again, so the list does not fall back to page one.
-    await vi.waitFor(() => expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["n", "m"]));
+    await eventually(() => expect(store.timeline?.sessions.map((entry) => entry.id)).toEqual(["n", "m"]));
     expect(cursorsSent().slice(-2)).toEqual([null, "d2"]);
     while (store.timelineHasMore) await store.loadMoreTimeline();
     expect(cursorsSent().slice(-3)).toEqual([null, "d2", "d3"]);
@@ -221,14 +222,14 @@ describe("B8 (Web): the server's change event reads the loaded pages again", () 
       return new Promise((resolve) => held.push(() => resolve(answer)));
     });
     const answerPage = async () => {
-      await vi.waitFor(() => expect(held).toHaveLength(1));
+      await eventually(() => expect(held).toHaveLength(1));
       held.shift()!();
     };
     const store = await openTimeline();
     const shown = () => store.timeline!.sessions.map(({ id }) => id);
     void store.loadMoreTimeline();
     await answerPage();
-    await vi.waitFor(() => expect(shown()).toEqual(["top0", "below0"]));
+    await eventually(() => expect(shown()).toEqual(["top0", "below0"]));
 
     const seen: string[][] = [];
     const errors: string[] = [];
@@ -242,15 +243,15 @@ describe("B8 (Web): the server's change event reads the loaded pages again", () 
     ];
     for (version = 1; version <= 3; version += 1) {
       await refresh();
-      await vi.waitFor(() => expect(held).toHaveLength(1));
+      await eventually(() => expect(held).toHaveLength(1));
     }
     version = 3;
     expect(shown()).toEqual(["top0", "below0"]);
     await answerPage();
     // The reading that three changes came in on the way of is shown, not given up.
-    await vi.waitFor(() => expect(shown()).toEqual(["top1", "below1"]));
+    await eventually(() => expect(shown()).toEqual(["top1", "below1"]));
     await answerPage();
-    await vi.waitFor(() => expect(shown()).toEqual(["top3", "below3"]));
+    await eventually(() => expect(shown()).toEqual(["top3", "below3"]));
     stops.forEach((stop) => stop());
 
     expect(seen.every((ids) => ids.length === 2)).toBe(true);

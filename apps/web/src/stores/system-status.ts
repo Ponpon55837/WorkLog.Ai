@@ -6,6 +6,7 @@ import type { BrowserPreferences } from "@work-intelligence/schema/port-handoff"
 import { useApi } from "../composables/useApi";
 import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
+import { browserStorage } from "../utils/browser-storage";
 import { errorMessage } from "../utils/format";
 import { readBrowserPreferences } from "../utils/port-handoff";
 import { databaseInspectionStatus } from "../utils/status";
@@ -73,14 +74,6 @@ export const useSystemStatusStore = defineStore("system-status", () => {
       showToast(t("systemStatus.portSettingsOpenedInDesktopApp"), "success");
     } catch (error) {
       showToast(errorMessage(error, t("systemStatus.couldNotOpenPortSettingsInDesktopApp")), "danger");
-    }
-  }
-
-  function browserStorage(): Storage | undefined {
-    try {
-      return window.localStorage;
-    } catch {
-      return undefined;
     }
   }
 

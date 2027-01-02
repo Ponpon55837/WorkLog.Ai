@@ -1,11 +1,10 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgeCandidateInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { liveSourceReads } from "../helpers/live-source-reads.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -21,7 +20,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-candidates-"));
+  const root = makeTemporaryDirectory("work-intelligence-candidates-");
   tempDirs.push(root);
   const store = new WorkIntelligenceStore(":memory:");
   stores.push(store);
@@ -377,7 +376,7 @@ describe("Knowledge candidates", () => {
 
   it("never compares candidates across projects", () => {
     const { store, root, finalize, candidate } = setup();
-    const otherRoot = mkdtempSync(join(tmpdir(), "work-intelligence-candidates-other-"));
+    const otherRoot = makeTemporaryDirectory("work-intelligence-candidates-other-");
     tempDirs.push(otherRoot);
     const other = store.addProject("Orchard", otherRoot);
     store.updateProject(other.id, { status: "tracked" });
@@ -489,7 +488,7 @@ describe("stored Knowledge candidate overlap advisories", () => {
   it("drops a damaged advisory and never names a record of another project", () => {
     const fixture = submitOverlappingCandidate(setup());
     const { store, result } = fixture;
-    const otherRoot = mkdtempSync(join(tmpdir(), "work-intelligence-candidates-foreign-"));
+    const otherRoot = makeTemporaryDirectory("work-intelligence-candidates-foreign-");
     tempDirs.push(otherRoot);
     const other = store.addProject("Orchard", otherRoot);
     store.updateProject(other.id, { status: "tracked" });

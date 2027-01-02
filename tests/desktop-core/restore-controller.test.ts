@@ -1,13 +1,14 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { createRestore, type RestoreOptions } from "../../apps/desktop/src/main/restore.js";
 import { comparisonText, restoreMessages } from "../../packages/desktop-core/src/shell/restore-i18n.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import type { StorageRisk } from "../../packages/shared/src/storage-risk.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { eventually } from "../helpers/eventually.js";
 
 const DATABASE = "/synthetic/data/work-intelligence.sqlite";
 const WINDOW = 3;
@@ -515,7 +516,7 @@ describe("running a restore", () => {
   });
 
   it("claims nothing after a silent child that only wrote beside the main file", async () => {
-    const directory = mkdtempSync(path.join(tmpdir(), "wi-restore-wal-"));
+    const directory = makeTemporaryDirectory("wi-restore-wal-");
     const database = path.join(directory, "work.sqlite");
     const initial = new DatabaseSync(database);
     initial.exec("PRAGMA journal_mode = WAL; CREATE TABLE rows (value TEXT);");
@@ -734,9 +735,9 @@ describe("comparing a backup before the confirmation", () => {
     if (!listed.ok) throw new Error("not listed");
     const [one, two] = listed.backups.map((backup) => backup.backupId as string);
     const first = made.controller.run(WINDOW, one!);
-    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    await eventually(() => expect(signals).toHaveLength(1));
     const second = made.controller.run(WINDOW, two!);
-    await vi.waitFor(() => expect(signals).toHaveLength(2));
+    await eventually(() => expect(signals).toHaveLength(2));
     expect(signals.map((signal) => signal.aborted)).toEqual([true, false]);
     expect(await first).toMatchObject({ ok: false, reason: "cancelled" });
     // The page still shows the comparison that runs, with its cancel button.

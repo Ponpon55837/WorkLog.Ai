@@ -1,16 +1,14 @@
-import { mkdtempSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Fixture = { projectId: string; root: string; texts: string[] };
 
 const FIXTURE_NAME = "Decision Review Fixture";
 
 async function seed(request: APIRequestContext, count: number): Promise<Fixture> {
-  const root = mkdtempSync(join(tmpdir(), "decision-review-fictional-"));
+  const root = makeTemporaryDirectory("decision-review-fictional-");
   const created = await request.post("/api/projects", { data: { name: FIXTURE_NAME, rootPath: root } });
   expect(created.ok()).toBeTruthy();
   const project = (await created.json()) as { id: string };

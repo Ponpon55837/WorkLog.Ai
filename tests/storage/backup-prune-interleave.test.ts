@@ -1,8 +1,8 @@
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659 M-r1: what a backup prunes is decided once, from the folder before it takes its name (P), holds no backup still in
 // use because of the group it is in (G, tests/storage/backup-prune-groups.test.ts), and is bound to the files themselves,
@@ -64,7 +64,7 @@ interface Place {
 }
 
 function place(): Place {
-  const root = fs.mkdtempSync(join(tmpdir(), "work-intelligence-prune-interleave-"));
+  const root = makeTemporaryDirectory("work-intelligence-prune-interleave-");
   tempDirs.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const directory = join(root, "backups");
@@ -408,6 +408,8 @@ describe("pruning bound to the files it ranked out, held open (I)", () => {
     const path = join(target.directory, taken.fileName);
     const other = join(target.root, "other.sqlite");
     fs.writeFileSync(other, "keep this file");
+    // The pending backup is held open, and Windows renames an open file but replaces none.
+    fs.renameSync(path, join(target.root, "moved.sqlite"));
     fs.renameSync(other, path);
     taken.discard();
     expect(fs.readFileSync(path, "utf8")).toBe("keep this file");

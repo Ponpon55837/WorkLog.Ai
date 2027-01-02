@@ -5,6 +5,7 @@ import { useKnowledgePageDownload } from "../../../apps/web/src/composables/useK
 import { loadCatalog, locale, t } from "../../../apps/web/src/i18n/index.js";
 import { useKnowledgePagesStore } from "../../../apps/web/src/stores/knowledge-pages.js";
 import { createStoreHarness, type StoreRequest } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const mocks = vi.hoisted(() => ({ showToast: vi.fn(), downloadText: vi.fn() }));
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: mocks.showToast }) }));
@@ -93,7 +94,7 @@ async function mount() {
   const store = useKnowledgePagesStore();
   store.setListActive(true);
   store.showPage("page-1");
-  await vi.waitFor(() => {
+  await eventually(() => {
     expect(store.openPage).not.toBeNull();
     expect(store.versions).toHaveLength(2);
   });
@@ -107,7 +108,7 @@ async function mount() {
     store,
     button: () => button().props,
     async settle() {
-      await vi.waitFor(async () => {
+      await eventually(async () => {
         await nextTick();
         expect(button().props["aria-busy"]).toBeFalsy();
       });
@@ -165,7 +166,7 @@ describe("useKnowledgePageDownload", () => {
     view.store.showVersion("v1");
     view.store.comparing = true;
     await view.settle();
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(view.button()["aria-label"]).toBe(t("knowledge.downloadVersionMarkdown", { version: 1 })),
     );
 
@@ -230,7 +231,7 @@ describe("useKnowledgePageDownload", () => {
     readAnswer = (number) => (number === 1 ? { outcome: "not_found", pageId: "page-1", reason: "gone" } : read(number));
     const view = await mount();
     view.store.showVersion("v1");
-    await vi.waitFor(() => expect(view.store.shownVersionUnavailable).toBe(true));
+    await eventually(() => expect(view.store.shownVersionUnavailable).toBe(true));
     await view.settle();
 
     expect(view.button()["disabled"]).toBe(true);

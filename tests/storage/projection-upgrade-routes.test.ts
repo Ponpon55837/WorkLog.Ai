@@ -1,6 +1,5 @@
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { PROJECTIONS, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
@@ -9,6 +8,7 @@ import { registerSearchFold } from "../../packages/storage/src/search-fold.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { applyMigrationsThrough } from "../helpers/schema-migration-fixture.js";
 import { settle } from "../helpers/session-paths-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Migration 81 rewrites rows that exist (content times, page marks, reports, conventions). A released database meets it
 // before any projection was built; a development database stopped at schema 80 has them built already. Both must hold
@@ -18,7 +18,7 @@ import { settle } from "../helpers/session-paths-world.js";
 const PROJECTED_SCHEMA = 80;
 /** The last schema before the changes after a rule and the state of the Knowledge pages were stored (84, 85). */
 const BEFORE_STORED_ANSWERS = 83;
-const directory = mkdtempSync(join(tmpdir(), "wi-projection-routes-"));
+const directory = makeTemporaryDirectory("wi-projection-routes-");
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 type Tables = Record<string, unknown[]>;

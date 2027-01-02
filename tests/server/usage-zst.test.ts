@@ -1,11 +1,11 @@
 import { randomBytes } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildUsageResponse } from "../../apps/server/src/usage-response.js";
 import { runUsageScan } from "../../apps/server/src/usage-scan.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const ID = "aaaaaaaa-0000-4000-8000-000000000001";
 const ROOT = "/home/fictional/project-x";
@@ -30,7 +30,7 @@ const text =
 let base = "";
 
 beforeAll(() => {
-  base = mkdtempSync(join(tmpdir(), "wi-usage-scan-zst-"));
+  base = makeTemporaryDirectory("wi-usage-scan-zst-");
 });
 afterAll(() => rmSync(base, { recursive: true, force: true }));
 

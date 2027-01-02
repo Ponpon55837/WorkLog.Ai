@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +8,7 @@ import { runProjectionSlice } from "../../packages/storage/src/projector/project
 import { buildProjections } from "../helpers/build-projections.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { LAST_RELEASED_SCHEMA_VERSION } from "../helpers/schema-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * What is deleted is in no byte of the main file, the WAL or a staging copy: every permanent deletion, on a projection
@@ -36,7 +36,7 @@ function open(directory: string): WorkIntelligenceStore {
 }
 
 function filled() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-residue-"));
+  const directory = makeTemporaryDirectory("wi-residue-");
   directories.push(directory);
   const store = open(directory);
   const words = { title: word(), summary: word(), path: word(), page: word() };

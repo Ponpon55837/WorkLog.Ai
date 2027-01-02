@@ -1,7 +1,7 @@
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // A backup is a verified copy in a staging folder until it takes its name. Naming reads the backup folder (`readdirSync`
 // with one argument) after the older backups it ranks out are held open; there these tests let it fail.
@@ -39,7 +39,7 @@ const stores: Array<InstanceType<typeof WorkIntelligenceStore>> = [];
 const roots: string[] = [];
 
 function place() {
-  const root = fs.mkdtempSync(join(tmpdir(), "work-intelligence-naming-"));
+  const root = makeTemporaryDirectory("work-intelligence-naming-");
   roots.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(databasePath);

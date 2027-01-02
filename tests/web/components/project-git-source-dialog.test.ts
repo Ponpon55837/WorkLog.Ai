@@ -8,6 +8,7 @@ import { useProjectsStore } from "../../../apps/web/src/stores/projects.js";
 import { queryKeys } from "../../../apps/web/src/stores/query-keys.js";
 import { descendants, hostRenderer, textOf, type HostNode } from "../helpers/host-renderer.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
+import { nextTask } from "../../helpers/waits.js";
 
 vi.mock("../../../apps/web/src/composables/useToast", () => ({ useToast: () => ({ showToast: () => undefined }) }));
 
@@ -56,7 +57,7 @@ async function mountDialog(initial: ProjectGitSource) {
   const button = (label: string) => nodes().find((node) => node.type === "button" && textOf(node).includes(label));
   /** The request and the list reload both resolve on later ticks. */
   async function settle(): Promise<void> {
-    for (let turn = 0; turn < 20; turn += 1) await new Promise((resolve) => setTimeout(resolve, 0));
+    for (let turn = 0; turn < 20; turn += 1) await nextTask();
     await nextTick();
   }
   await settle();
@@ -98,6 +99,7 @@ beforeAll(async () => {
 beforeEach(() => {
   refusal = undefined;
   answered = undefined;
+  vi.stubGlobal("window", { addEventListener: () => undefined, removeEventListener: () => undefined });
   harness = createStoreHarness(async ({ url, method, body }) => {
     if (url.pathname === "/api/projects") return [{ ...project, gitSource }];
     if (url.pathname === "/api/projects/project-1/git-source" && method === "PATCH") {

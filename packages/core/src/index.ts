@@ -6094,7 +6094,12 @@ export interface ActivityQuery {
 
 export interface ActivityDay {
   date: string;
+  /** Every Session of the day that is not voided, the ones in progress included. */
   sessions: number;
+  /** How many of `sessions` are still in progress; only where there are any. */
+  inProgress?: number;
+  /** How many of `sessions` have a verification nobody can read, so they may be in progress; only where there are any. */
+  unreadable?: number;
 }
 
 export type ActivityResult =
@@ -6672,6 +6677,8 @@ export interface ProjectDataContentCounts {
 
 export interface ProjectDataProjectCounts extends ProjectDataContentCounts {
   projectId: string;
+  /** Those of `sessions` that are voided: an export and a deletion take them, a list leaves them out. */
+  voidedSessions: number;
 }
 
 /** Links in use between the projects of an export and a project that is not in it. */

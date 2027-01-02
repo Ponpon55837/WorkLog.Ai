@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,6 +12,7 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { countedUp } from "../helpers/row-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const SLUG = "architecture";
 const stores: WorkIntelligenceStore[] = [];
@@ -33,7 +33,7 @@ const section = (heading: string, sourceSessionIds: string[], content = `${headi
 const at = (hour: number, minute = 0) => new Date(Date.UTC(2030, 0, 1, hour, minute)).toISOString();
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "wi-review-basis-"));
+  const root = makeTemporaryDirectory("wi-review-basis-");
   tempDirs.push(root);
   mkdirSync(join(root, "apiary"));
   const projectRoot = canonicalizeProjectRoot(join(root, "apiary"));

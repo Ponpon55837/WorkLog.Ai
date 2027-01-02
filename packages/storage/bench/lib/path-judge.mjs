@@ -100,8 +100,12 @@ export function summarizeGroup(results, { timeoutMs = Number.POSITIVE_INFINITY }
 
 /** The reasons a run is red. @param {Record<string, ReturnType<typeof summarizeGroup>>} groups */
 export function violationsOf(groups) {
-  return Object.entries(groups).flatMap(([name, group]) => [
+  const wrong = Object.entries(groups).flatMap(([name, group]) => [
     ...(group.wrongComplete ? [`${name}: ${group.wrongComplete} complete answer(s) differ from the truth`] : []),
     ...(group.invalidPath ? [`${name}: ${group.invalidPath} path(s) are not paths of the data`] : []),
   ]);
+  // One group may have no complete answer: no path between disconnected ends can outrun the search's budget.
+  return Object.values(groups).some((group) => group.partialRate < 1)
+    ? wrong
+    : [...wrong, "no answer is complete, so none is compared with the truth"];
 }

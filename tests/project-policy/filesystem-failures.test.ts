@@ -1,6 +1,5 @@
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import * as fs from "node:fs";
-import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -19,11 +18,12 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 
 import { createAsyncProjectPathResolver, createProjectPathResolver } from "../../packages/project-policy/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const actualFs = await vi.importActual<typeof import("node:fs")>("node:fs");
 
 function createProject(): { parent: string; root: string; file: string; outside: string } {
-  const parent = mkdtempSync(join(tmpdir(), "work-intelligence-policy-failure-"));
+  const parent = makeTemporaryDirectory("work-intelligence-policy-failure-");
   const root = join(parent, "project");
   mkdirSync(root);
   const file = join(root, "inside.txt");

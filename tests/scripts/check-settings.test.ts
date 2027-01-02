@@ -1,13 +1,14 @@
 // The check settings themselves (#656, #702): coverage runs the same tests as the plain run, a red job uploads its
 // reports, and a pass that needed a re-run says so. All read from the files, none from a second list of them.
-import { globSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { globSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { spawnBounded } from "../helpers/bounded-process.js";
 import { ciTestReport } from "../helpers/ci-test-report.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { conditionHolds } from "../helpers/workflow-steps.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const directories: string[] = [];
@@ -103,19 +104,10 @@ const workflows = readdirSync(join(root, ".github/workflows")).map((file) => ({
 }));
 const ci = workflows.find(({ file }) => file === "ci.yml")!.workflow;
 
-// The condition of a step, limited to what these use: status functions, matrix.os, comparisons, &&, || and literals.
-function holds(condition: string, context: { failed: boolean; os?: string; attempt?: number }) {
-  const javascript = condition
-    .replace(/^\$\{\{|\}\}$/g, "")
-    .replaceAll("failure()", String(context.failed))
-    .replaceAll("always()", "true")
-    .replaceAll("matrix.os", JSON.stringify(context.os ?? ""))
-    .replaceAll("github.run_attempt", String(context.attempt ?? 1))
-    .replaceAll("==", "===");
-  const passes = Boolean(new Function(`return (${javascript});`)());
-  // A condition without a status function also needs every earlier step to have passed.
-  return /\b(failure|always)\(\)/.test(condition) ? passes : passes && !context.failed;
-}
+const holds = (
+  condition: string,
+  { failed, os = "", attempt = 1 }: { failed: boolean; os?: string; attempt?: number },
+) => conditionHolds(condition, { failed, matrix: { os }, github: { run_attempt: attempt } });
 
 /** Runs vitest: a `pnpm` test script, or vitest itself. */
 const RUNS_TESTS = /\bpnpm\b[^\n]*\btest(?![:\w-])|\bpnpm\b[^\n]*\btest:(?!e2e)|\bvitest run\b/;
@@ -143,7 +135,12 @@ describe("a red CI job", () => {
         "quality-part-ubuntu-latest",
         "quality-part-windows-latest",
         "quality-part-macos-latest",
-        "storage-node-next",
+        "storage-part-ubuntu-latest",
+        "storage-part-windows-latest",
+        "storage-part-macos-latest",
+        "storage-coverage",
+        "storage-node-next-tests",
+        "storage-node-next-work",
         "work-cold-stable",
         "sqlite-stress",
       ]),
@@ -172,7 +169,7 @@ describe("a red CI job", () => {
     const all = [...configs, "vitest.config.ts", "tests/scripts/vitest.config.ts", "tests/stress/vitest.config.ts"];
     const without = all.filter((path) => {
       const source = readFileSync(join(root, path), "utf8");
-      return !source.includes("...ciTestReport()") && !/mergeConfig\(\s*base,/.test(source);
+      return !source.includes("...ciTestReport()") && !/mergeConfig\(\s*(?:base|coverage),/.test(source);
     });
     expect(without).toEqual([]);
   });
@@ -202,7 +199,7 @@ describe("a pass that needed a re-run", () => {
   });
 
   it("writes one summary line and one warning, and does not fail", async () => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-rerun-note-"));
+    const directory = makeTemporaryDirectory("wi-rerun-note-");
     directories.push(directory);
     const summary = join(directory, "summary.md").replaceAll("\\", "/");
     const action = parse(readFileSync(join(root, NOTE, "action.yml"), "utf8")) as { runs: { steps: Step[] } };

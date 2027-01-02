@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +10,7 @@ import { importedGitFacts } from "../../packages/storage/src/imported-git-facts.
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { held, headOf, namedCommit, observedHead, standingOf } from "../helpers/git-scope.js";
 import { gitSpawn, subcommandOf } from "../helpers/git-spawn.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:child_process", async (importOriginal) =>
   (await import("../helpers/git-spawn.js")).withGitSpawn(await importOriginal()),
@@ -41,7 +41,7 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 function repo(format: "sha1" | "sha256" = "sha1"): string {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-git-facts-")));
+  const root = makeTemporaryDirectory("work-intelligence-git-facts-");
   directories.push(root);
   git(root, "init", "-q", "-b", "main", `--object-format=${format}`);
   git(root, "config", "commit.gpgsign", "false");
@@ -256,7 +256,7 @@ describe("write entry points", () => {
   it("a prefix sent to a folder that is not a checkout is rejected as unresolvable; a complete id is stored", () => {
     const store = new WorkIntelligenceStore(":memory:");
     stores.push(store);
-    const plain = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-git-plain-")));
+    const plain = makeTemporaryDirectory("work-intelligence-git-plain-");
     directories.push(plain);
     store.updateProject(store.addProject("plain", plain).id, { status: "tracked" });
     const send = (commitSha: string) =>
@@ -362,7 +362,7 @@ describe("write entry points", () => {
     const { root, store, finalize } = setup();
     const head = git(root, "rev-parse", "HEAD");
     expect(finalize("shared", { commitSha: head.slice(0, 8) })).toMatchObject({ outcome: "finalized" });
-    const plain = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-git-plain-")));
+    const plain = makeTemporaryDirectory("work-intelligence-git-plain-");
     directories.push(plain);
     // A second project in the same database, whose folder is not a checkout, so the prefix cannot be asked.
     store.updateProject(store.addProject("plain", plain).id, { status: "tracked" });
@@ -495,7 +495,7 @@ describe("an imported commit prefix", () => {
     const source = new WorkIntelligenceStore(":memory:");
     const target = new WorkIntelligenceStore(":memory:");
     stores.push(source, target);
-    const root = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-git-import-")));
+    const root = makeTemporaryDirectory("work-intelligence-git-import-");
     directories.push(root);
     const project = source.addProject("imported", root);
     source.updateProject(project.id, { status: "tracked" });
@@ -511,7 +511,7 @@ describe("an imported commit prefix", () => {
     if (made.outcome !== "finalized") throw new Error("expected finalized");
     const bundle = source.exportProjectData({ projectIds: [project.id] });
     bundle.tables.sessions![0]!.commit_sha = "FeEd5Ee";
-    const destination = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-git-import-to-")));
+    const destination = makeTemporaryDirectory("work-intelligence-git-import-to-");
     directories.push(destination);
     target.importProjectData({ bundle, remap: [{ from: root, to: destination }], strategy: "newer-wins" } as never);
     const targetProject = target.listProjects()[0]!;

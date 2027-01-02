@@ -1,6 +1,5 @@
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { closeSync, existsSync, mkdtempSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
 import { performance } from "node:perf_hooks";
 import { DatabaseSync } from "node:sqlite";
@@ -12,6 +11,7 @@ import {
 } from "../../packages/storage/src/database-connection.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
 import { databaseFileUri } from "../../packages/storage/src/database-open.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * #672 sixth round (S/redesign/advice-672-preflight.md): what a connection does to the file is the factory's shape,
@@ -20,7 +20,7 @@ import { databaseFileUri } from "../../packages/storage/src/database-open.js";
  * The lock holders and the interrupted writer are real child processes.
  */
 
-const temporary = mkdtempSync(join(tmpdir(), "wi-connection-"));
+const temporary = makeTemporaryDirectory("wi-connection-");
 const children: ChildProcess[] = [];
 
 afterEach(() => {
@@ -28,13 +28,7 @@ afterEach(() => {
 });
 afterAll(() => rmSync(temporary, { recursive: true, force: true }));
 
-let counter = 0;
-function freshDirectory(): string {
-  counter += 1;
-  const directory = join(temporary, `d${counter}`);
-  rmSync(directory, { recursive: true, force: true });
-  return mkdtempSync(directory);
-}
+const freshDirectory = (): string => makeTemporaryDirectory("d-", temporary);
 
 /** A rollback-journal database of 200 rows, 4000 bytes each, so an interrupted rewrite spills into the file. */
 function rollbackJournalDatabase(path: string): void {

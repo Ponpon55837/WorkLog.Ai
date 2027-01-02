@@ -1,7 +1,6 @@
 // An export stops at a row whose parent is gone or says otherwise, and an import refuses the same rows: both read one
 // list of references. Each reference is broken in each way it can be, in the database and in a file alike.
-import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -25,8 +24,9 @@ import {
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { fixtureId, insertRow, seedProjectDataWorld, type SeededProjectDataWorld } from "./project-data-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
-const directory = mkdtempSync(join(tmpdir(), "wi-completeness-"));
+const directory = makeTemporaryDirectory("wi-completeness-");
 let world: SeededProjectDataWorld;
 let db: DatabaseSync;
 let file: ProjectDataExport;

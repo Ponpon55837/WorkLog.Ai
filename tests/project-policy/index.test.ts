@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import type { ProjectRecord } from "../../packages/core/src/index.js";
 import {
@@ -15,6 +14,7 @@ import {
   safeProjectPath,
   safeProjectPaths,
 } from "../../packages/project-policy/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 function project(status: ProjectRecord["status"]): ProjectRecord {
   return {
@@ -33,6 +33,45 @@ describe("canonicalizeProjectRoot platform", () => {
     expect(canonicalizeProjectRoot("C:\\", "win32")).toBe("c:\\");
     expect(canonicalizeProjectRoot("/Users/Dev/Round6-Alpha/", "linux")).toBe("/Users/Dev/Round6-Alpha");
     expect(canonicalizeProjectRoot("/Users/Dev/Round6-Alpha", "darwin")).toBe("/Users/Dev/Round6-Alpha");
+  });
+});
+
+describe("isPathWithinProject", () => {
+  const LOCAL = "C:\\work\\orchard";
+  const SHARED = "\\\\host\\share\\orchard";
+  const PLAIN = "/work/orchard";
+
+  it.each([
+    ["win32", LOCAL, ".", true],
+    ["win32", LOCAL, "src/a.ts", true],
+    ["win32", LOCAL, "..a\\b.ts", true],
+    ["win32", LOCAL, "c:/WORK/Orchard/a.ts", true],
+    ["win32", LOCAL, "..", false],
+    ["win32", LOCAL, "src\\..\\..\\a.ts", false],
+    ["win32", LOCAL, "C:\\work\\orchard-2\\a.ts", false],
+    ["win32", LOCAL, "\\a.ts", false],
+    ["win32", LOCAL, "D:\\work\\orchard\\a.ts", false],
+    ["win32", LOCAL, "D:/", false],
+    ["win32", LOCAL, "\\\\host\\share\\a.ts", false],
+    ["win32", LOCAL, "//host/share/a.ts", false],
+    ["win32", LOCAL, "\\\\?\\C:\\work\\orchard\\a.ts", false],
+    ["win32", SHARED, "a.ts", true],
+    ["win32", SHARED, "//HOST/share/Orchard/a.ts", true],
+    ["win32", SHARED, "..\\grove\\a.ts", false],
+    ["win32", SHARED, "\\\\host\\other\\orchard\\a.ts", false],
+    ["win32", SHARED, "\\\\elsewhere\\share\\orchard\\a.ts", false],
+    ["win32", SHARED, "C:\\work\\orchard\\a.ts", false],
+    ["linux", PLAIN, "src/a.ts", true],
+    ["linux", PLAIN, "..a/b.ts", true],
+    ["linux", PLAIN, "/work/orchard/a.ts", true],
+    ["linux", PLAIN, "../a.ts", false],
+    ["linux", PLAIN, "/work/orchard-2/a.ts", false],
+    ["linux", PLAIN, "/Work/orchard/a.ts", false],
+    // Paths written on Windows stay refused where they would only be odd names.
+    ["linux", PLAIN, "..\\a.ts", false],
+    ["linux", PLAIN, "D:\\a.ts", false],
+  ] as const)("on %s, with the root %j, answers for %j: %j", (platform, root, path, within) => {
+    expect(isPathWithinProject(root, path, platform)).toBe(within);
   });
 });
 
@@ -84,7 +123,7 @@ describe("ProjectPolicyGate", () => {
 
   it("covers Windows path normalization while restoring the host platform", async () => {
     const platform = Object.getOwnPropertyDescriptor(process, "platform");
-    const parent = mkdtempSync(join(tmpdir(), "work-intelligence-policy-platform-"));
+    const parent = makeTemporaryDirectory("work-intelligence-policy-platform-");
     const root = join(parent, "MiXeD-Project");
     mkdirSync(root);
     writeFileSync(join(root, "File.ts"), "inside", "utf8");
@@ -104,7 +143,7 @@ describe("ProjectPolicyGate", () => {
   });
 
   it("caches synchronous path checks and fails closed for missing existing paths", () => {
-    const parent = mkdtempSync(join(tmpdir(), "work-intelligence-policy-sync-"));
+    const parent = makeTemporaryDirectory("work-intelligence-policy-sync-");
     const root = join(parent, "project");
     mkdirSync(join(root, "src"), { recursive: true });
     writeFileSync(join(root, "src", "inside.ts"), "inside", "utf8");
@@ -125,7 +164,7 @@ describe("ProjectPolicyGate", () => {
   });
 
   it("rejects existing symlink paths that resolve outside the project root", () => {
-    const parent = mkdtempSync(join(tmpdir(), "work-intelligence-policy-"));
+    const parent = makeTemporaryDirectory("work-intelligence-policy-");
     const root = join(parent, "project");
     const outside = join(parent, "outside");
     mkdirSync(root);
@@ -147,7 +186,7 @@ describe("ProjectPolicyGate", () => {
   });
 
   it("resolves a batch asynchronously while preserving order and policy boundaries", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "work-intelligence-policy-"));
+    const parent = makeTemporaryDirectory("work-intelligence-policy-");
     const root = join(parent, "project");
     const outside = join(parent, "outside");
     mkdirSync(join(root, "src"), { recursive: true });
@@ -184,7 +223,7 @@ describe("ProjectPolicyGate", () => {
   });
 
   it("rejects an asynchronous symlink escape", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "work-intelligence-policy-"));
+    const parent = makeTemporaryDirectory("work-intelligence-policy-");
     const root = join(parent, "project");
     const outside = join(parent, "outside");
     mkdirSync(root);
@@ -208,7 +247,7 @@ describe("ProjectPolicyGate", () => {
   });
 
   it("allows lexical paths for an async not-yet-created root but denies existing reads", async () => {
-    const parent = mkdtempSync(join(tmpdir(), "work-intelligence-policy-missing-"));
+    const parent = makeTemporaryDirectory("work-intelligence-policy-missing-");
     const root = join(parent, "not-created");
 
     try {

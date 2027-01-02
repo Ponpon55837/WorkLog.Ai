@@ -1,19 +1,21 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
 import { PhCaretLeft, PhCaretRight } from "@phosphor-icons/vue";
-import type { ActivityDay } from "@work-intelligence/core";
 import UiIconButton from "../ui/UiIconButton.vue";
+import type { DayCount } from "../../utils/day-counts";
 import { formatCalendar, localDate, toDateInputValue, weekdayLabel } from "../../utils/format";
 import { weekDates } from "../../utils/today";
 import { t } from "../../i18n";
 
-/** One Monday-to-Sunday week of recorded Sessions, from the activity read; the page says what a day does. */
+/** One Monday-to-Sunday week with a number on each day; the page says which number, and what a day does. */
 const props = defineProps<{
-  days: readonly ActivityDay[];
+  days: readonly DayCount[];
   today: string;
   known: boolean;
   /** The day the page is narrowed to, if it is one. */
   selected?: string;
+  /** The page's list follows filters the numbers do not. */
+  unfiltered?: boolean;
 }>();
 const emit = defineEmits<{ select: [date: string] }>();
 
@@ -21,7 +23,7 @@ const emit = defineEmits<{ select: [date: string] }>();
 const OLDEST_WEEK = 52;
 const shift = ref(0);
 
-const counts = computed(() => new Map(props.days.map((day) => [day.date, day.sessions])));
+const counts = computed(() => new Map(props.days.map((day) => [day.date, day.count])));
 const dates = computed(() => weekDates(localDate(props.today), shift.value).map((date) => toDateInputValue(date)));
 const range = computed(() =>
   t("dashboard.weekRange", {
@@ -46,7 +48,8 @@ function dayName(date: string): string {
 function dayLabel(date: string): string {
   const day = `${monthDay(date)} ${weekdayLabel(localDate(date))}`;
   if (date > props.today || !props.known) return day;
-  return t("dashboard.activityCellLabel", { date: day, count: sessionsOn(date) });
+  const label = t("dashboard.activityCellLabel", { date: day, count: sessionsOn(date) });
+  return props.unfiltered ? t("dashboard.weekDayUnfiltered", { label }) : label;
 }
 </script>
 

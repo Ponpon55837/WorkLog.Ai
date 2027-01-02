@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -10,6 +9,7 @@ import { withoutTableTriggers } from "../../packages/storage/src/table-triggers.
 import { buildProjections } from "../helpers/build-projections.js";
 import { applyMigrationsThrough, undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * A cited source needs a check when `s ∈ P(σ) ∨ content_seq(s) > k(σ)`: the order of this database's writes, never a
@@ -36,7 +36,7 @@ function computer(root?: string) {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(Date.UTC(2030, 0, 1, 8));
   }
-  const directory = mkdtempSync(join(tmpdir(), "wi-source-marks-"));
+  const directory = makeTemporaryDirectory("wi-source-marks-");
   roots.push(directory);
   const projectRoot = root ?? join(directory, "apiary");
   mkdirSync(projectRoot, { recursive: true });

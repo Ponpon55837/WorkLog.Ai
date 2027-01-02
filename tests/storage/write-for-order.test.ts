@@ -1,13 +1,13 @@
 // `writeFor` asks for the project before it answers a repeated call: one whose project was paused after the decision is
 // refused, not given the old answer, with the write lock and without it.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ProjectPolicyGate } from "../../packages/project-policy/src/index.js";
 import { forFolder, writeFor } from "../../packages/storage/src/observation-stamp.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -15,7 +15,7 @@ afterEach(() => {
 });
 
 function decidedThenPaused() {
-  const parent = mkdtempSync(join(tmpdir(), "wi-write-for-"));
+  const parent = makeTemporaryDirectory("wi-write-for-");
   undo.push(() => rmSync(parent, { recursive: true, force: true }));
   const root = join(parent, "project");
   mkdirSync(root);

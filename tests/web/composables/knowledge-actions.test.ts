@@ -421,7 +421,8 @@ describe("useKnowledgeCandidates", () => {
     editor.candidateForm.value.title = " Retry 2 ";
     editor.candidateForm.value.tags = "t, u,t";
     await editor.saveCandidateEditor();
-    expect(write.mock.calls[0]![0]).toMatchObject({ edits: { title: "Retry 2", tags: ["t", "u"], appliesTo: ["p"] } });
+    // What nobody changed is accepted as proposed: the server takes its own copy of it.
+    expect(write.mock.calls[0]![0].edits).toEqual({ title: "Retry 2", tags: ["t", "u"] });
     expect(editor.candidateEditor.value).not.toBeNull();
     write.mockResolvedValue({ outcome: "knowledge_candidate_decided" } as never);
     await editor.saveCandidateEditor();

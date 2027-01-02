@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import console from "node:console";
 import {
   copyFileSync,
@@ -22,6 +22,13 @@ import { DatabaseSync, StatementSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { projectionSettler } from "./lib/settle-projections.mjs";
 import {
+  compareHits,
+  compareWithRebuild,
+  digestProblems,
+  firstSearchProblems,
+  hashHolderProblems,
+} from "./lib/upgrade-checks.mjs";
+import {
   FIXTURE_EPOCH_MS,
   FIXTURE_ROOT,
   SCHEMA_46_TIME_COPIES,
@@ -39,7 +46,7 @@ import {
  * after the upgrade): each copy follows its source's text, and the upgrade sets the copies of what it respells in the same transaction (S-1). It rebuilds, in
  * that transaction too, only the Sessions whose event or snapshot order the respelling changes (F-1, B32 round 3); the
  * plain run times the first search after it.
- * A digest run per variant checks the acceptance: the two index tables and the FTS vocabulary after the upgrade hash
+ * A digest run per variant checks the acceptance: the two index tables and the FTS terms after the upgrade hash
  * the same as after a full rebuild, and no copy differs from its source.
  * A retry run per variant fails the upgrade right after its backup and tries again: bytes read and written by both backup
  * stages, and the one backup must stay as it was (#676).
@@ -66,6 +73,15 @@ function storageModule(file = "index.js") {
   return import(pathToFileURL(join(repositoryRoot, "packages", "storage", "dist", file)).href);
 }
 
+/**
+ * As the product opens a database, for whatever runs product code on a connection: that code may call the SQL functions
+ * an open registers.
+ */
+async function openAsProduct(path, options) {
+  const { openDatabaseConnection } = await storageModule();
+  return openDatabaseConnection(path, options);
+}
+
 function coreModule() {
   return import(pathToFileURL(join(repositoryRoot, "packages", "core", "dist", "index.js")).href);
 }
@@ -75,37 +91,6 @@ async function copyMismatches(db) {
   const { TIME_COLUMN_COPIES } = await coreModule();
   const { timeColumnCopyMismatchSql } = await storageModule();
   return TIME_COLUMN_COPIES.map((copy) => db.prepare(timeColumnCopyMismatchSql(copy)).get().n);
-}
-
-/** The index tables (per document in id order, without ids) and the FTS vocabulary, hashed. */
-function indexDigest(db) {
-  const hash = createHash("sha256");
-  const add = (sql) => {
-    for (const row of db.prepare(sql).iterate()) hash.update(JSON.stringify(row));
-  };
-  add(`SELECT doc_type, doc_id, project, doc_date, file_weight, hex(chunks) AS chunks, hex(paths) AS paths
-       FROM search_documents ORDER BY doc_type, doc_id`);
-  add(`SELECT ref.knowledge, ref.project, ref.walk_seq, sp.path
-       FROM search_path_refs ref JOIN search_paths sp USING (project, path_hash, n) ORDER BY 1, 2, 3, 4`);
-  db.exec("CREATE VIRTUAL TABLE IF NOT EXISTS temp.bench_vocab USING fts5vocab(main, 'search_fts', 'row')");
-  add("SELECT term, doc, cnt FROM temp.bench_vocab ORDER BY term");
-  db.exec("DROP TABLE temp.bench_vocab");
-  return hash.digest("hex");
-}
-
-/** The tables and aggregates of one projection, row by row in the order of their columns, and how many rows. */
-function projectionDigest(db, projection) {
-  const hash = createHash("sha256");
-  let rows = 0;
-  for (const table of [...projection.tables, ...(projection.aggregates ?? [])]) {
-    const columns = db.prepare("SELECT name FROM pragma_table_info(?)").all(table);
-    const order = columns.map((column) => `"${column.name}"`).join(", ");
-    for (const row of db.prepare(`SELECT * FROM "${table}" ORDER BY ${order}`).iterate()) {
-      hash.update(JSON.stringify(row));
-      rows += 1;
-    }
-  }
-  return { sha256: hash.digest("hex"), rows };
 }
 
 function round(value, digits = 1) {
@@ -433,7 +418,7 @@ async function runChild() {
   const temporaryFilePeak = await temporaryFiles?.stop();
   const walOpen = walBytes();
   const staged = stageProbe?.finish(totalMs);
-  const db = new DatabaseSync(databasePath, { readOnly: true });
+  const db = await openAsProduct(databasePath, { readOnly: true });
   const migrated = db
     .prepare("SELECT version, report FROM schema_migrations WHERE version = ?")
     .get(LATEST_SCHEMA_VERSION);
@@ -447,32 +432,18 @@ async function runChild() {
   if (mode === "digest") {
     // The acceptance (S-1, F-1): the index after the upgrade equals a full rebuild.
     const { rebuildProjectionOn } = await storageModule(join("projector", "maintenance.js"));
-    const { SEARCH } = await storageModule(join("projector", "search.js"));
     const { PROJECTIONS } = await storageModule();
-    // Every other projection of this build, so that one added later is compared without being named here.
-    const others = PROJECTIONS.filter((projection) => projection.name !== SEARCH.name);
     const settle = await projectionSettler(repositoryRoot);
-    const writer = new DatabaseSync(databasePath);
-    writer.exec("PRAGMA busy_timeout = 60000");
+    const writer = await openAsProduct(databasePath, { busyTimeoutMs: 60_000 });
     const mismatchesAfterUpgrade = await copyMismatches(writer);
     settle({ databaseHandle: writer });
-    const afterUpgrade = indexDigest(writer);
-    const projectedAfterUpgrade = others.map((projection) => projectionDigest(writer, projection));
-    for (const projection of others) rebuildProjectionOn(writer, projection);
-    const projections = others.map((projection, index) => {
-      const { sha256, rows } = projectionDigest(writer, projection);
-      return { name: projection.name, rows, equal: rows > 0 && sha256 === projectedAfterUpgrade[index].sha256 };
-    });
-    rebuildProjectionOn(writer, SEARCH);
-    const afterRebuild = indexDigest(writer);
+    // Every projection of this build, so that one added later is compared without being named here.
+    const projections = compareWithRebuild(writer, PROJECTIONS, rebuildProjectionOn);
     const mismatchesAfterRebuild = await copyMismatches(writer);
     writer.close();
     digest = {
       mismatchesAfterUpgrade,
       mismatchesAfterRebuild,
-      afterUpgrade,
-      afterRebuild,
-      searchEqual: afterUpgrade === afterRebuild,
       projections,
     };
   }
@@ -480,7 +451,7 @@ async function runChild() {
   if (mode === "plain") {
     // S-g (B32 round 6): every hash the holders stored before the upgrade was current; `addHashHolders` says which still are after it.
     const { STORED_TIME_HASHES } = await storageModule("stored-time-hashes.js");
-    const reader = new DatabaseSync(databasePath);
+    const reader = await openAsProduct(databasePath);
     const readStarted = performance.now();
     reader.exec("BEGIN");
     const current = STORED_TIME_HASHES.current(reader).map((keys) => keys.size);
@@ -751,8 +722,8 @@ function searchTermOf(path) {
 /** How long the sweep may go without moving a walk before the wait for its indexes gives up. */
 const SWEEP_STALL_MS = 120_000;
 
-function countDirty(path, { isProjectionCurrent, SEARCH }) {
-  const db = new DatabaseSync(path, { readOnly: true });
+async function countDirty(path, { isProjectionCurrent, SEARCH }) {
+  const db = await openAsProduct(path, { readOnly: true });
   try {
     return {
       search: isProjectionCurrent(db, SEARCH) ? 0 : 1,
@@ -839,12 +810,12 @@ async function runDesktop(source, workspace, term) {
       ...(await storageModule(join("projector", "projector.js"))),
       ...(await storageModule(join("projector", "search.js"))),
     };
-    const dirtyAtReady = countDirty(databasePath, projection);
+    const dirtyAtReady = await countDirty(databasePath, projection);
     // A search before the sweep has built the index answers nothing: the wait for it is part of the whole wait.
     // A build takes time in proportion to the records, so only one that stands still is a fault, whatever the tier.
     let moved = { walks: "", at: performance.now() };
     for (;;) {
-      const { search, walks } = countDirty(databasePath, projection);
+      const { search, walks } = await countDirty(databasePath, projection);
       if (search === 0) break;
       if (walks !== moved.walks) moved = { walks, at: performance.now() };
       if (performance.now() - moved.at > SWEEP_STALL_MS)
@@ -853,7 +824,7 @@ async function runDesktop(source, workspace, term) {
     }
     const searchPath = `/api/search?q=${encodeURIComponent(term)}`;
     const first = await fetchText(searchPath);
-    const dirtyAfterSearch = countDirty(databasePath, projection);
+    const dirtyAfterSearch = await countDirty(databasePath, projection);
     const warm = await fetchText(searchPath);
     child.send({ type: "shutdown" });
     await next("stopped");
@@ -864,15 +835,13 @@ async function runDesktop(source, workspace, term) {
     const { rebuildProjectionOn } = await storageModule(join("projector", "maintenance.js"));
     const { SEARCH } = await storageModule(join("projector", "search.js"));
     const rebuildStarted = performance.now();
-    const db = new DatabaseSync(databasePath);
+    const db = await openAsProduct(databasePath);
     rebuildProjectionOn(db, SEARCH);
     db.close();
     const fullRebuildMs = performance.now() - rebuildStarted;
     const store = new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } });
-    const baseline = JSON.stringify(store.searchForAgent(term).hits);
+    const rebuilt = store.searchForAgent(term).hits;
     store.close();
-    const results = JSON.parse(first.text).hits;
-    const firstResult = JSON.stringify(results);
     return {
       coldCache,
       term,
@@ -886,9 +855,8 @@ async function runDesktop(source, workspace, term) {
       totalWaitMs: round(first.at),
       dirtyAtReady: { search: dirtyAtReady.search },
       dirtyAfterFirstSearch: { search: dirtyAfterSearch.search },
-      resultCount: Array.isArray(results) ? results.length : undefined,
       fullRebuildMs: round(fullRebuildMs),
-      matchesFullRebuild: firstResult === baseline,
+      ...compareHits(JSON.parse(first.text).hits, rebuilt),
     };
   } finally {
     if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
@@ -996,6 +964,9 @@ async function runParent() {
       variants: {},
     };
     for (const variant of variants) {
+      const stopOn = (problems) => {
+        if (problems.length > 0) throw new Error(`variant ${variant}: ${problems.join("; ")}.`);
+      };
       const every = respellEvery(variant);
       const { file, sha256, values, respelled, indexCopies, hashHolders, temporaryBytesCounted } =
         fixture.variants[variant];
@@ -1020,19 +991,14 @@ async function runParent() {
       console.error(
         `variant ${variant}: hashes current after the upgrade ${carried.map((run) => run.join("/")).join(", ")}`,
       );
-      if (carried.some((run) => run.some((count, index) => count !== hashHolders.carried[index])))
-        throw new Error(`variant ${variant}: the hashes current after the upgrade are not the ones it carries.`);
+      stopOn(hashHolderProblems(hashHolders.carried, carried));
       const digest = runUpgrade(file, workspace, "digest").digest;
       console.error(
-        `variant ${variant}: index after the upgrade equals a full rebuild: search ${digest.searchEqual}; ` +
-          `copies differing from their source ${digest.mismatchesAfterUpgrade.join("/")}`,
+        `variant ${variant}: copies differing from their source ${digest.mismatchesAfterUpgrade.join("/")}`,
       );
-      if (!digest.searchEqual || digest.mismatchesAfterUpgrade.some((count) => count !== 0))
-        throw new Error(`variant ${variant}: the index after the upgrade differs from a full rebuild.`);
-      for (const { name, rows, equal } of digest.projections) {
+      for (const { name, rows, equal } of digest.projections)
         console.error(`variant ${variant}: projection ${name}, ${rows} rows, equals a full rebuild: ${equal}`);
-        if (!equal) throw new Error(`variant ${variant}: projection ${name} differs from a full rebuild, or is empty.`);
-      }
+      stopOn(digestProblems(digest));
       const { databaseBytes, attempts, folderUnchangedByRetry } = runUpgrade(file, workspace, "retry");
       console.error(
         `variant ${variant}: backup stage of a failed upgrade and of its retry, file of ${databaseBytes} bytes: ` +
@@ -1043,10 +1009,10 @@ async function runParent() {
       const desktop = await runDesktop(file, workspace, searchTermOf(file));
       console.error(
         `variant ${variant}: desktop ready ${desktop.processStartToReadyMs} ms, first search ${desktop.firstSearchMs} ms, ` +
-          `whole wait ${desktop.totalWaitMs} ms, matches a full rebuild: ${desktop.matchesFullRebuild}`,
+          `whole wait ${desktop.totalWaitMs} ms, ${desktop.resultCount} hits for "${desktop.term}", ` +
+          `matches a full rebuild: ${desktop.matchesFullRebuild}`,
       );
-      if (!desktop.matchesFullRebuild)
-        throw new Error(`variant ${variant}: the first search after the upgrade differs from a full rebuild.`);
+      stopOn(firstSearchProblems(desktop));
       rmSync(file, { force: true });
       const plain = plainRuns[0];
       report.variants[variant] = {

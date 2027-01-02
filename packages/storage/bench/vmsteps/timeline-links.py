@@ -17,6 +17,8 @@ import sqlite3
 import sys
 
 LINKS = "session_links l"
+# The exact totals of the range visit every Session in it: their cost is a formula of scale-answer-costs.json.
+TOTALS = "SELECT date, COUNT(*) AS sessions"
 ANCHOR_WRITES = ("CREATE TEMP TABLE", "DELETE FROM temp.", "INSERT INTO temp.")
 PLANNED = ("SELECT", "WITH", "INSERT", "DELETE")
 
@@ -59,7 +61,8 @@ def replay(case, extra=0, plans=None):
                 cursor.fetchone()
         cursor.close()
         used = count[0] - before
-        total += used
+        if not " ".join(sql.split()).startswith(TOTALS):
+            total += used
         if LINKS in sql:
             links += used
         if is_anchor_write(sql):

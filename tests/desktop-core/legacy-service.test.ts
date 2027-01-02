@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createUserServicePlan } from "../../apps/server/src/user-service.js";
@@ -14,6 +13,7 @@ import {
   type LegacyServiceFileStat,
   type LegacyServiceFound,
 } from "../../packages/desktop-core/src/legacy-service/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Platform = "darwin" | "linux" | "win32";
 type Reply = LegacyServiceCommandResult | "hang";
@@ -53,7 +53,7 @@ function systemdReply(
 }
 
 function tempHome(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-legacy-service-"));
+  const directory = makeTemporaryDirectory("wi-legacy-service-");
   directories.push(directory);
   return directory;
 }

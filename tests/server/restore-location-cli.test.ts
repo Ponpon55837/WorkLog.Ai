@@ -1,18 +1,9 @@
-import {
-  copyFileSync,
-  linkSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, linkSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * #666: `restore` of an old backup where a database may not be upgraded is refused, and what the message says to do
@@ -28,7 +19,7 @@ afterEach(() => {
 });
 
 function sandbox() {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-cli-location-")));
+  const root = makeTemporaryDirectory("wi-cli-location-");
   directories.push(root);
   const synced = join(root, "synced");
   mkdirSync(synced);

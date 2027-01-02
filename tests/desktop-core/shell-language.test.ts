@@ -1,6 +1,5 @@
 /// <reference path="../../apps/desktop/src/main/build-flags.d.ts" />
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -17,6 +16,7 @@ import {
   type DesktopSettingsV1,
 } from "../../packages/desktop-core/src/index.js";
 import { SHELL_LANGUAGE_PREFERENCES, desktopFactsSchema } from "../../packages/schema/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const electron = vi.hoisted(() => ({
   menus: [] as Array<Array<{ label?: string; type?: string }>>,
@@ -62,7 +62,7 @@ function olderSettings(): DesktopSettingsV1 {
 }
 
 function dataDirectory(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-shell-language-"));
+  const directory = makeTemporaryDirectory("wi-shell-language-");
   temporary.push(directory);
   return directory;
 }

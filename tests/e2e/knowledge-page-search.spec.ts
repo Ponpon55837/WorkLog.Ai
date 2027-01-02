@@ -1,10 +1,9 @@
 // #582: finding a Knowledge page by its text, and saying so when the page asked for is not there.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
+import { rmSync } from "node:fs";
+import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
 import { textIn } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Section = { heading: string; content: string };
 
@@ -19,7 +18,7 @@ function runTag(): string {
 }
 
 async function seedProject(request: APIRequestContext, name: string) {
-  const root = mkdtempSync(join(tmpdir(), "page-search-fictional-"));
+  const root = makeTemporaryDirectory("page-search-fictional-");
   roots.push(root);
   const created = await request.post("/api/projects", { data: { name, rootPath: root } });
   const { id } = (await created.json()) as { id: string };
@@ -188,35 +187,89 @@ test("the menu says how many pages and sections it left out, and which page has 
   expect(overflowing).toBe(0);
 });
 
-test("a page that changed after the search opens where its section is now, or says why it cannot", async ({
-  page,
-  request,
-}) => {
+/** Lets the requests whose address matches through until it is shut, then keeps them from the server until it opens. */
+async function gateRequests(page: Page, address: RegExp) {
+  let held = 0;
+  let passing = 0;
+  let isShut = false;
+  let open = (): void => undefined;
+  const opened = new Promise<void>((resolve) => (open = resolve));
+  await page.route(address, async (route) => {
+    // The App may cancel a request meanwhile, and then nobody waits for its answer.
+    const cancelled = () => undefined;
+    if (isShut) {
+      held += 1;
+      await opened;
+      return route.continue().catch(cancelled);
+    }
+    passing += 1;
+    await route
+      .fetch()
+      .then((response) => route.fulfill({ response }))
+      .catch(cancelled);
+    passing -= 1;
+  });
+  return {
+    held: () => held,
+    open,
+    /** Returns once what was let through has its answer: one on its way could still bring what is written next. */
+    shut: async () => {
+      isShut = true;
+      await expect.poll(() => passing).toBe(0);
+    },
+  };
+}
+
+/** A tracked project with one page whose Winter section alone holds the word searched for, and the steps of the tests. */
+async function seedHarbour(page: Page, request: APIRequestContext) {
   const tag = runTag();
   const project = await seedProject(request, `Harbour ${tag}`);
   const word = `bilgepump${tag}`;
   const sections = harbourSections(word);
   const pageId = seedPage(project, `Harbour notes ${tag}`, sections);
-  const panel = page.getByTestId("knowledge-page-reader");
-  const rowName = new RegExp(`Harbour notes ${tag} › Winter`);
+  const winter = sections[4]!;
+  /** The same section with another word in the line that is found, which says that a row is the new one. */
+  const checked = { ...winter, content: winter.content.replace("first frost", "second frost") };
+  const others = sections.filter((section) => section !== winter);
   const save = async (next: Section[]) => {
     const saved = await request.patch(`/api/knowledge-pages/${pageId}`, {
       data: { sections: next.map((section) => ({ ...section, sourceSessionIds: [project.sourceId] })) },
     });
     expect(saved.ok(), await saved.text()).toBeTruthy();
   };
-  const listed = async () => {
+  const pause = async () => {
+    const paused = await request.patch(`/api/projects/${project.id}`, { data: { status: "paused" } });
+    expect(paused.ok()).toBeTruthy();
+  };
+  const row = (palette: Locator, heading: string) =>
+    palette.getByRole("option", { name: new RegExp(`Harbour notes ${tag} › ${heading}`) });
+  const listed = async (heading = "Winter") => {
     const palette = await searchFromKeyboard(page, word);
-    await expect(palette.getByRole("option", { name: rowName })).toHaveAttribute("aria-selected", "true");
+    await expect(row(palette, heading)).toHaveAttribute("aria-selected", "true");
     return palette;
   };
-  const winter = sections[4]!;
-  const others = sections.filter((section) => section !== winter);
+  const openDashboard = async () => {
+    await page.goto("/dashboard");
+    await expect(
+      page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }),
+    ).toBeVisible();
+  };
+  return { word, sections, winter, checked, others, save, pause, row, listed, openDashboard };
+}
 
-  await page.goto("/dashboard");
-  await expect(
-    page.getByRole("button", { name: textIn("zh-TW", "layout.searchSessionsKnowledgeOrJump") }),
-  ).toBeVisible();
+test("a page that changed after the search opens where its section is now, or says why it cannot", async ({
+  page,
+  request,
+}) => {
+  // No change is announced, so the menu still lists the page as it was found when Enter is pressed.
+  await page.addInitScript(() => {
+    window.EventSource = class extends EventTarget {
+      close(): void {}
+    } as unknown as typeof EventSource;
+  });
+  const { sections, winter, others, save, pause, listed, openDashboard } = await seedHarbour(page, request);
+  const panel = page.getByTestId("knowledge-page-reader");
+  await openDashboard();
 
   // Moved: the section is found again by its heading.
   await listed();
@@ -238,7 +291,7 @@ test("a page that changed after the search opens where its section is now, or sa
   await save(sections);
   await page.reload();
   await listed();
-  expect((await request.patch(`/api/projects/${project.id}`, { data: { status: "paused" } })).ok()).toBeTruthy();
+  await pause();
   await page.keyboard.press("Enter");
   const gone = textIn("zh-TW", "format.knowledgePageGone");
   await expect(page.locator(".ui-toast-host").getByText(gone)).toBeVisible();
@@ -247,3 +300,97 @@ test("a page that changed after the search opens where its section is now, or sa
   await expect(panel).toHaveCount(0);
   await expect(page).not.toHaveURL(/knowledgePage=/);
 });
+
+test("the open menu follows a page that changes, and Enter opens the section it then lists", async ({
+  page,
+  request,
+}) => {
+  const { winter, checked, others, save, pause, row, listed, openDashboard } = await seedHarbour(page, request);
+  const panel = page.getByTestId("knowledge-page-reader");
+  const moved = page.getByText(textIn("zh-TW", "format.knowledgePageSectionMoved"));
+  await openDashboard();
+
+  // Moved.
+  let palette = await listed();
+  await save([checked, ...others]);
+  await expect(row(palette, "Winter")).toContainText("second frost");
+  await expect(row(palette, "Winter")).toHaveAttribute("aria-selected", "true");
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("heading", { name: "Winter" })).toBeFocused();
+  await expect(panel.getByRole("heading", { level: 3 }).first()).toHaveText("Winter");
+
+  // Renamed: the row says the new name, so the section opens and there is nothing to explain.
+  palette = await listed();
+  await save([...others, { heading: "Cold season", content: winter.content }]);
+  await expect(row(palette, "Cold season")).toHaveAttribute("aria-selected", "true");
+  // The page open behind the menu is read again too, and the key comes after that; the next test is for before.
+  await expect(panel.getByRole("heading", { name: "Cold season" })).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("heading", { name: "Cold season" })).toBeFocused();
+  await expect(moved).toHaveCount(0);
+
+  // Paused: the row goes and the menu says so; Enter has nothing to open and leaves the menu as it is.
+  palette = await listed("Cold season");
+  await pause();
+  await expect(palette.getByRole("status")).toHaveText(textIn("zh-TW", "palette.noMatchingItems"));
+  await expect(palette.getByRole("option")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(palette).toBeVisible();
+});
+
+test("Enter opens the section when the version is read again before the list of pages", async ({ page, request }) => {
+  const { winter, others, save, row, listed, openDashboard } = await seedHarbour(page, request);
+  const panel = page.getByTestId("knowledge-page-reader");
+  const lists = await gateRequests(page, /\/api\/knowledge-pages\?/);
+  const shown = await gateRequests(page, /\/api\/knowledge-pages\/[^/]+\/versions\/[^/?]+/);
+  await openDashboard();
+  await listed();
+  await page.keyboard.press("Enter");
+  await expect(panel.getByRole("heading", { name: "Winter" })).toBeFocused();
+  const palette = await listed();
+
+  await lists.shut();
+  await shown.shut();
+  await save([...others, { heading: "Cold season", content: winter.content }]);
+  await expect(row(palette, "Cold season")).toHaveAttribute("aria-selected", "true");
+  await expect.poll(lists.held).toBeGreaterThan(0);
+  await expect.poll(shown.held).toBeGreaterThan(0);
+  // Compared and not counted from 1: what other tests write at the same time is announced here too.
+  const beforeEnter = lists.held();
+  await page.keyboard.press("Enter");
+  await expect.poll(lists.held).toBeGreaterThan(beforeEnter);
+
+  // The version says it is no longer the newest, so the list is asked for again in the place of the read before it.
+  const beforeVersion = lists.held();
+  shown.open();
+  await expect.poll(lists.held).toBeGreaterThan(beforeVersion);
+  lists.open();
+
+  await expect(panel.getByRole("heading", { name: "Cold season" })).toBeFocused();
+  await expect(page.getByText(textIn("zh-TW", "format.knowledgePageSectionMoved"))).toHaveCount(0);
+});
+
+for (const change of ["a section is put first", "the two trade places"]) {
+  test(`the section chosen with the arrows is the one Enter opens after ${change}`, async ({ page, request }) => {
+    const { word, winter, checked, others, save, row, listed, openDashboard } = await seedHarbour(page, request);
+    const panel = page.getByTestId("knowledge-page-reader");
+    const rest = others.filter(({ heading }) => heading !== "Fenders");
+    const fenders = { heading: "Fenders", content: `The ${word} hangs beside the fenders.` };
+    await save([fenders, winter, ...rest]);
+    await openDashboard();
+    const palette = await listed("Fenders");
+    await page.keyboard.press("ArrowDown");
+    await expect(row(palette, "Winter")).toHaveAttribute("aria-selected", "true");
+
+    await save(
+      change === "the two trade places"
+        ? [checked, fenders, ...rest]
+        : [{ heading: "Anchors", content: "Two, on the quay." }, fenders, checked, ...rest],
+    );
+    await expect(row(palette, "Winter")).toContainText("second frost");
+    await expect(row(palette, "Winter")).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("Enter");
+
+    await expect(panel.getByRole("heading", { name: "Winter" })).toBeFocused();
+  });
+}

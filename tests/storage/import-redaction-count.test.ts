@@ -1,10 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
 import { countTablesByTime } from "../helpers/row-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const undo: Array<() => void> = [];
 
@@ -23,7 +23,7 @@ describe("importing a Session's redaction count", () => {
     { name: "only the file's copy has masked values", here: [], there: ["a"], count: 1 },
     { name: "this computer masked more before the text was replaced", here: ["a", "c"], there: ["d"], count: 2 },
   ])("is the larger of both sides when $name", ({ here: localSecrets, there: fileSecrets, count }) => {
-    const directory = mkdtempSync(join(tmpdir(), "wi-import-redaction-"));
+    const directory = makeTemporaryDirectory("wi-import-redaction-");
     undo.push(() => rmSync(directory, { recursive: true, force: true }));
     const root = join(directory, "orchard");
     mkdirSync(root);

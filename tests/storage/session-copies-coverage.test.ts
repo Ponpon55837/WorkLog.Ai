@@ -9,8 +9,7 @@
 //   4. export's masked columns         = the masked columns of the tables export carries
 // A table or column added to the masked list is seeded here without a change to this file.
 // The seeding is that of tests/storage/adv675-p8-cleanup-coverage.test.ts. Synthetic data only.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -24,6 +23,8 @@ import {
 } from "../../packages/storage/src/database-redaction.js";
 import { REDACTABLE_FIELDS } from "../../packages/storage/src/project-data-export.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { insertProject } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Any = Record<string, any>;
 const BLOCK = "<private>vault phrase tango-7741</private>";
@@ -57,7 +58,7 @@ interface Seeded {
 }
 
 function world() {
-  const directory = mkdtempSync(join(tmpdir(), "copies675-coverage-"));
+  const directory = makeTemporaryDirectory("copies675-coverage-");
   directories.push(directory);
   const databasePath = join(directory, "test.sqlite");
   new WorkIntelligenceStore(databasePath).close();
@@ -99,9 +100,8 @@ function world() {
       .run(...(Object.values(values) as never[]));
     return { id, rowid: Number(made.lastInsertRowid) };
   };
-  db.prepare(
-    "INSERT INTO projects (id, name, root_path, status, created_at, updated_at) VALUES ('A', 'A', ?, 'tracked', ?, ?)",
-  ).run(join(directory, "A"), TIME, TIME);
+  const project = { id: "A", name: "A", root_path: join(directory, "A"), status: "tracked" };
+  insertProject(db, { ...project, created_at: TIME, updated_at: TIME });
   for (const session of ["s-1", "s-2"]) {
     rows.push({ table: "sessions", session, rowid: insert("sessions", session, true).rowid });
   }

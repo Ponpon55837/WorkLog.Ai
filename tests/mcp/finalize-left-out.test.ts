@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -13,6 +12,7 @@ import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { fingerprintConnection } from "../helpers/database-fingerprint.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // `unresolved` names what a finalize was asked and did not do, by the argument that asked for it:
 //   listed + omitted = the ids left out and still not done,   an entry has `tool` ⟺ its code is not_saved,
@@ -56,7 +56,7 @@ type Entry = {
 type Receipt = { duplicate: boolean; session: { id: string }; unresolved?: { items?: Entry[]; omitted?: number } };
 
 function world() {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), "work-intelligence-left-out-")));
+  const directory = makeTemporaryDirectory("work-intelligence-left-out-");
   const store = new WorkIntelligenceStore(":memory:");
   cleanups.push(
     () => rmSync(directory, { recursive: true, force: true }),

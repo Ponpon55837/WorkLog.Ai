@@ -157,6 +157,10 @@ try {
       console.log(`FAIL: N ${entry.size}: the first page does not list the crossing Sessions first`);
       failed = true;
     }
+    if (firstPage.sessions.length !== LIMIT || nextPage.sessions.length === 0) {
+      console.log(`FAIL: N ${entry.size}: a page lists too few Sessions to compare`);
+      failed = true;
+    }
     if (!isDeepStrictEqual(entry.pages, reference)) {
       console.log(`FAIL: N ${entry.size}: the pages differ from N 0`);
       failed = true;

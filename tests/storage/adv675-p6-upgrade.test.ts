@@ -1,13 +1,13 @@
 // adv-675 part 6: update-log rows from before prints keep their replay where the old rule confirms the request, and
 // keep their key taken where it cannot. ADV675_BASE_DB names a database the base wrote; without it
 // the rows are put into the form of before by SQL.
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { fixture } from "../helpers/repro-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Any = Record<string, any>;
 const opened: Array<() => void> = [];
@@ -18,7 +18,7 @@ afterEach(() => {
 function legacyStore(): { store: WorkIntelligenceStore; db: DatabaseSync; sessionId: string } {
   const base = process.env.ADV675_BASE_DB;
   if (base) {
-    const directory = mkdtempSync(join(tmpdir(), "adv675-upgrade-"));
+    const directory = makeTemporaryDirectory("adv675-upgrade-");
     copyFileSync(base, join(directory, "work-intelligence.db"));
     const store = new WorkIntelligenceStore(join(directory, "work-intelligence.db"));
     opened.push(() => {

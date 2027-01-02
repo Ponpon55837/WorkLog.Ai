@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -13,6 +12,7 @@ import { LATEST_SCHEMA_VERSION, SCHEMA_MIGRATION_VERSIONS } from "../../packages
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const FUTURE_VERSION = LATEST_SCHEMA_VERSION + 1;
 const TOKEN = `ghp_${"M".repeat(36)}`;
@@ -23,7 +23,7 @@ afterEach(() => {
 });
 
 function databaseWithSecret(): { root: string; databasePath: string; backupDirectory: string } {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-maintenance-lock-"));
+  const root = makeTemporaryDirectory("work-intelligence-maintenance-lock-");
   tempDirs.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const projectRoot = join(root, "apiary");

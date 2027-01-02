@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // A write refused because another process upgraded the file leaves no backup behind, and pushes none out of its kept
 // count: the copy is judged by its own schema version, before it takes a name and before anything older is pruned.
@@ -28,7 +28,7 @@ interface Place {
 
 /** A store whose every retention group keeps one copy, so a backup that took a name would push the older one out. */
 function place(): Place {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-backup-schema-"));
+  const root = makeTemporaryDirectory("work-intelligence-backup-schema-");
   tempDirs.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const backupDirectory = join(root, "backups");

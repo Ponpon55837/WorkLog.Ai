@@ -1,5 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { zstdCompressSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
@@ -13,6 +13,7 @@ import {
   summarizeFiles,
   UsageScanAbortedError,
 } from "../../packages/shared/src/agent-usage/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const CANARY = "SOURCES-CANARY-7777";
 
@@ -36,7 +37,7 @@ const meta = (cwd: unknown) => ({
 });
 
 beforeAll(() => {
-  base = mkdtempSync(join(tmpdir(), "usage-sources-"));
+  base = makeTemporaryDirectory("usage-sources-");
   root = join(base, "work", "my.project");
   claudeDir = join(base, "claude-projects");
   codexDir = join(base, "codex-sessions");
@@ -208,7 +209,7 @@ describe("report text", () => {
 
 describe("resolveProjectSources on Windows", () => {
   it("compares folder names and Codex cwd case-insensitively", async () => {
-    const winBase = mkdtempSync(join(tmpdir(), "usage-sources-win-"));
+    const winBase = makeTemporaryDirectory("usage-sources-win-");
     const winRoot = join(winBase, "Project");
     const projects = join(winBase, "claude");
     const sessions = join(winBase, "codex");
@@ -241,7 +242,7 @@ describe("defaultUsageSourceDirs", () => {
 
 describe("resolveProjectSources rollout reading", () => {
   it("gives up on rollouts whose session_meta is late, huge, unreadable or missing", async () => {
-    const dir = mkdtempSync(join(tmpdir(), "usage-sources-meta-"));
+    const dir = makeTemporaryDirectory("usage-sources-meta-");
     const sessions = join(dir, "codex");
     const projectRoot = join(dir, "proj");
     mkdirSync(sessions, { recursive: true });

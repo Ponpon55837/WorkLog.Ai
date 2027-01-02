@@ -13,7 +13,7 @@ import UiLabel from "../ui/UiLabel.vue";
 import WorkSummarySections from "./WorkSummarySections.vue";
 import { t } from "../../i18n";
 
-const props = defineProps<{ detail: SessionDetail }>();
+const props = defineProps<{ detail: SessionDetail; deleting?: boolean }>();
 const emit = defineEmits<{ restoreRecord: [target: VoidTarget]; deleteRecord: [target: VoidTarget] }>();
 
 const session = computed(() => props.detail.session);
@@ -52,9 +52,14 @@ const sessionTarget = computed<VoidTarget>(() => ({
       ><UiButton size="sm" :icon="PhArrowCounterClockwise" @click="emit('restoreRecord', sessionTarget)">{{
         t("session.restore")
       }}</UiButton
-      ><UiButton size="sm" variant="danger" :icon="PhTrash" @click="emit('deleteRecord', sessionTarget)">{{
-        t("session.deletePermanently")
-      }}</UiButton></template
+      ><UiButton
+        size="sm"
+        variant="danger"
+        :icon="PhTrash"
+        :loading="deleting"
+        @click="emit('deleteRecord', sessionTarget)"
+        >{{ t("session.deletePermanently") }}</UiButton
+      ></template
     >
   </UiFlash>
   <p class="reader-lead session-panel__summary">{{ formatReadableSummary(session.summary) }}</p>

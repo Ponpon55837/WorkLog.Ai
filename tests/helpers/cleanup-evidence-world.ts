@@ -1,6 +1,5 @@
 // A decision whose one part a cleanup review closed on some Sessions, on one computer or on two that exchange files.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach } from "vitest";
@@ -8,6 +7,7 @@ import type { DecisionFollowUp, ProjectDataExport } from "../../packages/core/sr
 import { newVersionAuthor } from "../../packages/storage/src/row-versions.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { importChoosing } from "./import-choices.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 const PART = "Give the other list its total";
 const START = Date.UTC(2026, 0, 5, 9);
@@ -139,7 +139,7 @@ export class Computer {
 
 /** `count` computers with databases of their own; the first tracks the project, another gets it from a file. */
 export function computers(count = 1): Computer[] {
-  const directory = mkdtempSync(join(tmpdir(), "cleanup-evidence-"));
+  const directory = makeTemporaryDirectory("cleanup-evidence-");
   cleanups.push(() => rmSync(directory, { recursive: true, force: true }));
   const root = join(directory, "root");
   mkdirSync(root);

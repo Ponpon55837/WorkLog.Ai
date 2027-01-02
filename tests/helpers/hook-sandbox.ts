@@ -4,11 +4,13 @@
 // answers with a block), and the Codex dirty marker already exists (what the Codex hook answers with a block). Each
 // hook answers differently, and a bundle that ran the other one's main as well would print a second answer.
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir, userInfo } from "node:os";
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { userInfo } from "node:os";
 import { join } from "node:path";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { spawnBounded } from "./bounded-process.js";
+import { temporaryDirectoryEnvironment } from "./temporary-environment.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 const SESSION_ID = "hook-sandbox-session";
 const WORK_INTELLIGENCE_LOCATIONS = new Set([
@@ -35,7 +37,7 @@ export interface HookSandbox {
 }
 
 export function hookSandbox(): HookSandbox {
-  const base = realpathSync(mkdtempSync(join(tmpdir(), "wi-hook-sandbox-")));
+  const base = makeTemporaryDirectory("wi-hook-sandbox-");
   const temporary = join(base, "tmp");
   const project = join(base, "project");
   for (const directory of [temporary, join(project, "src")]) mkdirSync(directory, { recursive: true });
@@ -90,9 +92,7 @@ export function hookSandbox(): HookSandbox {
       WORK_INTELLIGENCE_DB: database,
       CODEX_HOME: join(base, ".codex"),
       CLAUDE_CONFIG_DIR: join(base, ".claude"),
-      TMPDIR: temporary,
-      TEMP: temporary,
-      TMP: temporary,
+      ...temporaryDirectoryEnvironment(temporary),
     };
   };
   const listed = (directory: string): string[] => {

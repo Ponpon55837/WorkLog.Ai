@@ -1,8 +1,7 @@
 // The import and the export as a person meets them, in each language: over HTTP, with the background process that reads
 // the file, and at the command line. Synthetic data only.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import {
@@ -18,6 +17,7 @@ import { createApiHandler } from "../../apps/server/src/server.js";
 import type { DisplayLanguage } from "../../scripts/entry/display-language.mjs";
 import { everyProject } from "../helpers/every-project.js";
 import { countedUp } from "../helpers/row-versions.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const CHINESE = /[\p{Script=Han}，。：；（）「」、]/u;
 const LANGUAGES = ["zh-TW", "en-US"] as const;
@@ -47,7 +47,7 @@ interface Fixture {
 }
 
 function fixture(): Fixture {
-  const root = mkdtempSync(join(tmpdir(), "wi-import-language-"));
+  const root = makeTemporaryDirectory("wi-import-language-");
   roots.push(root);
   const databasePath = join(root, "work-intelligence.sqlite");
   const store = new WorkIntelligenceStore(databasePath);

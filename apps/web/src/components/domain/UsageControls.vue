@@ -15,8 +15,9 @@ import UiLabel from "../ui/UiLabel.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
 import { useUsageStore } from "../../stores/usage";
+import { overLimitText, TEXT_LIMITS } from "../../utils/text-limits";
 import {
-  canScanUsage,
+  hasUsageSource,
   MAX_MANUAL_FOLDERS,
   toggleUsageGroup,
   usageProblemMessage,
@@ -31,7 +32,7 @@ const usageStore = useUsageStore();
 const { projects, projectGroups, projectsLoaded, projectsLoading, projectsError, sharedRows } = storeToRefs(usageStore);
 
 const selectedSet = computed(() => new Set(controls.value.projectIds));
-const hasSource = computed(() => canScanUsage(controls.value));
+const hasSource = computed(() => hasUsageSource(controls.value));
 const pickerRows = computed(() => {
   const layout = usageProjectLayout(projects.value, projectGroups.value);
   return [
@@ -46,10 +47,11 @@ const sharedCounts = computed(
   () => new Map(sharedRows.value.flatMap((group) => group.projects.map((entry) => [entry.projectId, entry] as const))),
 );
 const manualFolderItems = computed(() =>
-  controls.value.manualFolders.map((_, index) => ({
+  controls.value.manualFolders.map((folder, index) => ({
     index,
     label: t("usage.folderLabel", { index: index + 1 }),
     removeLabel: t("usage.removeFolder", { index: index + 1 }),
+    problem: overLimitText(folder, TEXT_LIMITS.usageFolder),
   })),
 );
 
@@ -185,10 +187,11 @@ function removeFolder(index: number): void {
             :label="item.label"
             :placeholder="t('usage.folderPlaceholder')"
             mono
-            :maxlength="1024"
+            :maxlength="TEXT_LIMITS.usageFolder"
             @update:model-value="updateFolder(item.index, $event)"
           />
           <UiIconButton :icon="PhTrash" :label="item.removeLabel" @click="removeFolder(item.index)" />
+          <p v-if="item.problem" class="usage-controls__problem" role="alert">{{ item.problem }}</p>
         </div>
         <UiButton
           size="sm"
@@ -221,6 +224,7 @@ function removeFolder(index: number): void {
 
 .usage-controls__folder {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
   align-items: center;
   margin-bottom: var(--space-2);
@@ -229,6 +233,13 @@ function removeFolder(index: number): void {
 .usage-controls__folder > :first-child {
   flex: 1;
   min-width: 0;
+}
+
+.usage-controls__problem {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--danger);
+  font-size: var(--text-sm);
 }
 
 .usage-controls__hint {

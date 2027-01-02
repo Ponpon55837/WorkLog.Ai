@@ -1,6 +1,5 @@
 // Migration 74: what a database holding several open requests of one scope, or a finished one left open, becomes.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +8,7 @@ import { completeFileRequests } from "../../packages/storage/src/request-merge.j
 import type { RequestTable } from "../../packages/core/src/index.js";
 import { schemaMigrationSql } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -22,7 +22,7 @@ const at = (second: number) => new Date(Date.UTC(2020, 0, 1) + second * 1000).to
 
 /** A database as it was before the migration: the current schema without what it adds. */
 function before(): { path: string; db: DatabaseSync } {
-  const directory = mkdtempSync(join(tmpdir(), "wi-request-upgrade-"));
+  const directory = makeTemporaryDirectory("wi-request-upgrade-");
   undo.push(() => rmSync(directory, { recursive: true, force: true }));
   const path = join(directory, "work.sqlite");
   new WorkIntelligenceStore(path, { backup: { directory: join(directory, "backups") } }).close();

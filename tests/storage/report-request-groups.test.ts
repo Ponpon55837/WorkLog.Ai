@@ -1,8 +1,7 @@
 // A group of report requests is (project, period, dates, calendar) in the order (requested_at, id). A request waits
 // unless a later one of its group answers it; one without a calendar is answered by a later one of any calendar. What a
 // read of a group costs does not grow with the requests of the other calendars of its dates.
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -10,6 +9,7 @@ import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/quer
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { attentionPage, everyReminder } from "../helpers/attention-pages.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const undo: Array<() => void> = [];
 afterEach(() => {
@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 function scratch(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-report-groups-"));
+  const directory = makeTemporaryDirectory("wi-report-groups-");
   undo.push(() => rmSync(directory, { recursive: true, force: true }));
   return directory;
 }

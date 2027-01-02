@@ -4,14 +4,14 @@
 // that a condition skips reports a skipped check run, which GitHub counts as success even when its name is required, so
 // it would cover a failed run of that name on the same commit. Every other workflow file may gate its jobs (scale-bench-l.yml
 // does, by the switch), because none of its names is one of those: the required names are unique across the files.
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { afterEach, describe, expect, it } from "vitest";
 import { JOB_TIERS, jobCaseProblems, jobTierProblems } from "../../packages/storage/bench/lib/scale-gates.mjs";
 import { spawnBounded } from "../helpers/bounded-process.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const readWorkflow = (name: string) =>
   readFileSync(fileURLToPath(new URL(`../../.github/workflows/${name}`, import.meta.url)), "utf8");
@@ -111,7 +111,7 @@ function lSwitch(context: Context) {
     if (isContent(line) && indentOf(line) <= runDepth) break;
     script.push(line.slice(runDepth + 2));
   }
-  const directory = mkdtempSync(join(tmpdir(), "wi-scale-switch-"));
+  const directory = makeTemporaryDirectory("wi-scale-switch-");
   directories.push(directory);
   const output = join(directory, "output");
   writeFileSync(output, "");
@@ -415,9 +415,13 @@ describe("the required check names are never skipped", () => {
   it("expands the matrix of every job to its literal names", () => {
     const names = Object.fromEntries(jobsOf(workflowCi).map((job) => [job.id, job.names]));
     expect(names["quality-part-ubuntu-latest"]).toEqual([
-      "Quality (ubuntu-latest, storage)",
       "Quality (ubuntu-latest, rest)",
       "Quality (ubuntu-latest, performance)",
+    ]);
+    expect(names["storage-part-ubuntu-latest"]).toEqual([
+      "Quality (ubuntu-latest, storage 1)",
+      "Quality (ubuntu-latest, storage 2)",
+      "Quality (ubuntu-latest, storage 3)",
     ]);
     expect(names["quality"]).toEqual(["Quality (ubuntu-latest)", "Quality (windows-latest)", "Quality (macos-latest)"]);
     expect(names["e2e-browser"]).toEqual(["E2E (chromium)", "E2E (firefox)", "E2E (webkit)"]);

@@ -3,6 +3,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { BarrierSandbox, freePort, StdioJsonRpcClient } from "../helpers/old-writer-barrier.js";
+import { eventually } from "../helpers/eventually.js";
 
 const cleanups: Array<() => unknown> = [];
 afterEach(async () => {
@@ -28,7 +29,7 @@ describe("every process that keeps a store open runs the projection sweep", () =
     return { sandbox, db };
   }
 
-  const reclaimed = (db: DatabaseSync) => expect.poll(() => reclaimable(db), { timeout: 20_000, interval: 50 }).toBe(0);
+  const reclaimed = (db: DatabaseSync) => eventually(() => expect(reclaimable(db)).toBe(0));
 
   it("the API, with no request made to it", async () => {
     const { sandbox, db } = await behind();

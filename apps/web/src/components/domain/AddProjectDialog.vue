@@ -2,10 +2,12 @@
 import { ref, watch } from "vue";
 import { storeToRefs } from "pinia";
 import { PhFolderOpen } from "@phosphor-icons/vue";
+import { TEXT_LIMITS } from "../../utils/text-limits";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
 import UiTextInput from "../ui/UiTextInput.vue";
+import { useDraftGuard } from "../../composables/useDraftGuard";
 import { useProjectsStore } from "../../stores/projects";
 import { t } from "../../i18n";
 
@@ -21,12 +23,22 @@ const pickingFolder = ref(false);
 /** Moves on when the dialog closes, so a folder picked before that is dropped. */
 let dialogSession = 0;
 
+const { requestClose } = useDraftGuard({
+  dirty: () => open.value && Boolean(projectName.value || projectRoot.value),
+  discard: closeEmpty,
+  busy: () => addingProject.value,
+  subject: ["project"],
+});
+
+function closeEmpty(): void {
+  if (addingProject.value) return;
+  projectName.value = "";
+  projectRoot.value = "";
+  open.value = false;
+}
+
 async function submit(): Promise<void> {
-  if (await addProject({ name: projectName.value, rootPath: projectRoot.value })) {
-    projectName.value = "";
-    projectRoot.value = "";
-    open.value = false;
-  }
+  if (await addProject({ name: projectName.value, rootPath: projectRoot.value })) closeEmpty();
 }
 
 async function pickFolder(): Promise<void> {
@@ -54,18 +66,30 @@ watch(open, () => (dialogSession += 1));
     :title="t('common.addProject')"
     :description="t('projects.theRegistryLivesOnlyIn')"
     :busy="addingProject"
-    @close="open = false"
+    @close="requestClose"
   >
     <form id="add-project-form" class="add-project" data-testid="add-project-form" @submit.prevent="submit">
       <UiField :label="t('projects.projectName')">
-        <UiTextInput v-model="projectName" :placeholder="t('projects.eGAssistantConsole')" required autofocus />
+        <UiTextInput
+          v-model="projectName"
+          :maxlength="TEXT_LIMITS.projectName"
+          :placeholder="t('projects.eGAssistantConsole')"
+          required
+          autofocus
+        />
       </UiField>
       <UiField
         :label="t('projects.workspaceRoot')"
         :hint="pickingFolder ? t('projects.chooseAFolderInThe') : t('projects.pressChooseFolderToPick')"
       >
         <div class="add-project__root">
-          <UiTextInput v-model="projectRoot" :placeholder="t('projects.workspaceRootPlaceholder')" mono required />
+          <UiTextInput
+            v-model="projectRoot"
+            :maxlength="TEXT_LIMITS.folder"
+            :placeholder="t('projects.workspaceRootPlaceholder')"
+            mono
+            required
+          />
           <UiButton :icon="PhFolderOpen" :loading="pickingFolder" @click.prevent="pickFolder">{{
             t("projects.chooseFolder")
           }}</UiButton>
@@ -73,7 +97,7 @@ watch(open, () => (dialogSession += 1));
       </UiField>
     </form>
     <template #footer>
-      <UiButton :disabled="addingProject" @click="open = false">{{ t("common.cancel") }}</UiButton>
+      <UiButton :disabled="addingProject" @click="requestClose">{{ t("common.cancel") }}</UiButton>
       <UiButton variant="primary" type="submit" form="add-project-form" :loading="addingProject">{{
         t("common.addProject")
       }}</UiButton>

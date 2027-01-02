@@ -1,5 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ReportEvidence, ReportEvidenceKind } from "../../packages/core/src/index.js";
@@ -11,6 +10,7 @@ import {
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { builtBeforeReads } from "../helpers/build-projections.js";
 import { sequentialIds } from "../helpers/sequential-ids.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Storage tests run with TZ=UTC.
 const DAY = { language: "zh-TW", period: "day", date: "2030-01-10" } as const;
@@ -26,7 +26,7 @@ afterEach(() => {
 });
 
 function setup(projectName = "Apiary") {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-event-search-"));
+  const root = makeTemporaryDirectory("work-intelligence-event-search-");
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);

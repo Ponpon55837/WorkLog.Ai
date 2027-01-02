@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -20,6 +19,8 @@ import { listViolations } from "../helpers/list-invariant.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { applySchemaMigrations } from "../../packages/storage/src/schema-migrations.js";
 import { everyProject } from "../helpers/every-project.js";
+import { clockAdvances } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Fictional data only. Key blocks are put together while the tests run.
 const OLD = "2026-10-01T00:00:00.000Z";
@@ -41,7 +42,7 @@ interface Machine {
 }
 
 function directory(): string {
-  const root = mkdtempSync(join(tmpdir(), "wi-item-sets-"));
+  const root = makeTemporaryDirectory("wi-item-sets-");
   tempDirs.push(root);
   return root;
 }
@@ -452,18 +453,15 @@ const rowsById = (on: Machine, table: "outstanding_items" | "outstanding_item_ev
 const addedTo = (before: Map<string, string>, after: Map<string, string>) =>
   [...after.keys()].filter((id) => !before.has(id));
 
-/** Two writes apart by more than the clock's step, so the later one is the newer version. */
-const tick = () => new Promise((resolve) => setTimeout(resolve, 5));
-
 describe.each(IMPORT_PATHS)("what an import of item rows says it does (%s)", (path) => {
   it("keeps open an item the local list keeps listed, with the event of the machine that dropped it", async () => {
     const { all, sessionId } = machines(["Prune the pears", "Water the figs"]);
     const [a, b] = all as [Machine, Machine];
     const item = itemsOf(a, sessionId)[0]!;
-    await tick();
+    await clockAdvances();
     // The other machine takes the item off its list, which closes it there as not needed.
     rewrite(b, sessionId, ["Water the figs"]);
-    await tick();
+    await clockAdvances();
     // The later rewrite here keeps the item, so this list is the newer one.
     rewrite(a, sessionId, ["Prune the pears", "Water the figs", "Mend the fence"]);
     const bundle = fileOf(b);
@@ -507,7 +505,7 @@ describe.each(IMPORT_PATHS)("what an import of item rows says it does (%s)", (pa
     };
     const request = requestOf(bundle, a);
     const preview = a.store.previewProjectDataImport(request);
-    await tick();
+    await clockAdvances();
     if (rewritten) rewrite(a, sessionId, ["Prune the pears next week"]);
     const before = [rowsById(a, "outstanding_items"), rowsById(a, "outstanding_item_events")];
     const confirm = () => a.store.importProjectData({ ...request, expectedPlanDigest: preview.planDigest });
@@ -523,7 +521,7 @@ describe.each(IMPORT_PATHS)("what an import of item rows says it does (%s)", (pa
   it("counts in the preview what the import reports and what the database then changed", async () => {
     const { all, sessionId } = machines(["Prune the pears", "Water the figs"]);
     const [a, b] = all as [Machine, Machine];
-    await tick();
+    await clockAdvances();
     rewrite(b, sessionId, ["Prune the pears", "Mend the fence", "Stake the plum"]);
     const full = fileOf(b);
     // One item of the list comes without a row, so the import adds one.
@@ -685,11 +683,11 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   async function dropped(write: (a: Machine, sessionId: string) => void) {
     const { all, sessionId } = machines([X]);
     const [a, b] = all as [Machine, Machine];
-    await tick();
+    await clockAdvances();
     rewrite(b, sessionId, []);
-    await tick();
+    await clockAdvances();
     write(a, sessionId);
-    await tick();
+    await clockAdvances();
     return { a, b, sessionId };
   }
 
@@ -723,10 +721,10 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   it("is not counted once both hold the same closed copy and only the Session changed since", async () => {
     const { all, sessionId } = machines([X]);
     const [a, b] = all as [Machine, Machine];
-    await tick();
+    await clockAdvances();
     rewrite(b, sessionId, []);
     pull(b, a);
-    await tick();
+    await clockAdvances();
     b.store.updateSessionWorkSummary(
       {
         sessionId,
@@ -744,9 +742,9 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   it("stays as someone chose it: marked not needed there, then reworded here", async () => {
     const { all, sessionId } = machines([X]);
     const [a, b] = all as [Machine, Machine];
-    await tick();
+    await clockAdvances();
     mark(b, sessionId, "not_needed");
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, [LONGER]);
     expect(exchange(all, sessionId)).toEqual(["not_needed", "not_needed"]);
   });
@@ -754,11 +752,11 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   it("stays completed where the machine that completed it rewrote the list after the other dropped it", async () => {
     const { all, sessionId } = machines([X]);
     const [a, b] = all as [Machine, Machine];
-    await tick();
+    await clockAdvances();
     mark(a, sessionId, "completed");
-    await tick();
+    await clockAdvances();
     rewrite(b, sessionId, []);
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, [X, Y]);
     expect(exchange(all, sessionId)).toEqual(["completed", "completed"]);
   });
@@ -778,7 +776,7 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   it("stays open when the other machine changed and dropped it within one millisecond", async () => {
     const { all, sessionId } = machines([X]);
     const [a, b] = all as [Machine, Machine];
-    await tick();
+    await clockAdvances();
     vi.useFakeTimers({ toFake: ["Date"], now: new Date() });
     try {
       mark(b, sessionId, "completed");
@@ -787,7 +785,7 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
     } finally {
       vi.useRealTimers();
     }
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, [LONGER]);
     expect(exchange(all, sessionId)).toEqual(["pending", "pending"]);
   });
@@ -795,11 +793,11 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   it("is open again on both when both dropped it and one then listed it again", async () => {
     const { all, sessionId } = machines([X]);
     const [a, b] = all as [Machine, Machine];
-    await tick();
+    await clockAdvances();
     rewrite(b, sessionId, []);
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, []);
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, [X]);
     expect(exchange(all, sessionId)).toEqual(["pending", "pending"]);
   });
@@ -807,7 +805,7 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   it("compares the two copies as usual when both hold the Session in one version", async () => {
     const { all, sessionId } = machines([X]);
     const [a, b] = all as [Machine, Machine];
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, []);
     pull(a, b);
     // The same Session on both, and one copy of the row left its list still pending, at an earlier version.
@@ -820,13 +818,13 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   it("stays open where three machines dropped and listed it in turn", async () => {
     const { all, sessionId } = machines([X], 3);
     const [a, b, c] = all as [Machine, Machine, Machine];
-    await tick();
+    await clockAdvances();
     rewrite(c, sessionId, []);
-    await tick();
+    await clockAdvances();
     rewrite(b, sessionId, []);
-    await tick();
+    await clockAdvances();
     rewrite(c, sessionId, [Y]);
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, [LONGER]);
     pull(b, c);
     pull(c, a);
@@ -837,15 +835,15 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   it("stays as chosen on a row an import retired, when a newer list holds it again", async () => {
     const { all, sessionId } = machines([X], 3);
     const [a, b, c] = all as [Machine, Machine, Machine];
-    await tick();
+    await clockAdvances();
     rewrite(b, sessionId, [X, Y]);
     pull(b, c);
-    await tick();
+    await clockAdvances();
     mark(c, sessionId, "not_needed", "Mend");
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, [X, "Water the figs"]);
     pull(a, c);
-    await tick();
+    await clockAdvances();
     rewrite(b, sessionId, [X, Y, "Dig the bed"]);
     pull(c, b);
     expect(statusOf(b, sessionId, "Mend")).toBe("not_needed");
@@ -870,13 +868,13 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   async function droppedByBoth(count: number) {
     const { all, sessionId } = machines([X, Y], count);
     const [a, b] = all as [Machine, Machine];
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, [Y]);
-    await tick();
+    await clockAdvances();
     rewrite(b, sessionId, [Y, "Paint the shed"]);
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, [Y, "Water the figs"]);
-    await tick();
+    await clockAdvances();
     const own = found(b, sessionId, "Prune");
     const at = b.db.prepare("SELECT updated_at AS updatedAt FROM outstanding_items WHERE id = ?").get(own.id)!;
     pull(a, b);
@@ -902,7 +900,7 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
     if (upgraded) for (const on of [a, b]) upgrade(on);
     pull(b, a);
     pull(a, b);
-    await tick();
+    await clockAdvances();
     if (third) {
       const c = all[2]!;
       rewrite(c, sessionId, [X, Y, "Water the figs"]);
@@ -922,10 +920,10 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   it("keeps all three local values where the newer closed copy is only listed as a conflict", async () => {
     const { all, sessionId } = machines([X]);
     const [a, b] = all as [Machine, Machine];
-    await tick();
+    await clockAdvances();
     mark(a, sessionId, "not_needed");
     rewrite(a, sessionId, []);
-    await tick();
+    await clockAdvances();
     rewrite(b, sessionId, []);
     const before = standing(a);
     const bundle = fileOf(b);
@@ -938,7 +936,7 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   it("reads one write as closed by leaving on both when one of its two copies records that", async () => {
     const { all, sessionId } = machines([X]);
     const [a, b] = all as [Machine, Machine];
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, []);
     pull(a, b);
     b.db.exec("UPDATE outstanding_items SET retired_at = created_at");
@@ -953,13 +951,13 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   it("takes all three values of a later chosen status from the machine whose Session lost", async () => {
     const { all, sessionId } = machines([X]);
     const [a, b] = all as [Machine, Machine];
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, []);
-    await tick();
+    await clockAdvances();
     rewrite(b, sessionId, []);
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, [Y]);
-    await tick();
+    await clockAdvances();
     mark(b, sessionId, "completed");
     pull(b, a);
     pull(a, b);
@@ -971,11 +969,11 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
     const [before, after] = ["Prune the pears before frost", "Prune the pears before snow"];
     const { all, sessionId } = machines([before, after]);
     const [a, b] = all as [Machine, Machine];
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, [before, before]);
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, [before]);
-    await tick();
+    await clockAdvances();
     rewrite(b, sessionId, [after]);
     pull(a, b, true);
     expect(pending(b)).toEqual([after]);
@@ -990,11 +988,11 @@ describe.each(IMPORT_PATHS)("the status of an item one side dropped from its lis
   ] as const)("with a completion, a later drop and a newest list: %s", async (_name, dropFirst, expected) => {
     const { all, sessionId } = machines([X], 3);
     const [a, b, c] = all as [Machine, Machine, Machine];
-    await tick();
+    await clockAdvances();
     mark(c, sessionId, "completed");
-    await tick();
+    await clockAdvances();
     rewrite(b, sessionId, []);
-    await tick();
+    await clockAdvances();
     rewrite(a, sessionId, [LONGER]);
     if (dropFirst) {
       pull(b, c);

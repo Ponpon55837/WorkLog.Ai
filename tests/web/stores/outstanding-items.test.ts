@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type {
   BatchUpdateOutstandingItemStatusInput,
   OutstandingItemStatus,
@@ -7,6 +7,8 @@ import type {
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness, jsonResponse } from "../helpers/store-harness.js";
 import { useOutstandingItemsStore } from "../../../apps/web/src/stores/outstanding-items.js";
+import { letPass } from "../../helpers/waits.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const outstandingItem: ShownOutstandingItem = {
   id: "item-1",
@@ -84,7 +86,7 @@ describe("outstanding items store", () => {
   it("keys the list by each URL filter and its length, then invalidates it after a status update", async () => {
     const store = useOutstandingItemsStore();
     store.setListActive(true);
-    await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBe(1));
+    await eventually(() => expect(harness.count("/api/outstanding-items")).toBe(1));
 
     store.projectId = "project-1";
     store.status = "not_needed";
@@ -94,7 +96,7 @@ describe("outstanding items store", () => {
 
     const latestListRequest = () =>
       [...harness.calls].reverse().find((request) => request.url.pathname === "/api/outstanding-items");
-    await vi.waitFor(() => expect(latestListRequest()?.url.searchParams.get("pageSize")).toBe("100"));
+    await eventually(() => expect(latestListRequest()?.url.searchParams.get("pageSize")).toBe("100"));
     expect(latestListRequest()?.url.searchParams.get("projectId")).toBe("project-1");
     expect(latestListRequest()?.url.searchParams.get("status")).toBe("not_needed");
     expect(latestListRequest()?.url.searchParams.get("page")).toBe("1");
@@ -102,9 +104,9 @@ describe("outstanding items store", () => {
     expect(latestListRequest()?.url.searchParams.get("to")).toBe("2026-09-30");
 
     store.from = "2026-09-02";
-    await vi.waitFor(() => expect(latestListRequest()?.url.searchParams.get("from")).toBe("2026-09-02"));
+    await eventually(() => expect(latestListRequest()?.url.searchParams.get("from")).toBe("2026-09-02"));
     store.to = "2026-09-29";
-    await vi.waitFor(() => expect(latestListRequest()?.url.searchParams.get("to")).toBe("2026-09-29"));
+    await eventually(() => expect(latestListRequest()?.url.searchParams.get("to")).toBe("2026-09-29"));
 
     const listCountBeforeUpdate = harness.count("/api/outstanding-items");
     const batch = await store.batchUpdateStatusInChunks({
@@ -113,7 +115,7 @@ describe("outstanding items store", () => {
       expectedStatus: "pending",
     });
     expect(idsOf(batch.updated)).toEqual(["item-1"]);
-    await vi.waitFor(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listCountBeforeUpdate));
+    await eventually(() => expect(harness.count("/api/outstanding-items")).toBeGreaterThan(listCountBeforeUpdate));
     await store.batchUpdateStatusInChunks({
       items: batch.updated,
       status: "pending",
@@ -145,16 +147,16 @@ describe("outstanding items store", () => {
     const store = useOutstandingItemsStore();
     store.setListActive(true);
     const last = (path: string) => [...harness.calls].reverse().find((request) => request.url.pathname === path);
-    await vi.waitFor(() => expect(last("/api/outstanding-items")).toBeDefined());
+    await eventually(() => expect(last("/api/outstanding-items")).toBeDefined());
     store.rows = 100;
-    await vi.waitFor(() => expect(last("/api/outstanding-items")?.url.searchParams.get("pageSize")).toBe("100"));
+    await eventually(() => expect(last("/api/outstanding-items")?.url.searchParams.get("pageSize")).toBe("100"));
 
     store.searchTerm = "  mig ration ";
     await store.listAllPending();
     expect(last("/api/outstanding-items/ids")?.url.searchParams.has("q")).toBe(false);
 
     store.applySearch();
-    await vi.waitFor(() => expect(last("/api/outstanding-items")?.url.searchParams.get("q")).toBe("mig ration"));
+    await eventually(() => expect(last("/api/outstanding-items")?.url.searchParams.get("q")).toBe("mig ration"));
     expect(last("/api/outstanding-items")?.url.searchParams.get("pageSize")).toBe("50");
     await store.listAllPending();
     expect(last("/api/outstanding-items/ids")?.url.searchParams.get("q")).toBe("mig ration");
@@ -165,19 +167,19 @@ describe("outstanding items store", () => {
     store.setListActive(true);
     const latestListRequest = () =>
       [...harness.calls].reverse().find((request) => request.url.pathname === "/api/outstanding-items");
-    await vi.waitFor(() => expect(latestListRequest()).toBeDefined());
+    await eventually(() => expect(latestListRequest()).toBeDefined());
     expect(latestListRequest()?.url.searchParams.has("closedBy")).toBe(false);
 
     store.status = "not_needed";
     store.closedFilter = "hide_source_session";
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(latestListRequest()?.url.searchParams.get("closedBy")).toBe(
         "self_reported,later_session,user,cleanup_review,migration,unknown",
       ),
     );
 
     store.closedFilter = "all";
-    await vi.waitFor(() => expect(latestListRequest()?.url.searchParams.has("closedBy")).toBe(false));
+    await eventually(() => expect(latestListRequest()?.url.searchParams.has("closedBy")).toBe(false));
   });
 
   it.each(batchScenarios)(
@@ -230,8 +232,8 @@ describe("outstanding items store", () => {
 
       const store = useOutstandingItemsStore();
       store.setListActive(true);
-      await vi.waitFor(() => expect(listReadCount).toBe(1));
-      await vi.waitFor(() => expect(store.loaded).toBe(true));
+      await eventually(() => expect(listReadCount).toBe(1));
+      await eventually(() => expect(store.loaded).toBe(true));
 
       const mutation = store.batchUpdateStatusInChunks({ items: [outstandingItem], status, expectedStatus });
       await invalidationReadStarted;
@@ -247,12 +249,12 @@ describe("outstanding items store", () => {
 
   it("reads the pending total only while it is shown, without activating the list", async () => {
     const store = useOutstandingItemsStore();
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await letPass(20, "nothing signals that a request was not made");
     expect(harness.calls).toHaveLength(0);
 
     store.setPendingTotalActive(true);
     expect(store.pendingTotal).toBeUndefined();
-    await vi.waitFor(() => expect(store.pendingTotal).toBe(1));
+    await eventually(() => expect(store.pendingTotal).toBe(1));
     const read = harness.calls.find(isPendingTotalRead);
     expect(read?.url.searchParams.get("status")).toBe("pending");
     expect(store.loaded).toBe(false);
@@ -347,7 +349,7 @@ describe("outstanding items store", () => {
     const itemIds = Array.from({ length: 250 }, (_, index) => `item-${index}`);
     const store = useOutstandingItemsStore();
     store.setListActive(true);
-    await vi.waitFor(() => expect(store.loaded).toBe(true));
+    await eventually(() => expect(store.loaded).toBe(true));
     const listReads = () => harness.count("/api/outstanding-items");
     const before = listReads();
 

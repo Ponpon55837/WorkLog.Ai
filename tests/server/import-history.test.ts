@@ -1,6 +1,5 @@
 import { createServer, type Server } from "node:http";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataImportHistory } from "../../packages/core/src/index.js";
@@ -8,6 +7,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { importChoosing } from "../helpers/import-choices.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 const servers: Server[] = [];
@@ -36,7 +36,7 @@ async function historyOverRest(store: WorkIntelligenceStore, root: string): Prom
 
 describe("GET /api/import/history", () => {
   it("answers with times and counts only", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-import-history-api-"));
+    const root = makeTemporaryDirectory("work-intelligence-import-history-api-");
     roots.push(root);
     const projectRoot = join(root, "history-api");
     mkdirSync(projectRoot);
@@ -72,7 +72,7 @@ describe("GET /api/import/history", () => {
   });
 
   it("says of one import what its own answer said: the differences settled and the rows left out", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-import-history-api-"));
+    const root = makeTemporaryDirectory("work-intelligence-import-history-api-");
     roots.push(root);
     const source = new WorkIntelligenceStore(":memory:");
     const store = new WorkIntelligenceStore(join(root, "here.sqlite")); // A deletion copies the file first.
@@ -121,7 +121,7 @@ describe("GET /api/import/history", () => {
 
 describe("POST /api/import", () => {
   it("says in the language of the page that no backup could be made, and imports nothing", async () => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-import-refusal-api-"));
+    const root = makeTemporaryDirectory("work-intelligence-import-refusal-api-");
     roots.push(root);
     const source = new WorkIntelligenceStore(":memory:");
     const store = new WorkIntelligenceStore(join(root, "here.sqlite"));

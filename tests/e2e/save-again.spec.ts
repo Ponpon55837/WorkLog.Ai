@@ -1,11 +1,10 @@
 // #659: a save is made against the version the page last read. The re-read after a save can be late, or replaced by
 // the refresh button (a change notice leaves it on its way), so a second save made at once must go on from the first one's answer.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { saveKnowledgePageAfterReading, withAgentStore } from "./helpers/agent-store.js";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const tag = `again${Date.now().toString(36)}`;
 let root = "";
@@ -19,7 +18,7 @@ async function createdBy(request: APIRequestContext, path: string, data: object)
 }
 
 test.beforeEach(async ({ request }) => {
-  root = mkdtempSync(join(tmpdir(), "save-again-fictional-"));
+  root = makeTemporaryDirectory("save-again-fictional-");
   projectId = (await createdBy(request, "/api/projects", { name: `Save again ${tag}`, rootPath: root })).id as string;
   expect((await request.patch(`/api/projects/${projectId}`, { data: { status: "tracked" } })).ok()).toBeTruthy();
   const saved = await createdBy(request, "/api/work/finalize", {

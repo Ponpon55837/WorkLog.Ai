@@ -3,7 +3,6 @@ import {
   copyFileSync,
   linkSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
@@ -12,7 +11,6 @@ import {
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -23,6 +21,7 @@ import {
   acquireMaintenanceLock,
   initializeWorkIntelligenceDatabase,
 } from "../../packages/storage/src/database-initialization.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** While set, an upgrade here cannot announce itself, as where the lock file cannot be written, so another may overlap it. */
 const announcement = vi.hoisted(() => ({ refused: false }));
@@ -62,7 +61,7 @@ afterEach(() => {
 });
 
 function oldFile() {
-  const root = mkdtempSync(join(tmpdir(), "backup-identity-"));
+  const root = makeTemporaryDirectory("backup-identity-");
   directories.push(root);
   const databasePath = join(root, "work.sqlite");
   copyFileSync(FIXTURE, databasePath);

@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const CONTRACT_URI = "work-intelligence://agent/tool-contracts";
 
@@ -98,7 +98,7 @@ beforeAll(async () => {
   );
 
   const project = (name: string) => {
-    const root = mkdtempSync(join(tmpdir(), "work-intelligence-alias-"));
+    const root = makeTemporaryDirectory("work-intelligence-alias-");
     cleanups.push(() => rmSync(root, { recursive: true, force: true }));
     mkdirSync(join(root, ".openspec", "handoffs"), { recursive: true });
     writeFileSync(join(root, ".openspec", "handoffs", "one.md"), "# Handoff\n\nAlpha.\n");

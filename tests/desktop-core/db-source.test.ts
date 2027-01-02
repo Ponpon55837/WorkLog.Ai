@@ -1,16 +1,6 @@
 import { createHash } from "node:crypto";
-import {
-  copyFileSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  rmSync,
-  statSync,
-  symlinkSync,
-  writeFileSync,
-} from "node:fs";
+import { copyFileSync, mkdirSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readFileIdentity } from "../../packages/shared/src/file-identity.js";
 import { afterEach, describe, expect, it } from "vitest";
@@ -23,11 +13,12 @@ import {
   type DbSourceKind,
   type EnvironmentSource,
 } from "../../packages/desktop-core/src/db-source/index.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const directories: string[] = [];
 
 function tempDir(): string {
-  const directory = mkdtempSync(join(tmpdir(), "wi-db-source-"));
+  const directory = makeTemporaryDirectory("wi-db-source-");
   directories.push(directory);
   return directory;
 }

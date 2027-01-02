@@ -1,8 +1,7 @@
 // A2.4 (review MF1-c): recall is a ranked list without links; a Session's links are read from the Session, page by
 // page, through the real MCP server.
 import { buildProjections, builtBeforeReads } from "../helpers/build-projections.js";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -15,6 +14,7 @@ import { cursorForRow } from "../../packages/storage/src/query/keyset.js";
 import { SESSION_LINKS_BY_WALK } from "../../packages/storage/src/query/keyset-specs.js";
 import { LINK_READS } from "../../packages/storage/src/query/link-candidates.js";
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The empty page in the middle of a walk needs a spent meter: at 1 the meter is the page's own limit, so 140 links
 // reach it. tests/storage/link-candidate-limit.test.ts runs the real constant.
@@ -52,7 +52,7 @@ afterEach(async () => {
 });
 
 async function connect() {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-recall-links-"));
+  const directory = makeTemporaryDirectory("work-intelligence-recall-links-");
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   const db = (store as unknown as { db: DatabaseSync }).db;
   const project = (name: string) => {

@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed } from "vue";
-import { mayDiscard, useDraftBaseline } from "../../composables/useDraftGuard";
+import { useDraftBaseline, useDraftGuard } from "../../composables/useDraftGuard";
 import { useKnowledgeActions } from "../../composables/useKnowledge";
 import { useKnowledgeEditorConflict } from "../../composables/useKnowledgeEditorConflict";
 import { knowledgeFieldText, type KnowledgeFormField } from "../../utils/knowledge-form";
 import { knowledgeKindLabels, knowledgeStatusLabels } from "../../utils/labels";
+import { TEXT_LIMITS } from "../../utils/text-limits";
 import UiButton from "../ui/UiButton.vue";
 import UiDialog from "../ui/UiDialog.vue";
 import UiField from "../ui/UiField.vue";
@@ -46,6 +47,11 @@ const changed = useDraftBaseline(
   () => knowledgeEditorOpen.value,
   () => knowledgeEditorForm.value,
 );
+const { requestClose } = useDraftGuard({
+  dirty: changed,
+  discard: closeKnowledgeEditor,
+  busy: () => knowledgeEditorSaving.value,
+});
 
 const kindOptions = Object.entries(knowledgeKindLabels).map(([value, label]) => ({
   value: value as keyof typeof knowledgeKindLabels,
@@ -70,10 +76,6 @@ const description = computed(() => {
 /** What the latest version says in a field, while the choice is open. */
 function latestOf(field: KnowledgeFormField): string | undefined {
   return latestForm.value && undecided.value.includes(field) ? knowledgeFieldText(latestForm.value, field) : undefined;
-}
-
-async function requestClose(): Promise<void> {
-  if (!knowledgeEditorSaving.value && (await mayDiscard(changed()))) closeKnowledgeEditor();
 }
 </script>
 
@@ -115,7 +117,8 @@ async function requestClose(): Promise<void> {
         ><UiTextInput
           v-model="knowledgeEditorForm.title"
           @update:model-value="decide('title')"
-          :maxlength="300"
+          :maxlength="TEXT_LIMITS.knowledgeTitle"
+          :stored="knowledgeEditor?.title"
           :placeholder="knowledgeEditorCreating ? t('knowledge.titlePlaceholder') : undefined"
           required
           :autofocus="!knowledgeEditorCreating"
@@ -148,7 +151,8 @@ async function requestClose(): Promise<void> {
           v-model="knowledgeEditorForm.body"
           @update:model-value="decide('body')"
           :rows="8"
-          :maxlength="20000"
+          :maxlength="TEXT_LIMITS.knowledgeBody"
+          :stored="knowledgeEditor?.body"
           required
           :autofocus="knowledgeEditorCreating"
       /></UiField>

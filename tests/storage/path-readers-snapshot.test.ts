@@ -2,10 +2,13 @@
 // the graph's file totals, the all-time hotspots and the file history are the same, item by item.
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { truthOf } from "../helpers/file-history-world.js";
 import { all } from "../helpers/projector-toy.js";
 import { addSharedFiles, runReadHistories, type Opened } from "../helpers/session-paths-world.js";
+
+// What a history reaches hangs on the order of its IDs, so they come from its seed as well.
+vi.mock("node:crypto", async (original) => (await import("../helpers/seeded-ids.js")).seededIds(await original()));
 
 const HISTORIES = Number(process.env.HISTORIES ?? 12);
 const FIRST_SEED = Number(process.env.FIRST_SEED ?? 5_000);

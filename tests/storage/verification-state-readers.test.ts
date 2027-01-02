@@ -1,12 +1,12 @@
 // Every reader that asks a stored verification for its state uses one expression (`verificationStateSql`): a text that
 // is not JSON reads as not supplied there, a report counts it apart, and no read fails on it.
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadUncoveredBacklogSessions } from "../../packages/storage/src/knowledge-candidate-backlog.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const directories: string[] = [];
@@ -25,7 +25,7 @@ const git = (cwd: string, ...args: string[]) =>
 const BROKEN = ["{broken", "", "{status:'passed'}", '{"status":"in_progress"'];
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-states-"));
+  const root = makeTemporaryDirectory("work-intelligence-states-");
   directories.push(root);
   git(root, "init", "-q");
   git(root, "config", "commit.gpgsign", "false");

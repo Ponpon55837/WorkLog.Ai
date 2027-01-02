@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -17,6 +16,7 @@ import { buildProjections } from "../helpers/build-projections.js";
 import { expectProjectionsMatchFacts } from "../helpers/projection-truth.js";
 import { all, run } from "../helpers/projector-toy.js";
 import { ftsState } from "../helpers/search-truth.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * A project's derived rows leave by set (`forgetProject`). The rule run owner by owner is the measure: from the same
@@ -38,7 +38,7 @@ afterEach(() => {
 
 /** Two projects that name the same paths, one with a Session no projection can read, both with Knowledge and a page of its own. */
 function fixture() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-project-bulk-"));
+  const directory = makeTemporaryDirectory("wi-project-bulk-");
   directories.push(directory);
   const path = join(directory, "facts.sqlite");
   const store = new WorkIntelligenceStore(path);

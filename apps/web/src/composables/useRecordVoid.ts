@@ -1,6 +1,7 @@
 import { storeToRefs } from "pinia";
 import { useRecordVoidStore, type VoidTarget } from "../stores/record-void";
 import { errorMessage, withRewriteNote } from "../utils/format";
+import { onceAtATime } from "../utils/once-at-a-time";
 import { useSessionsStore } from "../stores/sessions";
 import { useApi } from "./useApi";
 import { confirmAction } from "./useConfirm";
@@ -117,10 +118,7 @@ async function sourcedKnowledgeNote(sessionId: string): Promise<string> {
   return `\n${t("session.deleteSessionKnowledge", { count, titles: named.join(t("common.listSeparator")) })}`;
 }
 
-async function deleteVoidedSession(target: VoidTarget): Promise<void> {
-  if (target.type !== "session") {
-    return;
-  }
+async function askAndDeleteSession(target: VoidTarget): Promise<void> {
   const effect = t("session.deleteSessionPermanentlyMessage", { title: target.title });
   const confirmed = await confirmAction({
     title: t("session.deleteSessionPermanently"),
@@ -142,13 +140,23 @@ async function deleteVoidedSession(target: VoidTarget): Promise<void> {
   }
 }
 
+async function deleteVoidedSession(target: VoidTarget): Promise<void> {
+  if (target.type !== "session") {
+    return;
+  }
+  const { deletingSessionIds } = storeToRefs(useRecordVoidStore());
+  await onceAtATime(deletingSessionIds, target.id, () => askAndDeleteSession(target));
+}
+
 export function useRecordVoid() {
-  const { voidTarget, voidReason, voidSaving, voidError, impact, impactFailed } = storeToRefs(useRecordVoidStore());
+  const { voidTarget, voidReason, voidSaving, voidError, deletingSessionIds, impact, impactFailed } =
+    storeToRefs(useRecordVoidStore());
   return {
     voidTarget,
     voidReason,
     voidSaving,
     voidError,
+    deletingSessionIds,
     impact,
     impactFailed,
     openVoidDialog,

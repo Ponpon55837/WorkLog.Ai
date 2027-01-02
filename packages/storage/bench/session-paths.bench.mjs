@@ -8,7 +8,6 @@ import console from "node:console";
 import { rmSync } from "node:fs";
 import { performance } from "node:perf_hooks";
 import process from "node:process";
-import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath, pathToFileURL, URL } from "node:url";
 import { join, resolve } from "node:path";
 import { generateScaleDatabase } from "./lib/synthetic-scale.mjs";
@@ -20,6 +19,7 @@ const { isProjectionCurrent, resetProjection, runProjectionSlice } = await dist(
 const { SESSION_PATHS } = await dist("projector/session-paths.js");
 const { SWEEP_MAX_UNITS, SWEEP_SLICE_MS } = await dist("projector/sweep.js");
 const { runImmediateTransaction } = await dist("sqlite-transaction.js");
+const { openDatabaseConnection, WorkIntelligenceStore } = await dist("index.js");
 
 const args = process.argv.slice(2);
 const tiers = (args.find((argument) => argument.startsWith("--tier="))?.slice(7) ?? "S,M").split(",");
@@ -114,14 +114,12 @@ for (const tier of tiers) {
   try {
     const generated = await generateScaleDatabase({ tier, directory: join(root, tier), repositoryRoot });
     generated.store.close();
-    const db = new DatabaseSync(generated.databasePath);
-    db.exec("PRAGMA busy_timeout = 0");
+    const db = openDatabaseConnection(generated.databasePath, { busyTimeoutMs: 0 });
     // The generator leaves every projection current.
     runImmediateTransaction(db, () => resetProjection(db, SESSION_PATHS));
     const build = catchUp(db);
     const size = sizes(db);
     db.close();
-    const { WorkIntelligenceStore } = await dist("index.js");
     const store = new WorkIntelligenceStore(generated.databasePath);
     const wide = wideSession(store, store.databaseHandle, generated.refs.projects[0].root);
     store.close();

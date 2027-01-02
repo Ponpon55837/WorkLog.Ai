@@ -23,6 +23,8 @@ import { LongWriteInProgressError } from "../../packages/storage/src/sqlite-erro
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { busyTimeout, finalize, LongWriteWorld } from "../helpers/long-write.js";
 import { everyProject } from "../helpers/every-project.js";
+import { letPass } from "../helpers/waits.js";
+import { eventually } from "../helpers/eventually.js";
 
 /*
  * What another process sees of a long write (#659):
@@ -204,7 +206,7 @@ describe("a save while another process writes for long", () => {
     await made.worker({ type: "hold", announced: true });
     const wait = () => failureOf(() => save(store, root, "late", 900));
     const first = wait();
-    await new Promise((wake) => setTimeout(wake, 500));
+    await letPass(500, "the first caller is waiting before two more ask");
     for (const { error, ms } of await Promise.all([first, wait(), wait()])) {
       expect(error).toBeInstanceOf(LongWriteInProgressError);
       expect(ms).toBeGreaterThan(800);
@@ -260,7 +262,7 @@ describe("a save while another process writes for long", () => {
       memory.close();
     }
     const db = store.databaseHandle;
-    await vi.waitFor(() => runImmediateTransaction(db, () => undefined), 10_000);
+    await eventually(() => runImmediateTransaction(db, () => undefined));
     let entered: Promise<void> | undefined;
     const statements = vi.spyOn(DatabaseSync.prototype, "exec");
     runImmediateTransaction(db, () => {

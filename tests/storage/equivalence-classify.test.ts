@@ -496,6 +496,17 @@ describe("a real copy on which nothing was compared is an error (RT6-L7)", () =>
   });
 });
 
+describe("a synthetic run on which a case had no row on any tier", () => {
+  it("names that case, and not one that had a row on some tier", async () => {
+    const { emptyOnEvery } = await import("../../packages/storage/bench/equivalence/run.mjs");
+    const emptyOn = new Map([
+      ["never", 3],
+      ["on two", 2],
+    ]);
+    expect(emptyOnEvery(emptyOn, ["W", "S", "M"])).toEqual(["never"]);
+  });
+});
+
 // RT7-L6: a command line that compares nothing must not exit 0 like a comparison that passed.
 describe("the command line is a closed set", () => {
   const parse = (...args: string[]) =>

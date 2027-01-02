@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { tmpdir } from "node:os";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
@@ -10,6 +9,7 @@ import { keysetScope } from "../../packages/storage/src/query/keyset.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { copySample } from "../helpers/sample-copy.js";
 import { databaseName } from "../../packages/shared/src/database-path.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Invariant I_id: a connection reads `change_revisions.database_id` at most once while it is open, because a restore
 // swaps the file only under the exclusive name lock, which no open product connection leaves free. For every product
@@ -31,7 +31,7 @@ afterEach(() => {
 });
 
 function directoryOf(): string {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-connection-id-"));
+  const directory = makeTemporaryDirectory("work-intelligence-connection-id-");
   directories.push(directory);
   return directory;
 }

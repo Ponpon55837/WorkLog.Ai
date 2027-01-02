@@ -1,8 +1,7 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 import { textIn, type MessageKey } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const roots: string[] = [];
 test.afterAll(() => {
@@ -13,7 +12,7 @@ test.afterAll(() => {
 async function citedSession(
   request: APIRequestContext,
 ): Promise<{ projectId: string; projectRoot: string; sessionId: string }> {
-  const root = mkdtempSync(join(tmpdir(), "wi-e2e-void-impact-"));
+  const root = makeTemporaryDirectory("wi-e2e-void-impact-");
   roots.push(root);
   const project = (await (
     await request.post("/api/projects", { data: { name: "Fictional void preview", rootPath: root } })

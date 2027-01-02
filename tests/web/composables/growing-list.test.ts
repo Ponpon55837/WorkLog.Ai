@@ -10,6 +10,7 @@ import {
   useGrowingList,
 } from "../../../apps/web/src/composables/useGrowingList.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 type Row = { id: string };
 type Page = { items: Row[]; pageInfo: { page: number; total: number; totalPages: number } };
@@ -151,33 +152,33 @@ describe("useGrowingList", () => {
 
   it("grows by a batch and keeps what it shows meanwhile", async () => {
     const list = setup();
-    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 50, total: 1284, hasMore: true, capped: false }));
+    await eventually(() => expect(list.foot).toMatchObject({ shown: 50, total: 1284, hasMore: true, capped: false }));
     const more = list.loadMore();
     await Promise.resolve();
     expect(list.foot).toMatchObject({ shown: 50, loading: true });
     expect(list.settled).toBe(true);
     await more;
-    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 100, loading: false, hasMore: true }));
+    await eventually(() => expect(list.foot).toMatchObject({ shown: 100, loading: false, hasMore: true }));
     expect(list.rows).toBe(100);
   });
 
   it("stops at the limit and says so only while there is more than that", async () => {
     const list = setup();
     list.rows = LIST_LIMIT;
-    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 500, hasMore: false, capped: true }));
+    await eventually(() => expect(list.foot).toMatchObject({ shown: 500, hasMore: false, capped: true }));
     await list.loadMore();
     expect(list.rows).toBe(LIST_LIMIT);
     total.value = 500;
     await harness.invalidateAll();
-    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 500, total: 500, hasMore: false, capped: false }));
+    await eventually(() => expect(list.foot).toMatchObject({ shown: 500, total: 500, hasMore: false, capped: false }));
   });
 
   it("starts another list at its first batch, and names it another list; more rows are the same list", async () => {
     const list = setup();
-    await vi.waitFor(() => expect(list.foot.shown).toBe(50));
+    await eventually(() => expect(list.foot.shown).toBe(50));
     const before = list.listId;
     await list.loadMore();
-    await vi.waitFor(() => expect(list.foot.shown).toBe(100));
+    await eventually(() => expect(list.foot.shown).toBe(100));
     expect(list.listId).toBe(before);
     list.filter = "b";
     expect(list.rows).toBe(LIST_BATCH);
@@ -185,7 +186,7 @@ describe("useGrowingList", () => {
     // The rows of the list before stay until the new one answers, and are known to be old.
     expect(list.settled).toBe(false);
     expect(list.foot.loading).toBe(false);
-    await vi.waitFor(() => expect(list.data?.items[0]?.id).toBe("b-1"));
+    await eventually(() => expect(list.data?.items[0]?.id).toBe("b-1"));
     expect(read.mock.calls.filter(([filter]) => filter === "b")).toEqual([["b", 1, 50]]);
   });
 
@@ -196,29 +197,29 @@ describe("useGrowingList", () => {
     list.filter = "c";
     expect(list.rows).toBe(150);
     list.active = true;
-    await vi.waitFor(() => expect(list.foot.shown).toBe(150));
+    await eventually(() => expect(list.foot.shown).toBe(150));
   });
 
   it("keeps the rows when the next batch cannot be read, and the same press asks again", async () => {
     const list = setup();
-    await vi.waitFor(() => expect(list.foot.shown).toBe(50));
+    await eventually(() => expect(list.foot.shown).toBe(50));
     const answer = read.getMockImplementation()!;
     read.mockImplementation(() => Promise.reject(new Error("gone")));
     await list.loadMore();
-    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 50, failed: true, loading: false, hasMore: true }));
+    await eventually(() => expect(list.foot).toMatchObject({ shown: 50, failed: true, loading: false, hasMore: true }));
     expect(list.error).toBeNull();
     read.mockImplementation(answer);
     await list.loadMore();
-    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 100, failed: false }));
+    await eventually(() => expect(list.foot).toMatchObject({ shown: 100, failed: false }));
   });
 
   it("reads the whole length again when something changed", async () => {
     const list = setup();
     list.rows = 150;
-    await vi.waitFor(() => expect(list.foot.shown).toBe(150));
+    await eventually(() => expect(list.foot.shown).toBe(150));
     total.value = 130;
     await harness.invalidateAll();
-    await vi.waitFor(() => expect(list.foot).toMatchObject({ shown: 130, total: 130, hasMore: false }));
+    await eventually(() => expect(list.foot).toMatchObject({ shown: 130, total: 130, hasMore: false }));
     expect(storeToRefs(list).rows.value).toBe(150);
   });
 
@@ -235,7 +236,7 @@ describe("useGrowingList", () => {
       });
       const store = setup();
       store.rows = 150;
-      await vi.waitFor(() => expect(read).toHaveBeenLastCalledWith("a", 2, 100));
+      await eventually(() => expect(read).toHaveBeenLastCalledWith("a", 2, 100));
       list.splice(9, 1);
       const shown = () => store.data?.items.map(({ id }) => id);
       return { shown, letGo, now: () => list.slice(0, 150).map(({ id }) => id) };
@@ -244,11 +245,11 @@ describe("useGrowingList", () => {
     it("leaves one out until the change is told of, and the read that follows brings it back", async () => {
       const { shown, letGo, now } = await readWhileOneLeaves();
       letGo();
-      await vi.waitFor(() => expect(shown()).toHaveLength(150));
+      await eventually(() => expect(shown()).toHaveLength(150));
       // It moved up to the page that had been read already.
       expect(shown()).not.toContain("row-101");
       await harness.invalidateAll();
-      await vi.waitFor(() => expect(shown()).toEqual(now()));
+      await eventually(() => expect(shown()).toEqual(now()));
       expect(shown()).toContain("row-101");
     });
 

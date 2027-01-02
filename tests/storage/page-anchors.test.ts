@@ -1,6 +1,5 @@
 // A page's anchor list as a connection-local table: who owns it, when its reads close, and where its name may appear.
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -8,6 +7,7 @@ import { PAGE_ANCHORS, withPageAnchors } from "../../packages/storage/src/query/
 import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const LIST_SQL = `SELECT a.pos, a.id, a.after FROM ${PAGE_ANCHORS} a ORDER BY a.pos`;
 const ENTRIES = [
@@ -155,7 +155,7 @@ describe("withPageAnchors", () => {
 
 describe("the premises of the anchor list", () => {
   it("opens no store connection with query_only, which refuses the list's temporary table", () => {
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-page-anchors-"));
+    const directory = makeTemporaryDirectory("work-intelligence-page-anchors-");
     directories.push(directory);
     const path = join(directory, "store.sqlite");
     for (const mode of ["initialize", "existing", "read-only"] as const) {

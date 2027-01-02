@@ -1,9 +1,9 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { rename } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { renameSyncWithRetry, renameWithRetry } from "../../packages/shared/src/rename-retry.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** How often a rename that always fails with `code` is tried. */
 async function attemptsFor(code: string): Promise<number> {
@@ -28,7 +28,7 @@ describe("which refused renames are tried again", () => {
 });
 
 describe("a file that is moved", () => {
-  const directory = mkdtempSync(join(tmpdir(), "rename-retry-"));
+  const directory = makeTemporaryDirectory("rename-retry-");
   const [from, to] = [join(directory, "from"), join(directory, "to")];
   afterEach(() => rmSync(directory, { recursive: true, force: true, maxRetries: 5 }));
 

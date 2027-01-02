@@ -1,11 +1,11 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { KnowledgePageSection } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { shownReminders } from "../helpers/attention-pages.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * A review token comes from a read and from nothing else: a write hands none out, so a further write or mark is made
@@ -39,7 +39,7 @@ function page(sections: (s: string, x: string) => KnowledgePageSection[]) {
   const clock = (ahead: number) => {
     skew = ahead;
   };
-  const directory = mkdtempSync(join(tmpdir(), "wi-read-only-tokens-"));
+  const directory = makeTemporaryDirectory("wi-read-only-tokens-");
   directories.push(directory);
   const projectRoot = join(directory, "apiary");
   mkdirSync(projectRoot);

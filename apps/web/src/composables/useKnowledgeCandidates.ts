@@ -6,27 +6,18 @@ import type {
   ProjectRecord,
 } from "@work-intelligence/core";
 import { useKnowledgeStore } from "../stores/knowledge";
-import { useKnowledgeCandidateEditorStore } from "../stores/knowledge-candidate-editor";
+import { useKnowledgeCandidateEditorStore, type CandidateForm } from "../stores/knowledge-candidate-editor";
 import { errorMessage } from "../utils/format";
-import { outsidePathNotice } from "../utils/knowledge-form";
+import { outsidePathNotice, refusedEntriesNotice, splitKnowledgeValues, TAG_SEPARATORS } from "../utils/knowledge-form";
 import { confirmAction } from "./useConfirm";
 import { markedName } from "../utils/record-mark";
 import { useToast } from "./useToast";
 import { t } from "../i18n";
 import { useProjectsStore } from "../stores/projects";
 
-const stoppedRequestIds = new Set<string>();
+type CandidateEdits = Omit<NonNullable<DecideKnowledgeCandidateInput["edits"]>, "references">;
 
-function splitValues(value: string): string[] {
-  return [
-    ...new Set(
-      value
-        .split(/[\n,]/)
-        .map((item) => item.trim())
-        .filter(Boolean),
-    ),
-  ];
-}
+const stoppedRequestIds = new Set<string>();
 
 async function requestCandidates(project: ProjectRecord, refreshProjectRoot?: string): Promise<void> {
   const { showToast } = useToast();
@@ -128,15 +119,33 @@ async function rejectCandidate(candidate: KnowledgeCandidate, refreshProjectRoot
   return confirmed && (await decide(candidate, "reject", refreshProjectRoot));
 }
 
-function openCandidateEditor(candidate: KnowledgeCandidate): void {
-  useKnowledgeCandidateEditorStore().candidateEditor = candidate;
-  useKnowledgeCandidateEditorStore().candidateForm = {
+function candidateFormOf(candidate: KnowledgeCandidate): CandidateForm {
+  return {
     kind: candidate.kind,
     title: candidate.title,
     body: candidate.body,
     tags: candidate.tags.join(", "),
     appliesTo: candidate.appliesTo.join("\n"),
   };
+}
+
+/** Only what its reader changed: the rest is accepted as it was proposed. */
+function candidateEdits(form: CandidateForm, candidate: KnowledgeCandidate): CandidateEdits {
+  const proposed = candidateFormOf(candidate);
+  const edits: Required<CandidateEdits> = {
+    kind: form.kind,
+    title: form.title.trim(),
+    body: form.body.trim(),
+    tags: splitKnowledgeValues(form.tags, TAG_SEPARATORS),
+    appliesTo: splitKnowledgeValues(form.appliesTo),
+  };
+  const changed = (Object.keys(proposed) as Array<keyof CandidateForm>).filter((key) => form[key] !== proposed[key]);
+  return Object.fromEntries(changed.map((key) => [key, edits[key]]));
+}
+
+function openCandidateEditor(candidate: KnowledgeCandidate): void {
+  useKnowledgeCandidateEditorStore().candidateEditor = candidate;
+  useKnowledgeCandidateEditorStore().candidateForm = candidateFormOf(candidate);
   useKnowledgeCandidateEditorStore().candidateError = "";
 }
 
@@ -152,17 +161,12 @@ async function saveCandidateEditor(refreshProjectRoot?: string): Promise<void> {
     useKnowledgeCandidateEditorStore().candidateError = t("knowledge.titleAndBodyCannotBe");
     return;
   }
-  const appliesTo = splitValues(form.appliesTo);
-  useKnowledgeCandidateEditorStore().candidateError = outsidePathNotice(appliesTo);
+  const edits = candidateEdits(form, candidate);
+  useKnowledgeCandidateEditorStore().candidateError =
+    outsidePathNotice(edits.appliesTo ?? candidate.appliesTo) || refusedEntriesNotice(edits);
   if (useKnowledgeCandidateEditorStore().candidateError) return;
   useKnowledgeCandidateEditorStore().candidateSaving = true;
-  const accepted = await decide(candidate, "accept", refreshProjectRoot, {
-    kind: form.kind,
-    title: form.title.trim(),
-    body: form.body.trim(),
-    tags: splitValues(form.tags),
-    appliesTo,
-  });
+  const accepted = await decide(candidate, "accept", refreshProjectRoot, edits);
   useKnowledgeCandidateEditorStore().candidateSaving = false;
   if (accepted) useKnowledgeCandidateEditorStore().candidateEditor = null;
 }

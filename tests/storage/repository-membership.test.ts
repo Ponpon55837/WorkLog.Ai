@@ -1,6 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -9,6 +8,8 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { repositoryOf } from "../../packages/storage/src/checkout-location.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { setProjectRoot } from "../helpers/project-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  *   Member(c, G) ⟺ real(c) ∈ Verified(G)      Verified(G) = the entries of G that are proven checkouts of G
@@ -38,7 +39,7 @@ type Private = {
  * registered by another name of the folder (`alias` is a link to `base`), as a Windows 8.3 name (`RUNNER~1`) is one.
  */
 function world({ renamed = false } = {}) {
-  const base = realpathSync.native(mkdtempSync(join(tmpdir(), "work-intelligence-membership-")));
+  const base = makeTemporaryDirectory("work-intelligence-membership-");
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const main = join(base, "main");
   const worktree = join(base, "w");
@@ -58,7 +59,7 @@ function world({ renamed = false } = {}) {
   /** A second project at a folder that has one, as versions before one folder was one project could add it. */
   const addTwice = (name: string, root: string, status: ProjectStatus = "tracked"): string => {
     const id = add(name, join(base, `absent-${name}`), false, status);
-    inner.db.prepare("UPDATE projects SET root_path = ? WHERE id = ?").run(canonicalizeProjectRoot(root), id);
+    setProjectRoot(inner.db, root, { id });
     return id;
   };
   const alias = join(base, "alias");
@@ -339,10 +340,7 @@ describe("a folder is one project by every name it has", () => {
       "the folder is registered as it is written",
       (_id, other, { addTwice }) => void addTwice("Late", other, "ignored"),
     ],
-    [
-      "the project is moved elsewhere",
-      (id, _other, { inner }) => void inner.db.prepare("UPDATE projects SET root_path = '/else' WHERE id = ?").run(id),
-    ],
+    ["the project is moved elsewhere", (id, _other, { inner }) => void setProjectRoot(inner.db, "/else", { id })],
   ] satisfies Array<[string, (id: string, other: string, made: World) => void]>)(
     "writes nothing when %s between the decision and the write",
     (_name, change) => {

@@ -1,4 +1,4 @@
-import type { ActivityDay } from "@work-intelligence/core";
+import type { DayCount } from "./day-counts";
 import { mondayOf, toDateInputValue } from "./format";
 
 export type ActivityLevel = 0 | 1 | 2 | 3 | 4;
@@ -43,13 +43,13 @@ export function activityLevel(sessions: number, max: number): ActivityLevel {
   return Math.min(4, Math.max(1, Math.ceil((sessions / max) * 4))) as ActivityLevel;
 }
 
-export function buildActivityCalendar(today: Date, days: readonly ActivityDay[]): ActivityCalendar {
+export function buildActivityCalendar(today: Date, days: readonly DayCount[]): ActivityCalendar {
   const range = activityRange(today);
-  const counts = new Map(days.map((day) => [day.date, day.sessions]));
+  const counts = new Map(days.map((day) => [day.date, day.count]));
   const first = addDays(mondayOf(today), -(WEEKS - 1) * 7);
   const todayKey = toDateInputValue(today);
   const inRange = days.filter((day) => day.date >= range.from && day.date <= range.to);
-  const max = Math.max(0, ...inRange.map((day) => day.sessions));
+  const max = Math.max(0, ...inRange.map((day) => day.count));
 
   const weeks: ActivityCalendar["weeks"] = [];
   const months: ActivityMonthLabel[] = [];
@@ -83,6 +83,6 @@ export function buildActivityCalendar(today: Date, days: readonly ActivityDay[])
     to: range.to,
     weeks,
     months,
-    total: inRange.reduce((sum, day) => sum + day.sessions, 0),
+    total: inRange.reduce((sum, day) => sum + day.count, 0),
   };
 }

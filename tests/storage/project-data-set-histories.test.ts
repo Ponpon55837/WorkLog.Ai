@@ -1,6 +1,5 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdirSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport, ProjectDataImportStrategy } from "../../packages/core/src/index.js";
@@ -10,19 +9,13 @@ import { mulberry32 } from "../helpers/graph-world.js";
 import { everyProject } from "../helpers/every-project.js";
 import { countByTime } from "../helpers/row-versions.js";
 import { importChoosing } from "../helpers/import-choices.js";
+import { idsFrom } from "../helpers/seeded-ids.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // Every Session of a world is one history of its own: an import plans each Session's lists apart, so one file carries
 // the next step of all of them. Fictional data only; the string a masking rule hides is put together at run time.
-const seeded = vi.hoisted(() => ({ random: Math.random }));
-
 // A failing world has to fail again: its IDs, which decide ties, come from its seed, as the clock does below.
-vi.mock("node:crypto", async (original) => ({
-  ...(await original<typeof import("node:crypto")>()),
-  randomUUID: () => {
-    const hex = Array.from({ length: 32 }, () => Math.floor(seeded.random() * 16).toString(16)).join("");
-    return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20)}`;
-  },
-}));
+vi.mock("node:crypto", async (original) => (await import("../helpers/seeded-ids.js")).seededIds(await original()));
 
 const TOKEN = `ghp_${"A1b2".repeat(9)}`;
 const WORDS = ["Prune the pears", "Water the figs", `Rotate ${TOKEN}`];
@@ -61,7 +54,7 @@ const directories: string[] = [];
 
 afterEach(() => {
   vi.useRealTimers();
-  seeded.random = Math.random;
+  idsFrom(Math.random);
   for (const store of stores.splice(0)) store.close();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
@@ -89,8 +82,8 @@ const fileOf = (from: Machine): ProjectDataExport => from.store.exportProjectDat
 function world(seed: number) {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2026, 10, 1));
-  seeded.random = mulberry32(seed + 1_000);
-  const parent = mkdtempSync(join(tmpdir(), "wi-set-histories-"));
+  idsFrom(mulberry32(seed + 1_000));
+  const parent = makeTemporaryDirectory("wi-set-histories-");
   directories.push(parent);
   const open = (name: string): Machine => {
     const root = join(parent, name);

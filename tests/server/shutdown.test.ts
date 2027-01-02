@@ -1,13 +1,15 @@
 import { EventEmitter } from "node:events";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { createServer, request as httpRequest } from "node:http";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
 import { registerGracefulShutdown, type ShutdownSignalSource } from "../../apps/server/src/shutdown.js";
+import { letPass } from "../helpers/waits.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { eventually } from "../helpers/eventually.js";
 
 const roots: string[] = [];
 
@@ -35,7 +37,7 @@ describe("graceful API shutdown", () => {
     "drains active writes and closes SSE on %s",
     { timeout: 20_000 },
     async (signal) => {
-      const root = mkdtempSync(join(tmpdir(), "work-intelligence-shutdown-test-"));
+      const root = makeTemporaryDirectory("work-intelligence-shutdown-test-");
       roots.push(root);
       const databasePath = join(root, "work-intelligence.sqlite");
       const store = new WorkIntelligenceStore(databasePath);
@@ -147,7 +149,7 @@ describe("graceful API shutdown", () => {
         await new Promise<void>((resolve, reject) => {
           request?.write(payload.slice(0, splitAt), (error) => (error ? reject(error) : resolve()));
         });
-        await new Promise((resolve) => setTimeout(resolve, 40));
+        await letPass(40, "the server has read the first part of the body");
 
         const streamEnd = reader.read();
         signalSource.emit(signal);
@@ -317,8 +319,8 @@ describe("shutdown steps that throw", () => {
     const { order, signals } = await register({ stopBackgroundWork: throwing, closeEventStreams: throwing });
 
     signals.emit("SIGTERM");
-    await vi.waitFor(() => expect(order).toContain("database"));
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    await eventually(() => expect(order).toContain("database"));
+    await letPass(10, "an unhandled rejection is reported on a later turn");
     process.off("unhandledRejection", unhandled);
 
     expect(unhandled).not.toHaveBeenCalled();

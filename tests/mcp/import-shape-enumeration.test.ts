@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -23,6 +21,7 @@ import { IMPORTED_SHAPES } from "../helpers/imported-shapes.js";
 import { boundaryValues } from "../helpers/json-shape-values.js";
 import { seedProjectDataWorld } from "../storage/project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659: shape(c) ⊆ readable(c), for the values at the edge of every column's shape, over every read of the REST API and
 // of the MCP server. Columns, values, routes and operations are listed by the product, so a new one is in by itself or
@@ -261,7 +260,7 @@ async function readEverything(store: WorkIntelligenceStore, tables: Tables): Pro
   return answers;
 }
 
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-shape-enumeration-"));
+const directory = makeTemporaryDirectory("work-intelligence-shape-enumeration-");
 let world: ProjectDataExport;
 /** What each read says of the world as it was seeded. */
 let unedited: Answers;

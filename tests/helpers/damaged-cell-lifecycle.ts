@@ -1,7 +1,6 @@
 /* The operations on a whole database or file, each tried as in `damaged-cell-grid.ts` with a bad text in the first row. */
-import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import { copyFileSync, rmSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
@@ -9,6 +8,7 @@ import { damageCell, isNone, jsonColumns, parts, type Column, type DamagedWorlds
 import { plain, tryCells, type Cell } from "./damaged-cell-known.js";
 import { changesBetween, COUNTED, rowsOf, type Rows as TableRows } from "./row-changes.js";
 import type { WriteWorld } from "./write-world.js";
+import { makeTemporaryDirectory } from "./temporary-directory.js";
 
 export type Rows = ReadonlyMap<string, TableRows>;
 
@@ -90,7 +90,7 @@ export function onFile(
   work: (path: string, directory: string) => void,
   open: (path: string) => DatabaseSync,
 ): Rows {
-  const directory = mkdtempSync(join(tmpdir(), "work-intelligence-damaged-"));
+  const directory = makeTemporaryDirectory("work-intelligence-damaged-");
   try {
     db.exec("PRAGMA wal_checkpoint(TRUNCATE)");
     const path = join(directory, "work-intelligence.sqlite");

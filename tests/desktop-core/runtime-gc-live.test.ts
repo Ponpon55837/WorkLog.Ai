@@ -2,8 +2,8 @@ import { createHash } from "node:crypto";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { buildSync } from "esbuild";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { buildSync, stop } from "esbuild";
+import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   GC_STATE_FILE_NAME,
   RETIRED_GRACE_MS,
@@ -14,6 +14,9 @@ import {
   type RuntimeCollectionDeps,
 } from "../../packages/desktop-core/src/runtime/index.js";
 import { FIXTURE_FILES, IS_WINDOWS, fixtureAcl, installFixture, makeRoot } from "./runtime-helpers.js";
+
+// esbuild keeps a process running for the next build.
+afterAll(() => stop());
 
 // Real child processes against the real file system; the clock is only injected where the test must wait out a heartbeat.
 

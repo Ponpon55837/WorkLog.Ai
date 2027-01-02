@@ -1,8 +1,7 @@
 // The path-search measurement (packages/storage/bench/path-search.bench.mjs, #659 Phase 1 acceptance): the question
 // lists are a pure function of (seed, data), the fixed and holdout lists never share a question, and a "complete"
 // answer that differs from the unbudgeted truth fails the run.
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Completeness } from "../../packages/core/src/index.js";
@@ -17,6 +16,7 @@ import { buildPathModel, readPathModel, truthDistance } from "../../packages/sto
 import { identityReport } from "../../packages/storage/bench/lib/path-identity.mjs";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
 import { settle } from "../helpers/session-paths-world.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const at = (day: number) => `2026-01-${String(day).padStart(2, "0")}T00:00:00.000Z`;
 
@@ -77,7 +77,7 @@ describe("path-search truth and verdicts", () => {
   let sessionIds: string[];
 
   beforeAll(() => {
-    directory = mkdtempSync(join(tmpdir(), "path-bench-"));
+    directory = makeTemporaryDirectory("path-bench-");
     const root = join(directory, "project");
     mkdirSync(root);
     store = new WorkIntelligenceStore(join(directory, "data.sqlite"));
@@ -175,6 +175,7 @@ describe("path-search truth and verdicts", () => {
     expect(summary.partialCauses).toEqual({ candidates: 1, index: 1, both: 1 });
     expect(summary.outcomes.partialMissing).toBe(3);
     expect(summary.partialRate).toBe(1);
+    expect(violationsOf({ group: summary })).toEqual(["no answer is complete, so none is compared with the truth"]);
   });
 
   it("counts an answer slower than the limit as timed out", () => {

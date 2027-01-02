@@ -419,3 +419,20 @@ export function evaluateScale(results, tiers, { known, budgetViolation, toleranc
     }),
   };
 }
+
+/**
+ * Refuses an answer that leaves a case nothing to measure.
+ *
+ * @template C
+ * @param {{ name: string, nonEmpty: (result: any, context: C) => boolean }} entry
+ * @param {any} result
+ * @param {C} context
+ */
+export function checkResult(entry, result, context) {
+  const outcome = result?.outcome;
+  if (result === undefined || outcome === "skipped" || outcome === "not_found" || outcome === "rejected") {
+    throw new Error(`Case "${entry.name}" did not return data (${String(outcome)}).`);
+  }
+  if (!entry.nonEmpty(result, context))
+    throw new Error(`Case "${entry.name}" returned an empty result or the wrong page, so it measured nothing.`);
+}

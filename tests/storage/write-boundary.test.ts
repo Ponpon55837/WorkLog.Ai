@@ -4,13 +4,13 @@
  * Another process commits in the moment before the write takes the lock: the last moment it can. A write that decided on
  * what it read before the lock would store its answer to a question that has changed.
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const cleanups: Array<() => void> = [];
 afterEach(() => {
@@ -34,7 +34,7 @@ const TABLES = [
 ];
 
 function world() {
-  const base = mkdtempSync(join(tmpdir(), "work-intelligence-write-boundary-"));
+  const base = makeTemporaryDirectory("work-intelligence-write-boundary-");
   cleanups.push(() => rmSync(base, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }));
   const root = join(base, "orchard");
   mkdirSync(root);

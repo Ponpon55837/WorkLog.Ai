@@ -1,10 +1,9 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { builtBeforeReads } from "../helpers/build-projections.js";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ContextResult } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -12,7 +11,7 @@ const filler = "The fictional drone ledger keeps its verified comb spacing windo
 const longTitle = "Queen cell spacing rule for the east hive frames that must be rechecked after every swarm season";
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-context-path-knowledge-"));
+  const root = makeTemporaryDirectory("work-intelligence-context-path-knowledge-");
   tempDirs.push(root);
   const store = builtBeforeReads(new WorkIntelligenceStore(":memory:"));
   stores.push(store);

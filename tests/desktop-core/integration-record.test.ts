@@ -1,5 +1,4 @@
 import fs from "node:fs/promises";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
@@ -13,11 +12,12 @@ import {
   readIntegrationRecord,
 } from "../../packages/desktop-core/src/integration/index.js";
 import { configDirectory, parseDesktopIntegration } from "../../scripts/entry/desktop-integration.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 let directory = "";
 
 beforeEach(async () => {
-  directory = await fs.mkdtemp(path.join(os.tmpdir(), "desktop-integration-"));
+  directory = makeTemporaryDirectory("desktop-integration-");
 });
 
 afterEach(async () => {

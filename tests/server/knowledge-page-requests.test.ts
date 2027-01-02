@@ -1,18 +1,17 @@
 import { createServer, type Server } from "node:http";
-import { mkdtempSync, rmSync } from "node:fs";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { KnowledgePageRecord } from "../../packages/core/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createApiHandler } from "../../apps/server/src/server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ server: Server; store: WorkIntelligenceStore; root: string }> = [];
 
 type Answer = { outcome: string; answered: number; page: KnowledgePageRecord };
 
 async function startFixture() {
-  const root = mkdtempSync(join(tmpdir(), "work-intelligence-api-page-requests-"));
+  const root = makeTemporaryDirectory("work-intelligence-api-page-requests-");
   const store = new WorkIntelligenceStore(":memory:");
   const project = store.addProject("Page request API fixture", root);
   store.updateProject(project.id, { status: "tracked" });

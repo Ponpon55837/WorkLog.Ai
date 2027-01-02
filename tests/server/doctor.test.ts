@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
@@ -29,6 +28,7 @@ import { SUPPORTED_NODE_RANGE } from "../../packages/shared/src/index.js";
 import { getSqliteRuntimeStatus } from "../../apps/server/src/sqlite-runtime.js";
 import { createMcpRuntimeFixture, finalizeMcpRuntimeFixture } from "../helpers/mcp-runtime-fixture.js";
 import { F, openToy, run, seed } from "../helpers/projector-toy.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /** The lowest supported release, read from the range. */
 const MINIMUM_NODE_VERSION = /^>=(\d+\.\d+\.\d+)/.exec(SUPPORTED_NODE_RANGE)![1]!;
@@ -75,7 +75,7 @@ function collectDoctorFindings(options: Parameters<typeof collectDoctorFindingsF
 }
 
 function temporaryDirectory(): string {
-  const path = mkdtempSync(join(tmpdir(), "work-intelligence-doctor-"));
+  const path = makeTemporaryDirectory("work-intelligence-doctor-");
   temporaryDirectories.push(path);
   return path;
 }

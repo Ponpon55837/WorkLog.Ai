@@ -1,12 +1,15 @@
 // The graph's path search over random histories (#659): what the store answers, with the path projection settled, behind,
 // half built or passing a Session over, against an unbudgeted search that shares nothing with it.
 import assert from "node:assert/strict";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { GraphNode } from "../../packages/core/src/index.js";
 import { judgeAnswer } from "../../packages/storage/bench/lib/path-judge.mjs";
 import { type PathModel, readPathModel, related, truthDistance } from "../../packages/storage/bench/lib/path-truth.mjs";
 import { all } from "../helpers/projector-toy.js";
 import { addSharedFiles, runReadHistories, type Opened } from "../helpers/session-paths-world.js";
+
+// What a history reaches hangs on the order of its IDs, so they come from its seed as well.
+vi.mock("node:crypto", async (original) => (await import("../helpers/seeded-ids.js")).seededIds(await original()));
 
 const HISTORIES = Number(process.env.HISTORIES ?? 30);
 const FIRST_SEED = Number(process.env.FIRST_SEED ?? 1_000);

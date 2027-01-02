@@ -266,33 +266,42 @@ jobs:
         with:
           node-version: 24.24.0
           cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - id: install
+        run: pnpm install --frozen-lockfile
       - name: Production dependency audit
-        if: matrix.os == 'ubuntu-latest'
+        if: steps.install.outcome == 'success' && !cancelled() && matrix.os == 'ubuntu-latest'
         run: pnpm audit --prod --audit-level high
-      - run: pnpm build
+      - id: build
+        if: steps.install.outcome == 'success' && !cancelled()
+        run: pnpm build
       # The coverage run executes the same test files as pnpm test, so each OS runs the suite once:
       # Ubuntu runs lint + format:check + coverage, Windows and macOS run pnpm test (lint + format:check + tests).
-      - name: Lint and format
-        if: matrix.os == 'ubuntu-latest'
-        run: pnpm lint && pnpm format:check
+      - name: Lint
+        if: steps.install.outcome == 'success' && !cancelled() && matrix.os == 'ubuntu-latest'
+        run: pnpm lint
+      - name: Format
+        if: steps.install.outcome == 'success' && !cancelled() && matrix.os == 'ubuntu-latest'
+        run: pnpm format:check
       - name: Unit and integration tests
-        if: matrix.os != 'ubuntu-latest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.os != 'ubuntu-latest'
         run: pnpm test
-      - run: pnpm typecheck
+      - name: Types
+        if: steps.build.outcome == 'success' && !cancelled()
+        run: pnpm typecheck
       - name: Unit and integration tests with coverage
-        if: matrix.os == 'ubuntu-latest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.os == 'ubuntu-latest'
         run: pnpm test:coverage
       - name: Performance regression gates
-        if: matrix.os == 'ubuntu-latest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.os == 'ubuntu-latest'
         run: pnpm run test:performance
       - name: Retrieval quality regression
-        if: matrix.os == 'ubuntu-latest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.os == 'ubuntu-latest'
         run: pnpm run test:retrieval-quality
       - name: MCP response-size budgets
-        if: matrix.os == 'ubuntu-latest'
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.os == 'ubuntu-latest'
         run: pnpm run test:response-size
       - name: Recall evaluator synthetic smoke test
+        if: steps.build.outcome == 'success' && !cancelled()
         run: pnpm run test:recall-eval:example
 
   # One job per browser so the three Playwright projects run in parallel and alongside the quality matrix.

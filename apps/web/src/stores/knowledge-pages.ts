@@ -21,8 +21,10 @@ import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { errorMessage, withRewriteNote } from "../utils/format";
 import { locateKnowledgePageSection, type KnowledgePageSectionTarget } from "../utils/knowledge-page-location";
+import { withinTime } from "../utils/within-time";
 import { rereadAfter, useWrite } from "./api-write";
 import { newest, placeAnswer } from "./cached-records";
+import { readAgain } from "./query-answer";
 import { queryKeys } from "./query-keys";
 import { t } from "../i18n";
 
@@ -59,8 +61,12 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
   /** The page last picked from the list on screen, which needs no second look. */
   let pickedFromList: string | null = null;
 
+  function listKey(): string[] {
+    return [...queryKeys.knowledge.pages, projectRoot.value ?? ""];
+  }
+
   const listQuery = useQuery<KnowledgePageListResult>({
-    key: () => [...queryKeys.knowledge.pages, projectRoot.value ?? ""],
+    key: listKey,
     enabled: listEnabled,
     query: ({ signal }) => useApi().client.listKnowledgePages(projectRoot.value, signal),
   });
@@ -219,30 +225,12 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
     arrival.value = { pageId, fromSearch: true, ...(section ? { section } : {}) };
   }
 
-  /**
-   * Reads the list again; false when that has not ended in time. Every read begun meanwhile takes the place of the one
-   * before, so the list is idle only once a read begun after this call has ended, whatever is asked for after it.
-   */
-  async function listReadAgain(): Promise<boolean> {
-    void listQuery.refetch();
-    let stop = (): void => undefined;
-    let late: ReturnType<typeof setTimeout> | undefined;
-    const ended = new Promise<boolean>((resolve) => {
-      stop = watch(listQuery.asyncStatus, (status) => status === "idle" && resolve(true), { flush: "sync" });
-      late = setTimeout(resolve, ARRIVAL_WAIT_MS, false);
-    });
-    const inTime = await ended;
-    stop();
-    clearTimeout(late);
-    return inTime;
-  }
-
   /** Reads the list again, then says where the page asked for opens, or that it is not there. */
   async function settleArrival(): Promise<void> {
     const wanted = arrival.value;
     if (!wanted || !listEnabled.value || !scopeReady.value || openPageId.value !== wanted.pageId) return;
     const root = projectRoot.value;
-    const read = await listReadAgain();
+    const read = await withinTime(readAgain(queryCache, listQuery, listKey()).then(Boolean), ARRIVAL_WAIT_MS);
     const moved = openPageId.value !== wanted.pageId || projectRoot.value !== root || !listEnabled.value;
     if (arrival.value !== wanted || moved) return;
     arrival.value = null;

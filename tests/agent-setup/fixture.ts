@@ -1,7 +1,7 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { AgentSetupPlanOptions } from "@work-intelligence/agent-setup";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 export interface SetupFixture {
   temporaryRoot: string;
@@ -21,7 +21,7 @@ export interface SetupFixture {
 const temporaryRoots: string[] = [];
 
 export function createFixture(): SetupFixture {
-  const temporaryRoot = mkdtempSync(join(tmpdir(), "work-intelligence-agent-setup-package-"));
+  const temporaryRoot = makeTemporaryDirectory("work-intelligence-agent-setup-package-");
   temporaryRoots.push(temporaryRoot);
   const homeDirectory = join(temporaryRoot, "home");
   const repositoryRoot = join(temporaryRoot, "repo with space's name");

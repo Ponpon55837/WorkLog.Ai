@@ -1,3 +1,5 @@
+2e55a8add	getActivity	每天另附「其中進行中的」筆數，每個 Session 要讀出驗證狀態
+79fd99485	listProjectDataCounts	每個專案另附作廢的工作筆數
 d2396a8c1	listThreads	第一頁回真正總數，不再只算一個窗口
 d2396a8c1	searchKnowledge	網頁搜尋讀每一筆 Knowledge，不再逐筆計算文字大小（de4077fed）
 d2396a8c1	daily: report written|Thread	連結與來源改成一次讀完

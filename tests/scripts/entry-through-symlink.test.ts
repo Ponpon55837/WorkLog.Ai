@@ -4,7 +4,7 @@
 // ran nothing prints nothing and exits 0, so each assertion is about what only a run can produce. The commands that are
 // built to dist are thin entry files that call their main unconditionally (RT5-L3): there is no "was I started?" test to
 // get wrong, and this is the process-level proof that they run behind a link.
-import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
+import { rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { spawnBounded } from "../helpers/bounded-process.js";
 import { commands } from "../helpers/process-limit.js";
 import { hookSandbox, type HookSandbox } from "../helpers/hook-sandbox.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 const directories: string[] = [];
@@ -24,7 +25,7 @@ afterEach(() => {
 
 /** A directory that is a symlink to `target` ("junction" is what a Windows runner may create without privileges). */
 function linkTo(target: string): string {
-  const parent = mkdtempSync(join(tmpdir(), "wi-entry-link-"));
+  const parent = makeTemporaryDirectory("wi-entry-link-");
   directories.push(parent);
   const link = join(parent, "link");
   symlinkSync(target, link, "junction");

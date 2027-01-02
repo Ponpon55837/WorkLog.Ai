@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +14,7 @@ import { IMPORT_PATHS, importInputThrough, importThrough } from "../helpers/impo
 import { importChoosing } from "../helpers/import-choices.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * C is the compared columns of a Session and its decision rows. A write of its own dates and counts the content when C
@@ -56,7 +56,7 @@ const exportOf = (store: WorkIntelligenceStore): ProjectDataExport =>
 
 /** Two computers holding the same two Sessions of one fictional project. */
 function computers() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-resave-"));
+  const directory = makeTemporaryDirectory("wi-resave-");
   roots.push(directory);
   const projectRoot = join(directory, "orchard");
   mkdirSync(projectRoot);

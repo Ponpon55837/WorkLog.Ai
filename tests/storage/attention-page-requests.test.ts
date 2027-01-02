@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -7,6 +6,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { attentionPage, everyReminder, shownReminders } from "../helpers/attention-pages.js";
 import { answerPage, askPage } from "../helpers/page-request-rows.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const resources: Array<{ store: WorkIntelligenceStore; root: string }> = [];
 
@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "wi-page-requests-"));
+  const root = makeTemporaryDirectory("wi-page-requests-");
   const store = new WorkIntelligenceStore(join(root, "fictional.sqlite"));
   buildProjections(store);
   resources.push({ store, root });

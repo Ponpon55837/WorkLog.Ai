@@ -1,5 +1,4 @@
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { copyFileSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +7,7 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { undoMigrationsAfter } from "../helpers/schema-migration-fixture.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /*
  * Copies of a Session on three computers around the upgrade to counted changes (#659). The upgrade counts every row as
@@ -45,7 +45,7 @@ const row = (store: WorkIntelligenceStore, id: string) =>
 
 /** Three computers holding the same Sessions; `upgrade` reopens one as the release before the content time left it. */
 function computers() {
-  const directory = mkdtempSync(join(tmpdir(), "wi-order-"));
+  const directory = makeTemporaryDirectory("wi-order-");
   roots.push(directory);
   const projectRoot = join(directory, "orchard");
   mkdirSync(projectRoot);

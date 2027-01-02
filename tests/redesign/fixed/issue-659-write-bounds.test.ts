@@ -2,14 +2,13 @@
 // that would store a value past 2,000,000 characters or 100 levels of JSON is refused and stores nothing, and an export
 // of more than 200,000 rows in all is refused. Written only against calls that exist on the base ref (3028c80a);
 // synthetic data only.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../../helpers/import-paths.js";
-import { copyRows, fixture } from "../../helpers/repro-fixture.js";
-import { everyProject } from "../../helpers/every-project.js";
+import { copyRows, fixture, oneProject } from "../../helpers/repro-fixture.js";
+import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
 
 const COMPLETED_AT = "2031-03-01T00:00:00.000Z";
 
@@ -36,7 +35,7 @@ const rowsOf = (f: ReturnType<typeof seeded>) =>
 
 /** The exported Session, once both import paths have taken the export back. */
 function sessionImportedAgain(f: ReturnType<typeof seeded>): Record<string, string> {
-  const bundle = f.store.exportProjectData({ projectIds: [f.id] });
+  const bundle = f.store.exportProjectData(oneProject(f.id));
   for (const path of IMPORT_PATHS) expect(() => importsAgain(path, bundle), path).not.toThrow();
   return bundle.tables.sessions[0] as unknown as Record<string, string>;
 }
@@ -101,10 +100,7 @@ describe("#659 V4: 200,000 rows in all import again, and an export of more is re
     const template = f.db.prepare("SELECT * FROM work_events LIMIT 1").get() as Record<string, unknown>;
     const add = copyRows(f.db, "work_events", template);
     const total = () =>
-      Object.values(f.store.exportProjectData(everyProject(f.store)).tables).reduce(
-        (sum, rows) => sum + rows.length,
-        0,
-      );
+      Object.values(f.store.exportProjectData(oneProject(f.id)).tables).reduce((sum, rows) => sum + rows.length, 0);
     const missing = 200_000 - total();
     f.db.exec("BEGIN");
     for (let index = 0; index < missing; index += 1) add({ id: `synthetic-event-${index}` });
@@ -112,11 +108,9 @@ describe("#659 V4: 200,000 rows in all import again, and an export of more is re
     expect(total()).toBe(200_000);
     sessionImportedAgain(f);
     add({ id: "synthetic-event-over" });
-    const directory = mkdtempSync(join(tmpdir(), "work-intelligence-v4-"));
+    const directory = makeTemporaryDirectory("work-intelligence-v4-");
     try {
-      expect(() => f.store.writeProjectDataExport(everyProject(f.store), join(directory, "export.json"))).toThrow(
-        /records/,
-      );
+      expect(() => f.store.writeProjectDataExport(oneProject(f.id), join(directory, "export.json"))).toThrow(/records/);
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

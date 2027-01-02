@@ -1,6 +1,5 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { rmSync, writeFileSync } from "node:fs";
 import { rename } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -11,6 +10,7 @@ import {
   readAgentObservations,
 } from "../../apps/mcp/src/agent-observation.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 vi.mock("node:fs/promises", async (original) => {
   const actual = await original<typeof import("node:fs/promises")>();
@@ -22,7 +22,7 @@ afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
 describe("an observation write refused by a file lock", () => {
   it("merges again before the retry, keeping what another process wrote meanwhile", async () => {
-    directory = mkdtempSync(join(tmpdir(), "wi-observation-lock-"));
+    directory = makeTemporaryDirectory("wi-observation-lock-");
     const other = { version: 1, observations: { "other-host": { clientName: "other-host" } } };
     vi.mocked(rename).mockImplementationOnce(async () => {
       writeFileSync(join(directory, AGENT_OBSERVATIONS_FILE), JSON.stringify(other));

@@ -43,12 +43,13 @@ describe("times written with a kept formatter", () => {
       // Half-hour and quarter-hour zones, and both changes of the clock in New York.
       for (const zone of ["Asia/Taipei", "America/New_York", "Asia/Kathmandu", "Australia/Lord_Howe", "UTC"]) {
         vi.stubEnv("TZ", zone);
+        // One per zone is as new as one per time, and building one is most of the work.
+        const expected = shapes.map(
+          ([format, options]) => [format, new Intl.DateTimeFormat(language, { ...options, timeZone: zone })] as const,
+        );
         for (let at = Date.UTC(2026, 2, 7); at < Date.UTC(2026, 10, 3); at += 37 * 60_000 * 11) {
           const value = new Date(at).toISOString();
-          for (const [format, options] of shapes)
-            expect(format(value)).toBe(
-              new Intl.DateTimeFormat(language, { ...options, timeZone: zone }).format(new Date(at)),
-            );
+          for (const [format, asNew] of expected) expect(format(value)).toBe(asNew.format(new Date(at)));
         }
       }
     }

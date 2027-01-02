@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import process from "node:process";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { compressedTarSize, tarStream } from "../../scripts/desktop-runtime-spike/compressed-size.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const LONG_NAME = `深層/${"長".repeat(40)}/${"x".repeat(80)}.txt`;
 const FILES = [
@@ -29,7 +29,7 @@ function listed(): { path: string; size: number }[] {
 }
 
 beforeEach(() => {
-  directory = fs.mkdtempSync(path.join(os.tmpdir(), "work-intelligence runtime 測試-"));
+  directory = makeTemporaryDirectory("work-intelligence runtime 測試-");
   for (const file of FILES) {
     const target = path.join(directory, ...file.path.split("/"));
     fs.mkdirSync(path.dirname(target), { recursive: true });
@@ -66,7 +66,7 @@ describe("runtime spike compressed size", () => {
     "produces an archive the system tar extracts with spaces, non-ASCII and long names intact",
     async () => {
       const archive = path.join(directory, "..", `${path.basename(directory)}.tar`);
-      const out = fs.mkdtempSync(path.join(os.tmpdir(), "work-intelligence 解開-"));
+      const out = makeTemporaryDirectory("work-intelligence 解開-");
       try {
         const symlinks = [{ path: "bin/目前 node", target: "../node/bin/node" }];
         fs.writeFileSync(archive, await collect(tarStream(directory, listed(), symlinks)));

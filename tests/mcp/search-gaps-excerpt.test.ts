@@ -1,12 +1,11 @@
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterEach, describe, expect, it } from "vitest";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 /* An excerpt taken from the verification gaps only on a hit that nothing but the gaps matched (#527). */
 
@@ -20,7 +19,7 @@ const sections = (part: Record<string, string[]>) => ({
 });
 
 async function ask(record: Record<string, unknown>, gap: string, q: string, paths?: string[]) {
-  const base = mkdtempSync(join(tmpdir(), "wi-gaps-excerpt-"));
+  const base = makeTemporaryDirectory("wi-gaps-excerpt-");
   cleanups.push(() => rmSync(base, { recursive: true, force: true }));
   const store = new WorkIntelligenceStore(":memory:");
   cleanups.push(() => store.close());

@@ -1,7 +1,6 @@
 // A list that is cut says how many there are (#659, 2-L5): read from the types of the answers, then from the answers at
 // each registered limit.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
@@ -11,6 +10,7 @@ import { buildProjections } from "../helpers/build-projections.js";
 import { at, copyRows, fixture } from "../helpers/repro-fixture.js";
 import { packageProgram, responseLists, type ResponseLists } from "../helpers/response-lists.js";
 import named from "./fixtures/response-lists-without-total.json" with { type: "json" };
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const REPOSITORY = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -54,7 +54,7 @@ describe("the lists of the answers", () => {
 });
 
 describe("the check of the lists", () => {
-  const root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-response-lists-")));
+  const root = makeTemporaryDirectory("wi-response-lists-");
   afterAll(() => rmSync(root, { recursive: true, force: true }));
   let programs = 0;
   /** The problems of a store whose one public method answers with `answer`. */

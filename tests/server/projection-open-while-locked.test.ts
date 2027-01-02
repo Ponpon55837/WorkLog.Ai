@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { PROJECTIONS, rebuildProjections, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { isProjectionCurrent } from "../../packages/storage/src/projector/projector.js";
 import { BarrierSandbox, freePort, StdioJsonRpcClient } from "../helpers/old-writer-barrier.js";
+import { eventually } from "../helpers/eventually.js";
 
 /** How long a connection waits for a lock: whatever waits for the one held here takes at least this. */
 const LOCK_WAIT_MS = 5_000;
@@ -106,7 +107,7 @@ describe("a process opened while another holds the write lock until it has answe
       // Rolled back: the release commits nothing, so no change tells the process to look again.
       holder.exec("ROLLBACK");
 
-      await expect.poll(current, { timeout: 10_000, interval: 50 }).toBe(true);
+      await eventually(async () => expect(await current()).toBe(true));
       const caughtUp = await search();
       expect([...caughtUp.ids].sort()).toEqual([kept, retitled].sort());
       expect(caughtUp.completeness ?? { state: "complete" }).toEqual({ state: "complete" });

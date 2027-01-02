@@ -1,9 +1,7 @@
 import fs from "node:fs/promises";
-import { realpathSync } from "node:fs";
-import os from "node:os";
-import path from "node:path";
 import type { TestProject } from "vitest/node";
 import { securePrivateDirectory } from "../../scripts/desktop-runtime-spike/secure-directory.mjs";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 export interface DesktopRuntimeFixtures {
   readonly parent: string;
@@ -21,7 +19,7 @@ declare module "vitest" {
  * `realpath.native` keeps comparisons stable across macOS /private/var and Windows 8.3 names.
  */
 export default async function setup(project: TestProject): Promise<() => Promise<void>> {
-  const parent = realpathSync.native(await fs.mkdtemp(path.join(os.tmpdir(), "desktop-runtime-tests-")));
+  const parent = makeTemporaryDirectory("desktop-runtime-tests-");
   const lockStart = performance.now();
   securePrivateDirectory(parent);
   console.log(`[desktop-core global setup] directory lock ${Math.round(performance.now() - lockStart)} ms`);

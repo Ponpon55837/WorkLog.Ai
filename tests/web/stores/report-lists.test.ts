@@ -1,10 +1,11 @@
 // The lists of a report page: read on by cursor, with the total of the whole period (#659).
 import { watch } from "vue";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useReportsStore } from "../../../apps/web/src/stores/reports.js";
 import { t } from "../../../apps/web/src/i18n/index.js";
 import { EMPTY_REPORT_LISTS } from "../helpers/report-page.js";
 import { createStoreHarness, jsonResponse, type StoreRequest } from "../helpers/store-harness.js";
+import { eventually } from "../../helpers/eventually.js";
 
 const PAGE = 2;
 let harness: ReturnType<typeof createStoreHarness>;
@@ -61,7 +62,7 @@ const listCalls = (list: string) => harness.calls.filter(({ url }) => url.pathna
 async function loaded() {
   const store = useReportsStore();
   store.loadReport();
-  await vi.waitFor(() => expect(store.report).not.toBeNull());
+  await eventually(() => expect(store.report).not.toBeNull());
   return {
     store,
     sessions: store.reportLists.sessions,
@@ -106,8 +107,8 @@ describe("a list the report holds the first rows of", () => {
     change();
     revision += 1;
     await sessions.loadMore();
-    await vi.waitFor(() => expect(ids()).toEqual(expected.slice(0, ids().length)));
-    await vi.waitFor(() => expect(sessions.loading).toBe(false));
+    await eventually(() => expect(ids()).toEqual(expected.slice(0, ids().length)));
+    await eventually(() => expect(sessions.loading).toBe(false));
     while (sessions.hasMore) await sessions.loadMore();
     expect(ids()).toEqual(held);
     expect([sessions.total, store.report?.totals.sessions, sessions.error]).toEqual([held.length, held.length, ""]);
@@ -132,7 +133,7 @@ describe("a list read on its own", () => {
     const { unverified } = store.reportLists;
     expect([listCalls("unverified").length, unverified.loaded, unverified.total]).toEqual([0, false, 0]);
     store.setReportRisksActive(true);
-    await vi.waitFor(() => expect(unverified.loaded).toBe(true));
+    await eventually(() => expect(unverified.loaded).toBe(true));
     expect([unverified.items.length, unverified.total]).toEqual([2, 5]);
     expect(listCalls("evidence")).toHaveLength(0);
   });
@@ -141,11 +142,11 @@ describe("a list read on its own", () => {
     const { store } = await loaded();
     const { unverified } = store.reportLists;
     store.setReportRisksActive(true);
-    await vi.waitFor(() => expect(unverified.loaded).toBe(true));
+    await eventually(() => expect(unverified.loaded).toBe(true));
     held.unshift("f");
     revision += 1;
     await unverified.loadMore();
-    await vi.waitFor(() => expect(unverified.total).toBe(6));
+    await eventually(() => expect(unverified.total).toBe(6));
     expect(store.report?.totals.sessions).toBe(6);
   });
 
@@ -153,7 +154,7 @@ describe("a list read on its own", () => {
     const { store } = await loaded();
     const { sessions, unverified } = store.reportLists;
     store.setReportRisksActive(true);
-    await vi.waitFor(() => expect(unverified.loaded).toBe(true));
+    await eventually(() => expect(unverified.loaded).toBe(true));
     const errors: string[] = [];
     const stop = watch(
       () => sessions.error || unverified.error,
@@ -174,7 +175,7 @@ describe("a list read on its own", () => {
 
     await Promise.all([sessions.loadMore(), unverified.loadMore()]);
 
-    await vi.waitFor(() => expect([sessions.items.length, unverified.items.length]).toEqual([4, 4]));
+    await eventually(() => expect([sessions.items.length, unverified.items.length]).toEqual([4, 4]));
     stop();
     expect(errors).toEqual([]);
     expect(store.report?.totals.sessions).toBe(6);
@@ -185,8 +186,8 @@ describe("a list read on its own", () => {
     store.reportEvidenceQuery = "build";
     store.applyEvidenceQuery();
     store.setReportRisksActive(true);
-    await vi.waitFor(() => expect(store.reportLists.evidence.loaded).toBe(true));
-    await vi.waitFor(() => expect(store.reportLists.unverified.loaded).toBe(true));
+    await eventually(() => expect(store.reportLists.evidence.loaded).toBe(true));
+    await eventually(() => expect(store.reportLists.unverified.loaded).toBe(true));
     await store.reportLists.unverified.loadMore();
     await store.reportLists.evidence.loadMore();
     const filters = (list: string) => listCalls(list).map(({ url }) => url.searchParams.get("evidenceQuery"));

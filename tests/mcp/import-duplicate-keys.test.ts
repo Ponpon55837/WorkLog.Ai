@@ -1,7 +1,5 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { rmSync } from "node:fs";
 import { createServer } from "node:http";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, describe, expect, it } from "vitest";
@@ -12,16 +10,17 @@ import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { IMPORT_PATHS, importThrough } from "../helpers/import-paths.js";
 import { seedProjectDataWorld } from "../storage/project-data-world.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // #659: a repeated key of an imported JSON value reads one way in MCP, REST and the list's SQL filter. Synthetic data.
 
-const directory = mkdtempSync(join(tmpdir(), "work-intelligence-duplicate-keys-"));
+const directory = makeTemporaryDirectory("work-intelligence-duplicate-keys-");
 
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 
 describe.each(IMPORT_PATHS)("an imported value with a repeated key (%s)", (path) => {
   it("is the last one in the MCP handoff, over REST and to the list filter", async () => {
-    const world = seedProjectDataWorld(mkdtempSync(join(directory, `${path}-`)));
+    const world = seedProjectDataWorld(makeTemporaryDirectory(`${path}-`, directory));
     const bundle = world.store.exportProjectData(everyProject(world.store));
     world.store.close();
     for (const row of bundle.tables.sessions)

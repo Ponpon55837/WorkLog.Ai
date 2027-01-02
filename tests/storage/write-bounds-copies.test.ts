@@ -1,7 +1,6 @@
 // Write bounds (#735) where one write rewrites another row: a marker is longer than a short private block, so hiding many
 // copies makes the row that holds them larger. Synthetic data only.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
@@ -16,6 +15,7 @@ import {
 import { copyRows, type Fixture, fixture } from "../helpers/repro-fixture.js";
 import { contentOf, finalizeInput, oracle, textOf, V } from "../helpers/write-bounds.js";
 import { everyProject } from "../helpers/every-project.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const BLOCK = "<private>a</private>";
 const MARK = "[REDACTED:private_block]";
@@ -53,7 +53,7 @@ function refusalOf(write: () => unknown): unknown {
 }
 
 const exports = (f: Fixture) => {
-  const directory = mkdtempSync(join(tmpdir(), "bounds-copies-"));
+  const directory = makeTemporaryDirectory("bounds-copies-");
   directories.push(directory);
   f.store.writeProjectDataExport(everyProject(f.store), join(directory, "export.json"));
 };
@@ -177,7 +177,7 @@ describe("write bounds: copies hidden in other rows", () => {
 describe("write bounds: a cleanup of private blocks", () => {
   /** A closed database: a Session whose event would grow past the limit, and one whose summary holds a block. */
   function closed() {
-    const directory = mkdtempSync(join(tmpdir(), "bounds-cleanup-"));
+    const directory = makeTemporaryDirectory("bounds-cleanup-");
     directories.push(directory);
     const databasePath = join(directory, "test.sqlite");
     const open = <T>(use: (store: WorkIntelligenceStore, db: DatabaseSync) => T): T => {

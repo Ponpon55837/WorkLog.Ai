@@ -1,5 +1,4 @@
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join, posix, win32 } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -15,6 +14,7 @@ import {
   stagingDirectoryNameFor,
 } from "../../packages/shared/src/database-path.js";
 import type * as processStart from "../../packages/shared/src/process-start.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 // The rule, not the system: a busy machine may not say in time when a process started, and it then counts as in use
 // (process-start.test.ts). Linux reads that from a file, with no limit to run into.
@@ -159,7 +159,7 @@ describe.skipIf(process.platform === "win32")("databaseName", () => {
   });
 
   function sandbox(): string {
-    root = realpathSync.native(mkdtempSync(join(tmpdir(), "wi-name-")));
+    root = makeTemporaryDirectory("wi-name-");
     return root;
   }
 

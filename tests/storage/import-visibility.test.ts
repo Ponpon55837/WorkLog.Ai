@@ -3,14 +3,14 @@
  *   receipt_revision moves  <=> (not visible and visible') or (visible' and completed_at' < completed_at)
  *   a record not in progress keeps no identity of a checkout (the K_local events)
  */
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ProjectDataExport } from "../../packages/core/src/index.js";
 import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const stores: WorkIntelligenceStore[] = [];
 const tempDirs: string[] = [];
@@ -27,7 +27,7 @@ const day = (dayOfMonth: number): string => new Date(Date.UTC(2030, 10, dayOfMon
 function setup() {
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(Date.UTC(2030, 10, 20));
-  const root = mkdtempSync(join(tmpdir(), "wi-import-visibility-"));
+  const root = makeTemporaryDirectory("wi-import-visibility-");
   tempDirs.push(root);
   mkdirSync(join(root, "harbor"));
   const projectRoot = canonicalizeProjectRoot(join(root, "harbor"));

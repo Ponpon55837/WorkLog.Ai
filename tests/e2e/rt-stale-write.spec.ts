@@ -1,11 +1,10 @@
 // Red team of #747 in a browser: can a person who was refused get out, and is what the screen says true? Synthetic data
 // only. `test.fail` marks a finding of the report that still stands; it becomes an ordinary test with the fix.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { rmSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { expect, test, type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { tt } from "./helpers/i18n.js";
+import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 type Knowledge = { id: string; title: string; body: string; status: string; tags: string[]; appliesTo: string[] };
 type Garden = { id: string; root: string; tag: string };
@@ -26,7 +25,7 @@ async function sent<T>(request: APIRequestContext, method: "post" | "patch", pat
 }
 
 async function garden(request: APIRequestContext): Promise<Garden> {
-  const root = mkdtempSync(join(tmpdir(), "rt-stale-write-fictional-"));
+  const root = makeTemporaryDirectory("rt-stale-write-fictional-");
   roots.push(root);
   const tag = `rt${Date.now().toString(36)}${(made += 1)}`;
   const { id } = await sent<{ id: string }>(request, "post", "/api/projects", {

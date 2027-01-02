@@ -38,6 +38,7 @@ import { liveViolations, readKnownViolations, repositoryTolerance } from "./lib/
 import {
   acceptanceProblems,
   caseSetProblems,
+  checkResult,
   evaluateScale,
   jobCaseProblems,
   jobTierProblems,
@@ -148,15 +149,6 @@ const NON_EMPTY = {
   "candidates.context": (result) => result.sessions.length > 0,
   "agentReview.pending": (result) => result.projects.length > 0,
 };
-
-function checkResult(entry, result, context) {
-  const outcome = result?.outcome;
-  if (result === undefined || outcome === "skipped" || outcome === "not_found" || outcome === "rejected") {
-    throw new Error(`Case "${entry.name}" did not return data (${String(outcome)}).`);
-  }
-  if (!entry.nonEmpty(result, context))
-    throw new Error(`Case "${entry.name}" returned an empty result or the wrong page, so it measured nothing.`);
-}
 
 function buildCases(context) {
   const { store, refs } = context;
