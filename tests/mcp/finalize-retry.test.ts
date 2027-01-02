@@ -78,6 +78,7 @@ describe.concurrent("a finalize sent to a running MCP process", () => {
     const end = async () => {
       await stop();
       store.close();
+      base.discard(path);
       rmSync(sandbox.root, { recursive: true, force: true });
     };
     return { path, store, start, stop, end };

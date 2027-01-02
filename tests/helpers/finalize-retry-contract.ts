@@ -63,12 +63,19 @@ interface Success {
 
 export function describeFinalizeRetries(name: string, open: OpenEntry): void {
   let base: RetryBase;
-  const entries: Entry[] = [];
+  const entries: Array<{ entry: Entry; path: string }> = [];
 
   const openCopy = async (): Promise<Entry> => {
-    const entry = await open(base.copy());
-    entries.push(entry);
+    const path = base.copy();
+    const entry = await open(path);
+    entries.push({ entry, path });
     return entry;
+  };
+  const closeCopies = async (): Promise<void> => {
+    for (const { entry, path } of entries.splice(0)) {
+      await entry.close();
+      base.discard(path);
+    }
   };
 
   /** What one call, sent at `time` to a fresh copy, leaves and answers. */
@@ -117,7 +124,7 @@ export function describeFinalizeRetries(name: string, open: OpenEntry): void {
   });
   afterEach(async () => {
     vi.useRealTimers();
-    for (const entry of entries.splice(0)) await entry.close();
+    await closeCopies();
   });
 
   describe(`a finalize through ${name}`, () => {
@@ -129,7 +136,7 @@ export function describeFinalizeRetries(name: string, open: OpenEntry): void {
           const once = { first: await succeed(shape, FIRST), again: await succeed(shape, AGAIN) };
           const failed = await sweepSteps(async (step) => {
             const reached = await failAt(step, shape, fault, once);
-            for (const entry of entries.splice(0)) await entry.close();
+            await closeCopies();
             return reached;
           });
           expect(failed).toBe(once.first.steps.length);

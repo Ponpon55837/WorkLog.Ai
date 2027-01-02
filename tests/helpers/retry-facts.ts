@@ -1,5 +1,5 @@
-import { copyFileSync, rmSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, readdirSync, rmSync } from "node:fs";
+import { basename, join } from "node:path";
 import { vi } from "vitest";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { DERIVED_TABLES } from "../../packages/storage/src/projector/derived-tables.js";
@@ -78,6 +78,17 @@ export class TemplateDatabase {
     const path = join(this.directory, `copy-${this.copies}.sqlite`);
     copyFileSync(this.template, path);
     return path;
+  }
+
+  /**
+   * Removes a copy that is closed, and what was made beside it. A file that is gone is not written to the disk: a sweep
+   * makes a copy for every write step, and a disk that has to take them all stalls the tests that run beside it.
+   */
+  public discard(path: string): void {
+    const name = basename(path);
+    for (const file of readdirSync(this.directory)) {
+      if (file.startsWith(name)) rmSync(join(this.directory, file), { recursive: true, force: true });
+    }
   }
 
   public remove(): void {
