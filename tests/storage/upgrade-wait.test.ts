@@ -6,7 +6,12 @@ import { canonicalizeProjectRoot } from "../../packages/project-policy/src/index
 import { MIGRATION_LOCK_BUSY_TIMEOUT_MS } from "../../packages/shared/src/index.js";
 import { NAME_LOCK_MARK } from "../../packages/shared/src/database-path.js";
 import { announceLongWrite } from "../../packages/storage/src/database-open.js";
-import { initializeWorkIntelligenceDatabase, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
+import {
+  initializeWorkIntelligenceDatabase,
+  LongWriteInProgressError,
+  restoreDatabase,
+  WorkIntelligenceStore,
+} from "../../packages/storage/src/index.js";
 import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrations.js";
 import { createOldSchemaDatabase } from "../helpers/migration-interruption.js";
 import { BarrierSandbox, inspectDatabase } from "../helpers/old-writer-barrier.js";
@@ -193,6 +198,76 @@ describe("waiting for another process's upgrade", () => {
     expect(rootPath()).toBe(root);
     upgrade(databasePath, backupDirectory);
     expect(announceLongWrite).toHaveBeenCalledTimes(1);
+  });
+
+  describe("the switch to WAL of a file that is current and was copied", () => {
+    const SWITCH = "PRAGMA journal_mode = WAL";
+
+    function copiedDatabase() {
+      const { sandbox, databasePath: source, backupDirectory } = oldDatabase();
+      upgrade(source, backupDirectory);
+      const databasePath = join(sandbox.root, "copied.sqlite");
+      const db = new DatabaseSync(source);
+      db.prepare("VACUUM INTO ?").run(databasePath);
+      db.close();
+      vi.mocked(announceLongWrite).mockClear();
+      return { databasePath, backupDirectory };
+    }
+
+    /** What opening `databasePath` asks of the journal mode, and the error it ends with. */
+    function opened(databasePath: string, backupDirectory: string, options = {}) {
+      const db = new DatabaseSync(databasePath);
+      const prepare = vi.spyOn(db, "prepare");
+      try {
+        initializeWorkIntelligenceDatabase(db, databasePath, { directory: backupDirectory }, options);
+      } catch (error) {
+        return { error };
+      } finally {
+        db.close();
+      }
+      return { asked: prepare.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes("journal_mode")) };
+    }
+
+    it("is announced once, and a file in WAL is asked for its mode once and announces nothing", () => {
+      const { databasePath, backupDirectory } = copiedDatabase();
+      expect(opened(databasePath, backupDirectory).asked).toContain(SWITCH);
+      expect(vi.mocked(announceLongWrite).mock.calls).toEqual([[databasePath, 5_000]]);
+      expect(opened(databasePath, backupDirectory)).toEqual({ asked: ["PRAGMA journal_mode"] });
+      expect(announceLongWrite).toHaveBeenCalledTimes(1);
+    });
+
+    it("is a restore's own, before the file is put in place: its first open announces nothing", () => {
+      const { databasePath: source, backupDirectory } = copiedDatabase();
+      const databasePath = `${source}-restored`;
+      restoreDatabase({
+        source,
+        databasePath,
+        upgradeAllowedAt: null,
+        backup: { directory: backupDirectory },
+        initializeStaging: (staging) => initializeWorkIntelligenceDatabase(staging, ":memory:"),
+      });
+      expect(opened(databasePath, backupDirectory)).toEqual({ asked: ["PRAGMA journal_mode"] });
+      expect(announceLongWrite).not.toHaveBeenCalled();
+    });
+
+    it("is not made again by an open that waited for another's", () => {
+      const { databasePath, backupDirectory } = copiedDatabase();
+      const real = vi.mocked(announceLongWrite).getMockImplementation()!;
+      vi.mocked(announceLongWrite).mockImplementationOnce((path, waitMs) => {
+        upgrade(databasePath, backupDirectory);
+        return real(path, waitMs);
+      });
+      expect(opened(databasePath, backupDirectory)).toEqual({ asked: ["PRAGMA journal_mode", "PRAGMA journal_mode"] });
+    });
+
+    it("says what is running when another long write goes on, and nothing of an upgrade", () => {
+      const { databasePath, backupDirectory } = copiedDatabase();
+      const other = announceLongWrite(databasePath, 0);
+      const { error } = opened(databasePath, backupDirectory, { lockTimeoutMs: 0 });
+      other?.close();
+      expect(error).toMatchObject({ code: "DATABASE_BUSY", message: new LongWriteInProgressError().message });
+      expect(error).toHaveProperty("upgrade", undefined);
+    });
   });
 
   it("gives the announcement back after an upgrade, and leaves a lock file that cannot be opened to the upgrade", () => {

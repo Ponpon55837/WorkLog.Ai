@@ -1,15 +1,18 @@
 /*
- * Long writes (#659): an upgrade, a permanent deletion, an import, a rewrite of the file. Each holds the write lock for
- * as long as the data is large, so each announces itself first (U, `announceLongWrite`) and gives U back last:
+ * Long writes (#659): an upgrade, a switch to WAL, a permanent deletion, an import, a rewrite of the file. Each holds the
+ * write lock for as long as the data is large or the disk slow, so each announces itself first (U, `announceLongWrite`)
+ * and gives U back last:
  *
  *   long(w) => U before the write lock, one order everywhere, so no two of them wait for each other in a circle
- *   entry(request) = repeat { probe; busy => sleep } until free, or t >= entered + (announced ? D : B)
- *   request        = entry ; write        the write runs in every case, and it alone answers for the request
+ *   wait(x)  = repeat { probe; busy => sleep } until free, or t >= min(D', max(begun(x), last announced(x)) + B)
+ *   request  = wait(open) ; wait(write) ; write        D' = entered + D, one for the whole request
  *
- * A request that writes waits at its entry, on a timer, so the thread goes on answering others. After it, everything
- * waits as its connection does, at most B = `DEFAULT_BUSY_TIMEOUT_MS` in one synchronous call. After an entry that ended
- * without the lock none is waited for again (`runWaitedOut`): what a call sent again is owed is read without one
- * (`writeFor`), and any other write says what is running.
+ * The write runs in every case, and it alone answers for the request. B is for locks nobody announced: a request that
+ * outwaited a long write, to open the file or to write, still has B for the short write it meets next. A request waits
+ * on a timer, so the thread goes on answering others. After its waits, everything waits as its connection does, at most
+ * B = `DEFAULT_BUSY_TIMEOUT_MS` in one synchronous call. After a wait that ended without the lock none is waited for
+ * again (`runWaitedOut`): what a call sent again is owed is read without one (`writeFor`), and any other write says what
+ * is running.
  */
 import type { DatabaseSync } from "node:sqlite";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -36,22 +39,24 @@ export function usesExclusiveLocking(db: DatabaseSync): boolean {
 }
 
 /**
- * `attempt()`, again every `POLL_MS` without holding the thread while it finds the database at `path` busy, for the
- * request that entered at `deadline` - `SAVE_WAIT_MS` (`performance.now()`). It gives up at `deadline` while a long
- * write is announced, with `LongWriteInProgressError`, and else B after its entry, with the attempt's own busy error.
+ * `attempt()`, again every `POLL_MS` without holding the thread while it finds the database at `path` busy. Only time in
+ * which no long write is announced counts towards B: what follows a long write, its process's next short write say, has
+ * B again. At the request's `deadline` (`performance.now()`) it gives up in any case, with `LongWriteInProgressError`
+ * while one is announced and else with the attempt's own busy error.
  */
 export async function outwaitLongWrite<T>(path: string, deadline: number, attempt: () => T): Promise<T> {
-  const unannounced = deadline - SAVE_WAIT_MS + DEFAULT_BUSY_TIMEOUT_MS;
-  for (;;) {
-    const late = performance.now() >= unannounced;
-    // Read before the attempt: a long write that ends in between leaves the attempt a free lock, not a refusal.
-    const announced = late && isLongWriteAnnounced(databaseName(path));
+  let until = Math.min(deadline, performance.now() + DEFAULT_BUSY_TIMEOUT_MS);
+  for (let waited = false; ; waited = true) {
+    const now = performance.now();
+    // Read before the attempt: a long write that ends in between leaves the attempt a free lock, not a refusal. Not
+    // before the first one, which mostly finds the lock free.
+    const announced = (waited || now >= until) && isLongWriteAnnounced(databaseName(path));
+    if (announced) until = Math.min(deadline, now + DEFAULT_BUSY_TIMEOUT_MS);
     try {
       return attempt();
     } catch (error) {
       if (!isDatabaseBusyError(error)) throw error;
-      if (late && !announced) throw error;
-      if (announced && performance.now() >= deadline) throw new LongWriteInProgressError({ cause: error });
+      if (now >= until) throw announced ? new LongWriteInProgressError({ cause: error }) : error;
     }
     await sleep(POLL_MS);
   }

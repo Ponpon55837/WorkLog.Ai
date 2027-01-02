@@ -1,10 +1,13 @@
+import { copyFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { McpStoreAccess } from "../../apps/mcp/src/store-access.js";
+import { backupDatabase } from "../../packages/storage/src/backup.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { DEFAULT_BUSY_TIMEOUT_MS } from "../../packages/storage/src/database-open.js";
 import { LongWriteInProgressError } from "../../packages/storage/src/sqlite-errors.js";
@@ -16,6 +19,7 @@ import { inspectDatabase, StdioJsonRpcClient } from "../helpers/old-writer-barri
 import { asRead } from "../helpers/submit-as-read.js";
 import { letPass } from "../helpers/waits.js";
 
+const WORKER = join(import.meta.dirname, "../helpers/migration-interruption-worker.ts");
 const worlds: LongWriteWorld[] = [];
 
 function world(): LongWriteWorld {
@@ -64,6 +68,58 @@ describe("an MCP process and another process's long write", () => {
     expect(JSON.stringify(await first)).toContain("tracked");
     expect(inspectDatabase(databasePath).highestMigration).toBe(LATEST_SCHEMA_VERSION);
   }, 60_000);
+
+  /** A backup of a database with one tracked project, copied into place by hand: in rollback mode until opened. */
+  function copiedBackup({ sandbox, databasePath, backupDirectory }: LongWriteWorld): void {
+    const source = join(sandbox.root, "source.sqlite");
+    const store = new WorkIntelligenceStore(source);
+    store.updateProject(store.addProject("apiary", sandbox.projectRoot).id, { status: "tracked" });
+    const { created } = backupDatabase(store.databaseHandle, source, { directory: backupDirectory });
+    store.close();
+    copyFileSync(join(backupDirectory, created.fileName), databasePath);
+  }
+
+  it.each<[string, string, (made: LongWriteWorld) => void]>([
+    [
+      "an upgrade",
+      "pause-upgrade",
+      ({ databasePath, sandbox }) => createOldSchemaDatabase(databasePath, sandbox.projectRoot),
+    ],
+    ["the first open of a backup copied into place", "pause-switch", copiedBackup],
+  ])(
+    "saves when it waited past 5 s for %s in another process and meets a short write next",
+    async (_, role, make) => {
+      const made = world();
+      const { sandbox, databasePath, backupDirectory } = made;
+      make(made);
+      const signal = join(sandbox.root, "go-on");
+      const other = sandbox.spawnIpc(WORKER, [role, databasePath, backupDirectory, "", signal]);
+      await other.waitFor("mid");
+
+      const access = new McpStoreAccess(databasePath, (opening) => {
+        const store = new WorkIntelligenceStore(databasePath, { ...opening, backup: { directory: backupDirectory } });
+        const short = new DatabaseSync(databasePath);
+        short.exec("BEGIN IMMEDIATE");
+        setTimeout(() => short.close(), 500);
+        return store;
+      });
+      const { client, call } = await connect(access);
+      const answer = call("work_write_idempotent", "work_record_knowledge", {
+        projectRoot: sandbox.projectRoot,
+        idempotencyKey: "after the wait",
+        kind: "gotcha",
+        title: "After the wait",
+        body: "Synthetic.",
+      });
+      await letPass(DEFAULT_BUSY_TIMEOUT_MS + 1_000, "the call outlasts what it waits for a lock nobody announced");
+      writeFileSync(signal, "continue");
+      expect(await answer).toContain("knowledge_recorded");
+      await other.waitFor("done");
+      await client.close();
+      access.close();
+    },
+    60_000,
+  );
 
   it("leaves an old file as it is at the start, and upgrades it at the first call", async () => {
     const { sandbox, databasePath } = world();

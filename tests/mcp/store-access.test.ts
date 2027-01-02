@@ -6,7 +6,6 @@ import {
   DATABASE_BUSY_MESSAGE,
   DatabaseInitializationError,
   LongWriteInProgressError,
-  SAVE_WAIT_MS,
   type WorkIntelligenceStore,
 } from "../../packages/storage/src/index.js";
 import { PROCESS_TEXT } from "../../apps/mcp/src/process-text.js";
@@ -18,8 +17,8 @@ const directory = makeTemporaryDirectory("store-access-");
 const databasePath = join(directory, "none.sqlite");
 /** What a call opens with, each time it tries. */
 const AT_CALL = { lockTimeoutMs: 0 };
-/** The deadline of a call that has `ms` left to wait for a lock nobody announced. */
-const due = (ms: number) => performance.now() + SAVE_WAIT_MS - 5_000 + ms;
+/** The deadline of a call that has `ms` left to wait. */
+const due = (ms: number) => performance.now() + ms;
 
 afterAll(() => rmSync(directory, { recursive: true, force: true }));
 

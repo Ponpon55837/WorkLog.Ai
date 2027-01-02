@@ -72,7 +72,7 @@ function awaitSignal(path: string): string {
 }
 
 /** The pre-migration backup reads through its own connection, so the hold is installed on every connection. */
-function holdAfterSnapshotCopy(): void {
+function holdAfterSnapshotCopy(hold: (inTransaction: boolean) => void): void {
   const prepare = DatabaseSync.prototype.prepare;
   DatabaseSync.prototype.prepare = function (this: DatabaseSync, sql: string) {
     const statement = prepare.call(this, sql);
@@ -92,6 +92,20 @@ function holdAfterSnapshotCopy(): void {
   };
 }
 
+/** Keeps the file to itself from before the switch to WAL until told, as a slow disk makes the switch do. */
+function pauseInSwitchToWal(path: string): void {
+  const prepare = DatabaseSync.prototype.prepare;
+  DatabaseSync.prototype.prepare = function (this: DatabaseSync, sql: string) {
+    if (sql === "PRAGMA journal_mode = WAL" && this.location() === databasePath) {
+      const held = new DatabaseSync(databasePath);
+      held.exec("BEGIN EXCLUSIVE");
+      awaitSignal(path);
+      held.close();
+    }
+    return prepare.call(this, sql);
+  };
+}
+
 if (role === "open-store") {
   process.send?.({ type: "ready" });
   process.once("message", () => {
@@ -101,11 +115,16 @@ if (role === "open-store") {
   });
 } else if (role === "hold-migration" || role === "hold-backup") {
   const db = new DatabaseSync(databasePath);
-  if (role === "hold-backup") holdAfterSnapshotCopy();
+  if (role === "hold-backup") holdAfterSnapshotCopy(hold);
   initializeWorkIntelligenceDatabase(role === "hold-migration" ? wrappedForMigration(db) : db, databasePath, {
     directory: backupDirectory,
   });
   db.close();
+  finish();
+} else if ((role === "pause-upgrade" || role === "pause-switch") && signalPath) {
+  if (role === "pause-upgrade") holdAfterSnapshotCopy(() => void awaitSignal(signalPath));
+  else pauseInSwitchToWal(signalPath);
+  new WorkIntelligenceStore(databasePath, { backup: { directory: backupDirectory } }).close();
   finish();
 } else if (role === "hold-restore" && restoreSource) {
   restoreDatabase({

@@ -290,7 +290,6 @@ function usesWriteAheadLog(db: DatabaseSync): boolean {
  * another process cannot see it holding the database (a restore's in-use check would pass), so it reads once here.
  */
 function useWriteAheadLog(db: DatabaseSync): void {
-  if (usesWriteAheadLog(db)) return;
   db.prepare("PRAGMA journal_mode = WAL").get();
   db.prepare("SELECT count(*) FROM sqlite_master").get();
 }
@@ -374,8 +373,17 @@ function schemaCurrent(db: DatabaseSync, state: MigrationState): boolean {
   return !state.isFreshDatabase && !state.migrationPending && schemaObjectsCurrent(db);
 }
 
-function isCurrent(db: DatabaseSync, state: MigrationState): boolean {
-  return schemaCurrent(db, state) && usesWriteAheadLog(db);
+/** What an open is judged by. The journal mode is read last: SQLite answers with the one its latest read met. */
+interface OpenState extends MigrationState {
+  writeAheadLog: boolean;
+}
+
+function readOpenState(db: DatabaseSync): OpenState {
+  return { ...readMigrationState(db), writeAheadLog: usesWriteAheadLog(db) };
+}
+
+function isCurrent(db: DatabaseSync, state: OpenState): boolean {
+  return state.writeAheadLog && schemaCurrent(db, state);
 }
 
 function readBusyTimeout(db: DatabaseSync): number {
@@ -738,36 +746,45 @@ export function acquireMaintenanceLock(db: DatabaseSync, lockError: (error: unkn
   assertSchemaVersionSupported(db);
 }
 
-/** The state an upgrade is judged by; `undefined` where the open itself tells why. Busy is no answer: it may need one. */
-function peekMigrationState(db: DatabaseSync): MigrationState | undefined {
+/** The state before any wait; `undefined` where the open itself tells why. Busy is no answer: it may need an upgrade. */
+function peekOpenState(db: DatabaseSync): OpenState | undefined {
   try {
-    return readMigrationState(db);
+    return readOpenState(db);
   } catch (error) {
     if (isDatabaseBusyError(error)) throw unavailableError(error);
     return undefined;
   }
 }
 
-/** Opens or upgrades the database (`openOrUpgrade`), one process at a time where an upgrade or a repair is pending. */
+/**
+ * Opens or upgrades the database (`openOrUpgrade`), one process at a time where what it writes holds the lock for long:
+ *
+ *   long(open) <=> an upgrade or a repair is pending, or the file is not in WAL
+ *
+ * The switch to WAL writes one page, and its flushes wait for everything the system has yet to write. It comes once to a
+ * file, a restored or copied one. Its own wait for another's long write is a connection's: no upgrade is ahead of it.
+ */
 export function initializeWorkIntelligenceDatabase(
   db: DatabaseSync,
   databasePath: string,
   backupOptions: BackupRetentionOptions = {},
   options: DatabaseInitializationOptions = {},
 ): void {
-  const seen = databasePath === ":memory:" ? undefined : peekMigrationState(db);
-  const readState = () => readMigrationState(db);
-  if (!seen?.migrationPending) {
-    return openOrUpgrade(db, databasePath, backupOptions, options, seen ? () => seen : readState);
+  const seen = databasePath === ":memory:" ? undefined : peekOpenState(db);
+  const readState = () => readOpenState(db);
+  if (!seen) return openOrUpgrade(db, databasePath, backupOptions, options, readState);
+  if (!seen.migrationPending && seen.writeAheadLog) {
+    return openOrUpgrade(db, databasePath, backupOptions, options, () => seen);
   }
   try {
     duringLongWrite(db, () => openOrUpgrade(db, databasePath, backupOptions, options, readState), {
       path: databasePath,
-      waitMs: options.lockTimeoutMs ?? UPGRADE_WAIT_MS,
+      waitMs: options.lockTimeoutMs ?? (seen.migrationPending ? UPGRADE_WAIT_MS : DEFAULT_BUSY_TIMEOUT_MS),
     });
   } catch (error) {
     if (!(error instanceof LongWriteInProgressError)) throw error;
-    throw new DatabaseInitializationError("DATABASE_BUSY", error.text, { cause: error, upgrade: BEFORE_LOCK });
+    const busy = new DatabaseInitializationError("DATABASE_BUSY", error.text, { cause: error });
+    throw forUpgrade(stopped(busy, BEFORE_LOCK), seen.migrationPending);
   }
 }
 
@@ -785,7 +802,7 @@ function openOrUpgrade(
   backupOptions: BackupRetentionOptions,
   options: DatabaseInitializationOptions,
   /** A state read before is good only when nothing was waited for since. */
-  readState: () => MigrationState,
+  readState: () => OpenState,
 ): void {
   const {
     lockTimeoutMs = MIGRATION_LOCK_BUSY_TIMEOUT_MS,
@@ -802,7 +819,7 @@ function openOrUpgrade(
   let waitsForMigrationLock: boolean;
   let pendingBackupVersion: number;
   let exclusiveLocking: boolean;
-  let state: MigrationState;
+  let state: OpenState;
   // A failed upgrade's message says "unchanged" only if the file is shown to be as it was here.
   let before: BeforeUpgrade;
   try {
@@ -821,7 +838,7 @@ function openOrUpgrade(
     if (isCurrent(db, state)) {
       return;
     }
-    before = { versions: getAppliedSchemaVersions(db).join(","), writeAheadLog: usesWriteAheadLog(db) };
+    before = { versions: getAppliedSchemaVersions(db).join(","), writeAheadLog: state.writeAheadLog };
     waitsForMigrationLock = !state.isFreshDatabase && state.migrationPending && databasePath !== ":memory:";
     pendingBackupVersion = state.nextMigrationVersion ?? LATEST_SCHEMA_VERSION;
     exclusiveLocking = waitsForMigrationLock && usesExclusiveLocking(db);
@@ -892,7 +909,7 @@ function openOrUpgrade(
     });
     committed = true;
     if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
-    useWriteAheadLog(db);
+    if (!state.writeAheadLog) useWriteAheadLog(db);
     keepBackup(backup);
   } catch (error) {
     try {
