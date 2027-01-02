@@ -155,7 +155,7 @@ defineExpose({ open });
     :title="t('presentation.editTitle')"
     :description="t('presentation.hint')"
     size="lg"
-    :busy="saving"
+    :saving="saving"
     @close="requestClose"
   >
     <div v-if="target" class="report-editor">

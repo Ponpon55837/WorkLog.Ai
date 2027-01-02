@@ -90,7 +90,7 @@ function choosePrivateBlock(key: string, chosen: boolean): void {
     :title="t('session.editSession')"
     :description="description"
     size="lg"
-    :busy="sessionEditorSaving"
+    :saving="sessionEditorSaving"
     @close="requestClose"
   >
     <form id="session-editor-form" class="session-editor" @submit.prevent="saveSessionEditor">

@@ -7,7 +7,9 @@ const focusableSelector = [
   "select:not(:disabled)",
   "textarea:not(:disabled)",
   "[tabindex]:not([tabindex='-1'])",
-].join(",");
+]
+  .map((control) => `${control}:not([inert] *)`)
+  .join(",");
 
 /** `outside`: also takes keys whose target is not in the layer on top. A layer without an element contains no target. */
 export type KeyLayer = { element?: HTMLElement; onKeydown: (event: KeyboardEvent) => void; outside: boolean };

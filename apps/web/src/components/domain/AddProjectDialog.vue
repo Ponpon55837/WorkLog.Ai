@@ -65,7 +65,7 @@ watch(open, () => (dialogSession += 1));
     :open="open"
     :title="t('common.addProject')"
     :description="t('projects.theRegistryLivesOnlyIn')"
-    :busy="addingProject"
+    :saving="addingProject"
     @close="requestClose"
   >
     <form id="add-project-form" class="add-project" data-testid="add-project-form" @submit.prevent="submit">

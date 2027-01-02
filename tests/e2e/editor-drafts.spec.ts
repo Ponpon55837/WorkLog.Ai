@@ -155,7 +155,7 @@ for (const editor of EDITORS) {
       const dialog = editor.dialog(page);
       await type(page, editor);
       await editor.save(dialog, seeded);
-      if (editor.staysOpen) await expect(dialog).toBeVisible();
+      if (editor.staysOpen) await expect(editor.field(dialog)).toHaveValue("");
       else await expect(dialog).toBeHidden();
       expect(await reloadWarns(page)).toBe(false);
       await page.getByTestId("nav-dashboard").click();

@@ -45,9 +45,9 @@ const copy = {
 
 const current = computed(() => copy[voidTarget.value?.type ?? "session"]);
 
-/** A link in the list closes the dialog over the page it opens; during a save the dialog stays there by itself. */
+/** A link in the list closes the dialog over the page it opens. */
 async function openCiting(to: RouteLocationRaw): Promise<void> {
-  if (voidSaving.value || (await requestClose())) await router.push(to);
+  if (await requestClose()) await router.push(to);
 }
 </script>
 
@@ -56,7 +56,7 @@ async function openCiting(to: RouteLocationRaw): Promise<void> {
     :open="Boolean(voidTarget)"
     :title="current.title"
     :description="voidTarget?.title"
-    :busy="voidSaving"
+    :saving="voidSaving"
     @close="requestClose"
   >
     <form id="record-void-form" class="record-void" @submit.prevent="submitVoid">

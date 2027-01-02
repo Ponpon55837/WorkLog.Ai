@@ -16,7 +16,7 @@ function confirm(event: MouseEvent): void {
 </script>
 
 <template>
-  <UiDialog :open="open" :title="pending?.title ?? ''" size="sm" stacked @close="settle(false)">
+  <UiDialog :open="open" :title="pending?.title ?? ''" size="sm" :saving="false" stacked @close="settle(false)">
     <p v-for="paragraph in paragraphs" :key="paragraph" class="ui-confirm__message">{{ paragraph }}</p>
     <template #footer>
       <UiButton data-autofocus @click="settle(false)">{{ pending?.cancelLabel ?? t("common.cancel") }}</UiButton>

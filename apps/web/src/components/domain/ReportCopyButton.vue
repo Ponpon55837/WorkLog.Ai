@@ -113,7 +113,14 @@ onBeforeUnmount(close);
     @select="prepare"
   />
   <UiIconButton v-else :icon="PhCopy" :label="title" :disabled="unavailable" @click="prepare" />
-  <UiDialog :open="open" :title="title" :description="t('reportCopy.description')" size="lg" @close="close">
+  <UiDialog
+    :open="open"
+    :title="title"
+    :description="t('reportCopy.description')"
+    size="lg"
+    :saving="false"
+    @close="close"
+  >
     <UiSkeleton v-if="loading" variant="text" :count="3" :label="t('reportCopy.loading')" />
     <UiFlash v-else-if="error" tone="danger"
       >{{ error

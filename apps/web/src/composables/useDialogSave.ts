@@ -1,14 +1,19 @@
 import { nextTick, ref } from "vue";
 
-/**
- * A control disabled while its task runs drops focus to the page. The focus trap keeps Esc and Tab working; this puts
- * focus back on the control the user was on.
- */
-export async function keepingFocus(task: () => Promise<void>): Promise<void> {
+/** Gives focus back to the control that has it now, once what disabled or locked it, which drops focus, is over. */
+export function heldFocus(): () => void {
   const origin = typeof document === "undefined" ? null : (document.activeElement as HTMLElement | null);
+  return () => {
+    if (origin?.isConnected && document.activeElement === document.body && !origin.matches(":disabled")) origin.focus();
+  };
+}
+
+/** For a control disabled while its task runs. */
+export async function keepingFocus(task: () => Promise<void>): Promise<void> {
+  const giveBack = heldFocus();
   await task();
   await nextTick();
-  if (origin?.isConnected && document.activeElement === document.body && !origin.matches(":disabled")) origin.focus();
+  giveBack();
 }
 
 /**
@@ -28,15 +33,13 @@ export function useDialogSave(closeDialog: () => void, { staysOpen = false } = {
   /** The task answers `null` when saved, otherwise why not. */
   async function save(task: () => Promise<string | null>): Promise<void> {
     if (saving.value) return;
-    await keepingFocus(async () => {
-      saving.value = true;
-      error.value = "";
-      try {
-        error.value = (await task()) ?? "";
-      } finally {
-        saving.value = false;
-      }
-    });
+    saving.value = true;
+    error.value = "";
+    try {
+      error.value = (await task()) ?? "";
+    } finally {
+      saving.value = false;
+    }
     const closes = !error.value && (closeWanted.value || !staysOpen);
     closeWanted.value = false;
     if (closes) closeDialog();

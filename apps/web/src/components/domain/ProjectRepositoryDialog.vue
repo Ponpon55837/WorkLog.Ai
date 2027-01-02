@@ -60,6 +60,8 @@ watch(
     :open="Boolean(project)"
     :title="t('projects.repositoryUrl')"
     :description="t('projects.whenASessionRecordsA', { value: project?.name ?? '' })"
+    :saving="saving"
+    closes-once-saved
     @close="requestClose"
   >
     <form id="project-repository-form" class="repository-form" @submit.prevent="submit">

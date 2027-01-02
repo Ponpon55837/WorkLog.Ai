@@ -112,6 +112,8 @@ watch(
         value: project?.name ?? t('common.trackedProjects'),
       })
     "
+    :saving="saving"
+    closes-once-saved
     @close="requestClose"
   >
     <form id="knowledge-page-request-form" class="page-request" @submit.prevent="submit">

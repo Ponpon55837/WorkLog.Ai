@@ -98,6 +98,8 @@ watch(
     :open="Boolean(project)"
     :title="t('projects.gitSource')"
     :description="t('projects.gitSourceDescription', { value: project?.name ?? '' })"
+    :saving="saving"
+    closes-once-saved
     @close="requestClose"
   >
     <div v-if="source" class="git-source">

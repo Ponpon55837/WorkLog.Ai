@@ -408,7 +408,7 @@ watch(
     :title="t('knowledge.editKnowledgePage')"
     :description="t('knowledge.savingCreatesANewVersion')"
     size="lg"
-    :busy="saving"
+    :saving="saving"
     @close="requestClose"
   >
     <form id="knowledge-page-editor-form" class="page-editor" @submit.prevent="save">

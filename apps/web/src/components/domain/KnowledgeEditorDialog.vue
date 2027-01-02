@@ -85,7 +85,7 @@ function latestOf(field: KnowledgeFormField): string | undefined {
     :title="knowledgeEditorCreating ? t('knowledge.turnAgentDecisionIntoKnowledge') : t('knowledge.editKnowledge')"
     :description="description"
     size="lg"
-    :busy="knowledgeEditorSaving"
+    :saving="knowledgeEditorSaving"
     @close="requestClose"
   >
     <form id="knowledge-editor-form" class="knowledge-editor" @submit.prevent="saveKnowledge">

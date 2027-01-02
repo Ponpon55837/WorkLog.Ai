@@ -277,6 +277,7 @@ onBeforeUnmount(() => usageStore.setUsageActive(false));
     :title="t('usage.copyForAgent')"
     :description="t('usage.previewDescription')"
     size="lg"
+    :saving="false"
     @close="previewOpen = false"
   >
     <UiTextarea

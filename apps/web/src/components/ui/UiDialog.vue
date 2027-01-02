@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { ref, toRef } from "vue";
+import { nextTick, ref, toRef, watch } from "vue";
 import { PhX } from "@phosphor-icons/vue";
 import { useBackdropClose } from "../../composables/useBackdropClose";
+import { heldFocus } from "../../composables/useDialogSave";
 import { useFocusTrap } from "../../composables/useFocusTrap";
 import { t } from "../../i18n";
 
@@ -11,10 +12,12 @@ const props = withDefaults(
     title: string;
     description?: string;
     size?: "sm" | "md" | "lg";
-    busy?: boolean;
+    /** A save is running: what it did not take along cannot be typed any more. `false` for a dialog that saves nothing. */
+    saving: boolean;
+    closesOnceSaved?: boolean;
     stacked?: boolean;
   }>(),
-  { size: "md", busy: false, stacked: false },
+  { size: "md", closesOnceSaved: false, stacked: false },
 );
 
 const emit = defineEmits<{ close: [] }>();
@@ -22,14 +25,30 @@ const emit = defineEmits<{ close: [] }>();
 const backdropListeners = useBackdropClose(requestClose);
 
 const dialog = ref<HTMLElement | null>(null);
+let giveFocusBack = (): void => undefined;
 
 useFocusTrap(dialog, toRef(props, "open"), { onEscape: requestClose });
 
-function requestClose(): void {
-  if (!props.busy) {
-    emit("close");
-  }
+function heldOpen(): boolean {
+  return props.saving && !props.closesOnceSaved;
 }
+
+function requestClose(): void {
+  if (!heldOpen()) emit("close");
+}
+
+watch(
+  () => props.saving,
+  (saving) => {
+    if (!saving) {
+      void nextTick(giveFocusBack);
+      return;
+    }
+    giveFocusBack = heldFocus();
+    // WebKit goes on sending keys to a focused field that became inert.
+    dialog.value?.querySelector<HTMLElement>(".ui-dialog__body :focus")?.blur();
+  },
+);
 </script>
 
 <template>
@@ -58,13 +77,13 @@ function requestClose(): void {
               type="button"
               class="ui-dialog__close"
               :aria-label="t('ui.closeDialog')"
-              :disabled="busy"
+              :disabled="heldOpen()"
               @click="requestClose"
             >
               <PhX :size="18" aria-hidden="true" />
             </button>
           </div>
-          <div class="ui-dialog__body"><slot /></div>
+          <div class="ui-dialog__body" :inert="saving"><slot /></div>
           <div v-if="$slots.footer" class="ui-dialog__footer"><slot name="footer" /></div>
         </section>
       </div>

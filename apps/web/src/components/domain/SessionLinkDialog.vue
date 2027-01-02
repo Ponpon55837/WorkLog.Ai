@@ -43,7 +43,7 @@ onBeforeUnmount(() => window.clearTimeout(timer));
     :open="Boolean(linkSource)"
     :title="t('session.addSessionLink')"
     :description="linkSource?.title"
-    :busy="linkSaving"
+    :saving="linkSaving"
     @close="closeLinkDialog"
   >
     <form id="session-link-form" class="session-link" @submit.prevent="saveLink">

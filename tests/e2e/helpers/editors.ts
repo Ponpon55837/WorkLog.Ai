@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { expect, type APIRequestContext, type Locator, type Page } from "@playwright/test";
+import { type APIRequestContext, type Locator, type Page } from "@playwright/test";
 import { WorkIntelligenceStore } from "../../../packages/storage/dist/index.js";
 import { addPage, closeShop, openShop, send, type Shop } from "../click-a/shop.js";
 import { tt } from "./i18n.js";
@@ -159,7 +159,6 @@ export const EDITORS: Editor[] = [
     save: async (dialog, { folder }) => {
       await dialog.getByRole("textbox").fill(folder);
       await press("projects.gitUseFolder")(dialog);
-      await expect(dialog.getByRole("textbox")).toHaveValue("");
     },
   },
   {

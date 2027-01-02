@@ -329,6 +329,7 @@ async function tryConfirm(): Promise<void> {
     :open="dialogOpen"
     :title="t('showcase.demoDialog')"
     :description="t('showcase.formsAndDecisionsUseA')"
+    :saving="false"
     @close="dialogOpen = false"
   >
     <UiField :label="t('showcase.name')"><UiTextInput v-model="text" /></UiField>

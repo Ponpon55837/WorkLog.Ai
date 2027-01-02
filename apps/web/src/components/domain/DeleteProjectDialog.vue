@@ -54,7 +54,7 @@ onUnmounted(() => {
     :title="t('projects.permanentlyDeleteProjectData')"
     :description="t('projects.thisRemovesTheProjectAnd')"
     size="md"
-    :busy="busy"
+    :saving="busy"
     @close="emit('close')"
   >
     <template v-if="project">

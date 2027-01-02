@@ -62,7 +62,7 @@ function filesText(item: HandoffImportPreviewItem): string {
     :title="t('projects.pastHandoffImportPreview')"
     :description="description"
     size="lg"
-    :busy="handoffImportApplying"
+    :saving="handoffImportApplying"
     @close="closeHandoffImport"
   >
     <template v-if="handoffImportPreview">

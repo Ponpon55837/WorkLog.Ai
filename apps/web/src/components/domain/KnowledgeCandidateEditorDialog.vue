@@ -46,7 +46,7 @@ const description = computed(() =>
     :title="t('knowledge.editAndAcceptKnowledgeCandidate')"
     :description="description"
     size="lg"
-    :busy="candidateSaving"
+    :saving="candidateSaving"
     @close="requestClose"
   >
     <form
