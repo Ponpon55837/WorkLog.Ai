@@ -167,6 +167,8 @@ interface Outcome {
   readonly own: ReadonlySet<string>;
   /** The ID of that row. */
   readonly row: unknown;
+  /** The Session of that row. */
+  readonly sessionId: unknown;
   readonly isLost: boolean;
   readonly isMadeAnew: boolean;
   /** The bad text that the call wrote another over, where an event has to keep it. */
@@ -194,7 +196,7 @@ const tellsMore = (said: string, whole: string) => tells(said) > tells(whole);
 
 /** What is wrong in an answer beside a bad text. A derived table with one is made again, and the answer says it is behind. */
 function saidWrongly(
-  { answer, own, row }: Outcome,
+  { answer, own, row, sessionId }: Outcome,
   whole: Outcome,
   empty: Outcome,
   column: Column,
@@ -218,7 +220,7 @@ function saidWrongly(
     ...(missed.length > Number(isIn) ? [`misses ${missed.length} other records`] : []),
     ...(isAsIfEmpty ? ["answers as if it was empty"] : []),
     ...(said.includes(MARK) && !isTold ? ["gives the bad text as a value"] : []),
-    ...unsaid(wholeBody, saidBody, column, row).map((place) => `says nothing at ${place}`),
+    ...unsaid(wholeBody, saidBody, column, row, sessionId).map((place) => `says nothing at ${place}`),
   ];
 }
 
@@ -359,6 +361,7 @@ class Subject {
       left: rowsOf(db),
       own: idsIn(hit?.record),
       row: hit?.record.id,
+      sessionId: hit?.record.session_id ?? hit?.record.id,
       isLost:
         cell !== undefined &&
         !answer.failed &&

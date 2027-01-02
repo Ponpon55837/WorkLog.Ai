@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { PROJECTIONS } from "../../packages/storage/src/index.js";
 import { rebuildProjectionOn } from "../../packages/storage/src/projector/maintenance.js";
+import { buildProjections } from "../helpers/build-projections.js";
 import { IMPORT_PATHS } from "../helpers/import-paths.js";
 import { holdClock, PageComputer, SLUG, tick } from "../helpers/page-request-world.js";
 
@@ -256,4 +257,50 @@ describe("a page whose sections nobody can read", () => {
     expect(a.webAnswer(a.page(), "cancelled")).toMatchObject({ answered: 1 });
     expect(progress()).toEqual(was);
   });
+});
+
+describe("a page with a source whose changed files nobody can read", () => {
+  const SHARED = "src/gate.ts";
+  const add = (key: string, file: string, minutes = 0): string => {
+    tick();
+    const saved = a.store.finalizeSession({
+      projectRoot: a.root,
+      idempotencyKey: key,
+      title: key,
+      summary: "Fictional summary.",
+      changedFiles: [file],
+      completedAt: new Date(Date.now() - minutes * 60_000).toISOString(),
+      verification: { status: "passed" },
+    });
+    if (saved.outcome !== "finalized") throw new Error(saved.outcome);
+    return saved.session.id;
+  };
+
+  it.each([true, false])(
+    "lists late work that may share one of them (listed by the page's own state: %s)",
+    (isBuilt) => {
+      const [told, lost] = [add("told", "docs/pear.md"), add("lost", SHARED)];
+      a.request();
+      a.save(a.read().reviewToken, undefined, [{ heading: "All", content: "Shut.", sourceSessionIds: [told, lost] }]);
+      const [late, other] = [add("late", SHARED, 30), add("other", "docs/plum.md", 40)];
+      const setFiles = (text: string) =>
+        a.store.databaseHandle.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?").run(text, lost);
+      const list = () => {
+        if (isBuilt) buildProjections(a.store);
+        const { newSessionCount } = a.page();
+        const ids = listed().filter((id) => id === late || id === other);
+        return { newSessionCount, ids: ids.sort() };
+      };
+      expect(list()).toEqual({ newSessionCount: 1, ids: [late] });
+      setFiles("[");
+      expect(list()).toEqual({ newSessionCount: 2, ids: [late, other].sort() });
+      setFiles(JSON.stringify([SHARED]));
+      expect(list()).toEqual({ newSessionCount: 1, ids: [late] });
+      setFiles("[");
+      a.check(a.read().reviewToken);
+      expect(list()).toEqual({ newSessionCount: 0, ids: [] });
+      setFiles(JSON.stringify([SHARED]));
+      expect(list()).toEqual({ newSessionCount: 0, ids: [] });
+    },
+  );
 });

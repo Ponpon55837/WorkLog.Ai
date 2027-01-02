@@ -2,8 +2,11 @@
 // places; `stored-decisions.jsonl` says the rest. A new one, and one turned round that took no side, is red.
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { decidingSources, scanDecisions, type DecisionPlace } from "../helpers/stored-decision-scan.js";
+import { packageProgram } from "../helpers/response-lists.js";
+import { decidingSources, scanDecisions } from "../helpers/stored-decision-scan.js";
+import { scanTaken } from "../helpers/stored-read-flow.js";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -11,6 +14,8 @@ interface Ruling {
   readonly place: string;
   readonly asked: number;
   readonly reversed: number;
+  /** How often it uses a function whose answer no longer tells "nobody can read it" from "none". */
+  readonly taken: number;
   readonly ruling: string;
   readonly why: string;
 }
@@ -28,16 +33,41 @@ const LISTED = readFileSync(`${ROOT}tests/fixtures/stored-decisions.jsonl`, "utf
   .split("\n")
   .map((line) => JSON.parse(line) as Ruling);
 
-const countsOf = (places: readonly Pick<DecisionPlace, "place" | "asked" | "reversed">[]) =>
-  Object.fromEntries(places.map(({ place, asked, reversed }) => [place, { asked, reversed }]));
+type Counts = Pick<Ruling, "place" | "asked" | "reversed" | "taken">;
+
+const countsOf = (places: readonly Counts[]) =>
+  Object.fromEntries(places.map(({ place, asked, reversed, taken }) => [place, { asked, reversed, taken }]));
+
+/** Every place: one that asks itself, and one that gives or takes an answer which hides what nobody can read. */
+function everyPlace(): Counts[] {
+  const leavesOpen = new Set(LISTED.filter(({ ruling }) => ruling === "reader").map(({ place }) => place));
+  const found = new Map<string, Counts>(
+    scanDecisions(decidingSources(ROOT)).map((each) => [each.place, { ...each, taken: 0 }]),
+  );
+  for (const { place, taken } of scanTaken(packageProgram(ROOT, "packages/storage"), leavesOpen))
+    found.set(place, { place, asked: 0, reversed: 0, ...found.get(place), taken });
+  return [...found.values()];
+}
+
+/** The places of one small file of the storage, by the types the compiler gives it. */
+function takenIn(text: string, leavesOpen: readonly string[] = []) {
+  const name = "/packages/storage/src/one.ts";
+  const options: ts.CompilerOptions = { strict: true, noLib: true, target: ts.ScriptTarget.ESNext };
+  const host: ts.CompilerHost = {
+    ...ts.createCompilerHost(options),
+    getSourceFile: (file) =>
+      file === name ? ts.createSourceFile(file, text, ts.ScriptTarget.ESNext, true) : undefined,
+  };
+  return scanTaken(ts.createProgram([name], options, host), new Set(leavesOpen));
+}
 
 const scan = (text: string, file = "packages/storage/src/one.ts") =>
   scanDecisions([{ file, text }]).map(({ place, asked, reversed }) => ({ place, asked, reversed }));
 
 describe("every decision made by whether a stored text can be read", () => {
   it("is listed, as often as it is made, and nothing else is", () => {
-    const found = scanDecisions(decidingSources(ROOT));
-    expect(found.length).toBeGreaterThan(300);
+    const found = everyPlace();
+    expect(found.length).toBeGreaterThan(500);
     expect(countsOf(LISTED)).toEqual(countsOf(found));
     expect(new Set(LISTED.map(({ place }) => place)).size).toBe(LISTED.length);
   });
@@ -69,5 +99,21 @@ describe("every decision made by whether a stored text can be read", () => {
     ])
       expect(reversed(code), code).toEqual({ place: "one.ts asks", asked: 0, reversed: 1 });
     expect(reversed("isRunning(rows[0].json)")?.place).not.toBe("one.ts asks");
+  });
+
+  it("is found at whoever takes an answer that hides what nobody can read", () => {
+    const text = `interface Array<T> { length: number; [index: number]: T }
+      declare function decode(text: string): { kind: "value"; value: string[] } | { kind: "unreadable" };
+      function listOf(text: string) { const read = decode(text); return read.kind === "value" ? read.value : []; }
+      function told(text: string) { const read = decode(text); return read.kind === "value" ? read.value : "unreadable"; }
+      function citesNone(text: string) { return listOf(text).length === 0; }
+      function settle(text: string) { if (citesNone(text)) return 1; return 0; }
+      function shows(text: string) { return told(text); }`;
+    const listOf = { place: "one.ts listOf", taken: 0, from: [] };
+    const citesNone = { place: "one.ts citesNone", taken: 1, from: ["one.ts listOf"] };
+    expect(takenIn(text)).toEqual([listOf, citesNone]);
+    // One that leaves the side to whoever asks it puts those on the list.
+    const settle = { place: "one.ts settle", taken: 1, from: ["one.ts citesNone"] };
+    expect(takenIn(text, ["one.ts citesNone"])).toEqual([listOf, citesNone, settle]);
   });
 });

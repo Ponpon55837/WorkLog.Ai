@@ -120,6 +120,12 @@ describe("countedSources", () => {
     expect(countedSources(request)).toEqual({ id: "r1", status: "pending", sourceSessionCount: 3 });
     expect(countedSources({ id: "r2", sourceSessionIds: [] })).toEqual({ id: "r2", sourceSessionCount: 0 });
   });
+
+  it("gives no count of a list nobody can read", () => {
+    const request = { id: "r1", sourceSessionIds: [], unreadable: ["sourceSessionIds"] };
+    expect(countedSources(request)).toEqual({ id: "r1", unreadable: ["sourceSessionIds"] });
+    expect(countedSources({ ...request, unreadable: ["title"] })).toMatchObject({ sourceSessionCount: 0 });
+  });
 });
 
 describe("maxMinShares", () => {

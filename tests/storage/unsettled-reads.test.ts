@@ -198,6 +198,23 @@ describe("the Sessions whose text a search could not read", () => {
     // Rows read and dropped are in the steps alone, which older Node has not.
     if (vmStepsAvailable()) expect(many.totals.vmSteps).toBeLessThan(few.totals.vmSteps! * 1.1);
   });
+
+  it("are those the Session itself marks: one entry nobody can read hides a word as the whole list does", () => {
+    const { store, db, project, finalize } = fixture();
+    const owner = project("one");
+    finalize(owner, "a", { completedAt: `${day(3)}T10:00:00.000Z`, files: ["src/a.ts"] });
+    db.exec(`UPDATE sessions SET changed_files_json = '["src/a.ts", 7]'`);
+    const list = (query: string) => store.listSessionsPage({ projectId: owner.id, query, page: 1, pageSize: 5 });
+    const check = () => {
+      expect(list("quokka")).toMatchObject({ items: [], unreadableSessions: { searchedText: 1 } });
+      const [found] = list("src/a.ts").items;
+      expect(found).toMatchObject({ title: "Session a", unreadable: ["changedFiles"] });
+      expect(list("src/a.ts").unreadableSessions).toBeUndefined();
+    };
+    check();
+    buildProjections(store);
+    check();
+  });
 });
 
 it("a receipt counts as changed where nobody can read which files the Session had", () => {

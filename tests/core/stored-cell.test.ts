@@ -1,12 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  anyCell,
   decode,
   eitherCell,
+  enumCell,
   integerCell,
   listCell,
   nullableCell,
   objectCell,
+  recordCell,
   textCell,
+  trueCell,
+  whereCell,
 } from "../../packages/core/src/index.js";
 
 const list = listCell(textCell());
@@ -18,6 +23,7 @@ describe("decode", () => {
 
   it("reads JSON null as absent only where the cell takes null", () => {
     expect(decode(nullableCell(list), " null ")).toEqual({ kind: "absent" });
+    expect(decode(nullableCell(list), "[]")).toEqual({ kind: "value", value: [] });
     expect(decode(list, "null")).toEqual({ kind: "unreadable", text: "null" });
   });
 
@@ -53,5 +59,47 @@ describe("decode", () => {
     expect(decode(cell, '["a"]').kind).toBe("value");
     expect(decode(cell, '{"items":["a"]}').kind).toBe("value");
     expect(decode(cell, '{"items":7}').kind).toBe("unreadable");
+  });
+
+  it("takes any JSON where a cell asks nothing of it, and no text that is not JSON", () => {
+    for (const value of [true, 0, "a", [null], { a: 1 }])
+      expect(decode(anyCell(), JSON.stringify(value))).toEqual({ kind: "value", value });
+    expect(decode(anyCell(), "{").kind).toBe("unreadable");
+    expect(anyCell({ oneOf: ["a"] }).names).toEqual({ names: { oneOf: ["a"] } });
+  });
+
+  it("says which of its texts are names, in each shape that holds one", () => {
+    const names = { oneOf: ["a"] };
+    const named = textCell(names);
+    expect(named.names).toEqual({ names });
+    expect(textCell().names).toBeNull();
+    expect(listCell(named).names).toEqual({ item: { names } });
+    expect(objectCell({ a: named }, { b: textCell() }).names).toEqual({ props: { a: { names } } });
+    expect(eitherCell(named, textCell()).names).toEqual({ names });
+    expect(eitherCell(textCell(), listCell(named)).names).toEqual({ item: { names } });
+    expect(eitherCell(textCell(), list).names).toBeNull();
+  });
+
+  it("reads one of the texts a cell names, and no other", () => {
+    const cell = enumCell(["open", "done"]);
+    expect(decode(cell, '"done"')).toEqual({ kind: "value", value: "done" });
+    for (const text of ['"Done"', "1", "[]"]) expect(decode(cell, text).kind, text).toBe("unreadable");
+  });
+
+  it("reads true, and false as no answer", () => {
+    expect(decode(trueCell, "true")).toEqual({ kind: "value", value: true });
+    expect(decode(trueCell, "false").kind).toBe("unreadable");
+  });
+
+  it("reads a record whole or not at all", () => {
+    const cell = recordCell(integerCell);
+    expect(decode(cell, '{"a":1,"b":2}')).toEqual({ kind: "value", value: { a: 1, b: 2 } });
+    for (const text of ['{"a":1,"b":"2"}', "[1]"]) expect(decode(cell, text).kind, text).toBe("unreadable");
+  });
+
+  it("asks a condition of a value only after its shape", () => {
+    const cell = whereCell(listCell(integerCell), (value) => value.length === 1);
+    expect(decode(cell, "[1]").kind).toBe("value");
+    for (const text of ["[1,2]", "7"]) expect(decode(cell, text).kind, text).toBe("unreadable");
   });
 });

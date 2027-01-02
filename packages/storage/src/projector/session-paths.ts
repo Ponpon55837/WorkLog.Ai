@@ -202,7 +202,7 @@ function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
     rows: { session_path_sets: [] },
     skips: reasons.map((reason) => ({ reason, projectId: row!.project_id })),
   });
-  if (!row || row.voided_at !== null) return nothing();
+  if (!row) return nothing();
   if (parseInstant(String(row.completed_at)) !== row.completed_at) return nothing("invalid_instant");
   if (row.oversized) return nothing("oversized");
 
@@ -218,6 +218,8 @@ function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
     confirmed: row.changed_files_confirmed,
     status: STATUS_NAMES.indexOf(indexedStatus(row.verification, skips)),
   };
+  // A voided Session has no rows, but what nobody can read of it is a skip: `unsettledIds` answers for it too.
+  if (row.voided_at !== null) return nothing(...skips);
   const keys = new Set<string>();
   const rows = paths.map(({ exact, key, changed, names }, position): PathRow => {
     const head = !keys.has(key);
@@ -447,7 +449,7 @@ function forgetProject(db: DatabaseSync, project: number): void {
 export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDefinition {
   return {
     name: "session_paths",
-    version: 5,
+    version: 6,
     entityTypes: ["session", "knowledge", "project_path_inputs"],
     tables: ["session_path_sets", "knowledge_applies", "knowledge_waiting"],
     ownedTables: { session: ["session_path_sets"], knowledge: ["knowledge_applies", "knowledge_waiting"] },
@@ -456,6 +458,7 @@ export function sessionPathsProjection(hash: PathHash = pathHash): ProjectionDef
     sourceKeys: { session: ["session_id"], knowledge: ["knowledge_id"] },
     derive: (db, owner) => (owner.type === "knowledge" ? deriveKnowledge(db, owner.id) : derive(db, hash, owner)),
     projectOf: PROJECT_OF_RECORD,
+    rowless: { session: "SELECT 1 FROM sessions WHERE id = k.entity_id AND voided_at IS NOT NULL" },
     // A report counts from the completion of its Session, while that is not voided. A change of a report queues its Knowledge.
     dependents: (db, { type, id }) =>
       type === "session" ? knowledgeOfSession(db, id).map((knowledge) => ({ type: "knowledge", id: knowledge })) : [],

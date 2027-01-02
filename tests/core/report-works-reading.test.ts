@@ -90,6 +90,8 @@ describe("a report read by its works", () => {
     expect(label(3)).toBe("還沒接完，有沒驗到的；之後接到「<Work 4>」");
     expect(label(5)).toBe("無法確認現況；後續連結太多，沒有讀完");
     expect(label(6)).toBe("最後一次驗證沒通過");
+    const { report: damaged, work } = first({ unreadable: ["verification"] });
+    expect(reportWorkLabel(damaged, work)).toContain("驗證紀錄已經損壞，讀不出來");
   });
 
   it("says where a work stands against what it was", () => {
@@ -161,6 +163,9 @@ describe("the top of a report", () => {
     const [came, changed] = report.works[1]!.work.later;
     expect(reportLaterAbout(report, came!)).toBe("通過");
     expect(reportLaterAbout(report, changed!)).toBe("驗證失敗、報告後改過");
+    expect(reportLaterAbout(report, { ...changed!, unreadable: ["verification"] })).toBe(
+      "驗證紀錄已經損壞，讀不出來、報告後改過",
+    );
   });
 });
 

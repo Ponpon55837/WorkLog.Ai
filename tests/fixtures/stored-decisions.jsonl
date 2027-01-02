@@ -1,362 +1,625 @@
-{"place":"agent-review-service.ts AgentReviewService.archiveCreated","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"agent-review-service.ts AgentReviewService.buildItems","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"agent-review-service.ts AgentReviewService.completionOf","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"agent-review-service.ts AgentReviewService.completionPages","asked":1,"reversed":0,"ruling":"says","why":"the request cannot tell what is left of it, and says only that"}
-{"place":"agent-review-service.ts AgentReviewService.knowledgeContext","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"agent-review-service.ts AgentReviewService.replay","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"agent-review-service.ts AgentReviewService.touchedPages","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"agent-review-service.ts AgentReviewService.undoKnowledgeVerdict","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"agent-verdicts.ts markWithdrawnBy","asked":2,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"agent-verdicts.ts statusChanges","asked":2,"reversed":0,"ruling":"possible","why":"may be the latest word, so the change stays unknown and is said"}
-{"place":"agent-verdicts.ts takenOver","asked":1,"reversed":0,"ruling":"possible","why":"the text may be another one: asks to confirm again, never says it changed"}
-{"place":"applies-to-match.ts storedAppliesTo","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"apps/mcp/batch-receipt.ts putCompletion","asked":1,"reversed":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
-{"place":"apps/mcp/batch-receipt.ts putRequestAfter","asked":1,"reversed":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
-{"place":"apps/mcp/batch-receipt.ts toAgentReviewVerdictsReceipt","asked":2,"reversed":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
-{"place":"apps/mcp/batch-receipt.ts toKnowledgeCandidatesReceipt","asked":1,"reversed":0,"ruling":"refuses","why":"passes the refusal on"}
-{"place":"apps/mcp/finalize-receipt.ts filesDiffer","asked":1,"reversed":0,"ruling":"beside","why":"the two lists may differ; the receipt marks changedFiles instead of saying either"}
-{"place":"apps/mcp/finalize-receipt.ts nextCodes","asked":1,"reversed":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
-{"place":"apps/mcp/finalize-receipt.ts unresolvedEntries.named","asked":1,"reversed":0,"ruling":"refuses","why":"passes the refusal on"}
-{"place":"apps/mcp/item-receipt.ts putWrittenKnowledge","asked":1,"reversed":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
-{"place":"apps/mcp/knowledge-page-receipt.ts putPage","asked":1,"reversed":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
-{"place":"apps/mcp/knowledge-page-receipt.ts savedReceipt","asked":1,"reversed":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
-{"place":"apps/mcp/knowledge-page-receipt.ts toKnowledgePageCheckedReceipt","asked":1,"reversed":0,"ruling":"refuses","why":"passes the refusal on"}
-{"place":"apps/mcp/knowledge-page-receipt.ts toKnowledgePageSaveReceipt","asked":1,"reversed":0,"ruling":"refuses","why":"passes the refusal on"}
-{"place":"apps/mcp/outstanding-list.ts sessionsOf","asked":1,"reversed":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
-{"place":"apps/mcp/receipt-blocks.ts putBacklog","asked":1,"reversed":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
-{"place":"apps/mcp/request-receipt.ts putSources","asked":1,"reversed":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
-{"place":"apps/mcp/request-receipt.ts toReportSaveReceipt","asked":1,"reversed":0,"ruling":"refuses","why":"passes the refusal on"}
-{"place":"apps/mcp/result.ts changedFilesCountOf","asked":1,"reversed":0,"ruling":"says","why":"the number is left out, and the mark stands in its place"}
-{"place":"apps/mcp/server.ts createWorkIntelligenceMcpServer","asked":1,"reversed":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
-{"place":"apps/mcp/session-update-receipt.ts toSessionMetadataReceipt","asked":1,"reversed":0,"ruling":"refuses","why":"passes the refusal on"}
-{"place":"apps/mcp/session-update-receipt.ts toSessionWorkSummaryReceipt","asked":1,"reversed":0,"ruling":"refuses","why":"passes the refusal on"}
-{"place":"apps/server/cli-core.ts printRewritten","asked":1,"reversed":0,"ruling":"says","why":"the command prints the count"}
-{"place":"apps/server/cli-core.ts runDatabaseCli","asked":1,"reversed":0,"ruling":"says","why":"the command prints the count"}
-{"place":"apps/server/database-maintenance-app.ts maintainForApp","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"apps/server/database-maintenance-app.ts readMaintenanceHint","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"apps/server/desktop-child.ts preflightReplyDetail","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"apps/server/doctor-core.ts codexHooksFeatureFromConfig","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"apps/server/doctor-core.ts collectDoctorFindings","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"apps/server/doctor-core.ts inspectClaudeMcpState","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"apps/server/doctor-core.ts inspectCodexMcpState","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"apps/server/doctor-core.ts inspectGlobalHookConfigs.configOf","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"apps/server/routes/router.ts sessionWriteRoute","asked":1,"reversed":0,"ruling":"refuses","why":"passes the refusal on"}
-{"place":"apps/web/components/domain/AgentReviewRequestBox.vue <template>","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/AttentionDetail.vue <template>","asked":3,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/BackupSection.vue <template>","asked":2,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/CommandPalette.vue notices","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/DashboardInsights.vue <template>","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/DashboardInsights.vue unreadableText","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/GraphTimelineBox.vue dayLabel","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/ImportDifferenceField.vue <template>","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/ImportHistoryDisclosure.vue <template>","asked":3,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/KnowledgeCandidateRequests.vue <template>","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/KnowledgePageEditorDialog.vue <template>","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/KnowledgePageReader.vue notes","asked":2,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/KnowledgeReader.vue <template>","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/KnowledgeRecordHistory.vue <template>","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/MetadataBackfillSection.vue <template>","asked":8,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/PendingCandidate.vue <template>","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/ProjectExportSection.vue <template>","asked":2,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/RelatedWorkBox.vue <template>","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/RelatedWorkBox.vue empty","asked":1,"reversed":0,"ruling":"says","why":"no \"nothing found\" where the work cannot be read"}
-{"place":"apps/web/components/domain/ReportEvidencePanel.vue resultName","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/ReportWorksRest.vue <template>","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/SessionPanelHistory.vue verificationLabel","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/SessionPanelSummary.vue <template>","asked":2,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/SessionSummaryEditorDialog.vue <template>","asked":2,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/SessionVoidImpact.vue <template>","asked":2,"reversed":0,"ruling":"says","why":"no \"nothing found\" where the work cannot be read"}
-{"place":"apps/web/components/domain/SynthesisCard.vue sourcesUsed","asked":1,"reversed":0,"ruling":"says","why":"the number is left out, and the mark stands in its place"}
-{"place":"apps/web/components/domain/SynthesisPresentation.vue <template>","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/SynthesisPresentation.vue unreadable","asked":2,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/ThreadView.vue foldText","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/ThreadsBoard.vue owedLabel","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/ThreadsBoard.vue rowMeta","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/VerificationBreakdown.vue mark","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/VerificationBreakdown.vue segments","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/components/domain/WorkSummarySections.vue <template>","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/composables/useGraph.ts useGraph.graphNodeDescription","asked":2,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/composables/useKnowledge.ts knowledgeAuditFields","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/composables/useKnowledgeCandidates.ts requestCandidates","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/composables/useSessionEditor.ts sectionsToSend","asked":1,"reversed":0,"ruling":"possible","why":"every section is sent again: the page cannot tell which of them changed"}
-{"place":"apps/web/stores/command-palette.ts useCommandPaletteStore","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/stores/handoff-import.ts useHandoffImportStore.handoffDecisionLabel","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"apps/web/stores/reports.ts changedFilesFoot","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/utils/attention.ts attentionReasonText","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/utils/dashboard-insights.ts dashboardInsights","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/utils/decision-follow-up.ts unknownNote","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/utils/item-closing.ts closingLabel","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/utils/report-trend.ts trendBars","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/utils/status.ts metadataGapsOf","asked":2,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/utils/status.ts rowVerificationVisual","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/utils/status.ts sessionVerificationVisual","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/utils/timeline-days.ts timelineDayStacks","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/utils/verification-history.ts verificationGapChange","asked":1,"reversed":0,"ruling":"beside","why":"no change is drawn; the row says the entry cannot be read"}
-{"place":"apps/web/utils/verify-marks.ts verifyMarks","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/views/SessionsView.vue leftOutNotes","asked":1,"reversed":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/views/UsageView.vue <template>","asked":2,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"attention-items.ts AttentionItems.shown","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"attention-items.ts PointedRecords.shown","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"attention-streams.ts requestStream","asked":1,"reversed":2,"ruling":"possible","why":"the request stays in the list: no source of it is known to be answered"}
-{"place":"baseline-reattribution.ts concurrentSessionPaths","asked":1,"reversed":0,"ruling":"possible","why":"the files may overlap: that Session is not ruled out"}
-{"place":"changed-files-confirmation.ts changedFilesConfirmedSql","asked":1,"reversed":0,"ruling":"sure","why":"only what the text surely confirms counts as confirmed"}
-{"place":"changed-files-confirmation.ts isChangedFilesMetadataConfirmed","asked":1,"reversed":0,"ruling":"sure","why":"only what the text surely confirms counts as confirmed"}
-{"place":"context-recall-service.ts ContextRecallService.getPendingRequests","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"context-recall-service.ts ContextRecallService.getRecentDecisions","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"context-recall-service.ts ContextRecallService.getRelevantContext","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"context-recall-service.ts MAY_HAVE_DECISIONS_SQL","asked":1,"reversed":0,"ruling":"possible","why":"may hold some, so it is read, and then marked"}
-{"place":"context-recall-service.ts addFlaggedEntry","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"context-recall-service.ts decisionDigests","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"context-recall-service.ts omitKnowledgePage","asked":2,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"database-maintenance.ts repairStoredTimes","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"database-redaction.ts liveTexts","asked":2,"reversed":0,"ruling":"beside","why":"the whole text is masked where its parts cannot be told"}
-{"place":"decision-left.ts NAMES_EVERY_ITEM_SQL","asked":1,"reversed":0,"ruling":"possible","why":"may have left items open: never closed"}
-{"place":"decision-left.ts isUnreadableLeft","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"decision-left.ts joinedLeft","asked":1,"reversed":0,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
-{"place":"decision-left.ts keepLostLeft","asked":1,"reversed":0,"ruling":"sure","why":"the text is kept in the history before another takes its place"}
-{"place":"decision-left.ts storeDecisionsLeft","asked":0,"reversed":1,"ruling":"possible","why":"may have left items open: never closed"}
-{"place":"diagram-service.ts toDiagram","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"file-history-paths.ts renameHint","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"file-history-service.ts SUMMARY_UNREADABLE_SQL","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"graph-builder.ts GraphBuilder.page.walkBatch","asked":0,"reversed":1,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
-{"place":"graph-builder.ts GraphBuilder.totals","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"knowledge-breadth.ts FILE_COUNT_SQL","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"knowledge-breadth.ts appliesToBreadthOf","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"knowledge-breadth.ts breadthWindowOf","asked":0,"reversed":1,"ruling":"sure","why":"only names the text surely gives; whoever asks counts the rest"}
-{"place":"knowledge-candidate-backlog.ts LEGACY_DECISION_COUNT","asked":1,"reversed":0,"ruling":"sure","why":"only names the text surely gives; whoever asks counts the rest"}
-{"place":"knowledge-candidate-backlog.ts SOURCES","asked":1,"reversed":0,"ruling":"sure","why":"only names the text surely gives; whoever asks counts the rest"}
-{"place":"knowledge-candidate-backlog.ts countUnreadableRequests","asked":1,"reversed":2,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"knowledge-candidate-backlog.ts summarizeBacklog","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"knowledge-candidate-overlap.ts storedOverlapsOf","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"knowledge-candidates.ts KnowledgeCandidateService.replaySubmission","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"knowledge-candidates.ts KnowledgeCandidateService.submit","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"knowledge-context-pages.ts pagesToReview","asked":1,"reversed":0,"ruling":"possible","why":"the page needs its check: what it has seen is not known"}
-{"place":"knowledge-context-pages.ts shownText","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"knowledge-conventions.ts conventionToPutBack","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"knowledge-conventions.ts putBackMark","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"knowledge-doubt.ts KnowledgeDoubtReader.undetermined","asked":1,"reversed":0,"ruling":"possible","why":"may not have been seen: the doubt stays"}
-{"place":"knowledge-feedback.ts CONVENTION_LOST_SQL","asked":1,"reversed":0,"ruling":"possible","why":"may have lost its convention: stays listed"}
-{"place":"knowledge-feedback.ts auditedFacts","asked":1,"reversed":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
-{"place":"knowledge-feedback.ts dropDeletedSeen","asked":1,"reversed":0,"ruling":"possible","why":"may name the deleted Session: put back as a mark nobody can read, never as none"}
-{"place":"knowledge-feedback.ts forgetSeenSession","asked":2,"reversed":0,"ruling":"possible","why":"may name the deleted Session: put back as a mark nobody can read, never as none"}
-{"place":"knowledge-feedback.ts reportsOfColumns","asked":1,"reversed":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
-{"place":"knowledge-feedback.ts unseenSql","asked":1,"reversed":0,"ruling":"possible","why":"may not have been seen: the doubt stays"}
-{"place":"knowledge-forks.ts KEPT_SQL","asked":2,"reversed":0,"ruling":"possible","why":"may have kept branches: never told as kept none"}
-{"place":"knowledge-history-pages.ts AFTER_SQL","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"knowledge-history-pages.ts BEFORE_SQL","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"knowledge-history-pages.ts BEFORE_UNREADABLE_SQL","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"knowledge-history-pages.ts CHANGED_FIELDS_SQL","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"knowledge-history-pages.ts toKnowledgeChange","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"knowledge-mentions.ts knowledgeTextRows","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"knowledge-page-digest.ts digestKnowledgePages","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"knowledge-page-import.ts PageImport.sameContent","asked":1,"reversed":0,"ruling":"possible","why":"the sources may differ: no answer of equal"}
-{"place":"knowledge-page-import.ts isInProgress","asked":1,"reversed":0,"ruling":"sure","why":"counts as running only where it surely says so"}
-{"place":"knowledge-page-import.ts sessionFacts","asked":0,"reversed":1,"ruling":"sure","why":"counts as running only where it surely says so"}
-{"place":"knowledge-page-list.ts KnowledgePageList.pendingRequests","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"knowledge-page-list.ts summary","asked":3,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"knowledge-page-list.ts unreadableSql","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"knowledge-page-progress.ts arrivalFilter","asked":1,"reversed":1,"ruling":"possible","why":"may have changed files that matter: stays among the arrivals"}
-{"place":"knowledge-page-progress.ts candidateUnder","asked":1,"reversed":0,"ruling":"possible","why":"two answers: possibly a candidate, not surely (two-answers.ts)"}
-{"place":"knowledge-page-progress.ts hasUnreadableBasis","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"knowledge-page-progress.ts knownFiles","asked":1,"reversed":0,"ruling":"sure","why":"only names the text surely gives; whoever asks counts the rest"}
-{"place":"knowledge-page-progress.ts pageBasis","asked":1,"reversed":0,"ruling":"possible","why":"may have changed files that matter: stays among the arrivals"}
-{"place":"knowledge-page-progress.ts parseBasis","asked":1,"reversed":0,"ruling":"possible","why":"not known to have seen anything: progress at the start, so all that may be late comes"}
-{"place":"knowledge-page-progress.ts sessionFiles","asked":1,"reversed":0,"ruling":"possible","why":"may have changed files that matter: stays among the arrivals"}
-{"place":"knowledge-page-progress.ts shrinkReviewBases","asked":1,"reversed":0,"ruling":"possible","why":"may name the deleted Session: put back as a mark nobody can read, never as none"}
-{"place":"knowledge-page-reminders.ts KnowledgePageReminders.answers","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"knowledge-page-reminders.ts pageReminderFacts","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"knowledge-page-row.ts hasUnreadableSections","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"knowledge-page-row.ts knownSections","asked":1,"reversed":0,"ruling":"sure","why":"only names the text surely gives; whoever asks counts the rest"}
-{"place":"knowledge-page-row.ts parseStoredSections","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"knowledge-page-row.ts unreadablePageFields","asked":3,"reversed":0,"ruling":"possible","why":"the page needs its check: what it has seen is not known"}
-{"place":"knowledge-page-search.ts searchKnowledgePages","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"knowledge-page-search.ts toItem","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"knowledge-page-service.ts KnowledgePageService.acknowledgeMaintenance","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"knowledge-page-service.ts KnowledgePageService.answerRequests","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"knowledge-page-service.ts KnowledgePageService.filesOfSessions","asked":1,"reversed":0,"ruling":"possible","why":"the files may overlap: that Session is not ruled out"}
-{"place":"knowledge-page-service.ts KnowledgePageService.markChecked.write","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"knowledge-page-service.ts KnowledgePageService.moveProgress","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"knowledge-page-service.ts KnowledgePageService.pagesCitingSessions","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"knowledge-page-service.ts KnowledgePageService.savedUnderKey","asked":3,"reversed":0,"ruling":"possible","why":"may be another text: the repeated call is not told as the same"}
-{"place":"knowledge-page-service.ts KnowledgePageService.savedVersionAnswer","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"knowledge-page-service.ts emptyPageHint","asked":1,"reversed":0,"ruling":"possible","why":"the page may have text: no hint that it is empty"}
-{"place":"knowledge-page-service.ts mergedPage","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"knowledge-page-service.ts pageSummary","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"knowledge-page-service.ts previewText","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"knowledge-page-source-marks.ts parseMarks","asked":1,"reversed":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
-{"place":"knowledge-repository.ts COMPACT_COLUMNS","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"knowledge-rows.ts insertKnowledgeAuditRow","asked":1,"reversed":0,"ruling":"sure","why":"the text is kept in the history before another takes its place"}
-{"place":"knowledge-search-service.ts noStrictMatchHint","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
-{"place":"knowledge-service.ts KnowledgeService.asksAsCreated","asked":1,"reversed":0,"ruling":"possible","why":"may be another text: the repeated call is not told as the same"}
-{"place":"metadata-backfill-service.ts MetadataBackfillService.hasGap","asked":1,"reversed":0,"ruling":"possible","why":"may lack it: stays to be backfilled, marked"}
-{"place":"metadata-backfill-service.ts MetadataBackfillService.leftOf","asked":1,"reversed":0,"ruling":"says","why":"the request cannot tell what is left of it, and says only that"}
-{"place":"metadata-backfill-service.ts MetadataBackfillService.leftOutOf","asked":1,"reversed":0,"ruling":"says","why":"the request cannot tell what is left of it, and says only that"}
-{"place":"metadata-backfill-service.ts MetadataBackfillService.scanMetadataBackfillFollowUps","asked":2,"reversed":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"metadata-backfill-service.ts failureOf","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"metadata-backfill-service.ts metadataBackfillCandidateSql","asked":0,"reversed":1,"ruling":"possible","why":"may lack it: stays to be backfilled, marked"}
-{"place":"metadata-backfill-service.ts toMetadataBackfillItem","asked":0,"reversed":1,"ruling":"possible","why":"may lack it: stays to be backfilled, marked"}
-{"place":"outstanding-item-membership.ts rewrittenItems.stored","asked":1,"reversed":0,"ruling":"beside","why":"the whole text is masked where its parts cannot be told"}
-{"place":"outstanding-item-service.ts nextStepsLackOf","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"packages/agent-setup/apply.ts recoverAgentSetupJournal","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"packages/agent-setup/apply.ts runTransaction","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"packages/agent-setup/apply.ts undoAgentSetupOperation","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"packages/core/agent-answer.ts countedSources","asked":1,"reversed":0,"ruling":"says","why":"the number is left out, and the mark stands in its place"}
-{"place":"packages/core/report-works-reading.ts reportUnlistedSources","asked":1,"reversed":0,"ruling":"says","why":"the report writes that it cannot be read"}
-{"place":"packages/core/report-works-reading.ts reportWorkLabel","asked":1,"reversed":0,"ruling":"says","why":"the report writes that it cannot be read"}
-{"place":"packages/core/report-works-reading.ts statusText","asked":1,"reversed":0,"ruling":"says","why":"the report writes that it cannot be read"}
-{"place":"packages/desktop-core/operations/startup-recovery.ts runStartupRecovery","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"packages/schema/index.ts workTimestampSchema","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"packages/shared/agent-usage/report.ts formatForAgent","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"packages/shared/agent-usage/report.ts formatTable","asked":2,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"packages/shared/agent-usage/scan.ts probeSkippedParents","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"packages/shared/agent-usage/scan.ts scanFile","asked":2,"reversed":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
-{"place":"project-data-decision-sets.ts planDecisionSets","asked":1,"reversed":0,"ruling":"sure","why":"a list nobody can read gives words of its rows, and changes none of them"}
-{"place":"project-data-decision-sets.ts targetOf","asked":1,"reversed":0,"ruling":"sure","why":"a list nobody can read gives words of its rows, and changes none of them"}
-{"place":"project-data-difference-fields.ts SCOPE","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"project-data-difference-fields.ts VERIFICATION","asked":2,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"project-data-difference-fields.ts fieldsReadBy","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"project-data-difference-fields.ts list","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"project-data-difference-fields.ts summaryPart","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"project-data-difference-fields.ts unreadableColumns","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"project-data-export-preview.ts editedReports","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"project-data-export-preview.ts previewProjectDataExport","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"project-data-import-history.ts historyItem","asked":4,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"project-data-json-shapes.ts checkedText","asked":1,"reversed":0,"ruling":"reader","why":"keeps as text what a file brings and nobody can read"}
-{"place":"project-data-overwritten.ts hideInTextHistory","asked":1,"reversed":1,"ruling":"sure","why":"the text is kept in the history before another takes its place"}
-{"place":"project-data-overwritten.ts withSections","asked":1,"reversed":0,"ruling":"sure","why":"the text is kept in the history before another takes its place"}
-{"place":"project-data-same-words.ts SameWords.fillsLeft","asked":1,"reversed":0,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
-{"place":"project-data-same-words.ts SameWords.readableLeft","asked":1,"reversed":0,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
-{"place":"project-data-same-words.ts SameWords.remade","asked":1,"reversed":0,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
-{"place":"project-data-same-words.ts SameWords.saidInFile","asked":1,"reversed":0,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
-{"place":"project-data-same-words.ts SameWords.settlePair","asked":1,"reversed":0,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
-{"place":"project-data-same-words.ts SameWords.withMaker","asked":1,"reversed":0,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
-{"place":"project-data-transfer.ts ImportPlanner.leavesInProgress","asked":0,"reversed":1,"ruling":"possible","why":"may be finished already: nothing is added to it"}
-{"place":"project-data-transfer.ts ImportPlanner.refusalOf","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"project-data-transfer.ts ProjectDataTransferService.writePlanned","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"project-data-transfer.ts correctionsInFile","asked":1,"reversed":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
-{"place":"project-data-transfer.ts isFinishedRow","asked":0,"reversed":1,"ruling":"possible","why":"may be running: not taken as finished, so nothing of it is deleted"}
-{"place":"project-data-transfer.ts isInProgressRow","asked":1,"reversed":0,"ruling":"sure","why":"counts as running only where it surely says so"}
-{"place":"project-data-transfer.ts isLocalFactEvent","asked":1,"reversed":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
-{"place":"project-data-transfer.ts pageBodyOf","asked":1,"reversed":1,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
-{"place":"project-data-transfer.ts pageBodyTaken","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"project-data-transfer.ts previewFromPlan","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"project-data-transfer.ts sameColumnValue","asked":1,"reversed":0,"ruling":"possible","why":"the sources may differ: no answer of equal"}
-{"place":"project-data-transfer.ts shownVersion","asked":1,"reversed":0,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
-{"place":"project-deletion-service.ts ProjectDeletionService.removeProject","asked":1,"reversed":0,"ruling":"sure","why":"only what surely cites the project goes with it; a report over all projects whose list nobody can read stays and is named"}
-{"place":"project-deletion-service.ts countProjectReportSummaries","asked":1,"reversed":0,"ruling":"sure","why":"only what surely cites the project goes with it; a report over all projects whose list nobody can read stays and is named"}
-{"place":"project-deletion-service.ts makeDeletionCounts","asked":1,"reversed":0,"ruling":"sure","why":"only what surely cites the project goes with it; a report over all projects whose list nobody can read stays and is named"}
-{"place":"project-deletion-service.ts readDeletionCounts","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"project-deletion-service.ts sourceSessionMatch","asked":1,"reversed":0,"ruling":"sure","why":"only what surely cites the project goes with it; a report over all projects whose list nobody can read stays and is named"}
-{"place":"projector/graph-file-counts.ts namesRead","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"projector/knowledge-page-state.ts needsSourceCheck","asked":1,"reversed":0,"ruling":"possible","why":"the page needs its check: what it has seen is not known"}
-{"place":"projector/knowledge-page-state.ts somePageWaitsNow","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
-{"place":"projector/projector.ts isProjectionCurrent","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
-{"place":"projector/projector.ts runProjectionSlice","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
-{"place":"projector/projector.ts unsettledIds","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
-{"place":"projector/read-gate.ts catchUpForRead","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
-{"place":"projector/read-gate.ts pendingReason","asked":1,"reversed":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
-{"place":"projector/search.ts derive","asked":1,"reversed":0,"ruling":"possible","why":"the hit may be in it: the projection records it as left out, and the search says so"}
-{"place":"projector/session-paths.ts indexedStatus","asked":1,"reversed":0,"ruling":"possible","why":"the hit may be in it: the projection records it as left out, and the search says so"}
-{"place":"query/decision-follow-up.ts isLeftUnreadableSql","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"query/decision-follow-up.ts readsLeftSql","asked":1,"reversed":0,"ruling":"possible","why":"may have left items open: never closed"}
-{"place":"query/graph-files.ts NAMES_SQL","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"query/graph-files.ts NAMES_UNREADABLE_SQL","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"query/graph-files.ts listedTotals","asked":2,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"query/graph-files.ts sessionNode","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"query/graph-files.ts tagsCountOf","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"query/session-index-sql.ts indexedVerificationSql","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"query/session-index-sql.ts rowVerificationSql","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"query/session-index-sql.ts verificationStateSql","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"query/thread-reads.ts GAPS_SQL","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"query/validity.ts sourceStateOf","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"related-pending.ts relatedPendingAnswer","asked":1,"reversed":0,"ruling":"possible","why":"the hit may be in it: the projection records it as left out, and the search says so"}
-{"place":"related-work-service.ts RelatedWorkService.focus","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"related-work-service.ts RelatedWorkService.read","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"report-presentation-export.ts reportPresentationMarkdown","asked":1,"reversed":0,"ruling":"sure","why":"the number of sources is written only where the list is known"}
-{"place":"report-presentation-service.ts ReportPresentationService.base","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"report-presentation-service.ts ReportPresentationService.read","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"report-presentation-service.ts ReportPresentationService.works","asked":2,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"report-service.ts AGENT_NOTE_SQL","asked":0,"reversed":1,"ruling":"possible","why":"may be the Agent's own note: shown"}
-{"place":"report-service.ts FILES_SQL","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"report-service.ts FILES_UNREADABLE_SQL","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"report-service.ts HAS_FILES_SQL","asked":1,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"report-service.ts ReportReadService.buildReport","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"report-service.ts periodSummary","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"report-service.ts reportSessionFilter","asked":0,"reversed":1,"ruling":"possible","why":"may be finished: shown, with its mark"}
-{"place":"report-synthesis-service.ts ReportSynthesisService.requestForContext","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"report-synthesis-service.ts ReportSynthesisService.saveReportSummary","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"report-synthesis-service.ts ReportSynthesisService.sourceCoverage","asked":1,"reversed":0,"ruling":"says","why":"the request cannot tell what is left of it, and says only that"}
-{"place":"report-utils.ts buildReportDays","asked":2,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"report-wording.ts reportRiskFacts.status","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"report-works-export.ts lastTouchedLines","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"report-works-export.ts runningLines","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"report-works-service.ts readReportWorks","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"report-works-service.ts readReportWorks.gapsOf","asked":1,"reversed":0,"ruling":"possible","why":"the work may still go on, and its state says unknown"}
-{"place":"report-works-service.ts readReportWorks.isLost","asked":1,"reversed":0,"ruling":"possible","why":"the work may still go on, and its state says unknown"}
-{"place":"report-works-service.ts readReportWorks.sinceOf","asked":1,"reversed":0,"ruling":"sure","why":"what it was then is told only where that text can be read"}
-{"place":"report-works-service.ts readReportWorks.workOf","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"report-works-service.ts workState","asked":1,"reversed":0,"ruling":"possible","why":"the work may still go on, and its state says unknown"}
-{"place":"request-lists.ts REQUEST_LISTS","asked":2,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"request-lists.ts unreadableSourcesNotice","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"request-lists.ts unsavableSourcesNotice","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"search-documents.ts knowledgeDocument","asked":1,"reversed":0,"ruling":"possible","why":"the hit may be in it: the projection records it as left out, and the search says so"}
-{"place":"search-documents.ts referencesOf","asked":1,"reversed":0,"ruling":"beside","why":"the projection records the record as left out, and every search says so"}
-{"place":"search-documents.ts sessionDocument","asked":1,"reversed":0,"ruling":"possible","why":"the hit may be in it: the projection records it as left out, and the search says so"}
-{"place":"search-documents.ts tagsOf","asked":1,"reversed":0,"ruling":"beside","why":"the projection records the record as left out, and every search says so"}
-{"place":"search-documents.ts verificationGaps","asked":1,"reversed":0,"ruling":"beside","why":"the projection records the record as left out, and every search says so"}
-{"place":"search-documents.ts workSummarySections","asked":1,"reversed":0,"ruling":"beside","why":"the projection records the record as left out, and every search says so"}
-{"place":"server-facts.ts DETAIL_FIELD_SQL","asked":1,"reversed":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
-{"place":"server-facts.ts HISTORY_EVENT_SQL","asked":1,"reversed":0,"ruling":"possible","why":"may be history: kept, not deleted"}
-{"place":"server-facts.ts SERVER_NOTE_SQL","asked":1,"reversed":0,"ruling":"possible","why":"may be the Agent's own note: shown"}
-{"place":"server-facts.ts deleteReplacedEvents","asked":1,"reversed":2,"ruling":"possible","why":"may be history: kept, not deleted"}
-{"place":"server-facts.ts detailsCaseSql","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"server-facts.ts mayHoldServerFact","asked":1,"reversed":0,"ruling":"possible","why":"may be a fact of the server: not written again"}
-{"place":"server-facts.ts readServerFact","asked":1,"reversed":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
-{"place":"session-agent-read-service.ts SessionAgentReadService.projected","asked":2,"reversed":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
-{"place":"session-agent-read-service.ts changedFileList","asked":1,"reversed":0,"ruling":"sure","why":"acts on a list the text surely gives; the mark stands beside it"}
-{"place":"session-decision-list.ts countGroups","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"session-receipt.ts receiptRevisionAssignment","asked":0,"reversed":1,"ruling":"possible","why":"the two lists may differ: the receipt is written again"}
-{"place":"session-record-codecs.ts getChangedFileChangesFollowUp","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"session-record-codecs.ts getChangedFilesFollowUp","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"session-record-codecs.ts getVerificationFollowUp","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"session-record-codecs.ts getWorkSummaryFollowUp","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"session-record-codecs.ts sessionCells","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"session-record-service.ts SessionRecordService.applyVerification","asked":3,"reversed":0,"ruling":"sure","why":"the text is kept in the history before another takes its place"}
-{"place":"session-record-service.ts SessionRecordService.applyWorkSummary","asked":5,"reversed":0,"ruling":"sure","why":"the text is kept in the history before another takes its place"}
-{"place":"session-record-service.ts SessionRecordService.partOfUnreadableSummary","asked":1,"reversed":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
-{"place":"session-record-service.ts SessionRecordService.updateSessionVerification","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"session-record-service.ts SessionRecordService.updateSessionWorkSummary","asked":1,"reversed":0,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"session-repository.ts SessionRepository.storedCallOf","asked":1,"reversed":0,"ruling":"sure","why":"counts as running only where it surely says so"}
-{"place":"session-text-predicate.ts CHANGED_FILES_SQL","asked":1,"reversed":0,"ruling":"beside","why":"the projection records the record as left out, and every search says so"}
-{"place":"session-text-predicate.ts SUMMARY_SQL","asked":1,"reversed":0,"ruling":"beside","why":"the projection records the record as left out, and every search says so"}
-{"place":"session-text-predicate.ts unreadableSql","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"session-text-writes.ts readUpdateLogEntry","asked":1,"reversed":0,"ruling":"possible","why":"may be another text: the repeated call is not told as the same"}
-{"place":"session-threads.ts foldOf","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"session-threads.ts owesSomething","asked":2,"reversed":0,"ruling":"possible","why":"owed: nothing says it is done, and the count says so beside it"}
-{"place":"session-threads.ts unreadableOf","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"session-verification.ts shownState","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"session-verification.ts stateOfRecord","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"session-verification.ts verificationState","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"store.ts AgentStore.finalizeSession","asked":0,"reversed":1,"ruling":"possible","why":"may be a fact of the server: not written again"}
-{"place":"store.ts AgentStore.judgeFinalized","asked":1,"reversed":0,"ruling":"possible","why":"may be another text: the repeated call is not told as the same"}
-{"place":"store.ts AgentStore.repeatedCall","asked":3,"reversed":0,"ruling":"possible","why":"may be another text: the repeated call is not told as the same"}
-{"place":"stored-cell-sql.ts citesSessionsSql","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"stored-cell-sql.ts storedCountSql","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"stored-cell-sql.ts storedEntriesSql","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"stored-cell-sql.ts throughIndexCaseSql","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"stored-fields.ts joinMarks","asked":2,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"stored-fields.ts marksOf","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"stored-fields.ts readFields","asked":2,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"stored-fields.ts unreadableTexts","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"stored-json.ts readChangedFiles","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"summary-lists.ts isUnreadableSummary","asked":1,"reversed":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
-{"place":"summary-lists.ts summaryList","asked":1,"reversed":0,"ruling":"sure","why":"only names the text surely gives; whoever asks counts the rest"}
-{"place":"timeline-repository.ts toCounts","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"verification-gaps-hint.ts findVerificationGapsHint","asked":1,"reversed":0,"ruling":"possible","why":"the page may have text: no hint that it is empty"}
-{"place":"void-impact.ts PROJECT_REPORTS_SQL","asked":2,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"void-impact.ts citesOnly","asked":1,"reversed":0,"ruling":"possible","why":"may cite others as well: the report is not told as citing only this"}
-{"place":"void-impact.ts citingReports","asked":2,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"void-impact.ts readSessionVoidImpact","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"void-impact.ts readableReports","asked":0,"reversed":1,"ruling":"possible","why":"may cite others as well: the report is not told as citing only this"}
-{"place":"void-impact.ts storedIds","asked":1,"reversed":0,"ruling":"possible","why":"may cite others as well: the report is not told as citing only this"}
-{"place":"void-impact.ts undeterminedReports","asked":1,"reversed":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"activity-repository.ts ActivityRepository.dailySessions","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"agent-review-service.ts AgentReviewService.archiveCreated","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"agent-review-service.ts AgentReviewService.buildItems","asked":1,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"agent-review-service.ts AgentReviewService.completionOf","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"agent-review-service.ts AgentReviewService.completionPages","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the request cannot tell what is left of it, and says only that"}
+{"place":"agent-review-service.ts AgentReviewService.knowledgeContext","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"agent-review-service.ts AgentReviewService.replay","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"agent-review-service.ts AgentReviewService.restoreArchived","asked":0,"reversed":0,"taken":0,"ruling":"refuses","why":"the convention is put back only where the mark that was taken can be read, and the answer says why not"}
+{"place":"agent-review-service.ts AgentReviewService.touchedPages","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"agent-review-service.ts AgentReviewService.undoKnowledgeVerdict","asked":1,"reversed":0,"taken":1,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"agent-verdicts.ts markLostToArchive","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"agent-verdicts.ts markWithdrawnBy","asked":2,"reversed":0,"taken":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"agent-verdicts.ts standingArchive","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"agent-verdicts.ts statusChanges","asked":2,"reversed":0,"taken":0,"ruling":"possible","why":"may be the latest word, so the change stays unknown and is said"}
+{"place":"agent-verdicts.ts takenOver","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the text may be another one: asks to confirm again, never says it changed"}
+{"place":"applies-to-match.ts storedAppliesTo","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"apps/mcp/batch-receipt.ts putCompletion","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
+{"place":"apps/mcp/batch-receipt.ts putRequestAfter","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
+{"place":"apps/mcp/batch-receipt.ts toAgentReviewVerdictsReceipt","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
+{"place":"apps/mcp/batch-receipt.ts toKnowledgeCandidatesReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
+{"place":"apps/mcp/finalize-receipt.ts filesDiffer","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the two lists may differ; the receipt marks changedFiles instead of saying either"}
+{"place":"apps/mcp/finalize-receipt.ts nextCodes","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
+{"place":"apps/mcp/finalize-receipt.ts unresolvedEntries.named","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
+{"place":"apps/mcp/item-receipt.ts putWrittenKnowledge","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
+{"place":"apps/mcp/knowledge-page-receipt.ts putPage","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
+{"place":"apps/mcp/knowledge-page-receipt.ts savedReceipt","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
+{"place":"apps/mcp/knowledge-page-receipt.ts toKnowledgePageCheckedReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
+{"place":"apps/mcp/knowledge-page-receipt.ts toKnowledgePageSaveReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
+{"place":"apps/mcp/outstanding-list.ts sessionsOf","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
+{"place":"apps/mcp/receipt-blocks.ts putBacklog","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
+{"place":"apps/mcp/request-receipt.ts putSources","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
+{"place":"apps/mcp/request-receipt.ts toReportSaveReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
+{"place":"apps/mcp/result.ts changedFilesCountOf","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the number is left out, and the mark stands in its place"}
+{"place":"apps/mcp/server.ts createWorkIntelligenceMcpServer","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
+{"place":"apps/mcp/session-update-receipt.ts toSessionMetadataReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
+{"place":"apps/mcp/session-update-receipt.ts toSessionWorkSummaryReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
+{"place":"apps/server/cli-core.ts printRewritten","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the command prints the count"}
+{"place":"apps/server/cli-core.ts runDatabaseCli","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the command prints the count"}
+{"place":"apps/server/database-maintenance-app.ts maintainForApp","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"apps/server/database-maintenance-app.ts readMaintenanceHint","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"apps/server/desktop-child.ts preflightReplyDetail","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"apps/server/doctor-core.ts codexHooksFeatureFromConfig","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"apps/server/doctor-core.ts collectDoctorFindings","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"apps/server/doctor-core.ts inspectClaudeMcpState","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"apps/server/doctor-core.ts inspectCodexMcpState","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"apps/server/doctor-core.ts inspectGlobalHookConfigs.configOf","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"apps/server/routes/router.ts sessionWriteRoute","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
+{"place":"apps/web/components/domain/AgentReviewRequestBox.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/AttentionDetail.vue <template>","asked":3,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/BackupSection.vue <template>","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/CommandPalette.vue notices","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/DashboardInsights.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/DashboardInsights.vue unreadableText","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/GraphTimelineBox.vue dayLabel","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/ImportDifferenceField.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/ImportHistoryDisclosure.vue <template>","asked":3,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/KnowledgeCandidateRequests.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/KnowledgePageEditorDialog.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/KnowledgePageReader.vue notes","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/KnowledgeReader.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/KnowledgeRecordHistory.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/MetadataBackfillSection.vue <template>","asked":8,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/PendingCandidate.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/ProjectExportSection.vue <template>","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/RelatedWorkBox.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/RelatedWorkBox.vue empty","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"no \"nothing found\" where the work cannot be read"}
+{"place":"apps/web/components/domain/ReportEvidencePanel.vue resultName","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/ReportWorksRest.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/SessionPanelHistory.vue verificationLabel","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/SessionPanelSummary.vue <template>","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/SessionSummaryEditorDialog.vue <template>","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/SessionVoidImpact.vue <template>","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"no \"nothing found\" where the work cannot be read"}
+{"place":"apps/web/components/domain/SynthesisCard.vue sourcesUsed","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the number is left out, and the mark stands in its place"}
+{"place":"apps/web/components/domain/SynthesisPresentation.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/SynthesisPresentation.vue unreadable","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/ThreadView.vue foldText","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/ThreadsBoard.vue owedLabel","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/ThreadsBoard.vue rowMeta","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/VerificationBreakdown.vue mark","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/VerificationBreakdown.vue segments","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/components/domain/WorkSummarySections.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/composables/useGraph.ts useGraph.graphNodeDescription","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/composables/useKnowledge.ts knowledgeAuditFields","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/composables/useKnowledgeCandidates.ts requestCandidates","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/composables/useSessionEditor.ts sectionsToSend","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"every section is sent again: the page cannot tell which of them changed"}
+{"place":"apps/web/stores/command-palette.ts useCommandPaletteStore","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/stores/handoff-import.ts useHandoffImportStore.handoffDecisionLabel","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"apps/web/stores/reports.ts changedFilesFoot","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/utils/attention.ts attentionReasonText","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/utils/dashboard-insights.ts dashboardInsights","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/utils/decision-follow-up.ts unknownNote","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/utils/item-closing.ts closingLabel","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/utils/report-trend.ts trendBars","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/utils/status.ts metadataGapsOf","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/utils/status.ts rowVerificationVisual","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/utils/status.ts sessionVerificationVisual","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/utils/timeline-days.ts timelineDayStacks","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/utils/verification-history.ts verificationGapChange","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"no change is drawn; the row says the entry cannot be read"}
+{"place":"apps/web/utils/verify-marks.ts verifyMarks","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/views/SessionsView.vue leftOutNotes","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/views/UsageView.vue <template>","asked":2,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"attention-items.ts AttentionItems.shown","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"attention-items.ts PointedRecords.shown","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"attention-sources.ts AttentionSources.pageParts","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"attention-streams.ts requestStream","asked":1,"reversed":2,"taken":0,"ruling":"possible","why":"the request stays in the list: no source of it is known to be answered"}
+{"place":"baseline-reattribution.ts concurrentSessionPaths","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the files may overlap: that Session is not ruled out"}
+{"place":"baseline-reattribution.ts readBaselineFingerprint","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"nothing of the baseline is known, so nothing is given to another Session by it"}
+{"place":"baseline-reattribution.ts resolveBaselineReattribution","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"nothing of the baseline is known, so nothing is given to another Session by it"}
+{"place":"changed-files-confirmation.ts changedFilesConfirmedSql","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"only what the text surely confirms counts as confirmed"}
+{"place":"changed-files-confirmation.ts isChangedFilesMetadataConfirmed","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"only what the text surely confirms counts as confirmed"}
+{"place":"changed-files-write.ts replacingLists","asked":0,"reversed":0,"taken":3,"ruling":"sure","why":"only what the text surely confirms stays confirmed; a field left unread is not written over"}
+{"place":"changed-files-write.ts replacingLists.leaves","asked":0,"reversed":0,"taken":0,"ruling":"sure","why":"only what the text surely confirms stays confirmed; a field left unread is not written over"}
+{"place":"changed-files-write.ts unreadableChangedFiles","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"changed-files-write.ts writeChangedFiles","asked":0,"reversed":0,"taken":2,"ruling":"sure","why":"only what the text surely confirms stays confirmed; a field left unread is not written over"}
+{"place":"context-recall-service.ts ContextRecallService.getPendingRequests","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"context-recall-service.ts ContextRecallService.getRecentDecisions","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"context-recall-service.ts ContextRecallService.getRelevantContext","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"context-recall-service.ts MAY_HAVE_DECISIONS_SQL","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may hold some, so it is read, and then marked"}
+{"place":"context-recall-service.ts addFlaggedEntry","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"context-recall-service.ts decisionDigests","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"context-recall-service.ts omitKnowledgePage","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"database-initialization.ts openOrUpgrade","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the text goes to the history with the change, as one nobody could read"}
+{"place":"database-maintenance.ts repairStoredTimes","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"database-redaction.ts hideSessionCopies","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the whole text is masked where its parts cannot be told"}
+{"place":"database-redaction.ts liveTexts","asked":2,"reversed":0,"taken":0,"ruling":"beside","why":"the whole text is masked where its parts cannot be told"}
+{"place":"database-redaction.ts redactDatabase","asked":0,"reversed":0,"taken":0,"ruling":"beside","why":"the whole text is masked where its parts cannot be told"}
+{"place":"decision-left.ts NAMES_EVERY_ITEM_SQL","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may have left items open: never closed"}
+{"place":"decision-left.ts isUnreadableLeft","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"decision-left.ts joinedLeft","asked":1,"reversed":0,"taken":4,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
+{"place":"decision-left.ts keepLostLeft","asked":1,"reversed":0,"taken":1,"ruling":"sure","why":"the text is kept in the history before another takes its place"}
+{"place":"decision-left.ts storeDecisionsLeft","asked":0,"reversed":1,"taken":0,"ruling":"possible","why":"may have left items open: never closed"}
+{"place":"decision-left.ts storedLeft","asked":0,"reversed":0,"taken":0,"ruling":"reader","why":"gives null, and each place that takes it has its own row"}
+{"place":"decision-left.ts withUnsaidPart","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"a list nobody can read is kept as its text"}
+{"place":"decision-questions.ts decisionQuestions.questionOf","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"may have left items open: asked again"}
+{"place":"diagram-service.ts toDiagram","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"file-history-paths.ts renameHint","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"file-history-service.ts FileHistoryService.hintOf","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the record carries the mark of its list, or the count of those left out goes with the answer"}
+{"place":"file-history-service.ts FileHistoryService.read","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"file-history-service.ts FileHistoryService.totalsOf","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"file-history-service.ts FileHistoryService.unreadableOf","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"file-history-service.ts SUMMARY_UNREADABLE_SQL","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"finalize-log-entry.ts readFinalizeCell","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"may be another text: the repeated call is not told as the same, and why is said"}
+{"place":"graph-builder.ts GraphBuilder.page","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"such a Session is not in the index by its files, and the count of the left out goes with the answer"}
+{"place":"graph-builder.ts GraphBuilder.page.walkBatch","asked":0,"reversed":1,"taken":1,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
+{"place":"graph-builder.ts GraphBuilder.page.walkSession","asked":0,"reversed":0,"taken":0,"ruling":"beside","why":"such a Session is not in the index by its files, and the count of the left out goes with the answer"}
+{"place":"graph-builder.ts GraphBuilder.totals","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"graph-path-search.ts GraphPathSearch.coChanged","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"such a Session is not in the index by its files, and the count of the left out goes with the answer"}
+{"place":"graph-path-search.ts GraphPathSearch.fileCandidates","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"such a Session is not in the index by its files, and the count of the left out goes with the answer"}
+{"place":"graph-path-search.ts GraphPathSearch.fileIndexReadable","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"hotspot-repository.ts HotspotRepository.hints","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"hotspot-repository.ts HotspotRepository.hotspots","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"hotspot-repository.ts HotspotRepository.sessions","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"knowledge-breadth.ts FILE_COUNT_SQL","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"knowledge-breadth.ts appliesToBreadthOf","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"knowledge-breadth.ts breadthWindowOf","asked":0,"reversed":1,"taken":0,"ruling":"sure","why":"only names the text surely gives; whoever asks counts the rest"}
+{"place":"knowledge-candidate-backlog.ts LEGACY_DECISION_COUNT","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"only names the text surely gives; whoever asks counts the rest"}
+{"place":"knowledge-candidate-backlog.ts SOURCES","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"only names the text surely gives; whoever asks counts the rest"}
+{"place":"knowledge-candidate-backlog.ts countUnreadableRequests","asked":1,"reversed":2,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"knowledge-candidate-backlog.ts summarizeBacklog","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"knowledge-candidate-overlap.ts storedOverlapsOf","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"knowledge-candidates.ts KnowledgeCandidateService.context.answerWith","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-candidates.ts KnowledgeCandidateService.countBacklog","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"knowledge-candidates.ts KnowledgeCandidateService.createRequest","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"knowledge-candidates.ts KnowledgeCandidateService.replaySubmission","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"knowledge-candidates.ts KnowledgeCandidateService.submit","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"knowledge-candidates.ts KnowledgeCandidateService.unreadableRequestsOf","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"knowledge-candidates.ts KnowledgeCandidateService.withStoredOverlaps","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the record carries the mark of its list, or the count of those left out goes with the answer"}
+{"place":"knowledge-context-pages.ts KnowledgeContextPages.leftOut","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"each page of the list carries its own marks"}
+{"place":"knowledge-context-pages.ts KnowledgeContextPages.texts","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"each page of the list carries its own marks"}
+{"place":"knowledge-context-pages.ts pagesToReview","asked":1,"reversed":0,"taken":1,"ruling":"possible","why":"the page needs its check: what it has seen is not known"}
+{"place":"knowledge-context-pages.ts shownText","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-conventions.ts conventionToPutBack","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"knowledge-conventions.ts lostToDoubt","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"may be one lost to a doubt: told as such, with the mark of the field"}
+{"place":"knowledge-conventions.ts putBackMark","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"knowledge-conventions.ts storeConventionChange","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the text goes to the history with the change, as one nobody could read"}
+{"place":"knowledge-doubt.ts KnowledgeDoubtReader.reminderFacts","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-doubt.ts KnowledgeDoubtReader.undetermined","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may not have been seen: the doubt stays"}
+{"place":"knowledge-feedback.ts CONVENTION_LOST_SQL","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may have lost its convention: stays listed"}
+{"place":"knowledge-feedback.ts auditedFacts","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
+{"place":"knowledge-feedback.ts convertReports","asked":0,"reversed":0,"taken":2,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
+{"place":"knowledge-feedback.ts dropDeletedSeen","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may name the deleted Session: put back as a mark nobody can read, never as none"}
+{"place":"knowledge-feedback.ts forgetSeenSession","asked":2,"reversed":0,"taken":0,"ruling":"possible","why":"may name the deleted Session: put back as a mark nobody can read, never as none"}
+{"place":"knowledge-feedback.ts joinReports","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the side that can be read is taken; where neither can, the text here stays"}
+{"place":"knowledge-feedback.ts joinedSeen","asked":0,"reversed":0,"taken":0,"ruling":"sure","why":"the side that can be read is taken; where neither can, the text here stays"}
+{"place":"knowledge-feedback.ts reportsOfColumns","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
+{"place":"knowledge-feedback.ts standsInDoubt","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"may not have been seen: the doubt stands, and no convention is given"}
+{"place":"knowledge-feedback.ts unseenSql","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may not have been seen: the doubt stays"}
+{"place":"knowledge-forks.ts KEPT_SQL","asked":2,"reversed":0,"taken":0,"ruling":"possible","why":"may have kept branches: never told as kept none"}
+{"place":"knowledge-forks.ts fileDecision","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"a decision whose branches nobody knows is about all of them"}
+{"place":"knowledge-forks.ts importForks","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"a decision whose branches nobody knows is about all of them"}
+{"place":"knowledge-forks.ts opposedGroups","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"a decision whose branches nobody knows is about all of them"}
+{"place":"knowledge-history-pages.ts AFTER_SQL","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"knowledge-history-pages.ts BEFORE_SQL","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"knowledge-history-pages.ts BEFORE_UNREADABLE_SQL","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"knowledge-history-pages.ts CHANGED_FIELDS_SQL","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"knowledge-history-pages.ts toKnowledgeChange","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-mentions.ts knowledgeTextRows","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"knowledge-page-counts.ts isKept","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"knowledge-page-digest.ts digestKnowledgePages","asked":1,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-page-export.ts exportedPageRow","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-page-export.ts firstPending","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"not known to have seen anything, so all that may have come back or late is listed"}
+{"place":"knowledge-page-export.ts loweredSections","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"without marks every source needs its check"}
+{"place":"knowledge-page-import.ts PageImport.adopted","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"without marks every source needs its check"}
+{"place":"knowledge-page-import.ts PageImport.heldMarks","asked":1,"reversed":0,"taken":1,"ruling":"possible","why":"without marks every source needs its check"}
+{"place":"knowledge-page-import.ts PageImport.land","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"without marks every source needs its check"}
+{"place":"knowledge-page-import.ts PageImport.sameContent","asked":1,"reversed":0,"taken":1,"ruling":"possible","why":"the sources may differ: no answer of equal"}
+{"place":"knowledge-page-import.ts PageImport.settle","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the progress of the file vouches for nothing, and none is taken from it"}
+{"place":"knowledge-page-import.ts isInProgress","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"counts as running only where it surely says so"}
+{"place":"knowledge-page-import.ts sessionFacts","asked":0,"reversed":1,"taken":1,"ruling":"sure","why":"counts as running only where it surely says so"}
+{"place":"knowledge-page-list.ts KnowledgePageList.ofReview","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-page-list.ts KnowledgePageList.page","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"each page of the list carries its own marks"}
+{"place":"knowledge-page-list.ts KnowledgePageList.pendingRequests","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-page-list.ts KnowledgePageList.reading","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"knowledge-page-list.ts KnowledgePageList.requested","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"each page of the list carries its own marks"}
+{"place":"knowledge-page-list.ts KnowledgePageList.unreadable","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-page-list.ts KnowledgePageList.waitingIn","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"each page of the list carries its own marks"}
+{"place":"knowledge-page-list.ts summary","asked":3,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-page-list.ts unreadableSql","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-page-manual-text.ts replacesManualSections","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"a person may have written them: they are told as replaced"}
+{"place":"knowledge-page-manual-text.ts textsOf","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"a person may have written them: they are told as replaced"}
+{"place":"knowledge-page-progress.ts arrivalFilter","asked":1,"reversed":1,"taken":0,"ruling":"possible","why":"may have changed files that matter: stays among the arrivals"}
+{"place":"knowledge-page-progress.ts arrivalWaits","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"not known to have seen anything, so all that may have come back or late is listed"}
+{"place":"knowledge-page-progress.ts basisDigest","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"the digest holds \"unknown\" as a part of its own, so a token of a known basis never fits an unknown one"}
+{"place":"knowledge-page-progress.ts candidateUnder","asked":2,"reversed":0,"taken":0,"ruling":"possible","why":"two answers: possibly a candidate, not surely (two-answers.ts)"}
+{"place":"knowledge-page-progress.ts hasUnreadableBasis","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"knowledge-page-progress.ts knownFiles","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"only names the text surely gives; whoever asks counts the rest"}
+{"place":"knowledge-page-progress.ts pageBasis","asked":2,"reversed":0,"taken":3,"ruling":"possible","why":"may have changed files that matter: stays among the arrivals"}
+{"place":"knowledge-page-progress.ts pageBasis.lacks","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"a cited source whose files nobody can read makes the basis unknown; only what surely lacks is told so"}
+{"place":"knowledge-page-progress.ts pageBasisReader","asked":1,"reversed":0,"taken":1,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-progress.ts parseBasis","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"not known to have seen anything: progress at the start, so all that may be late comes"}
+{"place":"knowledge-page-progress.ts readPageBasis","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-progress.ts returnsUnder","asked":0,"reversed":0,"taken":2,"ruling":"possible","why":"not known to have seen anything, so all that may have come back or late is listed"}
+{"place":"knowledge-page-progress.ts sessionFiles","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may have changed files that matter: stays among the arrivals"}
+{"place":"knowledge-page-progress.ts shrinkReviewBases","asked":1,"reversed":0,"taken":2,"ruling":"possible","why":"may name the deleted Session: put back as a mark nobody can read, never as none"}
+{"place":"knowledge-page-reminders.ts KnowledgePageReminders.answers","asked":1,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-page-reminders.ts KnowledgePageReminders.byId","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"each page of the list carries its own marks"}
+{"place":"knowledge-page-reminders.ts pageReminderFacts","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"knowledge-page-reminders.ts sectionChecks","asked":0,"reversed":0,"taken":2,"ruling":"possible","why":"without marks every source needs its check"}
+{"place":"knowledge-page-row.ts hasUnreadableSections","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"knowledge-page-row.ts knownSections","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"only names the text surely gives; whoever asks counts the rest"}
+{"place":"knowledge-page-row.ts parseStoredSections","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"knowledge-page-row.ts readableSections","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"left out of the map, and whoever reads the map shows the mark"}
+{"place":"knowledge-page-row.ts sectionsText","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"the text as it is stored stands for the sections: two are alike only where the texts are"}
+{"place":"knowledge-page-row.ts unreadablePageFields","asked":3,"reversed":0,"taken":2,"ruling":"possible","why":"the page needs its check: what it has seen is not known"}
+{"place":"knowledge-page-search.ts searchKnowledgePages","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"knowledge-page-search.ts toItem","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-page-search.ts toItems","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-page-service.ts KnowledgePageService.acknowledgeMaintenance","asked":1,"reversed":0,"taken":2,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"knowledge-page-service.ts KnowledgePageService.advance","asked":0,"reversed":0,"taken":2,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.advanceChecked","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.answerRequests","asked":1,"reversed":0,"taken":1,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"knowledge-page-service.ts KnowledgePageService.applySectionUpdate","asked":0,"reversed":0,"taken":3,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"knowledge-page-service.ts KnowledgePageService.basesOf","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"the cited files nobody knows are marked for the page, which is listed to be checked"}
+{"place":"knowledge-page-service.ts KnowledgePageService.changedSince","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"which sections changed since is left out, never told as none"}
+{"place":"knowledge-page-service.ts KnowledgePageService.checkReviewToken","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.citedSources","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"the cited files nobody knows are marked for the page, which is listed to be checked"}
+{"place":"knowledge-page-service.ts KnowledgePageService.contextOf","asked":0,"reversed":0,"taken":2,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.continuedContext","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.filesOfSessions","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the files may overlap: that Session is not ruled out"}
+{"place":"knowledge-page-service.ts KnowledgePageService.hasPendingLate","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.issueReviewToken","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.markChecked.write","asked":1,"reversed":0,"taken":1,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"knowledge-page-service.ts KnowledgePageService.moveByWebEdit","asked":1,"reversed":0,"taken":1,"ruling":"sure","why":"the edit of a person judges no source of a basis nobody can read"}
+{"place":"knowledge-page-service.ts KnowledgePageService.moveProgress","asked":1,"reversed":0,"taken":1,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"knowledge-page-service.ts KnowledgePageService.newSessionSections","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"not told as one of the sections, but named among those nobody could match"}
+{"place":"knowledge-page-service.ts KnowledgePageService.pagesCitingSessions","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"knowledge-page-service.ts KnowledgePageService.progressOfVersion","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.progressWithoutChange","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.returnedSessions","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"not known to have seen anything, so all that may have come back or late is listed"}
+{"place":"knowledge-page-service.ts KnowledgePageService.reviewOnlyContext","asked":0,"reversed":0,"taken":2,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.revisionWithoutToken","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.savePage","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.savePage.readSaved","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"the repeated call is not told as the same"}
+{"place":"knowledge-page-service.ts KnowledgePageService.savedUnderKey","asked":3,"reversed":0,"taken":0,"ruling":"possible","why":"may be another text: the repeated call is not told as the same"}
+{"place":"knowledge-page-service.ts KnowledgePageService.savedVersionAnswer","asked":1,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-page-service.ts KnowledgePageService.sectionsAtVersion","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"which sections changed since is left out, never told as none"}
+{"place":"knowledge-page-service.ts KnowledgePageService.sessionContext","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.toRecords","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"shown with its mark and as one to review"}
+{"place":"knowledge-page-service.ts KnowledgePageService.unreadablePages","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-page-service.ts KnowledgePageService.writeVersion","asked":0,"reversed":0,"taken":4,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-service.ts KnowledgePageService.writeVersion.fromRead","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"of no known baseline: each of its sources is to be checked once"}
+{"place":"knowledge-page-service.ts carriedSections","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"of no known baseline: each of its sources is to be checked once"}
+{"place":"knowledge-page-service.ts emptyPageHint","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the page may have text: no hint that it is empty"}
+{"place":"knowledge-page-service.ts markedSections","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"without marks every source needs its check"}
+{"place":"knowledge-page-service.ts mergedPage","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"knowledge-page-service.ts pageSummary","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-page-service.ts previewText","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"knowledge-page-source-landing.ts landSourceMarks","asked":1,"reversed":0,"taken":1,"ruling":"sure","why":"no mark of a source is put on sections nobody can read; the page is to be checked as it is"}
+{"place":"knowledge-page-source-marks.ts parseMarks","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
+{"place":"knowledge-page-source-review.ts reviewSectionsOf","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"without marks every source needs its check"}
+{"place":"knowledge-page-transfer.ts vouchedBy","asked":0,"reversed":0,"taken":2,"ruling":"sure","why":"the progress of the file vouches for nothing, and none is taken from it"}
+{"place":"knowledge-page-transfer.ts worldBasis","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"knowledge-page-waiting.ts SessionsAfter.constructor","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"a Session whose files nobody can read is undetermined, never unrelated"}
+{"place":"knowledge-page-waiting.ts placeUnder","asked":0,"reversed":0,"taken":2,"ruling":"possible","why":"a Session whose files nobody can read is undetermined, never unrelated"}
+{"place":"knowledge-repository.ts COMPACT_COLUMNS","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"knowledge-review-hint.ts coveredBy","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the index leaves the item out and says it is not whole"}
+{"place":"knowledge-rows.ts (module)","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-rows.ts insertKnowledgeAuditRow","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"the text is kept in the history before another takes its place"}
+{"place":"knowledge-rows.ts unreadableKnowledge","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"knowledge-search-service.ts KnowledgeSearchService.answer","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"knowledge-search-service.ts noStrictMatchHint","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
+{"place":"knowledge-service.ts KnowledgeService.applyKnowledgeFeedback","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"may be one lost to a doubt: told as such, with the mark of the field"}
+{"place":"knowledge-service.ts KnowledgeService.asksAsCreated","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may be another text: the repeated call is not told as the same"}
+{"place":"knowledge-service.ts KnowledgeService.insertKnowledgeAudit","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the text goes to the history with the change, as one nobody could read"}
+{"place":"knowledge-service.ts KnowledgeService.repeatedRecord","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"may be another text: the repeated call is not told as the same, and why is said"}
+{"place":"knowledge-service.ts KnowledgeService.withdrawConfirmation","asked":0,"reversed":0,"taken":0,"ruling":"sure","why":"the text goes to the history with the change, as one nobody could read"}
+{"place":"knowledge-service.ts archiveBehind","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the text goes to the history with the change, as one nobody could read"}
+{"place":"knowledge-service.ts archiveKnowledge","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the text goes to the history with the change, as one nobody could read"}
+{"place":"knowledge-staleness.ts broadChangesSince","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the patterns are read from the item itself where the copy in the index cannot be read"}
+{"place":"knowledge-staleness.ts countLaterSessions","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the index leaves the item out and says it is not whole"}
+{"place":"knowledge-staleness.ts newestChanges","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the patterns are read from the item itself where the copy in the index cannot be read"}
+{"place":"knowledge-staleness.ts readStaleness","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"knowledge-staleness.ts shownChanges","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the index leaves the item out and says it is not whole"}
+{"place":"knowledge-staleness.ts subjectOfRow","asked":0,"reversed":0,"taken":0,"ruling":"sure","why":"the patterns are read from the item itself where the copy in the index cannot be read"}
+{"place":"knowledge-staleness.ts subjectsOf","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the patterns are read from the item itself where the copy in the index cannot be read"}
+{"place":"list-search-scan.ts columnsHold","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the record carries the mark of its list, or the count of those left out goes with the answer"}
+{"place":"list-search-scan.ts listHolds","asked":0,"reversed":0,"taken":0,"ruling":"beside","why":"the record carries the mark of its list, or the count of those left out goes with the answer"}
+{"place":"listed-files.ts filesIn","asked":0,"reversed":0,"taken":0,"ruling":"beside","why":"the record carries the mark of its list, or the count of those left out goes with the answer"}
+{"place":"listed-files.ts listedFiles","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the record carries the mark of its list, or the count of those left out goes with the answer"}
+{"place":"metadata-backfill-service.ts MetadataBackfillService.completeFilled","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"may have a gap that is left: the request stays open"}
+{"place":"metadata-backfill-service.ts MetadataBackfillService.contextOf","asked":0,"reversed":0,"taken":2,"ruling":"possible","why":"may have a gap that is left: the request stays open"}
+{"place":"metadata-backfill-service.ts MetadataBackfillService.contextPage","asked":0,"reversed":0,"taken":2,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"metadata-backfill-service.ts MetadataBackfillService.hasGap","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may lack it: stays to be backfilled, marked"}
+{"place":"metadata-backfill-service.ts MetadataBackfillService.leftOf","asked":1,"reversed":0,"taken":1,"ruling":"says","why":"the request cannot tell what is left of it, and says only that"}
+{"place":"metadata-backfill-service.ts MetadataBackfillService.leftOutOf","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the request cannot tell what is left of it, and says only that"}
+{"place":"metadata-backfill-service.ts MetadataBackfillService.scanMetadataBackfillFollowUps","asked":2,"reversed":1,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"metadata-backfill-service.ts failureOf","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"metadata-backfill-service.ts metadataBackfillCandidateSql","asked":0,"reversed":1,"taken":0,"ruling":"possible","why":"may lack it: stays to be backfilled, marked"}
+{"place":"metadata-backfill-service.ts toMetadataBackfillItem","asked":0,"reversed":1,"taken":1,"ruling":"possible","why":"may lack it: stays to be backfilled, marked"}
+{"place":"outstanding-item-membership.ts rewrittenItems","asked":0,"reversed":0,"taken":2,"ruling":"beside","why":"the whole text is masked where its parts cannot be told"}
+{"place":"outstanding-item-membership.ts rewrittenItems.stored","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the whole text is masked where its parts cannot be told"}
+{"place":"outstanding-item-service.ts OutstandingItemService.relatedOf","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"outstanding-item-service.ts nextStepsLackOf","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"packages/agent-setup/apply.ts recoverAgentSetupJournal","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"packages/agent-setup/apply.ts runTransaction","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"packages/agent-setup/apply.ts undoAgentSetupOperation","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"packages/core/agent-answer.ts countedSources","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the number is left out, and the mark stands in its place"}
+{"place":"packages/core/report-works-reading.ts reportUnlistedSources","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the report writes that it cannot be read"}
+{"place":"packages/core/report-works-reading.ts reportWorkLabel","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the report writes that it cannot be read"}
+{"place":"packages/core/report-works-reading.ts statusText","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the report writes that it cannot be read"}
+{"place":"packages/desktop-core/operations/startup-recovery.ts runStartupRecovery","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"packages/schema/index.ts workTimestampSchema","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"packages/shared/agent-usage/report.ts formatForAgent","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"packages/shared/agent-usage/report.ts formatTable","asked":2,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"packages/shared/agent-usage/scan.ts probeSkippedParents","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"packages/shared/agent-usage/scan.ts scanFile","asked":2,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a file, a setting or a whole database, not a stored text"}
+{"place":"project-data-decision-sets.ts applyDecisionSets","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"a list nobody can read is kept as its text"}
+{"place":"project-data-decision-sets.ts placesOf","asked":0,"reversed":0,"taken":0,"ruling":"sure","why":"the sets follow only lists that can surely be read"}
+{"place":"project-data-decision-sets.ts planDecisionSets","asked":1,"reversed":0,"taken":4,"ruling":"sure","why":"a list nobody can read gives words of its rows, and changes none of them"}
+{"place":"project-data-decision-sets.ts targetOf","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"a list nobody can read gives words of its rows, and changes none of them"}
+{"place":"project-data-difference-fields.ts KNOWLEDGE_TEXT","asked":0,"reversed":0,"taken":3,"ruling":"beside","why":"the compared field says that it cannot be read"}
+{"place":"project-data-difference-fields.ts READERS","asked":0,"reversed":0,"taken":4,"ruling":"beside","why":"the compared field says that it cannot be read"}
+{"place":"project-data-difference-fields.ts SCOPE","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"project-data-difference-fields.ts VERIFICATION","asked":2,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"project-data-difference-fields.ts fieldsReadBy","asked":1,"reversed":0,"taken":2,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"project-data-difference-fields.ts list","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"project-data-difference-fields.ts summaryPart","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"project-data-difference-fields.ts unreadableColumns","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"project-data-export-preview.ts editedReports","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"project-data-export-preview.ts previewProjectDataExport","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"project-data-export-stream.ts writeProjectDataExport","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"project-data-export-stream.ts writeTable","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"project-data-export.ts ExportMask.row","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"project-data-export.ts buildProjectDataExport","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"project-data-export.ts fileRows","asked":0,"reversed":0,"taken":2,"ruling":"sure","why":"a value made from others is left out of the file where nobody can read it; the other computer makes its own"}
+{"place":"project-data-export.ts redactRow","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the whole text is masked where its parts cannot be told"}
+{"place":"project-data-export.ts withReadableDerived","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"a value made from others is left out of the file where nobody can read it; the other computer makes its own"}
+{"place":"project-data-import-history.ts historyItem","asked":4,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"project-data-import-stream.ts ProjectDataImportStreamReader.acceptRow","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"project-data-item-sets.ts summaryItems","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"no word is said of a list nobody can read; only surely listed lines make or match rows"}
+{"place":"project-data-json-shapes.ts canonicalJsonColumns","asked":0,"reversed":0,"taken":1,"ruling":"reader","why":"keeps as text what a file brings and nobody can read"}
+{"place":"project-data-json-shapes.ts checkedText","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"keeps as text what a file brings and nobody can read"}
+{"place":"project-data-json-shapes.ts unreadableColumns","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"project-data-overwritten.ts hideInTextHistory","asked":1,"reversed":1,"taken":1,"ruling":"sure","why":"the text is kept in the history before another takes its place"}
+{"place":"project-data-overwritten.ts replacedSessions","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the text that goes is kept in the history before another takes its place"}
+{"place":"project-data-overwritten.ts tellable","asked":0,"reversed":0,"taken":2,"ruling":"sure","why":"the text that goes is kept in the history before another takes its place"}
+{"place":"project-data-overwritten.ts withSections","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"the text is kept in the history before another takes its place"}
+{"place":"project-data-same-words.ts SameWords.constructor","asked":0,"reversed":0,"taken":2,"ruling":"sure","why":"the cell here is filled only where it cannot be read and the one of the file can"}
+{"place":"project-data-same-words.ts SameWords.fillsLeft","asked":1,"reversed":0,"taken":1,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
+{"place":"project-data-same-words.ts SameWords.hasUnreadableLeft","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"project-data-same-words.ts SameWords.leftLines","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"the lines say \"unsaid\" of it, and the two copies are asked about, not joined"}
+{"place":"project-data-same-words.ts SameWords.leftOf","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"a list nobody can read is kept as its text"}
+{"place":"project-data-same-words.ts SameWords.listed","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the text goes through as it is, and is alike only where the texts are"}
+{"place":"project-data-same-words.ts SameWords.readableLeft","asked":1,"reversed":0,"taken":2,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
+{"place":"project-data-same-words.ts SameWords.remade","asked":1,"reversed":0,"taken":2,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
+{"place":"project-data-same-words.ts SameWords.saidInFile","asked":1,"reversed":0,"taken":1,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
+{"place":"project-data-same-words.ts SameWords.settlePair","asked":1,"reversed":0,"taken":1,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
+{"place":"project-data-same-words.ts SameWords.statesOf","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the text goes through as it is, and is alike only where the texts are"}
+{"place":"project-data-same-words.ts SameWords.textsOf","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"no word is said of a list nobody can read; only surely listed lines make or match rows"}
+{"place":"project-data-same-words.ts SameWords.withMaker","asked":1,"reversed":0,"taken":1,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
+{"place":"project-data-stored-lists.ts importedForm","asked":0,"reversed":0,"taken":1,"ruling":"reader","why":"keeps as text what a file brings and nobody can read"}
+{"place":"project-data-stored-lists.ts importedRow","asked":0,"reversed":0,"taken":3,"ruling":"refuses","why":"masking that would leave a cell nobody can read stops the file; one that was so already comes as it is, counted"}
+{"place":"project-data-transfer.ts ImportPlanner.asMade","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the cell here is filled only where it cannot be read and the one of the file can"}
+{"place":"project-data-transfer.ts ImportPlanner.constructor","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the text goes through as it is, and is alike only where the texts are"}
+{"place":"project-data-transfer.ts ImportPlanner.finished","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"project-data-transfer.ts ImportPlanner.leavesInProgress","asked":0,"reversed":1,"taken":1,"ruling":"possible","why":"may be finished already: nothing is added to it"}
+{"place":"project-data-transfer.ts ImportPlanner.planNew","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"only a note that surely is of this computer is left out"}
+{"place":"project-data-transfer.ts ImportPlanner.planRow","asked":0,"reversed":0,"taken":1,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"project-data-transfer.ts ImportPlanner.planSets","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the sets follow only lists that can surely be read"}
+{"place":"project-data-transfer.ts ImportPlanner.planStored","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the sets follow only lists that can surely be read"}
+{"place":"project-data-transfer.ts ImportPlanner.refusalOf","asked":1,"reversed":0,"taken":1,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"project-data-transfer.ts ImportPlanner.weighConventions","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"may not have been seen: the doubt stands, and no convention is given"}
+{"place":"project-data-transfer.ts ImportPlanner.writtenUnread","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"project-data-transfer.ts ProjectDataTransferService.import","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the text that goes is kept in the history before another takes its place"}
+{"place":"project-data-transfer.ts ProjectDataTransferService.writePlanned","asked":1,"reversed":0,"taken":2,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"project-data-transfer.ts ValidatedProjectDataImport.validateUnchecked","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"project-data-transfer.ts correctionsInFile","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
+{"place":"project-data-transfer.ts equalRows","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the text goes through as it is, and is alike only where the texts are"}
+{"place":"project-data-transfer.ts fillsUncompared","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the cell here is filled only where it cannot be read and the one of the file can"}
+{"place":"project-data-transfer.ts inDoubtAfter","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"may not have been seen: the doubt stands, and no convention is given"}
+{"place":"project-data-transfer.ts isFinishedRow","asked":0,"reversed":1,"taken":1,"ruling":"possible","why":"may be running: not taken as finished, so nothing of it is deleted"}
+{"place":"project-data-transfer.ts isInProgressRow","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"counts as running only where it surely says so"}
+{"place":"project-data-transfer.ts isLocalFactEvent","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
+{"place":"project-data-transfer.ts keepLocalValues","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the cell here is filled only where it cannot be read and the one of the file can"}
+{"place":"project-data-transfer.ts onlyPathsDiffer","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"two values may differ where one cannot be read: not told as alike"}
+{"place":"project-data-transfer.ts opensToMark","asked":0,"reversed":0,"taken":0,"ruling":"sure","why":"a convention is set by a file only where it is surely no answer of a person that it is not one"}
+{"place":"project-data-transfer.ts orderOfPage","asked":0,"reversed":0,"taken":4,"ruling":"possible","why":"the order of the two pages falls back to their versions, and where those do not tell, a person is asked"}
+{"place":"project-data-transfer.ts pageBodyOf","asked":1,"reversed":1,"taken":2,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
+{"place":"project-data-transfer.ts pageBodyTaken","asked":1,"reversed":0,"taken":2,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"project-data-transfer.ts pageText","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"the text as it is stored stands for the sections: two are alike only where the texts are"}
+{"place":"project-data-transfer.ts planKnowledgePage","asked":0,"reversed":0,"taken":1,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"project-data-transfer.ts planKnowledgeTail","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"may not have been seen: the doubt stands, and no convention is given"}
+{"place":"project-data-transfer.ts planWritesData","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"a list nobody can read is kept as its text"}
+{"place":"project-data-transfer.ts plannedDoubts","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"may not have been seen: the doubt stands, and no convention is given"}
+{"place":"project-data-transfer.ts previewFromPlan","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"project-data-transfer.ts sameColumnValue","asked":1,"reversed":0,"taken":3,"ruling":"possible","why":"the sources may differ: no answer of equal"}
+{"place":"project-data-transfer.ts sameComparableColumns","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"two values may differ where one cannot be read: not told as alike"}
+{"place":"project-data-transfer.ts shownVersion","asked":1,"reversed":0,"taken":4,"ruling":"sure","why":"the other side is taken only where it can surely be read and this one cannot"}
+{"place":"project-data-transfer.ts updateRow","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"may be running there, so only what surely runs is written as running"}
+{"place":"project-data-unreadable-cells.ts cellsOf","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"project-data-unreadable-cells.ts filledByFile","asked":0,"reversed":0,"taken":2,"ruling":"sure","why":"the cell here is filled only where it cannot be read and the one of the file can"}
+{"place":"project-data-unreadable-cells.ts filledByFile.saidByFile","asked":0,"reversed":0,"taken":0,"ruling":"sure","why":"the cell here is filled only where it cannot be read and the one of the file can"}
+{"place":"project-data-unreadable-cells.ts keepReplacedCells","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the text that goes is kept in the history before another takes its place"}
+{"place":"project-data-unreadable-cells.ts replacedCells","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the text that goes is kept in the history before another takes its place"}
+{"place":"project-data-unreadable-cells.ts settleCopies","asked":0,"reversed":0,"taken":3,"ruling":"sure","why":"the cell here is filled only where it cannot be read and the one of the file can"}
+{"place":"project-deletion-service.ts ProjectDeletionService.getProjectDeletionImpact","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"project-deletion-service.ts ProjectDeletionService.listProjectDeletionAudits","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"project-deletion-service.ts ProjectDeletionService.removeProject","asked":1,"reversed":0,"taken":1,"ruling":"sure","why":"only what surely cites the project goes with it; a report over all projects whose list nobody can read stays and is named"}
+{"place":"project-deletion-service.ts countProjectReportSummaries","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"only what surely cites the project goes with it; a report over all projects whose list nobody can read stays and is named"}
+{"place":"project-deletion-service.ts makeDeletionCounts","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"only what surely cites the project goes with it; a report over all projects whose list nobody can read stays and is named"}
+{"place":"project-deletion-service.ts readDeletionCounts","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"project-deletion-service.ts sourceSessionMatch","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"only what surely cites the project goes with it; a report over all projects whose list nobody can read stays and is named"}
+{"place":"projector/graph-file-counts.ts listedNames","asked":0,"reversed":0,"taken":1,"ruling":"refuses","why":"a row of an index nobody can read stops the read, and the index is built again"}
+{"place":"projector/graph-file-counts.ts namesRead","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"projector/graph-file-counts.ts namingRows","asked":0,"reversed":0,"taken":1,"ruling":"refuses","why":"a row of an index nobody can read stops the read, and the index is built again"}
+{"place":"projector/knowledge-applies.ts deriveKnowledge","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"recorded as left out by the index, so each answer that reads it says so"}
+{"place":"projector/knowledge-applies.ts storedEntries","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"recorded as left out by the index, so each answer that reads it says so"}
+{"place":"projector/knowledge-page-state.ts KNOWLEDGE_PAGE_STATE","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"projector/knowledge-page-state.ts derivePage","asked":1,"reversed":0,"taken":1,"ruling":"possible","why":"sections nobody can read give the unknown basis: every Session may be one it lacks, none surely is"}
+{"place":"projector/knowledge-page-state.ts needsSourceCheck","asked":1,"reversed":0,"taken":1,"ruling":"possible","why":"the page needs its check: what it has seen is not known"}
+{"place":"projector/knowledge-page-state.ts passedSessions","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"not known to have seen anything, so all that may have come back or late is listed"}
+{"place":"projector/knowledge-page-state.ts somePageWaitsNow","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
+{"place":"projector/knowledge-waiting.ts toSubject","asked":0,"reversed":0,"taken":1,"ruling":"refuses","why":"a row of an index nobody can read stops the read, and the index is built again"}
+{"place":"projector/projector.ts doWork","asked":0,"reversed":0,"taken":1,"ruling":"refuses","why":"a row of an index nobody can read stops the read, and the index is built again"}
+{"place":"projector/projector.ts isProjectionCurrent","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
+{"place":"projector/projector.ts runProjectionSlice","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
+{"place":"projector/projector.ts unsettledIds","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
+{"place":"projector/read-gate.ts catchUpForRead","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
+{"place":"projector/read-gate.ts hasCaughtUp","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"projector/read-gate.ts pendingReason","asked":1,"reversed":0,"taken":0,"ruling":"not_a_cell","why":"about a projection, its index or a page of the graph, not about a stored text"}
+{"place":"projector/read-gate.ts projectionReadState","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"projector/row-difference.ts projectionValue","asked":0,"reversed":0,"taken":0,"ruling":"refuses","why":"a row of an index nobody can read stops the read, and the index is built again"}
+{"place":"projector/search.ts SEARCH","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"recorded as left out by the index, so each answer that reads it says so"}
+{"place":"projector/search.ts derive","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the hit may be in it: the projection records it as left out, and the search says so"}
+{"place":"projector/session-paths.ts derive","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"recorded as left out by the index, so each answer that reads it says so"}
+{"place":"projector/session-paths.ts indexedStatus","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the hit may be in it: the projection records it as left out, and the search says so"}
+{"place":"projector/session-paths.ts pathsOf","asked":0,"reversed":0,"taken":2,"ruling":"possible","why":"recorded as left out by the index, so each answer that reads it says so"}
+{"place":"projector/session-paths.ts readList","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"recorded as left out by the index, so each answer that reads it says so"}
+{"place":"projector/session-text.ts SESSION_TEXT","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"recorded as left out by the index, so each answer that reads it says so"}
+{"place":"projector/session-text.ts derive","asked":0,"reversed":0,"taken":0,"ruling":"possible","why":"recorded as left out by the index, so each answer that reads it says so"}
+{"place":"query/applies-to-candidates.ts AppliesToCandidates.constructor","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"query/applies-to-candidates.ts AppliesToCandidates.entries","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the index leaves the item out and says it is not whole"}
+{"place":"query/decision-follow-up.ts followUpSql","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"query/decision-follow-up.ts isLeftUnreadableSql","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"query/decision-follow-up.ts readsLeftSql","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may have left items open: never closed"}
+{"place":"query/decision-follow-up.ts reasonOf","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"query/graph-files.ts NAMES_SQL","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"query/graph-files.ts NAMES_UNREADABLE_SQL","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"query/graph-files.ts graphFileTotals","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"query/graph-files.ts listedTotals","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"query/graph-files.ts sessionNode","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"query/graph-files.ts sessionsOfBoth","asked":0,"reversed":0,"taken":0,"ruling":"beside","why":"such a Session is not in the index by its files, and the count of the left out goes with the answer"}
+{"place":"query/graph-files.ts sessionsOfFile","asked":0,"reversed":0,"taken":0,"ruling":"beside","why":"such a Session is not in the index by its files, and the count of the left out goes with the answer"}
+{"place":"query/graph-files.ts tagsCountOf","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"query/session-index-sql.ts indexedVerificationSql","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"query/session-index-sql.ts rowVerificationSql","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"query/session-index-sql.ts verificationStateSql","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"query/thread-reads.ts GAPS_SQL","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"query/validity.ts sourceStateOf","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"related-pending.ts readSources.filesOf","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"related-pending.ts relatedPendingAnswer","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the hit may be in it: the projection records it as left out, and the search says so"}
+{"place":"related-work-service.ts RelatedWorkService.focus","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"related-work-service.ts RelatedWorkService.nearest","asked":0,"reversed":0,"taken":0,"ruling":"beside","why":"such a Session is not in the index by its files, and the count of the left out goes with the answer"}
+{"place":"related-work-service.ts RelatedWorkService.read","asked":1,"reversed":0,"taken":2,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"replaced-text.ts entryIn","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"a mark is moved only by what is known of the texts, and the history keeps the one nobody can read"}
+{"place":"replaced-text.ts moveImportedMarks","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"a mark is moved only by what is known of the texts, and the history keeps the one nobody can read"}
+{"place":"replaced-text.ts overUnreadable","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"the change in the history says that what was there before could not be read"}
+{"place":"replaced-text.ts textsIn","asked":0,"reversed":0,"taken":0,"ruling":"beside","why":"a mark is moved only by what is known of the texts, and the history keeps the one nobody can read"}
+{"place":"report-builder.ts ReportBuilder.toMarkdown","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-lists.ts ReportListReader.list","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"report-lists.ts ReportListReader.reads","asked":0,"reversed":0,"taken":3,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"report-lists.ts ReportListReader.reads.unreadable","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"report-presentation-export.ts reportPresentationMarkdown","asked":1,"reversed":0,"taken":1,"ruling":"sure","why":"the number of sources is written only where the list is known"}
+{"place":"report-presentation-service.ts ReportPresentationService.base","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"report-presentation-service.ts ReportPresentationService.export","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-presentation-service.ts ReportPresentationService.read","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-presentation-service.ts ReportPresentationService.works","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-service.ts AGENT_NOTE_SQL","asked":0,"reversed":1,"taken":0,"ruling":"possible","why":"may be the Agent's own note: shown"}
+{"place":"report-service.ts FILES_SQL","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"report-service.ts FILES_UNREADABLE_SQL","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"report-service.ts HAS_FILES_SQL","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"report-service.ts ReportReadService.buildReport","asked":1,"reversed":0,"taken":2,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"report-service.ts periodSummary","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"report-service.ts reportSessionFilter","asked":0,"reversed":1,"taken":0,"ruling":"possible","why":"may be finished: shown, with its mark"}
+{"place":"report-summary-text.ts unreadableReportLines","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-synthesis-service.ts ReportSynthesisService.contextOf","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-synthesis-service.ts ReportSynthesisService.firstPageFrame","asked":0,"reversed":0,"taken":2,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-synthesis-service.ts ReportSynthesisService.requestForContext","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-synthesis-service.ts ReportSynthesisService.saveReportSummary","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"report-synthesis-service.ts ReportSynthesisService.sourceCoverage","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the request cannot tell what is left of it, and says only that"}
+{"place":"report-utils.ts buildReportDays","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"report-wording.ts reportRiskFacts","asked":0,"reversed":0,"taken":4,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-wording.ts reportRiskFacts.status","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-works-export.ts SECTIONS","asked":0,"reversed":0,"taken":2,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-works-export.ts headLines","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-works-export.ts lastTouchedLines","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-works-export.ts runningLines","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-works-export.ts workLines","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-works-service.ts readReportWorks","asked":1,"reversed":0,"taken":3,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-works-service.ts readReportWorks.gapsOf","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the work may still go on, and its state says unknown"}
+{"place":"report-works-service.ts readReportWorks.isLost","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the work may still go on, and its state says unknown"}
+{"place":"report-works-service.ts readReportWorks.shownWork","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-works-service.ts readReportWorks.sinceOf","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"what it was then is told only where that text can be read"}
+{"place":"report-works-service.ts readReportWorks.uncheckedOf","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the record carries the mark of its list, or the count of those left out goes with the answer"}
+{"place":"report-works-service.ts readReportWorks.workOf","asked":1,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-works-service.ts workState","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the work may still go on, and its state says unknown"}
+{"place":"request-lists.ts REQUEST_LISTS","asked":2,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"request-lists.ts unreadableSourcesNotice","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"request-lists.ts unsavableSourcesNotice","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"request-merge.ts requestMerge","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the text goes through as it is, and is alike only where the texts are"}
+{"place":"schema-migrations.ts addMissingListRows","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"no word is said of a list nobody can read; only surely listed lines make or match rows"}
+{"place":"search-documents.ts SEARCH_INDEXED_COLUMNS","asked":0,"reversed":0,"taken":5,"ruling":"beside","why":"the record carries the mark of its list, or the count of those left out goes with the answer"}
+{"place":"search-documents.ts knowledgeDocument","asked":1,"reversed":0,"taken":1,"ruling":"possible","why":"the hit may be in it: the projection records it as left out, and the search says so"}
+{"place":"search-documents.ts listedFiles","asked":0,"reversed":0,"taken":0,"ruling":"beside","why":"the record carries the mark of its list, or the count of those left out goes with the answer"}
+{"place":"search-documents.ts referencesOf","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the projection records the record as left out, and every search says so"}
+{"place":"search-documents.ts sessionDocument","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the hit may be in it: the projection records it as left out, and the search says so"}
+{"place":"search-documents.ts tagsOf","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the projection records the record as left out, and every search says so"}
+{"place":"search-documents.ts verificationGaps","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the projection records the record as left out, and every search says so"}
+{"place":"search-documents.ts workSummarySections","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the projection records the record as left out, and every search says so"}
+{"place":"search-repository.ts SearchRepository.knowledgeForWeightedPaths","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"search-repository.ts SearchRepository.rankKnowledge","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"search-repository.ts SearchRepository.readIndex","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"search-repository.ts SearchRepository.recall","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
+{"place":"segment-base.ts readSegmentBase","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"nothing of the baseline is known, so nothing is given to another Session by it"}
+{"place":"server-facts.ts DETAIL_FIELD_SQL","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
+{"place":"server-facts.ts HISTORY_EVENT_SQL","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may be history: kept, not deleted"}
+{"place":"server-facts.ts SERVER_NOTE_SQL","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may be the Agent's own note: shown"}
+{"place":"server-facts.ts deleteReplacedEvents","asked":1,"reversed":2,"taken":0,"ruling":"possible","why":"may be history: kept, not deleted"}
+{"place":"server-facts.ts detailsCaseSql","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"server-facts.ts mayHoldServerFact","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may be a fact of the server: not written again"}
+{"place":"server-facts.ts readServerFact","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"a fact counts only where the text surely says it; without one nothing is concluded"}
+{"place":"session-agent-read-service.ts SessionAgentReadService.projected","asked":2,"reversed":0,"taken":1,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
+{"place":"session-agent-read-service.ts changedFileList","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"acts on a list the text surely gives; the mark stands beside it"}
+{"place":"session-content.ts listedTexts","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"no word is said of a list nobody can read; only surely listed lines make or match rows"}
+{"place":"session-decision-list.ts countGroups","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"session-decision-service.ts saidOnceGone","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"a list nobody can read is kept as its text"}
+{"place":"session-receipt.ts receiptRevisionAssignment","asked":0,"reversed":1,"taken":0,"ruling":"possible","why":"the two lists may differ: the receipt is written again"}
+{"place":"session-record-codecs.ts getChangedFileChangesFollowUp","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"session-record-codecs.ts getChangedFilesFollowUp","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"session-record-codecs.ts getVerificationFollowUp","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"session-record-codecs.ts getWorkSummaryFollowUp","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"session-record-codecs.ts sessionCells","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"session-record-service.ts SessionRecordService.applyVerification","asked":3,"reversed":0,"taken":1,"ruling":"sure","why":"the text is kept in the history before another takes its place"}
+{"place":"session-record-service.ts SessionRecordService.applyWorkSummary","asked":5,"reversed":0,"taken":1,"ruling":"sure","why":"the text is kept in the history before another takes its place"}
+{"place":"session-record-service.ts SessionRecordService.hasConfirmedChangedFilesForSession","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"only what the text surely confirms stays confirmed; a field left unread is not written over"}
+{"place":"session-record-service.ts SessionRecordService.partOfUnreadableSummary","asked":1,"reversed":0,"taken":1,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
+{"place":"session-record-service.ts SessionRecordService.repeatedSave","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"may be another text: the repeated call is not told as the same, and why is said"}
+{"place":"session-record-service.ts SessionRecordService.repeatedSummaryUpdate","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"may be another text: the repeated call is not told as the same, and why is said"}
+{"place":"session-record-service.ts SessionRecordService.repeatedWorkSummaryUpdate","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"may be another text: the repeated call is not told as the same, and why is said"}
+{"place":"session-record-service.ts SessionRecordService.updateSessionMetadata","asked":0,"reversed":0,"taken":3,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"session-record-service.ts SessionRecordService.updateSessionVerification","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"session-record-service.ts SessionRecordService.updateSessionWorkSummary","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"session-repository.ts SessionRepository.storedCallOf","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"counts as running only where it surely says so"}
+{"place":"session-repository.ts SessionRepository.unplacedCount","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"session-repository.ts SessionRepository.unreadableLeftOut","asked":0,"reversed":0,"taken":2,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"session-repository.ts SessionRepository.unsearchedCount","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"session-text-predicate.ts CHANGED_FILES_SQL","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the projection records the record as left out, and every search says so"}
+{"place":"session-text-predicate.ts SESSION_TEXT_UNREADABLE_SQL","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"session-text-predicate.ts SUMMARY_SQL","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the projection records the record as left out, and every search says so"}
+{"place":"session-text-search.ts unreadableTextCount","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"session-text-writes.ts readUpdateLogEntry","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may be another text: the repeated call is not told as the same"}
+{"place":"session-threads.ts foldOf","asked":1,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"session-threads.ts owesSomething","asked":2,"reversed":0,"taken":0,"ruling":"possible","why":"owed: nothing says it is done, and the count says so beside it"}
+{"place":"session-threads.ts unreadableOf","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"session-verification.ts shownState","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"session-verification.ts stateOfRecord","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"session-verification.ts verificationState","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"start-source.ts readStartSource","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"nothing of the baseline is known, so nothing is given to another Session by it"}
+{"place":"store.ts AgentStore.finalizeSession","asked":0,"reversed":1,"taken":5,"ruling":"possible","why":"may be a fact of the server: not written again"}
+{"place":"store.ts AgentStore.judgeFinalized","asked":1,"reversed":0,"taken":2,"ruling":"possible","why":"may be another text: the repeated call is not told as the same"}
+{"place":"store.ts AgentStore.repeatedCall","asked":3,"reversed":0,"taken":3,"ruling":"possible","why":"may be another text: the repeated call is not told as the same"}
+{"place":"store.ts changedFileChangesFollowUpEntry","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"stored-cell-sql.ts citesSessionsSql","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"stored-cell-sql.ts storedCountSql","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"stored-cell-sql.ts storedEntriesSql","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"stored-cell-sql.ts throughIndexCaseSql","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"stored-fields.ts joinMarks","asked":2,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"stored-fields.ts marksOf","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"stored-fields.ts readFields","asked":2,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"stored-fields.ts unreadableTexts","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"stored-json.ts readChangedFiles","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"summary-lists.ts isUnreadableSummary","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
+{"place":"summary-lists.ts summaryList","asked":1,"reversed":0,"taken":0,"ruling":"sure","why":"only names the text surely gives; whoever asks counts the rest"}
+{"place":"timeline-repository.ts TimelineRepository.totals","asked":0,"reversed":0,"taken":2,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"timeline-repository.ts toCounts","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"unreadable-cells.ts importedOver","asked":0,"reversed":0,"taken":0,"ruling":"sure","why":"the text that goes is kept in the history before another takes its place"}
+{"place":"unreadable-cells.ts keepUnreadable","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"the text that goes is kept in the history before another takes its place"}
+{"place":"verification-gaps-hint.ts findVerificationGapsHint","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the page may have text: no hint that it is empty"}
+{"place":"void-impact.ts PROJECT_REPORTS_SQL","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"void-impact.ts citesOnly","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may cite others as well: the report is not told as citing only this"}
+{"place":"void-impact.ts citingReports","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"void-impact.ts readSessionVoidImpact","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
+{"place":"void-impact.ts readableReports","asked":0,"reversed":1,"taken":2,"ruling":"possible","why":"may cite others as well: the report is not told as citing only this"}
+{"place":"void-impact.ts storedIds","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may cite others as well: the report is not told as citing only this"}
+{"place":"void-impact.ts undeterminedReports","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}

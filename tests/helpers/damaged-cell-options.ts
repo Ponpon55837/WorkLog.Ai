@@ -125,6 +125,7 @@ export function filled(w: WriteWorld): Record<string, string> {
   const { kind, sourceId, sourceRevision } = attention.items.find((entry) => "sourceId" in entry)!;
   user.updateAttentionPreference({ projectId, kind, sourceId, sourceRevision, expectedRevision: 0, action: "hide" });
   finish(w, "both", { changedFiles: ["src/first.ts", "src/second.ts"] });
+  user.setSessionVoid({ sessionId: finish(w, "void"), voided: true, reason: "Wrong." });
   vi.setSystemTime(Date.now() + 120_000);
   user.updateSessionTitle({ sessionId: updated, title: "Updated" }, "web");
   return {

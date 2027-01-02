@@ -276,7 +276,13 @@ describe("the shape of every JSON column of an import (#659)", () => {
     expect(rowsOf(world, "sessions").length).toBeGreaterThan(1);
   });
 
-  it.each(COLUMNS.map((entry) => [entry.place, entry] as const))(
+  it("has a shape to refuse for each column but the one that takes any JSON", () => {
+    expect(COLUMNS.flatMap(({ place, unread }) => (unread.length === 0 ? [place] : []))).toEqual([
+      "work_events.details_json",
+    ]);
+  });
+
+  it.each(COLUMNS.flatMap((entry) => (entry.unread.length > 0 ? [[entry.place, entry] as const] : [])))(
     "takes %s in another shape as it is, and says how many it took",
     (place, { table, column, unread }) => {
       for (const value of unread)

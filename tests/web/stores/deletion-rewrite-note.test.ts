@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { nextTick } from "vue";
 import type { ProjectListRecord, UndeterminedReports } from "@work-intelligence/core";
+import { eventually } from "../../helpers/eventually.js";
 import type { StoreRequest } from "../helpers/store-harness.js";
 import { createStoreHarness } from "../helpers/store-harness.js";
 import { useRecordVoid } from "../../../apps/web/src/composables/useRecordVoid.js";
@@ -129,7 +130,7 @@ describe("the reports a project deletion cannot decide on", () => {
   it("names them while the deletion is asked about", async () => {
     undeterminedReports = reports(7);
     const store = ask();
-    await vi.waitFor(() => expect(store.deletionImpactNote).not.toBe(""));
+    await eventually(() => expect(store.deletionImpactNote).not.toBe(""));
     for (const text of ["Report 0 (2031/01/02)", "Report 4", "7"]) expect(store.deletionImpactNote).toContain(text);
     expect(store.deletionImpactNote).not.toContain("Report 5");
   });
@@ -139,7 +140,7 @@ describe("the reports a project deletion cannot decide on", () => {
     await nextTick();
     expect(asked()).toBe(0);
     const store = ask();
-    await vi.waitFor(() => expect(asked()).toBe(1));
+    await eventually(() => expect(asked()).toBe(1));
     await new Promise((resolve) => setTimeout(resolve));
     expect(store.deletionImpactNote).toBe("");
   });
@@ -147,7 +148,7 @@ describe("the reports a project deletion cannot decide on", () => {
   it("says so when they could not be read", async () => {
     impactFails = true;
     const store = ask();
-    await vi.waitFor(() => expect(store.deletionImpactNote).toBe(t("projects.undeterminedReportsFailed")));
+    await eventually(() => expect(store.deletionImpactNote).toBe(t("projects.undeterminedReportsFailed")));
   });
 
   it("keeps them in the notice after it", async () => {

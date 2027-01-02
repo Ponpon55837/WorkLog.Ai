@@ -10,7 +10,10 @@
  *                                   for a list cut short its own flag (`partial`, `<list>Truncated`), and for the notes of
  *                                   a write the note of a text it replaced
  *
- * That an answer differs is no word of its own, and what one record says of itself tells nothing of another.
+ * That an answer differs is no word of its own, and what one record says of itself tells nothing of another. Nor is a
+ * word enough where it cannot be why: beside `unreadableSessions` a count that verifications make moves by no more than
+ * that number does, and any other count not at all; a verification nobody can read is never told as another one; and what
+ * another Session owes stays owed.
  */
 import { DERIVED } from "./write-world.js";
 import { parts, type Column } from "./damaged-cell.js";
@@ -47,6 +50,11 @@ function idOf(value: unknown): string | undefined {
   const id = value.id ?? value.sessionId ?? (isObject(value.session) ? value.session.id : undefined);
   return typeof id === "string" ? id : undefined;
 }
+
+/** The counts of a thread that a verification moves; how many Sessions it has is none of them. */
+const MOVED_BY_STATE = /\.(?:owedCount|setbackCount|total)$/u;
+const ONLY_OF_A_THREAD = /\.(?:owedCount|setbackCount)$/u;
+const VERIFICATIONS: ReadonlySet<unknown> = new Set(["passed", "partial", "failed", "in_progress"]);
 
 interface Place {
   readonly path: string;
@@ -187,6 +195,24 @@ function isLeftOut({ path, around, whole }: Place, isNamed: (object: Json) => bo
     .some((entry) => entry.id === whole.slug && isNamed(entry));
 }
 
+/** Whether a thing owed is gone that is another Session's than the one of the bad text. */
+const isOwedByOther = ({ path, whole }: Place, sessionId: string | undefined): boolean =>
+  path.endsWith("(gone)") &&
+  isObject(whole) &&
+  "kind" in whole &&
+  typeof whole.sessionId === "string" &&
+  whole.sessionId !== sessionId;
+
+/** Whether a verification nobody can read is told as one that can: as another one than it was, or as a thing owed. */
+function isToldAsAnother({ path, said, whole }: Place, column: Column, sessionId: string | undefined): boolean {
+  if (column !== "sessions.verification_json") return false;
+  if (path.endsWith("(new)"))
+    return (
+      isObject(said) && said.kind === "verification" && said.sessionId === sessionId && VERIFICATIONS.has(said.text)
+    );
+  return VERIFICATIONS.has(said) && VERIFICATIONS.has(whole);
+}
+
 function isTold(place: Place, names: readonly string[], row: string | undefined): boolean {
   const { path, around, said, whole } = place;
   const isNamed = ({ unreadable }: Json) =>
@@ -199,6 +225,14 @@ function isTold(place: Place, names: readonly string[], row: string | undefined)
       ([key, value]) => value === row && /^(?!newest|latest|previous|start)\w+Id$/u.test(key),
     );
   const objects = around.map(([object]) => object);
+  const [object, other] = around.at(-1) ?? [{}, {}];
+  // Beside the number of those nobody can read, a count says how many of what it counts they are, whosever record it is.
+  const unread = [object, other].map(({ unreadableSessions = 0 }) => unreadableSessions);
+  if (
+    typeof said === "number" &&
+    (ONLY_OF_A_THREAD.test(path) || unread.some((count) => count !== 0 && amount(count) === count))
+  )
+    return MOVED_BY_STATE.test(path) && Math.abs(said - Number(whole)) <= amount(unread[0]) - amount(unread[1]);
   if (isCutShort(place) || isLeftOut(place, isNamed)) return true;
   // An entry asks for the next page beside the answer, and a list nobody can read has none.
   if (path === ".next" && said === undefined)
@@ -213,18 +247,13 @@ function isTold(place: Place, names: readonly string[], row: string | undefined)
 
   const before = new Set(sentences(whole));
   const isSaid = sentences(said).some((sentence) => !before.has(sentence));
-  const [object, other] = around.at(-1) ?? [{}, {}];
   // An answer may hold what the row said under a name of its own, and names that.
   const isPlaceNamed = Array.isArray(object.unreadable) && object.unreadable.includes(path.split(".").at(-1));
   const isReason = Object.keys(object).some((key) => REASON.test(String(object[key])) && object[key] !== other[key]);
-  // Counts beside each other say how many of what they count nobody can read, whosever record they stand in.
-  const isCounted =
-    typeof said === "number" && Number(object.unreadableSessions ?? 0) > Number(other.unreadableSessions ?? 0);
   if (ofRow >= 0)
     return (
       isSaid ||
       isReason ||
-      isCounted ||
       isPlaceNamed ||
       objects.slice(ofRow).some((each) => isNamed(each) || held(each).some(isNamed))
     );
@@ -274,17 +303,19 @@ const outcomeOf = (answer: unknown) => (answer as { outcome?: unknown } | null)?
 const isReadAnew = (whole: unknown, said: unknown): boolean =>
   outcomeOf(whole) === "session_unchanged" && (outcomeOf(said) ?? "session_detail") === "session_detail";
 
-/** The places of `said` that lack something without a word of it. */
-export function unsaid(whole: unknown, said: unknown, column: Column, row: unknown): string[] {
+/** The places of `said` that lack something without a word of it. `sessionId`: the Session the bad text is of. */
+export function unsaid(whole: unknown, said: unknown, column: Column, row: unknown, sessionId = row): string[] {
   if (DERIVED.test(column) || isReadAnew(whole, said)) return [];
   const names = namesOf(column);
   const id = typeof row === "string" ? row : undefined;
+  const owner = typeof sessionId === "string" ? sessionId : undefined;
+  const isWrong = (place: Place) => isOwedByOther(place, owner) || isToldAsAnother(place, column, owner);
   // A list with room again shows another record: that one lacks nothing.
   const isOther = (place: Place) => place.path.endsWith("(new)") && idOf(place.said) !== id;
   return [
     ...new Set(
       differences(whole, said, "", [])
-        .filter((place) => !isOther(place) && !isRight(place, column) && !isTold(place, names, id))
+        .filter((place) => isWrong(place) || (!isOther(place) && !isRight(place, column) && !isTold(place, names, id)))
         .map(({ path }) => path),
     ),
   ];

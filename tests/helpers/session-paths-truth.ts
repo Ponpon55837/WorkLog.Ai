@@ -78,7 +78,6 @@ function sessionTruth(session: Session, bits: number): { rows: Row[]; skips: str
     if (!skips.includes(reason)) skips.push(reason);
   };
   const only = (reason: string) => ({ rows: [], skips: [reason] });
-  if (session.voided_at !== null) return { rows: [], skips: [] };
   if (parseInstant(String(session.completed_at)) !== session.completed_at) return only("invalid_instant");
   const bytes = (value: string | Uint8Array | null) =>
     value === null ? 0 : typeof value === "string" ? Buffer.byteLength(value) : value.length;
@@ -125,6 +124,8 @@ function sessionTruth(session: Session, bits: number): { rows: Row[]; skips: str
   if (paths.length > PATH_LIMIT) return only("oversized");
 
   const status = statusOf(session.verification_json, note);
+  // A voided Session has no rows, and what nobody can read of it is noted all the same.
+  if (session.voided_at !== null) return { rows: [], skips };
   const listed = new Set(changed);
   const oldEnds = new Set(items.filter((item) => item.renamed).map((item) => item.from));
   const found = paths.map((path) => ({
