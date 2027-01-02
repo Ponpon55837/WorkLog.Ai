@@ -262,6 +262,22 @@ describe("a start record completed in place keeps what nobody can place (#706 A3
     expect(readStartSource(db, id)).toBeUndefined();
   });
 
+  it("a start record sent again notes no second start source beside one nobody can read", () => {
+    const { root, store } = project("unread");
+    const opened = store.finalizeSession(start(root, "unread"));
+    if (opened.outcome !== "finalized") throw new Error("Expected finalized");
+    const db = handle(store);
+    const damaged = '{"field":"startSou';
+    db.prepare(
+      "UPDATE work_events SET details_json = ? WHERE json_extract(details_json, '$.field') = 'startSource'",
+    ).run(damaged);
+    expect(store.finalizeSession({ ...start(root, "unread"), title: "Again" })).toMatchObject({ outcome: "finalized" });
+    const notes = db
+      .prepare("SELECT details_json FROM work_events WHERE session_id = ? AND details_json LIKE '%startSou%'")
+      .all(opened.session.id);
+    expect(notes).toEqual([{ details_json: damaged }]);
+  });
+
   // field in the kept set (startSource) x origin, and a field the completion does not keep x origin.
   for (const [origin, kept] of [
     ["server", true],

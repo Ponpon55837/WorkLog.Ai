@@ -92,6 +92,17 @@ describe("a report written by work, as Markdown", () => {
     expect(markdown).toContain("`works-branch`、`src/a.ts`、`src/b.ts`、`src/c.ts` 等 4 個檔案");
   });
 
+  it("says that the files an unfinished work stopped at cannot be read", () => {
+    const created = world();
+    const a = created.add("A", 8, "passed"),
+      b = created.add("B", 9, "failed");
+    created.db.prepare("UPDATE sessions SET changed_files_json = '[\"src/a.ts' WHERE id = ?").run(b);
+    const { summary, presentation } = weekOf(created, [[a], [b]]);
+    expect(reportPresentationMarkdown(summary, presentation, "zh-TW")).toContain(
+      "最後停在：`works-branch`、檔案清單已經損壞，讀不出來",
+    );
+  });
+
   it("keeps the missing verification beside an unfinished work (F6)", () => {
     const created = world();
     const a = created.add("A", 8, "not_run", { items: ["Try it"] });

@@ -454,6 +454,23 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     await carry(a, b);
     expect(holders(b)).not.toContain("knowledge.convention_withdrawal_json");
   });
+
+  it("R2-L3: what a candidate overlaps stays unread though the file has it", async () => {
+    const a = await entryComputer();
+    const sourceSessionId = await a.finalize("seen", workSummary({ outcomes: ["Painted"], decisions: ["Green"] }));
+    const { request } = await a.agent("work_request_knowledge_candidates", { projectRoot: a.root });
+    const text = { kind: "gotcha", title: "Gate rule", body: "The gate stays shut.", rationale: "Seen." };
+    const candidates = [{ sourceSessionId, ...text, tags: [], references: [], appliesTo: [] }];
+    await a.agent("work_submit_knowledge_candidates", { requestId: request.id, candidates });
+    const b = await second(a);
+    const stored = (c: EntryComputer) =>
+      c.store.databaseHandle.prepare("SELECT overlaps_json FROM knowledge_candidates").all();
+    const { vv } = b.store.databaseHandle.prepare("SELECT vv FROM knowledge_candidates").get()!;
+    damage(b, "knowledge_candidates.overlaps_json");
+    write(b, "knowledge_candidates.vv", String(vv));
+    await carry(a, b);
+    expect(stored(b)).toEqual(stored(a));
+  });
 });
 
 describe("round 2: what nobody can read stands under a NOT", () => {

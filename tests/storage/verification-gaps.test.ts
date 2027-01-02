@@ -206,6 +206,10 @@ describe("verification gaps storage", () => {
     expect(findVerificationGapsHint(session)).toContain("nextSteps");
     expect(findVerificationGapsHint({ ...session, workSummary: undefined })).toContain("nextSteps");
     expect(findVerificationGapsHint({ ...session, verification: undefined })).toBeUndefined();
+    // Nobody can tell whether a summary that cannot be read has next steps.
+    expect(
+      findVerificationGapsHint({ ...session, workSummary: undefined, unreadable: ["workSummary"] }),
+    ).toBeUndefined();
   });
 
   it("counts passed sessions with gaps under passed and lists them as a risk and keeps start records out of the totals", () => {
