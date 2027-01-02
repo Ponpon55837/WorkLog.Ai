@@ -4,9 +4,9 @@ import {
   shownProject,
   withShownProjectName,
   type AgentKnowledgeQueryResult,
-  type Completeness,
   type RecallResult,
   type SearchQueryResult,
+  type SessionCursorListResult,
 } from "@work-intelligence/core";
 import { sliceWholeCharacters, truncateText } from "@work-intelligence/shared";
 import { sessionSource, type AgentStore } from "@work-intelligence/storage";
@@ -30,20 +30,14 @@ export function totalField(total: number | undefined): { total?: number } {
 }
 
 /** The answer of `work_list_sessions`, and with no items its frame F (`answerFrameLength`). */
-export function sessionsAnswer<Item>(page: {
-  outcome: "sessions";
-  project?: { id: string; name: string };
-  items: Item[];
-  completeness: Completeness;
-  total?: number;
-  warnings?: string[];
-}) {
+export function sessionsAnswer<Item>(page: Omit<SessionCursorListResult, "items"> & { items: Item[] }) {
   return {
     outcome: page.outcome,
     ...(page.project ? { project: page.project } : {}),
     items: page.items,
     completeness: page.completeness,
     ...totalField(page.total),
+    ...(page.unreadableSessions ? { unreadableSessions: page.unreadableSessions } : {}),
     ...(page.warnings?.length ? { warnings: page.warnings } : {}),
   };
 }

@@ -1,6 +1,7 @@
 import type { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AGENT_ANSWER_CHARACTERS } from "../../packages/core/src/index.js";
+import { setListSearchScanProbe } from "../../packages/storage/src/list-search-scan.js";
 import { withMatchingProjects } from "../../apps/mcp/src/matching-projects.js";
 import {
   connect,
@@ -195,3 +196,48 @@ describe("a refusal of an unregistered folder", () => {
     }
   });
 });
+
+it("work_list_sessions reserves the number of Sessions nobody can search, and says it on the first page of a search", async () => {
+  setListSearchScanProbe({ maxRowBytes: 2_000, scans: [] });
+  cleanups.push(() => setListSearchScanProbe(undefined));
+  const { world: w, client } = await world("Synthetic");
+  // The index replaces U+FFFD, so the word is compared record by record and the long record is left out with a warning.
+  const word = "quagga\ufffd";
+  for (const index of times(170, (value) => value))
+    w.seedSession(`row-${index}`, {
+      title: index < 3 ? `zebra ${index}` : `${word} ${index}`,
+      ...(index === 2 ? { summary: plain(3_000) } : {}),
+      completedAt: new Date(Date.UTC(2026, 0, 1) + index * 60_000).toISOString(),
+    });
+  const { db } = w.store as unknown as { db: { exec(sql: string): void } };
+  const list = (args: Json = {}) =>
+    call(client, "work_read", "work_list_sessions", { projectRoot: w.root, q: word, ...args });
+  expect((await list()).json).not.toHaveProperty("unreadableSessions");
+  db.exec("UPDATE sessions SET work_summary_json = '{' WHERE idempotency_key IN ('row-0', 'row-1')");
+
+  // What the same page would take with the widest counts a store can hold, which is what the frame reserves.
+  const widest = (json: Json) =>
+    JSON.stringify(json, (key, value: unknown) => {
+      if (["total", "searchedText", "examined"].includes(key)) return Number.MAX_SAFE_INTEGER;
+      if (key !== "warnings") return value;
+      return (value as string[]).map((text) => text.replace("1 record is", `${Number.MAX_SAFE_INTEGER} records are`));
+    }).length;
+  const sizes: number[] = [];
+  for (const extra of times(300, (value) => value)) {
+    for (const place of [0, 1, 2]) {
+      const width = 1 + Math.min(Math.max(extra - 99 * place, 0), 99);
+      db.exec(
+        `UPDATE sessions SET title = '${word} ' || printf('%.*c', ${width}, 'x') WHERE idempotency_key = 'row-${169 - place}'`,
+      );
+    }
+    const { json } = await list();
+    expect(json).toMatchObject({ unreadableSessions: { searchedText: 2 }, warnings: [expect.any(String)] });
+    sizes.push(widest(json));
+  }
+  expect(Math.max(...sizes)).toBeLessThanOrEqual(AGENT_ANSWER_CHARACTERS);
+
+  const first = (await list({ limit: 5 })).json as { completeness: { nextCursor: string } };
+  const { nextCursor: cursor } = first.completeness;
+  expect((await list({ limit: 5, cursor })).json).not.toHaveProperty("unreadableSessions");
+  expect((await list({ q: undefined })).json).not.toHaveProperty("unreadableSessions");
+}, 60_000);
