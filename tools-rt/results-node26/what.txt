@@ -1,0 +1,6 @@
+9c93b81be10c8ae0181ddcc84fc551faf9365195
+node v26.15.1 sqlite 3.54.1
+cells every
+storage exit 0
+server exit 0
+mcp exit 0
