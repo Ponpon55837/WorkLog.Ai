@@ -762,7 +762,8 @@ function peekOpenState(db: DatabaseSync): OpenState | undefined {
  *   long(open) <=> an upgrade or a repair is pending, or the file is not in WAL
  *
  * The switch to WAL writes one page, and its flushes wait for everything the system has yet to write. It comes once to a
- * file, a restored or copied one. Its own wait for another's long write is a connection's: no upgrade is ahead of it.
+ * file, to a backup copied into place by hand say (a restore switches its file before it puts it there). Its own wait for
+ * another's long write is a connection's: no upgrade is ahead of it.
  */
 export function initializeWorkIntelligenceDatabase(
   db: DatabaseSync,
