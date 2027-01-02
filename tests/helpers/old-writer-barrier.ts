@@ -85,8 +85,10 @@ function childTemporaryDirectory(): string {
   return sharedChildTemporary;
 }
 
-/** The tsx loader a child takes with `--import`; only the server package has it. */
+/** The tsx loader a child takes with `--import`, with the SQLite timing hook where the run has it on. */
 export function tsxLoaderUrl(): string {
+  if (process.env.WI_SQLITE_TIMING === "1") return new URL("./child-loader.mjs", import.meta.url).href;
+  // Only the server package has it.
   const require = createRequire(join(REPOSITORY_ROOT, "apps/server/package.json"));
   return pathToFileURL(require.resolve("tsx/esm")).href;
 }

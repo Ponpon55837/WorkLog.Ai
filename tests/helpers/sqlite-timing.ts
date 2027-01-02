@@ -149,7 +149,8 @@ function bucketIndex(ms: number): number {
 function recordSlow(state: TimingState, op: string, sql: unknown, ms: number, failed: boolean, db?: string): void {
   state.slowCount += 1;
   if (ms > state.slowMax) state.slowMax = ms;
-  state.records.push(
+  // Written at once: a child may be killed before the next flush, and this is what it is asked for.
+  writeRecords(state, [
     baseRecord(state, "slow", {
       op,
       sql: sqlPrefix(sql),
@@ -159,7 +160,7 @@ function recordSlow(state: TimingState, op: string, sql: unknown, ms: number, fa
       failed,
       stack: stackOfCaller(),
     }),
-  );
+  ]);
 }
 
 function recordBegin(state: TimingState, sql: unknown, ms: number, failed: boolean, db: string | null): void {
@@ -215,17 +216,17 @@ function recordCheckpoint(
 
 function recordTransaction(state: TimingState, open: OpenInfo, ms: number, sql: unknown): void {
   if (ms < BEGIN_RECORD_MS) return;
-  state.records.push(
-    baseRecord(state, "transaction", {
-      op: "transaction",
-      sql: sqlPrefix(sql),
-      ms: Math.round(ms * 10) / 10,
-      at: wallClockAgo(ms),
-      db: open.db,
-      write: open.transactionWrites,
-      startTest: open.transactionTest,
-    }),
-  );
+  const record = baseRecord(state, "transaction", {
+    op: "transaction",
+    sql: sqlPrefix(sql),
+    ms: Math.round(ms * 10) / 10,
+    at: wallClockAgo(ms),
+    db: open.db,
+    write: open.transactionWrites,
+    startTest: open.transactionTest,
+  });
+  if (ms >= SLOW_CALL_MS) writeRecords(state, [record]);
+  else state.records.push(record);
 }
 
 function markFirstStatement(open: OpenInfo, now: number): void {
@@ -240,7 +241,8 @@ function trackOpen(state: TimingState, db: object, path: unknown, options: unkno
   state.openCount += 1;
   if (ms > state.openMaxConstructorMs) state.openMaxConstructorMs = ms;
   if (state.openCount > MAX_OPEN_RECORDS) return;
-  const location = typeof path === "string" ? path.replace(/\\/g, "/") : "";
+  // The product opens by URI (`?mode=rw`), a test by path: one file, one name.
+  const location = typeof path === "string" ? path.replace(/\\/g, "/").replace(/\?.*$/, "") : "";
   const record = baseRecord(state, "open", {
     file: location === ":memory:" ? location : location.slice(location.lastIndexOf("/") + 1),
     readOnly: Boolean((options as { readOnly?: unknown } | undefined)?.readOnly),
@@ -531,7 +533,7 @@ export function installSqliteTiming(options: SqliteTimingOptions = {}): void {
       return statement;
     } finally {
       const ms = now() - start;
-      if (ms >= SLOW_CALL_MS) recordSlow(state, "prepare", sql, ms, failed);
+      if (ms >= SLOW_CALL_MS) recordSlow(state, "prepare", sql, ms, failed, open?.db);
       if (statement !== undefined && open !== undefined) statementOpen.set(statement, open);
       if (statement !== undefined && typeof sql === "string" && sql.length < 200 && CHECKPOINT_PATTERN.test(sql)) {
         watchCheckpointStatement(statement, sql, open?.db ?? null);
@@ -561,7 +563,7 @@ export function installSqliteTiming(options: SqliteTimingOptions = {}): void {
           const changes = method === "run" ? (result as { changes?: unknown } | undefined)?.changes : undefined;
           noteWrite(reader, this.sourceSQL, changes, error);
         }
-        if (ms >= SLOW_CALL_MS) recordSlow(state, method, this.sourceSQL, ms, failed);
+        if (ms >= SLOW_CALL_MS) recordSlow(state, method, this.sourceSQL, ms, failed, statementOpen.get(this)?.db);
       }
     });
   }
@@ -590,7 +592,8 @@ export function installSqliteTiming(options: SqliteTimingOptions = {}): void {
         const ms = now() - stepStart + (stepStart - start);
         const reader = deferredReader(statementOpen.get(statement));
         if (reader !== undefined) noteWrite(reader, statement.sourceSQL, undefined, error);
-        if (ms >= SLOW_CALL_MS) recordSlow(state, "iterate", statement.sourceSQL, ms, failed);
+        if (ms >= SLOW_CALL_MS)
+          recordSlow(state, "iterate", statement.sourceSQL, ms, failed, statementOpen.get(statement)?.db);
       }
     };
     return iterator;

@@ -59,11 +59,9 @@ async function runChildBehindLock(timingEnabled: boolean): Promise<ChildRun> {
   holder.exec("PRAGMA journal_mode = WAL");
   holder.exec("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)");
   holder.exec("BEGIN IMMEDIATE");
-  const environment: NodeJS.ProcessEnv = {
-    ...process.env,
-    WI_SQLITE_TIMING: timingEnabled ? "1" : "",
-    WI_SQLITE_TIMING_DIR: directory,
-  };
+  vi.stubEnv("WI_SQLITE_TIMING", timingEnabled ? "1" : "");
+  vi.stubEnv("WI_SQLITE_TIMING_DIR", directory);
+  const environment = { ...process.env };
   delete environment.WI_STRESS_ROLE;
   const child = spawn(process.execPath, ["--import", tsxLoaderUrl(), CHILD_SCRIPT, databasePath], {
     env: environment,
@@ -87,6 +85,7 @@ async function runChildBehindLock(timingEnabled: boolean): Promise<ChildRun> {
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   for (const directory of directories.splice(0)) rmSync(directory, { recursive: true, force: true });
 });
 
@@ -189,6 +188,11 @@ describe("sqlite timing hook", () => {
     expect(lines[1]).toContain("file=tests/storage/x.test.ts");
     expect(lines[1]?.match(/sql="([^"]*)"/)?.[1]).toHaveLength(120);
     expect(lines).toContain("[sqlite timing report] BEGIN IMMEDIATE waits (>= 1 s): 1");
+    expect(lines.slice(11, 14)).toEqual([
+      "[sqlite timing report] write lock held (>= 1 s): 2; top 2:",
+      '  3000 ms write transaction db=a/db.sqlite file=- test="w" role=writer pid=3',
+      '  3000 ms write transaction db=b/db.sqlite file=- test="-" role=test pid=4',
+    ]);
     const holderLines = lines.filter((line) => line.includes("holder?"));
     expect(holderLines).toHaveLength(1);
     expect(holderLines[0]).toContain("pid=3");
@@ -280,6 +284,7 @@ describe("sqlite timing hook", () => {
     };
     expect(sqliteTimingReport([wait, reader, passive])).toEqual([
       "[sqlite timing report] slow calls (>= 1 s): 0; top 0:",
+      "[sqlite timing report] write lock held (>= 1 s): 0; top 0:",
       "[sqlite timing report] BEGIN IMMEDIATE waits (>= 1 s): 1",
       '  5000 ms db=a/db.sqlite failed=true file=- test="-" role=writer-1 pid=2',
       "    holder: not inferred (below threshold)",

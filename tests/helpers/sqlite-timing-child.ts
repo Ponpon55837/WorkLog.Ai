@@ -1,7 +1,5 @@
 // Child of tests/storage/sqlite-timing.test.ts: waits on a write lock held by the test so the hook sees a slow BEGIN IMMEDIATE, then runs transactions.
-// The hook must be registered before node:sqlite is resolved, so neither may be a static import here.
-if (process.env.WI_SQLITE_TIMING === "1") await import("./sqlite-timing.js");
-const { DatabaseSync } = await import("node:sqlite");
+import { DatabaseSync } from "node:sqlite";
 
 const databasePath = process.argv[2] as string;
 const db = new DatabaseSync(databasePath);

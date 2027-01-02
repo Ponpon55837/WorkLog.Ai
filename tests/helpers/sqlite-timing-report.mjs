@@ -1,6 +1,7 @@
 /**
- * Prints the slowest SQLite calls and each BEGIN IMMEDIATE wait of 1 s or more with its likely holders. A read
- * transaction is never named: in WAL mode it cannot block BEGIN IMMEDIATE. Usage: node tests/helpers/sqlite-timing-report.mjs [directory].
+ * Prints the slowest SQLite calls, the longest holds of a write lock and each BEGIN IMMEDIATE wait of 1 s or more with
+ * its likely holders. A read transaction is never named: in WAL mode it cannot block BEGIN IMMEDIATE.
+ * Usage: node tests/helpers/sqlite-timing-report.mjs [directory].
  */
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -71,6 +72,13 @@ export function sqliteTimingReport(records) {
     lines.push(`  ${record.ms} ms op=${record.op} db=${record.db ?? "-"} ${where(record)} sql=${sql(record)}`);
   }
   const writeHolders = records.filter(heldWriteLock);
+  // A process that asks again and again without waiting, as the MCP server does, leaves no wait to name a holder of.
+  const held = writeHolders.filter(({ ms }) => ms >= LONG_WAIT_MS).sort((left, right) => right.ms - left.ms);
+  lines.push(
+    `[sqlite timing report] write lock held (>= 1 s): ${held.length}; top ${Math.min(TOP_SLOW, held.length)}:`,
+  );
+  for (const holder of held.slice(0, TOP_SLOW))
+    lines.push(`  ${holder.ms} ms ${describeHolder(holder)} db=${holder.db ?? "-"} ${where(holder)}`);
   const waits = records
     .filter((record) => record.kind === "begin-immediate" && record.ms >= LONG_WAIT_MS)
     .sort((left, right) => right.ms - left.ms);
