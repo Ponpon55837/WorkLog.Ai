@@ -60,14 +60,16 @@ export async function entryComputer({ tracked = true } = {}) {
     expect(failed, `${operation}: ${JSON.stringify(body)}`).toBe(false);
     return body as Answered;
   };
-  /** The body, whatever the status: a refusal of a rule is an answer too. */
-  const person = async (method: string, path: string, body?: object): Promise<Answered> => {
+  const answer = async (method: string, path: string, body?: object): Promise<{ status: number; body: Answered }> => {
     const response = await fetch(`http://127.0.0.1:${port}/api${path}`, {
       method,
       ...(body ? { headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {}),
     });
-    return (await response.json()) as Answered;
+    return { status: response.status, body: (await response.json()) as Answered };
   };
+  /** The body, whatever the status: a refusal of a rule is an answer too. */
+  const person = async (method: string, path: string, body?: object): Promise<Answered> =>
+    (await answer(method, path, body)).body;
   const finalize = async (key: string, more: object = {}): Promise<string> => {
     const answer = await agent("work_finalize_session", {
       projectRoot: root,
@@ -108,6 +110,7 @@ export async function entryComputer({ tracked = true } = {}) {
     store,
     client,
     agent,
+    answer,
     person,
     finalize,
     projectId,

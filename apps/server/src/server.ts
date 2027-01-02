@@ -15,6 +15,7 @@ import {
   databaseUnavailableMessage,
   databaseUnavailableReason,
   type DatabaseUnavailableReason,
+  InvalidChangedPathError,
   isDatabaseSchemaChangedError,
   type ProjectionDefinition,
   SessionContentTimeError,
@@ -295,6 +296,7 @@ function knownFailure(
     return { status: 503, message: FAILURE_TEXT.serverRestartRequired[language](), code: "server_restart_required" };
   }
   if (error instanceof SessionContentTimeError) return { status: 409, message: error.message, code: error.code };
+  if (error instanceof InvalidChangedPathError) return { status: 400, message: error.message, code: "invalid_input" };
   // 413, not 500: retrying the same document cannot succeed; the code keeps it apart from `payload_too_large`.
   if (error instanceof BackupWorkerOutOfMemoryError) {
     return { status: 413, message: FAILURE_TEXT.workerOutOfMemory[language](), code: error.code };

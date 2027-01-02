@@ -20,6 +20,8 @@ API 預設綁定 `127.0.0.1:3210`，只給本機 Web UI 與本機 client 使用�
 
 `POST /api/work/finalize` 完成開工記錄（同一個 `idempotencyKey`、原紀錄是 `in_progress`）時，沒送的 `changedFileChanges`、`changedFilesProvenance`、`externalSessionId`、`agentModel` 保留開工記錄已存的值（只留仍在 `changedFiles` 的檔案），送 `[]` 才清掉。`workSummary` 與 `events` 以這次送的內容為準，沒送就是空的。`PATCH /api/sessions/:id/metadata` 以 `changedFiles` 取代清單而沒送 `changedFilesProvenance` 時，仍列出的檔案保留原本的來源。
 
+`POST /api/work/finalize` 與 `PATCH /api/sessions/:id/metadata` 列出的檔案（`changedFiles`、`changedFileChanges` 的 `path` 與 `previousPath`，finalize 另含 `baselineChangedFiles`）有一個是空白、含 U+0000、就是專案根目錄或在專案外時，整筆不寫入，回 `400 invalid_input`，`error` 寫出原因；路徑不合的會附上那個路徑，例如 `Changed file path must remain inside the tracked project root: ../a.ts`。MCP 的同名操作回同一句。
+
 沿用的改名若舊路徑這次已涵蓋，只記為新增檔案；`changedFileChanges` 只送部分檔案時照送的存；`verification` 以完成時送的為準，沒帶 `gaps` 就沒有。取代檔案清單而沒送 `changedFileChanges` 時，仍列出的改名也保留舊路徑。
 
 Session 的標題、摘要、工作摘要被別人換掉時（人改 Agent 寫的，或 Agent 改人寫的），原本的內容留成一筆 `note` 事件，`details` 是 `{ field, previous, replacedBy }`：`field` 為 `title`、`summary` 或 `workSummary.<段落>`，`replacedBy` 是換掉它的一方（`agent`、`web`、`import`），不是寫下原本內容的一方；標題的事件另有 `next`，而且每次修改都留。`POST /api/work/finalize` 的結果可帶 `replaced`（`{ field, author? }[]`），意思同 [MCP](mcp-tools.md#work_finalize_session)。

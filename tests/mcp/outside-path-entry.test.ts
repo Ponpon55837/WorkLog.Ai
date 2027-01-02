@@ -9,6 +9,18 @@ const HANDOFF = "# Handoff\n## Gotcha\nA fictional failure and its fix.";
 const OUTSIDE = ["../a.ts", "src/../../b.ts", "/etc/hosts", "src\\..\\b.ts", "src/\u0000a.ts"];
 const RULE = { kind: "gotcha", title: "Fictional rule", body: "Synthetic." };
 
+const SUMMARY = { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: [] };
+const LISTED: Array<[fields: object, reason: string]> = [
+  [{ changedFiles: ["src/a.ts", "../a.ts"] }, "Changed file path must remain inside the tracked project root: ../a.ts"],
+  [{ changedFiles: [" "] }, "Changed file paths must not be empty."],
+  [{ changedFiles: ["src/\u0000a.ts"] }, "Changed file paths must not contain U+0000."],
+  [{ changedFiles: ["."] }, "Changed file path must identify a file inside the tracked project root: ."],
+  [
+    { changedFiles: [], changedFileChanges: [{ path: "src/a.ts", previousPath: "../b.ts", status: "renamed" }] },
+    "Changed file path must remain inside the tracked project root: ../b.ts",
+  ],
+];
+
 const stored = ({ store }: EntryComputer, sql: string, ...values: string[]) =>
   store.databaseHandle.prepare(sql).run(...values);
 const waiting = async (c: EntryComputer) => (await c.person("GET", `/knowledge/candidates?${c.project}`)).items;
@@ -124,6 +136,52 @@ describe("a path outside the project", () => {
     expect((await c.knowledge("active")).length).toBe(1);
     await verdict("edited", { edits: { appliesTo: ["src/old.ts"] } });
     expect((await c.knowledge("active")).map((item) => item.appliesTo)).toContainEqual(["src/old.ts"]);
+  });
+});
+
+describe("a changed file the project cannot have", () => {
+  it.each(LISTED)("%j is refused with its reason by REST and MCP, and nothing is stored", async (fields, reason) => {
+    const c = await entryComputer();
+    const sessionId = await c.finalize("kept", { changedFiles: ["src/kept.ts"] });
+    const work = {
+      ...{ projectRoot: c.root, idempotencyKey: "refused", title: "Refused", summary: "Synthetic." },
+      ...{ verification: { status: "passed" }, workSummary: SUMMARY, ...fields },
+    };
+    for (const [method, path, body] of [
+      ["POST", "/work/finalize", work],
+      ["PATCH", `/sessions/${sessionId}/metadata`, fields],
+    ] as const) {
+      expect(await c.answer(method, path, body), path).toEqual({
+        status: 400,
+        body: { error: reason, code: "invalid_input" },
+      });
+    }
+    for (const [operation, input] of [
+      ["work_finalize_session", work],
+      ["work_update_session_metadata", { sessionId, ...fields }],
+    ] as const) {
+      const { failed, body } = await send(c.client, operation, input);
+      expect([failed, body], operation).toEqual([true, reason]);
+    }
+    const { items } = await c.person("GET", "/sessions");
+    expect(items.map((item: { id: string; changedFiles: string[] }) => [item.id, item.changedFiles])).toEqual([
+      [sessionId, ["src/kept.ts"]],
+    ]);
+  });
+
+  it("is refused among the files that had changed before the work too", async () => {
+    const c = await entryComputer();
+    const work = { projectRoot: c.root, idempotencyKey: "baseline", title: "Refused", summary: "Synthetic." };
+    const files = { changedFiles: ["src/a.ts"], baselineChangedFiles: ["../b.ts"] };
+    const body = { ...work, ...files, verification: { status: "passed" }, workSummary: SUMMARY };
+    expect(await c.answer("POST", "/work/finalize", body)).toEqual({
+      status: 400,
+      body: {
+        error: "Changed file path must remain inside the tracked project root: ../b.ts",
+        code: "invalid_input",
+      },
+    });
+    expect((await c.person("GET", "/sessions")).items).toEqual([]);
   });
 });
 

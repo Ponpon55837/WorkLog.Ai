@@ -290,6 +290,8 @@ All notable changes to Work Intelligence are documented here. The project follow
   更多地方會說出因為存著的內容讀不出來而少算了什麼（Web、REST、MCP、匯入）。搜尋工作與依驗證篩選時，會寫另有幾個 Session 無法判斷；報告會寫變更檔案數少算了幾份檔案清單；作廢工作或刪除專案前的確認，會寫有幾頁、幾份報告無法判斷。匯入會照原文帶入損壞的內容並標示，不會讓它蓋掉讀得出來的那一份；匯出會說檔案裡有幾處。重送寫入、但第一次的紀錄讀不出來時，回 `idempotency_conflict` 與 `cause: "unconfirmed"`，不再當成重複。
 - A file on another drive or network share than the project folder is not in the project; a save that lists it is refused.
   和專案資料夾不在同一個磁碟機或網路共用資料夾的檔案不算在專案裡，存檔時列出它會被拒絕。
+- `POST /api/work/finalize` and `PATCH /api/sessions/:id/metadata` answer 400 `invalid_input` with the reason when a listed file is blank, outside the project or the project folder itself (REST). They answered 500 without one; MCP already gave the reason.
+  `POST /api/work/finalize` 與 `PATCH /api/sessions/:id/metadata` 列出的檔案是空白、在專案外或就是專案資料夾時，回 400 `invalid_input` 並寫出原因（REST）。以前回 500，沒有原因；MCP 原本就會說原因。
 - Saving a decision as Knowledge is one request (Web, REST). Before, a review made in between could leave Knowledge that no decision points to; now a refusal leaves neither.
   把決策存成知識改為一次請求（Web、REST）。以前中間有別的審核時，可能留下沒有決策指向的 Knowledge；現在被拒絕時兩邊都不會寫入。
 - In the command menu (`Ctrl+K`), Enter opens the section you chose even when its page changes while the menu is open (#582; Web). A section added above it, or two that traded places, used to leave another one selected, and Enter opened that without a word. When the chosen row is no longer there, none is selected and Enter does nothing until you choose again.
