@@ -1,4 +1,4 @@
-// Findings B1, B4, B5 and B15: what the second half of a double click does once the first half has moved the screen on.
+// Findings B1, B4, B5, B15 and B16: what the second half of a double click does once the first half has moved the screen on.
 // `test.fail` stands right before the assertion the finding is about, so that a broken fixture still fails the test.
 import { expect, test, type Page } from "@playwright/test";
 import { letPass } from "../../helpers/waits.js";
@@ -172,4 +172,28 @@ test("B15: a double click on Reopen stays in the cleanup panel", async ({ page }
   await secondPressActs();
   test.fail(true, "B15: the second half presses the button that moved there and leaves the panel");
   expect(await panel.isVisible()).toBe(true);
+});
+
+test("B16: a double click on Remove section leaves the next section in the draft", async ({ page }) => {
+  const sourceSessionIds = [addSession(site, "Ropes")];
+  const named = { projectRoot: site.root, slug: "architecture" };
+  site.store.requestKnowledgePageUpdate(named);
+  const read = site.store.getKnowledgePageContext(named);
+  if (read.outcome !== "knowledge_page_context") throw new Error(read.outcome);
+  const sections = ["One", "Two", "Three"].map((heading) => ({ heading, content: "Made up.", sourceSessionIds }));
+  const input = { ...named, idempotencyKey: "first", reviewToken: read.reviewToken, sections };
+  expect(site.store.saveKnowledgePage(input).outcome).toBe("knowledge_page_saved");
+  await page.goto(`${site.server.url}/knowledge/pages`);
+  await page
+    .getByTestId("knowledge-page-reader")
+    .getByRole("button", { name: tt("knowledge.editedByHand") })
+    .click();
+  const dialog = page.getByRole("dialog", { name: tt("knowledge.editKnowledgePage") });
+  const headings = dialog.getByRole("textbox", { name: tt("knowledge.sectionTitle") });
+  await expect(headings).toHaveCount(3);
+  const remove = dialog.getByRole("button", { name: tt("knowledge.removeSection", { value: 1 }) });
+  await doubleClickByHand(page, remove, () => expect(headings).toHaveCount(2));
+  await secondPressActs();
+  test.fail(true, "B16: the second half removes the section that moved up, and what was typed in it");
+  await expect(headings.first()).toHaveValue("Two", { timeout: 3000 });
 });
