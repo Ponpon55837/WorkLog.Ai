@@ -4,24 +4,26 @@
 // or older than the hub. With the page size fixed, the page's work must not grow with them. The page measured is the
 // second one, after a newer Session listed alone on a page of limit 1: the first page's totals cover the whole range (a
 // phase 3 read, measured by the scale bench), and the cursor at a Session also runs the cursor Session's own link read.
-// node:sqlite exposes no statement counters, so this traces every statement the page executes (text, values, rows
-// pulled, and its plan where it was run), including the three writes of the page's anchor list, with the production
-// repository; checks executions, rows and bytes in Node; and runs timeline-links.py, which replays the trace with
-// Python's sqlite3 and counts the steps through its progress handler.
+// The read probe counts the steps of every statement the page executes (`StatementSync.stat`, Node 26.8 and later), the
+// three writes of the page's anchor list included. The relations checked (review F3b 1.6, C): the page, and the writes
+// of its list, take the same steps at both sizes; twice the anchors take at most twice the steps to write. The plans of
+// the link reads are in tests/storage/timeline-links.test.ts.
 // Usage (after building core and storage): node packages/storage/bench/vmsteps/timeline-links.mjs
-import { spawnSync } from "node:child_process";
 import console from "node:console";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import process from "node:process";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 import { copier, templateRow } from "../lib/synthetic-scale.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(here, "..", "..", "dist");
 const { WorkIntelligenceStore } = await import(pathToFileURL(join(dist, "index.js")).href);
-const { withReadProbe } = await import(pathToFileURL(join(dist, "query", "read-probe.js")).href);
+const { vmStepsAvailable, withReadProbe } = await import(pathToFileURL(join(dist, "query", "read-probe.js")).href);
+const { openDatabaseConnection } = await import(pathToFileURL(join(dist, "database-connection.js")).href);
+const { withPageAnchors } = await import(pathToFileURL(join(dist, "query", "page-anchors.js")).href);
 const { LINK_CANDIDATE_METER } = await import(pathToFileURL(join(dist, "query", "link-candidates.js")).href);
 
 const LIMIT = 20;
@@ -31,6 +33,14 @@ const GROUPS = ["other-project", "after-range", "older"];
 const RANGE = { from: "2031-03-01", to: "2031-03-31", timeZone: "UTC" };
 const minute = (index) => new Date(Date.UTC(2031, 2, 2) + index * 60_000).toISOString();
 const RELATIONS = ["continues", "related"];
+// The exact totals of the range visit every Session in it: their cost is a formula of scale-answer-costs.json.
+const isTotals = (sql) => sql.startsWith("SELECT date, COUNT(*) AS sessions");
+const isLinkRead = (sql) => sql.includes("session_links l");
+const isAnchorWrite = (sql) =>
+  /^(?:CREATE TEMP TABLE|DELETE FROM|INSERT INTO)\b/.test(sql) && sql.includes("page_anchors");
+
+const stepsOf = (totals, wanted) =>
+  [...totals.bySql].reduce((sum, [sql, { vmSteps }]) => sum + (wanted(sql) ? vmSteps : 0), 0);
 
 function build(directory, group, size) {
   // Equal lengths at both sizes, so the project rows weigh the same bytes.
@@ -108,9 +118,14 @@ function build(directory, group, size) {
   const measured = {
     group,
     size,
-    path,
-    executions: trace(db, () => store.getTimeline(query)),
-    node: { executions: totals.executions, rows: totals.rows, bytes: totals.bytes },
+    work: {
+      executions: totals.executions,
+      rows: totals.rows,
+      bytes: totals.bytes,
+      steps: stepsOf(totals, (sql) => !isTotals(sql)),
+      linkSteps: stepsOf(totals, isLinkRead),
+      anchorSteps: stepsOf(totals, isAnchorWrite),
+    },
     page: {
       sessions: page.sessions.map((session) => session.id),
       links: page.links.length,
@@ -121,84 +136,53 @@ function build(directory, group, size) {
   return measured;
 }
 
-/**
- * Every statement `action` executes: its text, its values, the rows pulled from it, and the plan SQLite chose for
- * those values at that moment (a read of the anchor list can only be planned while the list's table exists).
- */
-function trace(db, action) {
-  const executions = [];
-  const prepare = db.prepare.bind(db);
-  const planOf = (sql, args) =>
-    /^\s*(SELECT|WITH|INSERT|DELETE)/i.test(sql)
-      ? prepare(`EXPLAIN QUERY PLAN ${sql}`)
-          .all(...args)
-          .map((row) => row.detail)
-      : [];
-  db.prepare = (sql) => {
-    const statement = prepare(sql);
-    return new Proxy(statement, {
-      get(target, property) {
-        if (property === "iterate")
-          return function* (...args) {
-            const entry = { sql, args, pulled: 0, all: false, plan: planOf(sql, args) };
-            executions.push(entry);
-            for (const row of target.iterate(...args)) {
-              entry.pulled += 1;
-              yield row;
-            }
-            entry.all = true;
-          };
-        if (property === "all" || property === "get" || property === "run")
-          return (...args) => {
-            const plan = planOf(sql, args);
-            const result = target[property](...args);
-            const pulled = property === "all" ? result.length : property === "get" && result !== undefined ? 1 : 0;
-            executions.push({ sql, args, pulled, all: true, plan });
-            return result;
-          };
-        const value = Reflect.get(target, property, target);
-        return typeof value === "function" ? value.bind(target) : value;
-      },
-    });
-  };
+/** Steps of writing an anchor list of `count` entries. */
+function anchorListSteps(count) {
+  const db = openDatabaseConnection(":memory:");
+  const entries = Array.from({ length: count }, (_, index) => [`session-${String(index).padStart(8, "0")}`, index % 3]);
   try {
-    action();
+    db.exec("BEGIN");
+    return withReadProbe(db, () => withPageAnchors(db, entries, () => undefined)).totals.vmSteps;
   } finally {
-    delete db.prepare;
+    db.close();
   }
-  return executions;
 }
 
+if (!vmStepsAvailable()) throw new Error(`Node ${process.version} has no StatementSync.stat: VM steps need Node 26.8.`);
 const directory = mkdtempSync(join(tmpdir(), "work-intelligence-timeline-vmsteps-"));
 try {
   const cases = GROUPS.flatMap((group) => SIZES.map((size) => build(directory, group, size)));
   let failed = false;
   for (const group of GROUPS) {
     const measured = cases.filter((entry) => entry.group === group);
-    for (const entry of measured)
+    for (const { size, work, page } of measured)
       console.log(
-        `${group}: ${entry.size} neighbours: executions ${entry.node.executions}, rows ${entry.node.rows}, bytes ${entry.node.bytes}; page ${entry.page.sessions.length} Sessions, ${entry.page.links} links, ${entry.page.completeness}`,
+        `${group}: ${size} neighbours: executions ${work.executions}, rows ${work.rows}, bytes ${work.bytes}, VM steps ${work.steps} (${work.linkSteps} in link reads, ${work.anchorSteps} to write the anchor list); page ${page.sessions.length} Sessions, ${page.links} links, ${page.completeness}`,
       );
-    const reference = measured[0];
-    if (reference.page.sessions.length === 0 || reference.node.rows === 0) {
-      console.log(`FAIL: ${group}: the page lists nothing to compare`);
+    const [reference] = measured;
+    if (reference.page.sessions.length === 0 || Object.values(reference.work).includes(0)) {
+      console.log(`FAIL: ${group}: nothing to compare`);
       failed = true;
     }
     if (
       measured.some(
-        (entry) =>
-          JSON.stringify(entry.node) !== JSON.stringify(reference.node) ||
-          JSON.stringify(entry.page) !== JSON.stringify(reference.page),
+        ({ work, page }) => !isDeepStrictEqual(work, reference.work) || !isDeepStrictEqual(page, reference.page),
       )
     ) {
-      console.log(`FAIL: ${group}: the page's executions, rows, bytes or rows listed change with the neighbours`);
+      console.log(`FAIL: ${group}: the page's work or the rows it lists change with the neighbours`);
       failed = true;
     }
   }
-  const manifest = join(directory, "manifest.json");
-  writeFileSync(manifest, JSON.stringify({ groups: GROUPS, sizes: SIZES, cases }));
-  const run = spawnSync("python3", [join(here, "timeline-links.py"), manifest], { stdio: "inherit" });
-  process.exitCode = failed ? 1 : (run.status ?? 1);
+  for (const count of [20, 100, 500]) {
+    const [single, double] = [anchorListSteps(count), anchorListSteps(2 * count)];
+    console.log(`anchor list of ${count} and ${2 * count}: ${single} and ${double} VM steps to write`);
+    if (single === 0 || double > 2 * single) {
+      console.log(`FAIL: twice the anchors cost more than twice the steps to write (${count})`);
+      failed = true;
+    }
+  }
+  if (!failed) console.log("ok: a page's work, its anchor list's included, does not grow with ineligible neighbours");
+  process.exitCode = failed ? 1 : 0;
 } finally {
   rmSync(directory, { recursive: true, force: true });
 }

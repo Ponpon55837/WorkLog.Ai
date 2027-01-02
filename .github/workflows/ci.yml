@@ -104,10 +104,13 @@ jobs:
       # The coverage run executes the same test files as the plain run, so each OS runs its files once:
       # Ubuntu with coverage, Windows and macOS without.
       # Windows also records SQLite call timings (tests/helpers/sqlite-timing.ts; test-only, '' means off) to find lock stalls.
+      # macOS builds every test database from nothing, the others copy one built before the run (docs/testing.md,
+      # "測試資料庫的範本"): the shortest of the three legs can carry it.
       - name: Unit and integration tests
         if: steps.build.outcome == 'success' && !cancelled() && matrix.part == 'rest' && matrix.os != 'ubuntu-latest'
         env:
           WI_SQLITE_TIMING: ${{ matrix.os == 'windows-latest' && '1' || '' }}
+          TEST_DATABASES_FROM_NOTHING: ${{ matrix.os == 'macos-latest' && '1' || '' }}
         run: pnpm run test:rest
 
       - name: Unit and integration tests with coverage
@@ -222,7 +225,7 @@ jobs:
     steps: *quality-leg-steps
 
   # The storage suite in shards (`vitest --shard`), each on a runner of its own. How many: the fewest whose longest one
-  # ends no later than the longest other job of this file, and macOS leaves one of its five runners to the rest
+  # ends no later than the longest other job of this file; macOS has few runners, so one waits less than several
   # (docs/testing.md, "儲存測試的分片"). The total of `--shard` is the number of matrix entries, so a shard added or
   # removed cannot leave files that no runner takes; tests/scripts/storage-shards.test.ts compares them with the suite.
   storage-part-ubuntu-latest:
@@ -323,7 +326,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest]
-        shard: [1, 2, 3, 4]
+        shard: [1]
     steps: *storage-part-steps
 
   # The coverage floors of the storage package on the shards' coverage put together. `always()`, so that a red shard
@@ -468,11 +471,14 @@ jobs:
       # of skipping the VM-step assertions.
       # The clock stands 5,200 days ahead, so a date written into a test is red before it comes (docs/testing.md,
       # "撥快的時鐘"). Every other job keeps the real clock.
+      # Every test database is built from nothing here, where the work is measured; the other systems copy one built
+      # before the run (docs/testing.md, "測試資料庫的範本").
       - name: Storage tests
         if: steps.build.outcome == 'success' && !cancelled()
         run: pnpm --filter @work-intelligence/storage test --shard=${{ matrix.shard }}/${{ strategy.job-total }}
         env:
           WI_REQUIRE_VM_STEPS: "1"
+          TEST_DATABASES_FROM_NOTHING: "1"
           TEST_CLOCK_AHEAD_DAYS: "5200"
           NODE_OPTIONS: --require=${{ github.workspace }}/tests/helpers/clock-ahead.mjs
 
@@ -558,7 +564,7 @@ jobs:
         timeout-minutes: 8
 
       # Benches that no suite covers, run so that one that no longer starts is seen (docs/testing.md, "bench 在哪裡跑").
-      # The first two hold a relation of VM steps and replay with the image's own Python; the third only has to finish.
+      # The first two hold a relation of VM steps; the third only has to finish.
       - name: Timeline page under a hub of ineligible neighbours
         if: steps.build.outcome == 'success' && !cancelled()
         run: pnpm run bench:timeline-links-vmsteps

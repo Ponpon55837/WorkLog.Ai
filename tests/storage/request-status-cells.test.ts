@@ -6,8 +6,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { ProjectDataRow } from "../../packages/core/src/index.js";
 import { loadUncoveredBacklogSessions } from "../../packages/storage/src/knowledge-candidate-backlog.js";
 import { CARRIED_REQUESTS, projectFileRequests, requestMerge } from "../../packages/storage/src/request-merge.js";
-import { SessionDeletionError } from "../../packages/storage/src/index.js";
-import { newDatabase } from "../helpers/new-database.js";
+import { SessionDeletionError, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 
 const TABLES = {
@@ -34,7 +33,7 @@ function world() {
   undo.push(() => rmSync(parent, { recursive: true, force: true }));
   const root = join(parent, "p");
   mkdirSync(root);
-  const store = newDatabase(join(parent, "data", "db.sqlite"));
+  const store = new WorkIntelligenceStore(join(parent, "data", "db.sqlite"));
   undo.push(() => store.close());
   const projectId = store.addProject("Fictional Project", root).id;
   store.updateProject(projectId, { status: "tracked" });
