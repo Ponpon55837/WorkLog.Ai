@@ -9,6 +9,7 @@ import { differencesResultText, importLeftOutText, projectDataTableLabels } from
 import {
   importBreakdown,
   importCountKinds,
+  importTotals,
   recordedTotal,
   totalCount,
   type ImportBreakdownRow,
@@ -48,6 +49,11 @@ function countsLine(row: ImportBreakdownRow): string {
     .filter((kind) => row.counts[kind] !== undefined)
     .map((kind) => `${countLabels[kind]} ${row.counts[kind]}`)
     .join(" · ");
+}
+
+function totalsLine(item: ReadableImport): string {
+  const totals = importTotals(item, item.taken);
+  return importCountKinds.map((kind) => `${countLabels[kind]} ${recorded(item[kind] && totals[kind])}`).join(" · ");
 }
 
 /** What the import took of the records that differed, and what it left out; nothing of what it did not record. */
@@ -90,11 +96,7 @@ onBeforeUnmount(() => setImportHistoryActive(false));
             <p v-if="item.unreadable">{{ t("projects.importHistoryUnreadable") }}</p>
             <template v-else>
               <p data-testid="project-import-history-totals">
-                {{
-                  importCountKinds
-                    .map((kind) => `${countLabels[kind]} ${recorded(recordedTotal(item[kind]))}`)
-                    .join(" · ")
-                }}
+                {{ totalsLine(item) }}
               </p>
               <p
                 v-for="line in differenceLines(item)"

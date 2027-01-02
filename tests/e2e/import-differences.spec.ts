@@ -53,7 +53,7 @@ test("shows both sides of every record, and imports what the page shows", async 
   await page.getByRole("button", { name: tt("projects.confirmAndImport") }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("paragraph")).toHaveText([
-    tt("projects.recordsWillBeAddedAnd", { additions: 0, updates: 0, keptLocal: 0, skipped: 0, conflicts: 0 }),
+    tt("projects.recordsWillBeAddedAnd", { additions: 0, updates: 2, keptLocal: 1, skipped: 0, conflicts: 0 }),
     willTake,
     tt("importDifferences.onlyInBackup"),
   ]);

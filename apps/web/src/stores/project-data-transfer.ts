@@ -17,7 +17,7 @@ import { useToast } from "../composables/useToast";
 import { useQuery } from "../composables/useStoreQuery";
 import { exportRefusalText } from "../utils/export-refusal";
 import { errorMessage } from "../utils/format";
-import { needsFolder, totalCount } from "../utils/project-data-import";
+import { importTotals, needsFolder } from "../utils/project-data-import";
 import { differencesToConfirm } from "../utils/labels";
 import { useWrite } from "./api-write";
 import { useImportDifferencesStore } from "./import-differences";
@@ -314,15 +314,10 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
     const stagingId = importStagingId.value;
     const choices = importDifferences.choicesToSend();
     const taken = importDifferences.taken;
-    const additions = totalCount(preview.additions);
-    const updates = totalCount(preview.updates);
-    const keptLocal = totalCount(preview.keptLocal);
-    const skipped = totalCount(preview.skipped);
-    const conflicts = totalCount(preview.conflicts);
     const confirmed = await confirmAction({
       title: t("projects.confirmProjectDataImport"),
       message: [
-        t("projects.recordsWillBeAddedAnd", { additions, updates, keptLocal, skipped, conflicts }),
+        t("projects.recordsWillBeAddedAnd", importTotals(preview, taken)),
         ...(taken ? differencesToConfirm(taken) : []),
       ].join("\n"),
       confirmLabel: t("projects.import"),

@@ -1,5 +1,10 @@
 import { isMissingProjectRoot, PROJECT_DATA_TABLES } from "@work-intelligence/core";
-import type { ProjectDataCounts, ProjectDataImportPreview, ProjectDataTable } from "@work-intelligence/core";
+import type {
+  ImportTakenCounts,
+  ProjectDataCounts,
+  ProjectDataImportPreview,
+  ProjectDataTable,
+} from "@work-intelligence/core";
 
 export type ImportCountKind = "additions" | "updates" | "keptLocal" | "skipped" | "conflicts";
 
@@ -23,6 +28,21 @@ export const importCountKinds: readonly ImportCountKind[] = [
 
 export function totalCount(counts: ProjectDataCounts): number {
   return Object.values(counts).reduce((total, count) => total + (count ?? 0), 0);
+}
+
+/** The records of one import by what becomes of them; the plan's own counts leave out those that differ (`taken`). */
+export function importTotals(
+  counts: Record<ImportCountKind, ProjectDataCounts | null>,
+  taken: ImportTakenCounts | null | undefined,
+): Record<ImportCountKind, number> {
+  const planned = (kind: ImportCountKind) => totalCount(counts[kind] ?? {});
+  return {
+    additions: planned("additions"),
+    updates: planned("updates") + (taken?.file ?? 0),
+    keptLocal: planned("keptLocal") + (taken ? taken.local + taken.undecided : 0),
+    skipped: planned("skipped"),
+    conflicts: planned("conflicts"),
+  };
 }
 
 /** The record types that have a count, in the canonical table order. */

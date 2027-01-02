@@ -71,7 +71,6 @@ test("B8: an import says it updated as many records as it asked about", async ({
   await expect(result).toBeVisible();
   const said = updated(await result.textContent());
   expect(said).toBeDefined();
-  test.fail(true, "B8: the record taken from the file is counted in the result only");
   expect(said).toBe(asked);
 });
 

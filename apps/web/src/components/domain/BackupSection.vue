@@ -19,6 +19,7 @@ import {
   countedTables,
   importBreakdown,
   importCountKinds,
+  importTotals,
   needsFolder,
   totalCount,
 } from "../../utils/project-data-import";
@@ -113,15 +114,11 @@ const previewSummary = computed(() => {
   const preview = importPreview.value;
   if (!preview) return null;
   return {
-    additions: totalCount(preview.additions),
-    updates: totalCount(preview.updates),
-    keptLocal: totalCount(preview.keptLocal),
+    ...importTotals(preview, differencesTaken.value),
     renumbered: totalCount(preview.renumbered),
     replacedLocal: totalCount(preview.replacedLocal),
     notCarried: totalCount(preview.notCarried ?? {}),
     notCarriedKinds: tableCountsText(countedTables(preview.notCarried ?? {})),
-    skipped: totalCount(preview.skipped),
-    conflicts: totalCount(preview.conflicts),
     breakdown: importBreakdown(preview),
   };
 });
@@ -154,12 +151,8 @@ const importResultMessage = computed(() => {
   const result = importResult.value;
   if (!result) return "";
   if (!result.changed) return t("projects.importFinishedNothingChanged");
-  return t("projects.importFinishedAddedSkippedIn", {
-    value: totalCount(result.additions),
-    updates: totalCount(result.updates) + (result.taken?.file ?? 0),
-    value2: totalCount(result.skipped),
-    value3: totalCount(result.conflicts),
-  });
+  const { additions, updates, skipped, conflicts } = importTotals(result, result.taken);
+  return t("projects.importFinishedAddedSkippedIn", { value: additions, updates, value2: skipped, value3: conflicts });
 });
 const importProjectResolutionLabels = {
   existing: t("projects.matchedAnExistingProject"),

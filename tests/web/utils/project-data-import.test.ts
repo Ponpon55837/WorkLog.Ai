@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ProjectDataImportPreview } from "@work-intelligence/core";
 import {
   importBreakdown,
+  importTotals,
   needsFolder,
   recordedTotal,
   totalCount,
@@ -50,6 +51,21 @@ describe("project data import summary", () => {
   it("totals counts across every record type", () => {
     expect(totalCount({ sessions: 3, work_events: 4, outstanding_items: 2 })).toBe(9);
     expect(totalCount({})).toBe(0);
+  });
+
+  it("counts the records that differ with what becomes of them, answered or not", () => {
+    const planned = preview({
+      additions: { sessions: 1 },
+      updates: { sessions: 2, knowledge: 1 },
+      keptLocal: { knowledge: 4 },
+    });
+    const without = { additions: 1, updates: 3, keptLocal: 4, skipped: 0, conflicts: 0 };
+    expect(importTotals(planned, undefined)).toEqual(without);
+    expect(importTotals(planned, { file: 2, local: 1, undecided: 5 })).toEqual({
+      ...without,
+      updates: 5,
+      keptLocal: 10,
+    });
   });
 
   it("breaks counts down by record type in table order and skips empty types", () => {
