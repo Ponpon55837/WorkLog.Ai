@@ -81,8 +81,8 @@ export class TemplateDatabase {
   }
 
   /**
-   * Removes a copy that is closed, and what was made beside it. A file that is gone is not written to the disk: a sweep
-   * makes a copy for every write step, and a disk that has to take them all stalls the tests that run beside it.
+   * Removes a copy that is closed, and what was made beside it. A sweep makes a copy for every write step; left in place,
+   * hundreds of MB of them wait to be written, and a flush of a test beside them waits for them all.
    */
   public discard(path: string): void {
     const name = basename(path);
