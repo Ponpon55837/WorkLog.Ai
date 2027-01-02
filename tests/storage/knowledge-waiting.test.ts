@@ -322,9 +322,10 @@ describe("what a Knowledge waits for", () => {
         const rule = w.rule(["src"]);
         const [there, back] = change(w, rule);
         const first = w.session(1, ["src/a.ts"]);
+        let newest: string | undefined;
         const steps: Array<() => unknown> = [
           there,
-          () => w.session(5, ["src/a.ts", "lib/b.ts", `${w.root}/src/c.ts`]),
+          () => (newest = w.session(5, ["src/a.ts", "lib/b.ts", `${w.root}/src/c.ts`])),
           () => (voids ? w.voided(first, true) : undefined),
           back,
           () => w.session(3, ["src/b.ts"]),
@@ -337,6 +338,7 @@ describe("what a Knowledge waits for", () => {
           checkWaiting(w.db);
         });
         checkRebuilt(w.db);
+        expect(w.latest(rule), `queue read before the steps of ${reads}`).toBe(newest);
       }
     },
   );

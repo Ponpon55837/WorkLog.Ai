@@ -1,6 +1,5 @@
-import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/projector/knowledge-page-state.js";
 import { PageHistory } from "../helpers/knowledge-page-world.js";
 import { closeStore, openStore } from "../helpers/session-paths-world.js";
@@ -69,9 +68,6 @@ describe("the state of the Knowledge pages over random histories", () => {
       closeStore(opened);
     }
     if (process.env.PAGE_COUNTS) writeFileSync(process.env.PAGE_COUNTS, JSON.stringify(counts));
-    assert.deepStrictEqual(
-      KINDS.filter((kind) => !counts[kind]),
-      [],
-    );
+    expect(KINDS.filter((kind) => !counts[kind])).toStrictEqual([]);
   });
 });

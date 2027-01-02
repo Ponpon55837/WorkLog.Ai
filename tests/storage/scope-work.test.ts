@@ -731,7 +731,7 @@ describe("a read's work grows only with its scope (E1, E2)", () => {
   });
 
   it("lists only texts whose normalized form keeps their meaning: no -- comment, no whitespace in a quote", () => {
-    for (const { read, sql } of PHASE_3) expect(ledgerKeyProblems(sql), read).toEqual([]);
+    expect(PHASE_3.filter(({ sql }) => ledgerKeyProblems(sql).length > 0)).toEqual([]);
   });
 
   it.skipIf(!vmStepsAvailable())(

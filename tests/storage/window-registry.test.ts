@@ -86,11 +86,9 @@ describe("window registry", () => {
   });
 
   it("gives every silent window a marker in Phase 1, a removal by Phase 2, or a reason to keep it", () => {
-    for (const entry of WINDOW_REGISTRY.filter((candidate) => candidate.signal === "none")) {
-      const covered =
-        entry.markerIn === 1 || entry.removedIn === "kept" || (entry.removedIn !== 3 && entry.removedIn <= 2);
-      expect(covered, entry.id).toBe(true);
-    }
+    const covered = ({ markerIn, removedIn }: WindowEntry) =>
+      markerIn === 1 || removedIn === "kept" || (removedIn !== 3 && removedIn <= 2);
+    expect(WINDOW_REGISTRY.filter((entry) => entry.signal === "none" && !covered(entry))).toEqual([]);
   });
 
   it("lowers the number of silent windows as batch C1 turns lists into cursors", () => {

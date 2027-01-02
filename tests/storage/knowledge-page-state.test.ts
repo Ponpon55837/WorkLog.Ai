@@ -1,6 +1,5 @@
-import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { KnowledgePageList } from "../../packages/storage/src/knowledge-page-list.js";
 import { somePageWaits } from "../../packages/storage/src/knowledge-page-reminder.js";
 import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/projector/knowledge-page-state.js";
@@ -75,7 +74,7 @@ function page(
 function state(): { waiting: string[]; news: Record<string, number> } {
   settle(db, KNOWLEDGE_PAGE_STATE);
   const truth = pagesTruth(db);
-  assert.deepStrictEqual(pagesHeld(db), truth);
+  expect(pagesHeld(db)).toStrictEqual(truth);
   return {
     waiting: truth.waiting.map((row) => `${row.page_id}:${row.reason}`),
     news: Object.fromEntries(truth.pages.map((row) => [row.id, row.after + row.late])),
@@ -104,17 +103,17 @@ describe("the state of a Knowledge page", () => {
     page("k", at(3), "src");
     session("a", 5);
     session("b", 6);
-    assert.deepStrictEqual(state(), { waiting: [], news: { k: 2 } });
+    expect(state()).toStrictEqual({ waiting: [], news: { k: 2 } });
     session("early", 2, { receipt_revision: 1_000 });
-    assert.deepStrictEqual(state(), { waiting: ["k:4"], news: { k: 3 } });
-    assert.equal(reminds(), true);
+    expect(state()).toStrictEqual({ waiting: ["k:4"], news: { k: 3 } });
+    expect(reminds()).toBe(true);
   });
 
   it("waits for a source check with no new Session at all", () => {
     page("k", at(3), "src");
-    assert.deepStrictEqual(state(), { waiting: [], news: { k: 0 } });
+    expect(state()).toStrictEqual({ waiting: [], news: { k: 0 } });
     run(db, "UPDATE sessions SET title = 'corrected' WHERE id = 'src'");
-    assert.deepStrictEqual(state(), { waiting: ["k:3"], news: { k: 0 } });
+    expect(state()).toStrictEqual({ waiting: ["k:3"], news: { k: 0 } });
   });
 
   it("stops waiting when the third Session is voided, and waits again when it is restored", () => {
@@ -125,13 +124,13 @@ describe("the state of a Knowledge page", () => {
       ["c", 7],
     ] as const)
       session(id, when);
-    assert.deepStrictEqual(state().waiting, ["k:4"]);
-    assert.equal(reminds(), true);
+    expect(state().waiting).toStrictEqual(["k:4"]);
+    expect(reminds()).toBe(true);
     run(db, "UPDATE sessions SET voided_at = ? WHERE id = 'c'", at(8));
-    assert.deepStrictEqual(state(), { waiting: [], news: { k: 2 } });
-    assert.equal(reminds(), false);
+    expect(state()).toStrictEqual({ waiting: [], news: { k: 2 } });
+    expect(reminds()).toBe(false);
     run(db, "UPDATE sessions SET voided_at = NULL WHERE id = 'c'");
-    assert.deepStrictEqual(state().waiting, ["k:4"]);
+    expect(state().waiting).toStrictEqual(["k:4"]);
   });
 
   it("counts the Sessions of the position's own instant by their id, and none when the position has no id", () => {
@@ -141,10 +140,10 @@ describe("the state of a Knowledge page", () => {
     page("whole", at(5), null);
     page("nothing", null, null);
     page("start", "", null);
-    assert.deepStrictEqual(state().news, { first: 3, nothing: 0, second: 2, start: 5, whole: 0 });
-    assert.equal(reminds(), true);
+    expect(state().news).toStrictEqual({ first: 3, nothing: 0, second: 2, start: 5, whole: 0 });
+    expect(reminds()).toBe(true);
     run(db, "DELETE FROM knowledge_pages WHERE id IN ('first', 'start')");
-    assert.equal(reminds(), false);
+    expect(reminds()).toBe(false);
   });
 
   it("follows a link that ties an earlier arrival to a source, by either end", () => {
@@ -156,7 +155,7 @@ describe("the state of a Knowledge page", () => {
       run(db, "DELETE FROM sessions WHERE id = 'late'");
       page("k", at(3), "src");
       session("late", 2, { receipt_revision: 1_000, changed_files_json: '["theirs"]' });
-      assert.deepStrictEqual(state().news, { k: 0 });
+      expect(state().news).toStrictEqual({ k: 0 });
       insert("session_links", {
         id: `${from}-${to}`,
         session_id: from,
@@ -165,9 +164,9 @@ describe("the state of a Knowledge page", () => {
         source: "web",
         created_at: at(4),
       });
-      assert.deepStrictEqual(state().news, { k: 1 });
+      expect(state().news).toStrictEqual({ k: 1 });
       run(db, "UPDATE session_links SET removed_at = ?", at(5));
-      assert.deepStrictEqual(state().news, { k: 0 });
+      expect(state().news).toStrictEqual({ k: 0 });
     }
   });
 
@@ -190,7 +189,7 @@ describe("the state of a Knowledge page", () => {
       created_at: at(6),
     });
     const before = { k: Date.parse(at(6)), unwritten: Date.parse(at(4)) };
-    assert.deepStrictEqual(saved(), before);
+    expect(saved()).toStrictEqual(before);
     const changes = [
       () => askPage(db, "k", at(9)),
       () => answerPage(db, "k"),
@@ -199,26 +198,24 @@ describe("the state of a Knowledge page", () => {
     for (const change of changes) {
       change();
       run(db, "UPDATE knowledge_pages SET updated_at = ?", at(9));
-      assert.deepStrictEqual(saved(), before);
+      expect(saved()).toStrictEqual(before);
     }
   });
 
   it("takes nothing from a transaction that was rolled back, though the next write has its revision", () => {
     page("k", at(3), "src");
-    assert.deepStrictEqual(state().news, { k: 0 });
-    assert.throws(
-      () =>
-        runImmediateTransaction(db, () => {
-          session("undone", 2, { receipt_revision: 1_000 });
-          slice(db, KNOWLEDGE_PAGE_STATE, "changes");
-          slice(db, KNOWLEDGE_PAGE_STATE, "walk");
-          assert.deepStrictEqual(pagesHeld(db), pagesTruth(db));
-          throw new Error("undone");
-        }),
-      /undone/,
-    );
+    expect(state().news).toStrictEqual({ k: 0 });
+    expect(() =>
+      runImmediateTransaction(db, () => {
+        session("undone", 2, { receipt_revision: 1_000 });
+        slice(db, KNOWLEDGE_PAGE_STATE, "changes");
+        slice(db, KNOWLEDGE_PAGE_STATE, "walk");
+        expect(pagesHeld(db)).toStrictEqual(pagesTruth(db));
+        throw new Error("undone");
+      }),
+    ).toThrow(/undone/);
     session("kept", 2);
-    assert.deepStrictEqual(state().news, { k: 0 });
+    expect(state().news).toStrictEqual({ k: 0 });
   });
 
   it("keeps nothing it read in a transaction of the caller, whose revision is given again to other facts", () => {
@@ -228,19 +225,17 @@ describe("the state of a Knowledge page", () => {
       KNOWLEDGE_PAGE_STATE.derive(db, { type: "knowledge_page", id: "k" }).rows.knowledge_page_state![0]!.late;
     const revision = () => all<{ n: number }>(db, "SELECT data_revision AS n FROM change_revisions")[0]!.n;
     let undone = 0;
-    assert.throws(
-      () =>
-        runImmediateTransaction(db, () => {
-          session("undone", 2, { receipt_revision: 1_000 });
-          undone = revision();
-          assert.equal(late(), 1);
-          throw new Error("undone");
-        }),
-      /undone/,
-    );
+    expect(() =>
+      runImmediateTransaction(db, () => {
+        session("undone", 2, { receipt_revision: 1_000 });
+        undone = revision();
+        expect(late()).toBe(1);
+        throw new Error("undone");
+      }),
+    ).toThrow(/undone/);
     session("kept", 2);
-    assert.equal(revision(), undone);
-    assert.equal(late(), 0);
+    expect(revision()).toBe(undone);
+    expect(late()).toBe(0);
   });
 
   it("reads the files of many Sessions in parts, and ends though a write comes between any two slices", () => {
@@ -258,11 +253,8 @@ describe("the state of a Knowledge page", () => {
     run(db, "UPDATE sessions SET changed_files_json = '[\"mine\"]' WHERE id = 's7'");
     slice(db, KNOWLEDGE_PAGE_STATE, "changes");
     const units = Array.from({ length: 4 }, () => once());
-    assert.deepStrictEqual(
-      units.map((result) => !result.busy && result.units),
-      [0, 0, 1, 0],
-    );
-    assert.deepStrictEqual(state().news, { k: 1 });
+    expect(units.map((result) => !result.busy && result.units)).toStrictEqual([0, 0, 1, 0]);
+    expect(state().news).toStrictEqual({ k: 1 });
     run(db, "UPDATE sessions SET changed_files_json = '[\"mine\"]' WHERE id = 's8'");
     slice(db, KNOWLEDGE_PAGE_STATE, "changes");
     const walks = () => all(db, "SELECT 1 FROM projection_walks").length;
@@ -271,19 +263,19 @@ describe("the state of a Knowledge page", () => {
       once();
       run(db, "UPDATE projects SET name = ?", `n${slices}`);
     }
-    assert.equal(slices, 3);
-    assert.deepStrictEqual(state().news, { k: 2 });
+    expect(slices).toBe(3);
+    expect(state().news).toStrictEqual({ k: 2 });
   });
 
   it("keeps one row per page and right totals when every page crosses the threshold at once", () => {
     session("a", 5);
     session("b", 6);
     for (let i = 0; i < 40; i += 1) page(`k${i}`, at(3), "src");
-    assert.equal(state().waiting.length, 0);
+    expect(state().waiting.length).toBe(0);
     session("c", 7);
-    assert.equal(state().waiting.length, 40);
+    expect(state().waiting.length).toBe(40);
     run(db, "DELETE FROM sessions WHERE id = 'c'");
-    assert.equal(state().waiting.length, 0);
+    expect(state().waiting.length).toBe(0);
   });
 
   it("prepares what keeps the totals once in a slice, however many pages the slice takes in", () => {
@@ -309,8 +301,8 @@ describe("the state of a Knowledge page", () => {
     };
     // One slice whose pages start to wait and one whose pages stop, for 2 pages and for 30.
     const [few, back] = [preparedFor(2, at(4)), preparedFor(2, null)];
-    assert.ok(few.length > 0 && back.length > 0);
-    assert.deepStrictEqual([preparedFor(30, at(4)), preparedFor(30, null)], [few, back]);
+    expect(few.length > 0 && back.length > 0).toBe(true);
+    expect([preparedFor(30, at(4)), preparedFor(30, null)]).toStrictEqual([few, back]);
     state();
   });
 
@@ -326,27 +318,27 @@ describe("the state of a Knowledge page", () => {
         page(id, at(3), "src");
         askPage(db, id, at(4));
       }
-      assert.deepStrictEqual(state().waiting, ["k1:0", "k2:0"]);
+      expect(state().waiting).toStrictEqual(["k1:0", "k2:0"]);
       run(db, sql);
       answerPage(db, "k1");
     }
     const isReset = () => {
-      assert.deepStrictEqual(pagesHeld(db), { pages: [], readable: [], waiting: [], counts: [], sources: [] });
-      assert.deepStrictEqual(all(db, "SELECT 1 FROM projection_state WHERE name = 'knowledge_page_state'"), []);
+      expect(pagesHeld(db)).toStrictEqual({ pages: [], readable: [], waiting: [], counts: [], sources: [] });
+      expect(all(db, "SELECT 1 FROM projection_state WHERE name = 'knowledge_page_state'")).toStrictEqual([]);
     };
 
     it("clears the state, which the next slices build from the facts", () => {
       damaged();
       slice(db, KNOWLEDGE_PAGE_STATE, "changes");
       isReset();
-      assert.deepStrictEqual(state().waiting, ["k2:0"]);
+      expect(state().waiting).toStrictEqual(["k2:0"]);
     });
 
     it("does not stop a permanent deletion", () => {
       damaged();
       run(db, "UPDATE sessions SET voided_at = ? WHERE id = 'src'", at(5));
       opened.store.deleteSession("src");
-      assert.deepStrictEqual(all(db, "SELECT 1 FROM sessions"), []);
+      expect(all(db, "SELECT 1 FROM sessions")).toStrictEqual([]);
       isReset();
       state();
     });

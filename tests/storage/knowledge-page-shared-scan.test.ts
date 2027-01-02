@@ -1,8 +1,7 @@
 // What the pages cost while their kept state cannot be used (#659): the Sessions of a project are read once for all of
 // its pages, and only while nothing can have changed between two of them.
-import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
-import { afterEach, beforeEach, describe, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { KNOWLEDGE_PAGE_STATE } from "../../packages/storage/src/projector/knowledge-page-state.js";
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { ReadableSessions } from "../../packages/storage/src/projector/readable-sessions.js";
@@ -94,21 +93,18 @@ describe("the pages while their kept state cannot be used", () => {
     const morePages = listing({ projects: 2, pages: 8, sessions: 40 });
     const moreSessions = listing({ projects: 2, pages: 4, sessions: 80 });
     const both = listing({ projects: 2, pages: 8, sessions: 80 });
-    assert.deepStrictEqual(
-      [small, morePages, moreSessions, both].map(({ scans, scanned }) => [scans, scanned]),
-      [
-        [2, 80],
-        [2, 80],
-        [2, 160],
-        [2, 160],
-      ],
-    );
+    expect([small, morePages, moreSessions, both].map(({ scans, scanned }) => [scans, scanned])).toStrictEqual([
+      [2, 80],
+      [2, 80],
+      [2, 160],
+      [2, 160],
+    ]);
     // The Sessions add rows, and no statement; what a page adds is the same however many Sessions there are.
-    assert.equal(moreSessions.statements, small.statements);
-    assert.equal(both.statements, morePages.statements);
-    assert.equal(moreSessions.rows - small.rows, 80);
-    assert.equal(both.rows - morePages.rows, 80);
-    assert.equal(both.rows - moreSessions.rows, morePages.rows - small.rows);
+    expect(moreSessions.statements).toBe(small.statements);
+    expect(both.statements).toBe(morePages.statements);
+    expect(moreSessions.rows - small.rows).toBe(80);
+    expect(both.rows - morePages.rows).toBe(80);
+    expect(both.rows - moreSessions.rows).toBe(morePages.rows - small.rows);
   });
 
   it("share one read of the Sessions within a read transaction, and nothing with the next one", () => {
@@ -120,13 +116,12 @@ describe("the pages while their kept state cannot be used", () => {
         derive("p-k0");
         derive("p-k1");
       });
-    assert.equal(scansOf(both), 1);
-    assert.equal(scansOf(both), 1);
-    assert.equal(
+    expect(scansOf(both)).toBe(1);
+    expect(scansOf(both)).toBe(1);
+    expect(
       scansOf(() => (derive("p-k0"), derive("p-k1"))),
-      2,
       "outside a transaction",
-    );
+    ).toBe(2);
   });
 
   it("read the Sessions again after a write in the same transaction", () => {
@@ -138,7 +133,7 @@ describe("the pages while their kept state cannot be used", () => {
       sessions("p", 2, "t");
       return [before, derive("p-k0").seen];
     });
-    assert.deepStrictEqual(seen, [3, 5]);
+    expect(seen).toStrictEqual([3, 5]);
   });
 
   it("read the Sessions again in each step of a write transaction", () => {
@@ -150,7 +145,7 @@ describe("the pages while their kept state cannot be used", () => {
       sessions("p", 2, "t");
       return [before, derive("p-k0").seen];
     });
-    assert.deepStrictEqual(seen, [3, 5]);
+    expect(seen).toStrictEqual([3, 5]);
   });
 
   it("find the Sessions a page has to judge without looking at each of them", () => {
@@ -164,13 +159,10 @@ describe("the pages while their kept state cannot be used", () => {
       revisions.max = new Proxy(revisions.max, {
         get: (max, node) => ((looked += 1), Reflect.get(max, node) as unknown),
       });
-      assert.deepStrictEqual(readable.receivedAfter(5, 1024), []);
-      assert.equal(looked, 1, "none: the root alone");
-      assert.deepStrictEqual(
-        readable.receivedAfter(4, 1024).map(({ id }) => id),
-        ["p-s00700"],
-      );
-      assert.equal(looked, 1 + 21, "one: both halves of each range on its way, 1 + 2 log2(1024)");
+      expect(readable.receivedAfter(5, 1024)).toStrictEqual([]);
+      expect(looked, "none: the root alone").toBe(1);
+      expect(readable.receivedAfter(4, 1024).map(({ id }) => id)).toStrictEqual(["p-s00700"]);
+      expect(looked, "one: both halves of each range on its way, 1 + 2 log2(1024)").toBe(1 + 21);
     });
   });
 
@@ -180,12 +172,12 @@ describe("the pages while their kept state cannot be used", () => {
     pages("p", 2);
     const held = (ReadableSessions as unknown as { last: WeakMap<DatabaseSync, ReadableSessions> }).last;
     settle(db, KNOWLEDGE_PAGE_STATE, 50);
-    assert.equal(held.has(db), false, "after the build");
+    expect(held.has(db), "after the build").toBe(false);
     sessions("p", 1, "t");
     slice(db, KNOWLEDGE_PAGE_STATE, "changes");
     slice(db, KNOWLEDGE_PAGE_STATE, "walk", 1);
-    assert.equal(held.has(db), true, "in the walk");
+    expect(held.has(db), "in the walk").toBe(true);
     slice(db, KNOWLEDGE_PAGE_STATE, "walk");
-    assert.equal(held.has(db), false, "after the walk of the project's pages");
+    expect(held.has(db), "after the walk of the project's pages").toBe(false);
   });
 });

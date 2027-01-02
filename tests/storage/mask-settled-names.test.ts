@@ -159,13 +159,15 @@ describe(`names among other strings, ${N} random documents`, () => {
     expect(checked).toBeGreaterThan(N / 2);
   });
 
-  it.each([0, 3_000, 30_000])(
+  it.each([0, 3_000, 10_000])(
     "settles under %i units to the exact result of the names it keeps and one marker for every other string",
     (allowance) => {
+      let settled = 0;
       for (const document of documents) {
         maskingWork.settled = 0;
         const settledText = under(allowance, () => redactJsonText(document)).value;
         if (maskingWork.settled !== 1) continue;
+        settled += 1;
         const [before, after] = [stringsOf(document), stringsOf(settledText)];
         const exact = stringsOf(under(Infinity, () => redactJsonText(document)).value);
         keysIn(document).forEach((isKey, at) => {
@@ -176,6 +178,7 @@ describe(`names among other strings, ${N} random documents`, () => {
         expect(under(allowance, () => redactJsonText(settledText)).value, document).toBe(settledText);
         expect(under(Infinity, () => redactJsonText(settledText)).value, document).toBe(settledText);
       }
+      expect(settled).toBeGreaterThan(N / 20);
     },
   );
 });
