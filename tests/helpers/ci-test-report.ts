@@ -3,6 +3,7 @@
 // WI_TEST_REPORT_DIR and uploads the folder; with the variable unset (every local run) the config is left as it was.
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { nearLimitReport } from "./near-limit-report.ts";
 
 const repositoryRoot = fileURLToPath(new URL("../../", import.meta.url));
 
@@ -20,5 +21,7 @@ export function ciTestReport(env: NodeJS.ProcessEnv = process.env) {
     // With what each test printed (the fixtures are synthetic and no test step has a secret in its environment).
     { outputFile: join(resolve(repositoryRoot, directory), `${run}.xml`), includeConsoleOutput: true },
   ];
-  return { reporters: ["default", ...(env.GITHUB_ACTIONS === "true" ? ["github-actions"] : []), junit] };
+  return {
+    reporters: ["default", ...(env.GITHUB_ACTIONS === "true" ? ["github-actions"] : []), junit, nearLimitReport],
+  };
 }

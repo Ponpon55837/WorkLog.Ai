@@ -36,6 +36,13 @@ function replaceRelay({ f, old, next, from, to }: ReturnType<typeof relayed>): v
   }
 }
 
+/** `old` joins the two ends again. */
+function restoreRelay({ f, old, next }: ReturnType<typeof relayed>): void {
+  f.db.prepare("UPDATE sessions SET voided_at = NULL WHERE id = ?").run(old);
+  f.db.prepare("DELETE FROM session_links WHERE session_id = ?").run(next);
+  settle(f.db, SESSION_PATHS);
+}
+
 /** What `read` does with `prepare` of the fixture's connection replaced: `at` gets each statement and its place. */
 function withStatements<T>(f: Fixture, at: (statement: StatementSync, place: number) => void, read: () => T): T {
   const prepare = f.db.prepare;
@@ -64,11 +71,11 @@ function statementsOf(world: ReturnType<typeof relayed>): number {
 
 describe("the reads of a path answer", () => {
   it("are of one snapshot, whichever two of them another connection commits between", () => {
-    const count = statementsOf(relayed());
+    const world = relayed();
+    const { f, old, next, query } = world;
+    const count = statementsOf(world);
     const relays = new Set<string>();
     for (let place = 1; place <= count; place += 1) {
-      const world = relayed();
-      const { f, old, next, query } = world;
       const before = f.store.getGraphPath(query);
       expect(before).toMatchObject({ found: true, steps: [{ to: { id: `session:${old}` } }, {}] });
       const during = withStatements(
@@ -82,6 +89,7 @@ describe("the reads of a path answer", () => {
       expect(after).toMatchObject({ found: true, steps: [{ to: { id: `session:${next}` } }, {}] });
       expect([before, after], `a commit before statement ${place}`).toContainEqual(during);
       relays.add(JSON.stringify(during) === JSON.stringify(before) ? "before" : "after");
+      restoreRelay(world);
     }
     // The commit fell between two reads of a search, not only ahead of the first.
     expect(relays).toContain("before");

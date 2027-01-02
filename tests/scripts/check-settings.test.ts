@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { spawnBounded } from "../helpers/bounded-process.js";
 import { ciTestReport } from "../helpers/ci-test-report.js";
+import { nearLimitReport } from "../helpers/near-limit-report.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
 import { conditionHolds } from "../helpers/workflow-steps.js";
 
@@ -178,6 +179,7 @@ describe("a red CI job", () => {
     expect(ciTestReport({})).toEqual({});
     const named = ciTestReport({ WI_TEST_REPORT_DIR: "out", npm_package_name: "@a/b", npm_lifecycle_event: "t:c" });
     expect(JSON.stringify(named.reporters)).toMatch(/"default",\["junit".*out.{1,2}a-b-t-c-\d+\.xml/);
+    expect(named.reporters).toContain(nearLimitReport);
     // Every config either spreads the helper itself or is built on one that does.
     const without = everyConfig.filter((path) => {
       const source = readFileSync(join(root, path), "utf8");
