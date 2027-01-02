@@ -134,6 +134,7 @@ async function inStage(name, work, needDisk) {
   look(needDisk);
   if (report.stopped) throw new Error("stopped before the stage");
   const answer = await work();
+  look();
   report.stages.push({ name, ms: now() - began });
   return answer;
 }

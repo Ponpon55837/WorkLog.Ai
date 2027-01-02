@@ -694,6 +694,136 @@ CI 分成三個 workflow，原因是必要檢查的名稱不能被 `if` 跳過�
 
 **驗收是集合判定**（`lib/scale-gates.mjs`）：每個高於 S 的層級各自和 S 比較（跑 S,M,L 時 M 與 L 都判，不只最大的一級），判定結果是 (案例, 門檻, 層級, 量值) 的項目。一次執行應驗證的項目是「靜態案例定義 × 工作（事件類型）對應的層級表」：案例清單是提交進來的 `packages/storage/bench/scale-cases.json`（名稱與預算，含 `finalizeSession (call)` 各案例），層級表是 `lib/scale-gates.mjs` 的 `JOB_TIERS`（`scale-m` 驗 S,M；`scale-l` 驗 S,L），runner 讀 `GITHUB_JOB` 取表，不用自己收到的 `--tier` 與自己量到的案例決定要驗什麼。`--tier` 沒涵蓋表裡的層級就判紅（`jobTierProblems`，O(層級數)），每個層級量到的案例與清單雙向相等、預算相同也判紅（`caseSetProblems`，O(案例數)）；`tests/scripts/scale-bench-triggers.test.ts` 從 workflow 讀每個工作的 `--tier=` 對表，並有「M 工作改成 `--tier=S`」的錯版案例。項目由案例清單與層級以公式列出（`requiredScaleItems`：預算在每個層級；成長、列數、計數列數與 finalize 寫入在每個高於 S 的層級；有預算的案例不適用列數門檻），必須全部在它判定為沒有失敗的集合裡（`acceptanceProblems`：應驗證 ⊆ 通過），少一項就失敗，不論是漏了一個層級還是漏了一個案例。事件各自應驗的層級由 workflow 決定，`tests/scripts/scale-bench-triggers.test.ts` 逐事件檢查：pull request 驗 M，整合線 push 驗 M 與 L，每晚驗 L，手動選的層級驗該層級。`onlyAt: "L"` 的項目只有 L 級的執行會判。pull request 的 M 級也跑，所以 PR 的合入前驗收含 M；L 級仍只在整合線與每晚。一般測試套件裡的快速版本是 `tests/storage/wal-size-limit.test.ts`：同樣兩個行程，交易只比上限大 24 MiB，在 Linux、Windows 與 macOS 的 storage leg 於每個 pull request 都會跑；另有一個對照案例把寫入連線的上限設成 -1，證明同樣的寫入在沒有上限時不會縮小。`tests/storage/sqlite-connection-boundary.test.ts` 以 TypeScript AST 檢查連線邊界：`packages/*/src`、`apps/*/src` 的 `.ts`、`.mts`、`.cts`、`.tsx`、`.js`、`.mjs`、`.cjs` 檔，只有工廠 `database-connection.ts` 能以值匯入 `node:sqlite`；列在測試 `ROLES` 的六個模組依角色只能開 `:memory:` 或以字面值 `{ readOnly: true }` 開檔，不得出現 `ATTACH`；讀取量測探針 `query/read-probe.ts` 只匯入型別，要包裝的 prototype 從工廠開的 `:memory:` 連線的實例取得，它以值匯入 `node:sqlite` 的寫法（轉型命名空間、讀 `prototype`、開 `:memory:`）各有一個被拒絕的案例；其他檔案只能匯入型別（含 `export type … from`），型別綁定只能用在型別位置；字面值包括反引號字串；`import()`、`require()`、`module.require()` 與 `createRequire(...)` 載入函式的參數必須是字面值，例外列在共用表 `COMPUTED_LOADS`（`tests/helpers/load-declarations.ts`，各附理由；產品原始碼範圍的列是 `launcher-entry.ts`、`standalone-cli.ts`），測試斷言「計算載入的檔案」與表中此範圍的列集合相等，過期的列也會紅；`process.getBuiltinModule` 一律拒絕。測試另含紅隊兩輪的繞過寫法與 `ROLES` 模組的誤用各一個被拒絕的案例、可接受寫法的案例，任何檔案讀 `constructor` 屬性（含字面值鍵）或使用 `Reflect.construct` 都拒絕，從工廠連線、prototype 與讀取量測探針取建構子的寫法各有一個被拒絕的案例。工廠本身的行為在 `tests/storage/database-connection.test.ts`（見上），包括另一條連線持有獨佔鎖時 `busyTimeoutMs: 0` 的開啟在 1 s 內以 `database is locked` 失敗（預設等待是 5 s）。檢查是語法層的，讀字面值、不執行程式、不追資料流；擋不住的寫法類型（eval 字串、解構的 `constructor`、`Reflect.get`、`Reflect` 別名、`Module._load`、字串相接的名稱）列在 architecture.md「檢查的界線」，不再追加語法條件。還原、維護與 redaction 在對方持有獨佔鎖或檔案不是資料庫時的回應，在 `restore-safety.test.ts`、`database-maintenance.test.ts`、`database-redaction.test.ts`。`tests/storage/unfinished-change-passthrough.test.ts`：以 `vi.mock` 在工廠可寫分支前加上 #677 的唯讀預檢（遇 776 拋 `DATABASE_NEEDS_RECOVERY`），檔案的 hot journal 是真的（子行程在交易中被 SIGKILL）；store、`maintainDatabase`、`repairStoredTimes`、`redactDatabase --apply` 與 `restoreDatabase` 都回同一個錯誤（名稱、代碼、訊息相同），journal 位元組不變；打不開的檔案（資料夾）仍回「檢查檔案權限」。這三個 catch 改寫所有錯誤時，四個指令分別回 `DATABASE_INVALID`「檢查檔案權限」、`DATABASE_INVALID` 與 `RESTORE_DATABASE_IN_USE`。`upgrade-scale.bench.mjs` 的 plain 模式另記 `walBytesAfterFirstWrite`：升級後建好搜尋投影（升級後第一次寫入）並做第一次搜尋之後的 WAL 大小。
 
+### 大量資料試跑
+
+`packages/storage/bench/scale-rig.bench.mjs` 產生一份指定大小的合成資料庫，在上面量一輪，輸出一份報告。它只量，不判斷產品快慢，也不在 CI 執行。
+
+```bash
+pnpm build
+pnpm run bench:scale-rig -- --tier=S --out=scale-rig-S        # 約 2 分鐘
+pnpm run bench:scale-rig -- --tier=L --out=scale-rig-L        # 100,000 筆
+pnpm run bench:scale-rig -- --tier=XL --workspace=/大磁碟     # 500,000 筆；XXL 是 1,000,000 筆，也可以直接寫筆數（至少 500）
+```
+
+輸出資料夾有三種檔案：`summary.md`（一頁摘要，也印在畫面上）、`report.json`（摘要的全部數字與環境）、`operations.ndjson` 與 `resources.ndjson`（每個操作、每秒一次的取樣）。結束碼：0 是跑完；1 是量測本身有問題（答案筆數不對、操作數對不起來、資料庫裡的寫入與回覆不符）；2 是磁碟或記憶體快不夠，在用完之前停下，摘要第一行寫出停在哪一級的哪個階段。
+
+| 選項 | 預設 | 作用 |
+| --- | --- | --- |
+| `--tier=` | `S` | `S`、`M`、`L`、`XL`、`XXL` 或 Session 筆數 |
+| `--out=`、`--workspace=` | 系統暫存資料夾 | 報告放哪裡；資料庫、暫存檔與備份放哪裡（結束時刪除） |
+| `--paths=` | `slash,backslash` | 路徑以 `/` 或 `\` 儲存的資料庫各跑一份；第二份只跑查詢 |
+| `--runs=` | `100,first=20,saves=20` | 每項查詢的次數；`名稱=次數` 單獨指定一項，例如 `walk=20`。名稱寫錯時會列出全部名稱 |
+| `--load-seconds=`、`--grace-seconds=` | `30`、`10` | 固定節奏送多久；之後再等多久就截止 |
+| `--write-every=`、`--read-every=` | `250`、`100` | 每幾毫秒排一筆寫入、一筆查詢 |
+| `--reserve-disk-gib=`、`--reserve-memory-gib=` | `5`、`1` | 剩不到這麼多就停 |
+
+**階段**：產生資料 → 新行程的第一次操作 → 查詢 → 固定節奏的寫入與查詢 → 存檔到另一個行程找得到 → 備份；之後刪掉資料庫，換反斜線的那一份再產生一次、再查詢一次。量的時候不要同時跑別的工作。
+
+**每張表怎麼變大**。S、M、L 的內容與 `scale.bench.mjs` 用的完全相同（逐位元組）；其他大小用同一條公式 `floor(Session 數 ÷ 除數)`：
+
+| 資料 | 大小 | 理由 |
+| --- | --- | --- |
+| Session；最大專案的 Session | 指定的筆數；÷5 | 要放大的就是它；專案大小的偏斜不變 |
+| 事件、changed files、決策 | 每個 Session 10、20、0.1 筆 | 同比：一筆工作的內容不因歷史變長而變多 |
+| Knowledge；最大專案的 Knowledge | ÷5；÷20 | 同比：隨工作累積 |
+| 證據、Knowledge 回饋 | 證據每 5 個 Session 一筆；回饋每個專案不到 120 筆 | 證據同比；回饋是抽樣，固定 |
+| 知識頁 | ÷50 | 同比 |
+| 知識頁版本 | 每頁 10（S）、50（M）、200（L 以上） | 固定在 L：一頁改 200 次已是十年的量，再乘上去，版本會蓋過要量的 Session |
+| 未結項、Session 連結 | ÷2、÷10 | 同比 |
+| 清理請求、報告與回填請求 | 各 ÷50 | 同比 |
+| Knowledge 候選 | Knowledge ÷10，至少 400 | 同比；下限讓每一級都填滿固定的讀取視窗 |
+| Agent 讀取稽核 | ÷10，最多 5,000 | 產品自己只留 5,000 筆 |
+| 專案；寬 Session 的檔案與事件 | 不超過該大小的最大一級的值，L 以上固定 | 一個人的專案數、單一 Session 的寬度不隨總量變 |
+| 對照組 | 202 個 Session，每一級相同 | 見下 |
+
+**分批提交**：一個交易越大，WAL 檔就越大，交易結束前不能回收（[SQLite 的說明](https://www.sqlite.org/wal.html)）。所以產生資料時每批提交一次，每批從空的 WAL 開始。設 w 是 WAL 目前大小、C 是連線的頁快取、u 是最後一個單位（一個 Session 加上它的事件）寫的量，批的上限 B 是 64 MiB：
+
+```text
+這一批寫了的量 ≤ w + C；第一次 w ≥ B − C 時提交  ⇒  一批 < B + u
+```
+
+分批與不分批的資料逐表相同（`tests/storage/scale-rig-data.test.ts`）。建立衍生資料仍用產品自己的切片。
+
+**對照組**：「歷史變多」與「命中變多」是兩件事。`lib/scale-targets.mjs` 在每一級放同樣的 202 個 Session，散在整段時間裡：罕見字 1 筆、只寫在驗證缺口的字 1 筆、固定 200 筆命中的字與檔案。問它們的查詢在任何大小都找到同樣多筆，所以變慢只可能來自周圍的歷史。`growing hits` 的命中則隨資料量增加，兩者對照著看。每個查詢的答案筆數都和預期比對，不符就以 1 結束。Session 清單的搜尋不讀驗證缺口，所以那一項在清單的預期是 0 筆，在 recall 是 1 筆。
+
+**固定節奏**：第 i 筆排在「開始 + i × 間隔」，不管前一筆完成沒有，等待時間從排定的時刻算起。等前一筆完成才送下一筆的量法，會漏掉停頓期間本來會來的請求（coordinated omission，見 [wrk2](https://github.com/giltene/wrk2#readme)）。
+
+- `wait` = 收到 − 排定，是使用者等的時間；`queue` = 送出 − 排定；`processing` = 收到 − 送出。三個時刻都由同一個行程的單調時鐘記。
+- 遇到忙碌而重試的仍是同一筆，從原本排定的時刻算。寫入的時間不含任何查詢。
+- 截止時，排定 = 未送出 + 結果不明 + 成功 + 失敗。結果不明的，等寫入的行程結束後用原編號查資料庫（`unknown, done`）。沒有回覆的以「到截止為止」計入等待，是下限。
+- `delayed` 是下一筆都到期了才送出的筆數。
+
+**存檔到找得到**：`committed` 從送出算到交易提交；其餘三項從提交算起：收到回條、另一個行程讀到那筆資料、背景工作追上（所有衍生資料都是最新的）。之後另一個行程用清單搜尋與 recall 各找一次，都必須剛好找到 1 筆。另一個行程每 1 ms 看一次，所以誤差約 1–2 ms。
+
+**樣本數**：不到 20 筆不給 p95，不到 100 筆不給 p99，只給中位數與最大值。
+
+**讀數字時要知道的**：取樣一秒一次，更短的高峰看不到。Linux 上已被 SQLite 刪名的暫存檔也算得到；macOS 與 Windows 只算得到還有名字的，Windows 另外量不到行程的記憶體（記為 0）。新行程的第一次操作是行程與連線的快取是空的，作業系統的檔案快取不是。
+
+#### Trial with a large amount of data (English)
+
+`packages/storage/bench/scale-rig.bench.mjs` generates a synthetic database of a given size, measures one round on it and writes a report. It measures; it does not judge how fast the product is, and CI does not run it.
+
+```bash
+pnpm build
+pnpm run bench:scale-rig -- --tier=S --out=scale-rig-S        # about 2 minutes
+pnpm run bench:scale-rig -- --tier=L --out=scale-rig-L        # 100,000 Sessions
+pnpm run bench:scale-rig -- --tier=XL --workspace=/large-disk # 500,000; XXL is 1,000,000, or give a number of Sessions (at least 500)
+```
+
+The output folder holds `summary.md` (one page, also printed), `report.json` (every number of it and the environment), `operations.ndjson` and `resources.ndjson` (each operation, and one sample a second). Exit code 0: it ran to the end. 1: the measurement itself is wrong (a question found other rows than it has to, the operations do not add up, or the database does not hold the writes as they were answered). 2: the disk or the memory was about to run out, so it stopped before that; the first line of the page names the tier and the stage.
+
+| Option | Default | What it does |
+| --- | --- | --- |
+| `--tier=` | `S` | `S`, `M`, `L`, `XL`, `XXL` or a number of Sessions |
+| `--out=`, `--workspace=` | the system's temporary folder | where the report goes; where the database, temporary files and backup go (removed at the end) |
+| `--paths=` | `slash,backslash` | one database with paths stored with `/` and one with `\`; the second runs the questions only |
+| `--runs=` | `100,first=20,saves=20` | runs of each question; `name=count` sets one, such as `walk=20`. A wrong name lists them all |
+| `--load-seconds=`, `--grace-seconds=` | `30`, `10` | how long the schedule lasts, and how long after it the cutoff comes |
+| `--write-every=`, `--read-every=` | `250`, `100` | milliseconds between two planned writes, and two planned reads |
+| `--reserve-disk-gib=`, `--reserve-memory-gib=` | `5`, `1` | it stops when less than this is free |
+
+**Stages**: generate → first operation of a new process → questions → reads and writes on a fixed schedule → save until another process finds it → backup. Then the database is removed, and the one with backslashes is generated and asked. Run nothing else meanwhile.
+
+**How each table grows.** S, M and L hold byte for byte what `scale.bench.mjs` uses. Any other size follows `floor(Sessions ÷ divisor)`:
+
+| Data | Size | Reason |
+| --- | --- | --- |
+| Sessions; those of the largest project | the number asked for; ÷5 | this is what grows, with the same skew between projects |
+| events, changed files, decisions | 10, 20 and 0.1 per Session | proportional: a longer history does not make one piece of work larger |
+| Knowledge; that of the largest project | ÷5; ÷20 | proportional: it builds up with the work |
+| evidence, Knowledge feedback | one per 5 Sessions; fewer than 120 per project | evidence is proportional; feedback is a fixed sample |
+| Knowledge pages | ÷50 | proportional |
+| page versions | 10 (S), 50 (M), 200 (L and up) per page | fixed from L: 200 edits of a page are ten years of use, and more would outweigh the Sessions |
+| outstanding items, Session links | ÷2, ÷10 | proportional |
+| cleanup, report and backfill requests | ÷50 each | proportional |
+| Knowledge candidates | Knowledge ÷10, at least 400 | proportional; the floor fills the fixed read windows at every size |
+| Agent read audit | ÷10, at most 5,000 | the product keeps 5,000 |
+| projects; files and events of the wide Session | those of the largest tier not above the size, fixed from L | neither follows the total |
+| control group | 202 Sessions, the same at every size | see below |
+
+**Batches**: the WAL file grows with a transaction and cannot be reset before it ends ([SQLite](https://www.sqlite.org/wal.html)). The generator therefore commits in batches, each starting on an empty WAL. With w the WAL's size, C the connection's page cache, u what the last unit (a Session with its events) wrote and B = 64 MiB:
+
+```text
+written in this batch ≤ w + C, and it commits at the first w ≥ B − C  ⇒  batch < B + u
+```
+
+Batched and unbatched files are equal table by table (`tests/storage/scale-rig-data.test.ts`). The derived data is built in the product's own slices.
+
+**Control group**: more history and more hits are two things. `lib/scale-targets.mjs` puts the same 202 Sessions in a file of any size, spread over the whole time: a rare word once, a word only in verification gaps once, and a word and a file with 200 hits. Their questions find the same rows at every size, so only the history around them can slow them down; the hits of `growing hits` follow the size. Every answer is compared with the hits it has to have, and another number exits 1. The Sessions list does not search verification gaps, so that word is expected 0 times there and once in recall.
+
+**Fixed schedule**: operation i is due at start + i × interval whether or not the one before it is done, and its wait counts from then. Waiting for an answer before sending the next leaves out the requests that would have come during a stall (coordinated omission, see [wrk2](https://github.com/giltene/wrk2#readme)).
+
+- `wait` = received − planned, what a user waits; `queue` = sent − planned; `processing` = received − sent. One process makes all three marks on one monotonic clock.
+- An operation that met a lock and was sent again is the same one, from its first planned time. The time of a write holds no query.
+- At the cutoff, planned = unsent + unknown + succeeded + failed. What is unknown is looked up by its own id once the writing process has ended (`unknown, done`). An operation without an answer counts with its wait until the cutoff, a lower bound.
+- `delayed` counts the operations sent after the next one was due.
+
+**Saved until found**: `committed` runs from the send to the commit. The other three run from the commit: the receipt arrives, another process reads the row, the background work has caught up (all derived data is current). That process then searches the list and recall, and each has to find exactly one. It looks every millisecond, so the error is about 1–2 ms.
+
+**Samples**: no p95 below 20 samples and no p99 below 100, only the median and the maximum.
+
+**Limits of the numbers**: one sample a second misses shorter peaks. On Linux the temporary files SQLite has already unlinked count; on macOS and Windows only those that still have a name do, and Windows gives no process memory (0). The first operation of a new process has empty caches in the process and its connection, not in the operating system.
+
 ### 問題重現（E4）
 
 每個階段宣稱修好的問題，都要在 `tests/redesign/issue-repros.json` 有一筆重現：只用基準版（`3028c80a`）就存在的 API 寫成的 vitest 測試，在基準版必須「因斷言失敗」，修好之後在分支通過。測試檔可以在任何 vitest 專案裡（storage、Web、server、MCP…）：還沒修好的放在 `tests/redesign/open/`，不屬於任何套件的 `pnpm test`；修好的放在 `tests/redesign/fixed/`（storage 專案納入），或直接是某個專案自己的測試檔（例如 B10 的 `tests/web/stores/timeline-pages.test.ts`）。重現由下面的腳本執行：

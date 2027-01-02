@@ -18,7 +18,7 @@ export const RIG_QUESTIONS = [
 const PAGE = 20;
 const WALKED_PAGES = 40;
 const ABSENT_WORD = "zyxwolframite";
-// Shorter than the trigrams of the index, so the list tests every Session's text.
+// Shorter than the trigrams of the index, which looks such a word up in another way (session-text-search.ts).
 const SHORT_ABSENT_WORD = "qz";
 const GROWING_WORD = "billing";
 
