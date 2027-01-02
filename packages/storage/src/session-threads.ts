@@ -319,6 +319,15 @@ function owesSomething(member: ThreadMember): boolean {
   );
 }
 
+/** What a count over members says of those whose verification nobody can read. */
+function unreadableAmong(isUnreadable: readonly boolean[]): Pick<ThreadSummary, "unreadableSessions"> {
+  const count = isUnreadable.filter(Boolean).length;
+  return count > 0 ? { unreadableSessions: count } : {};
+}
+
+const unreadableOf = ({ verification }: ThreadMemberFacts) =>
+  unreadableAmong([...verification.values()].map((state) => state === "unreadable"));
+
 function foldOf(members: readonly ThreadMember[], after: string, before: string): ThreadFold {
   return {
     afterSessionId: after,
@@ -327,6 +336,7 @@ function foldOf(members: readonly ThreadMember[], after: string, before: string)
     owedCount: members.filter(owesSomething).length,
     setbackCount: members.filter((member) => member.verificationStatus === "failed" || member.rejectedDecisionCount > 0)
       .length,
+    ...unreadableAmong(members.map((member) => member.unreadable !== undefined)),
     lastAt: members[members.length - 1]!.completedAt,
     allSmooth: members.every((member) => member.layer === 9),
   };
@@ -354,6 +364,7 @@ function summaryOf(
     sessionCount: visible.length,
     voidedCount: explored.members.size - visible.length,
     owedCount,
+    ...unreadableOf(facts),
   };
 }
 
@@ -459,10 +470,11 @@ export function readThreadOwed(
     const opened = openThread(db, sessionId);
     if (typeof opened === "string") return { outcome: "not_found", sessionId };
     const { visible } = opened;
-    const things = owedOfThread(visible, factsOf(db, visible, visible.at(-1)!.id));
+    const facts = factsOf(db, visible, visible.at(-1)!.id);
+    const things = owedOfThread(visible, facts);
     const page = owedPage(db, sessionId, things, paging);
     if (page.outcome !== undefined) return page;
-    return { outcome: "thread_owed_page", sessionId, total: things.length, ...page };
+    return { outcome: "thread_owed_page", sessionId, total: things.length, ...unreadableOf(facts), ...page };
   });
 }
 

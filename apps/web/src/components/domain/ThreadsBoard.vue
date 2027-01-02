@@ -147,6 +147,7 @@ function latestVisual({ latestVerificationStatus: verificationStatus, unreadable
 function rowMeta(item: ThreadSummary): string {
   const parts = [item.projectName, t("threads.sessions", { count: item.sessionCount })];
   if (item.owedCount > 0) parts.push(t("threads.owes", { count: item.owedCount }));
+  if (item.unreadableSessions) parts.push(t("threads.unreadable", { count: item.unreadableSessions }));
   return parts.join(" · ");
 }
 

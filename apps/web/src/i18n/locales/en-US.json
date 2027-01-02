@@ -2832,6 +2832,7 @@
     "foldWith": "{count} Session in between: {what}; the last: {day}|{count} Sessions in between: {what}; the last: {day}",
     "foldOwed": "{count} still owes something|{count} still owe something",
     "foldSetback": "{count} failed or overturned",
+    "unreadable": "{count} has a verification that cannot be read|{count} have a verification that cannot be read",
     "foldClose": "Collapse this {count} Session|Collapse these {count} Sessions",
     "alsoContinues": "Continues",
     "overturned": "Overturned",

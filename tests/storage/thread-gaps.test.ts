@@ -139,6 +139,34 @@ describe("what a thread's latest Session left unverified", () => {
     expect(brief(owed(f, idOf(0)))).toEqual([[idOf(2), "verification", "unreadable"]]);
   });
 
+  it("says beside each count of a thread how many of its Sessions nobody can read", () => {
+    const bad = new Set([1, 12, 13]);
+    const f = chain(
+      Array.from({ length: 40 }, (_, index) => ({
+        verification: bad.has(index) ? "{" : PASSED,
+        items: index > 24 && index < 36 ? 1 : 0,
+      })),
+    );
+    const { thread } = read(f, idOf(0));
+    const folds = thread.rows.filter((row) => row.kind === "fold");
+    const inFolds = folds.reduce((sum, fold) => sum + (fold.unreadableSessions ?? 0), 0);
+    const inRows = thread.rows.filter((row) => row.kind === "session" && row.unreadable).length;
+    expect([inFolds + inRows, folds.length > 0 && inFolds > 0]).toEqual([bad.size, true]);
+    const list = f.store.listThreads();
+    const page = f.store.listThreadOwed({ sessionId: idOf(0), limit: 1 });
+    expect([thread, ...(list.outcome === "threads_page" ? list.items : []), page]).toMatchObject(
+      Array.from({ length: 3 }, () => ({ unreadableSessions: bad.size })),
+    );
+  });
+
+  it("has no such word where every Session can be read", () => {
+    const f = chain([{ verification: PASSED }, { verification: gapsOf("failed", "A gap.") }]);
+    const list = f.store.listThreads();
+    expect(JSON.stringify([read(f, idOf(0)), list, f.store.listThreadOwed({ sessionId: idOf(0) })])).not.toContain(
+      "unreadableSessions",
+    );
+  });
+
   it("equals the stored rows in random chains", () => {
     let state = 97;
     const next = (n: number) => (state = (state * 48_271) % 2_147_483_647) % n;

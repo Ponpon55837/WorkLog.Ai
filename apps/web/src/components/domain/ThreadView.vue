@@ -96,6 +96,7 @@ function foldText(fold: ThreadFold): string {
   const parts = [
     fold.owedCount > 0 ? t("threads.foldOwed", { count: fold.owedCount }) : "",
     fold.setbackCount > 0 ? t("threads.foldSetback", { count: fold.setbackCount }) : "",
+    fold.unreadableSessions ? t("threads.unreadable", { count: fold.unreadableSessions }) : "",
   ].filter(Boolean);
   return parts.length > 0
     ? t("threads.foldWith", { count: fold.count, what: parts.join(t("common.listSeparator")), day })

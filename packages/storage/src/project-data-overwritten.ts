@@ -216,7 +216,9 @@ export function sessionsBeforeImport(db: DatabaseSync, ids: Iterable<string>): R
  * O(events of those Sessions).
  */
 export function hideInTextHistory(db: DatabaseSync, ids: readonly string[]): void {
-  const unreadable = [...readSessions(db, ids)].filter((row) => isUnreadableSummary(row.work_summary_json));
+  const unreadable: string[] = [];
+  for (const row of readSessions(db, ids))
+    if (isUnreadableSummary(row.work_summary_json)) unreadable.push(String(row.id));
   const entries = db
     .prepare(
       `SELECT id, details, CASE field WHEN 'title' THEN title WHEN 'summary' THEN summary
@@ -229,11 +231,7 @@ export function hideInTextHistory(db: DatabaseSync, ids: readonly string[]): voi
                     OR s.id NOT IN (SELECT value FROM json_each(?))))
        WHERE field IN (SELECT value FROM json_each(?))`,
     )
-    .iterate(
-      idListJson(ids),
-      idListJson(unreadable.map((row) => String(row.id))),
-      JSON.stringify([...NOTED_TEXT_FIELDS.keys()]),
-    ) as Iterable<{
+    .iterate(idListJson(ids), idListJson(unreadable), JSON.stringify([...NOTED_TEXT_FIELDS.keys()])) as Iterable<{
     id: string;
     details: string;
     shown: string;

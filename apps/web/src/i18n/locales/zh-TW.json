@@ -2832,6 +2832,7 @@
     "foldWith": "中間 {count} 筆：{what}，到 {day}",
     "foldOwed": "{count} 筆還有事",
     "foldSetback": "{count} 筆失敗或推翻過",
+    "unreadable": "{count} 筆的驗證讀不出來",
     "foldClose": "收起這 {count} 筆",
     "alsoContinues": "接著",
     "overturned": "推翻",

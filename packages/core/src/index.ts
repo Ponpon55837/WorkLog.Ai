@@ -1136,8 +1136,9 @@ export interface ThreadFold {
   beforeSessionId: string;
   count: number;
   owedCount: number;
-  /** Members whose verification failed or that hold an overturned decision; an unreadable one is in `owedCount` only. */
+  /** Members whose verification failed or that hold an overturned decision; an unreadable one is in `unreadableSessions`. */
   setbackCount: number;
+  unreadableSessions?: number;
   lastAt: string;
   allSmooth: boolean;
 }
@@ -1166,6 +1167,8 @@ export interface ThreadSummary extends Unreadable<"verification"> {
   sessionCount: number;
   voidedCount: number;
   owedCount: number;
+  /** How many of its Sessions have a verification nobody can read; each is one of `owedCount`. */
+  unreadableSessions?: number;
 }
 
 export type ThreadListResult =
@@ -1184,7 +1187,8 @@ export type ThreadResult =
   | { outcome: "not_found"; sessionId: string };
 
 export type ThreadOwedPageResult =
-  | ({ outcome: "thread_owed_page"; sessionId: string; total: number } & Page<ThreadOwedThing>)
+  | ({ outcome: "thread_owed_page"; sessionId: string; total: number } & Pick<ThreadSummary, "unreadableSessions"> &
+      Page<ThreadOwedThing>)
   | { outcome: "not_found"; sessionId: string }
   | { outcome: "invalid_cursor"; reason: string };
 
