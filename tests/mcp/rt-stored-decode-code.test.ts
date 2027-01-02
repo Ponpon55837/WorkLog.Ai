@@ -309,14 +309,9 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     expect(items).toEqual([]);
   });
 
-  it.fails.each(["BROKEN", "[1]"])("R2-H2: a page with basis %s misses a Session and then drops it", async (text) => {
-    const c = await entryComputer();
+  /** A page that passed the Session it answers before a link made that one matter: it is late now. */
+  async function lateSession(c: EntryComputer): Promise<string> {
     const page = { projectRoot: c.root, slug: "gates" };
-    const check = async (throughSessionId: string) => {
-      const { reviewToken } = await c.agent("work_get_knowledge_page_context", page);
-      await c.agent("work_mark_knowledge_page_checked", { ...page, throughSessionId, reviewToken });
-      tick();
-    };
     const finalize = async (title: string, file: string) => {
       const id = await c.finalize(title, { changedFiles: [file] });
       tick();
@@ -324,15 +319,30 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     };
     const about = await finalize("about", FILE);
     await c.agent("work_request_knowledge_page_update", { ...page, title: "Gates", question: "Which gates?" });
-    const { reviewToken } = await c.agent("work_get_knowledge_page_context", page);
+    const first = await c.agent("work_get_knowledge_page_context", page);
     const sections = [{ heading: "All", content: "Shut.", sourceSessionIds: [about] }];
-    await c.agent("work_save_knowledge_page", { ...page, idempotencyKey: "page", reviewToken, sections });
+    const text = { idempotencyKey: "page", reviewToken: first.reviewToken, sections };
+    await c.agent("work_save_knowledge_page", { ...page, ...text });
     tick();
     const other = await finalize("other", "docs/guide.md");
-    await check(await finalize("middle", FILE));
+    const throughSessionId = await finalize("middle", FILE);
+    const { reviewToken } = await c.agent("work_get_knowledge_page_context", page);
+    await c.agent("work_mark_knowledge_page_checked", { ...page, throughSessionId, reviewToken });
+    tick();
     const link = { sessionId: other, relatedSessionId: about, relation: "related", linked: true };
     await c.agent("work_link_sessions", link);
-    write(c, "knowledge_pages.review_basis_json", text === "BROKEN" ? BAD : text);
+    return other;
+  }
+
+  it.fails.each([
+    ["R2-H2", "knowledge_pages.review_basis_json", BAD],
+    ["R2-H2", "knowledge_pages.review_basis_json", "[1]"],
+    ["R2-H7", "sessions.changed_files_json", BAD],
+    ["R2-H7", "sessions.changed_files_json", "[1]"],
+  ])("%s: a page does not list a late Session with %s %s", async (_finding, column, text) => {
+    const c = await entryComputer();
+    const late = await lateSession(c);
+    expect(write(c, column, text, column.startsWith("sessions.") ? `id = '${late}'` : "1")).toBe(1);
     const { items } = await c.person("GET", "/knowledge-pages");
     expect(items[0]).toMatchObject({ status: "has_new_data", lateSessionCount: 1 });
   });
@@ -406,6 +416,24 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     expect(write(b, "knowledge_feedback.seen_json", '{"zebracorn":1}', "seen_json <> '[]'")).toBe(1);
     await carry(a, b);
     expect(holders(b)).not.toContain("knowledge_feedback.seen_json");
+  });
+
+  it.fails("R2-L3: how a convention was withdrawn stays unread though the file has it", async () => {
+    const a = await entryComputer();
+    const text = { kind: "gotcha", title: "Gate rule", body: "The gate stays shut." };
+    await a.agent("work_record_knowledge", { projectRoot: a.root, idempotencyKey: "rule", ...text });
+    const [{ id }] = await a.knowledge("active");
+    for (const confirmed of [true, false]) {
+      tick();
+      await a.person("PUT", `/knowledge/${id}/convention`, { projectRoot: a.root, confirmed });
+    }
+    const b = await second(a);
+    const { vv } = b.store.databaseHandle.prepare("SELECT vv FROM knowledge").get()!;
+    damage(b, "knowledge.convention_withdrawal_json");
+    // The version stays the one of the file: what went bad is the text, not an edit.
+    write(b, "knowledge.vv", String(vv));
+    await carry(a, b);
+    expect(holders(b)).not.toContain("knowledge.convention_withdrawal_json");
   });
 });
 
