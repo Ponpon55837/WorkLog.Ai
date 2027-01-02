@@ -22,6 +22,7 @@ import {
   type SessionPlace,
   type SessionTextMatches,
   type SessionTextQuery,
+  type TextIndexState,
 } from "./session-text-matches.js";
 import { SESSION_TEXT_UNREADABLE_SQL, withWords, type SessionConditions } from "./session-text-predicate.js";
 import { compareSqlText } from "./sql-text-order.js";
@@ -83,24 +84,35 @@ function unsettledIds(db: DatabaseSync): string[] {
   return rows.map(({ id }) => id);
 }
 
-/** The index's state and its rows are of one snapshot, or the state says nothing about the rows. */
-const isIndexReadable = (db: DatabaseSync): boolean =>
-  db.isTransaction && !unreadableReason(projectionStanding(db, { projection: SESSION_TEXT }), SESSION_TEXT);
+/**
+ * U where the index can be read, for the reads of one list: asked when one first needs it, and once. The index's state
+ * and its rows are of one snapshot, or the state says nothing about the rows.
+ */
+export function textIndexState(db: DatabaseSync): TextIndexState {
+  let asked: { unsettled?: readonly string[] } | undefined;
+  return () => {
+    if (!asked) {
+      const isReadable =
+        db.isTransaction && !unreadableReason(projectionStanding(db, { projection: SESSION_TEXT }), SESSION_TEXT);
+      asked = isReadable ? { unsettled: unsettledIds(db) } : {};
+    }
+    return asked.unsettled;
+  };
+}
 
 /**
  * How many Sessions of the filter the words were not found in and have a searched text nobody can read. Each is in U, so
  * no other Session is read, unless the search itself has to read every one.
  */
 export function unreadableTextCount(db: DatabaseSync, query: SessionTextQuery): number {
-  const inIndex = !query.sourceIsNarrow && isIndexReadable(db);
-  const unsettled = inIndex ? unsettledIds(db) : [];
-  if (inIndex && unsettled.length === 0) return 0;
+  const unsettled = query.sourceIsNarrow ? undefined : query.unsettled();
+  if (unsettled?.length === 0) return 0;
   const words = withWords({ clauses: [], parameters: [] }, query.words);
   const clauses = [...query.filter.clauses, SESSION_TEXT_UNREADABLE_SQL, `NOT (${words.clauses.join(" AND ")})`];
-  const source = inIndex ? `${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value` : query.source;
+  const source = unsettled ? `${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value` : query.source;
   const row = db
     .prepare(`SELECT COUNT(*) AS count FROM ${source} WHERE ${clauses.join(" AND ")}`)
-    .get(...(inIndex ? [idListJson(unsettled)] : []), ...query.filter.parameters, ...words.parameters);
+    .get(...(unsettled ? [idListJson(unsettled)] : []), ...query.filter.parameters, ...words.parameters);
   return (row as { count: number }).count;
 }
 
@@ -153,10 +165,11 @@ class IndexedTextMatches implements SessionTextMatches {
    */
   public static open(db: DatabaseSync, query: SessionTextQuery): IndexedTextMatches | undefined {
     if (query.words.length === 0 || query.sourceIsNarrow) return undefined;
-    if (!isIndexReadable(db)) return undefined;
+    const unsettled = query.unsettled();
+    if (!unsettled) return undefined;
     const words = lookUp(db, query.words);
     if (words.long.length + words.short.length === 0) return undefined;
-    return new IndexedTextMatches(db, query, words, unsettledIds(db));
+    return new IndexedTextMatches(db, query, words, unsettled);
   }
 
   public count(): number {

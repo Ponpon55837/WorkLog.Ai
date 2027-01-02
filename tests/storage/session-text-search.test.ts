@@ -14,7 +14,7 @@ import { SESSION_TEXT } from "../../packages/storage/src/projector/session-text.
 import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import type { SessionListQuery } from "../../packages/storage/src/session-repository.js";
 import { ScannedTextMatches, type SessionTextQuery } from "../../packages/storage/src/session-text-matches.js";
-import { sessionTextMatches } from "../../packages/storage/src/session-text-search.js";
+import { sessionTextMatches, textIndexState } from "../../packages/storage/src/session-text-search.js";
 import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { randomFrom } from "../helpers/random-text.js";
 import { copyRows } from "../helpers/repro-fixture.js";
@@ -355,6 +355,7 @@ describe("the weeks the index is read by", () => {
             clauses: ["s.completed_at >= ?", "s.completed_at < ?"],
             parameters: [completed.from, completed.before],
           },
+          unsettled: textIndexState(db),
         };
         const found = runReadTransaction(db, () => sessionTextMatches(db, query).first(50));
         expect(found).toEqual(sessions.filter(({ at }) => at >= from.at && at < before.at).map(({ id }) => id));
@@ -467,6 +468,7 @@ describe("the index and the substring test in one snapshot", () => {
           searched: "every",
           completed: {},
           filter: { clauses: ["s.voided_at IS NULL"], parameters: [] },
+          unsettled: textIndexState(db),
         };
         const found = sessionTextMatches(db, query).first(100);
         expect(found, JSON.stringify(words)).toEqual(new ScannedTextMatches(db, query).first(100));
