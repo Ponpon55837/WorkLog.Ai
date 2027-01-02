@@ -45,7 +45,7 @@ import { OPEN_NEXT_STEP, useSessionsStore, type SessionResultFilter } from "../s
 import { useTodayStore } from "../stores/today";
 import { formatDateRangeText, formatDayGroup, localDate } from "../utils/format";
 import { outstandingItemStatusLabels, voidedFilterOptions } from "../utils/labels";
-import { localDayOf, sessionDayRange, type SessionDaySummary } from "../utils/session-day-insights";
+import { daySummaryText, localDayOf, sessionDayRange } from "../utils/session-day-insights";
 import { listTotalText } from "../utils/list-position";
 import { filterChip } from "../utils/filter-chips";
 import { verificationStatus, sessionVerificationVisual } from "../utils/status";
@@ -317,21 +317,8 @@ function dayGroupAt(index: number): string | undefined {
 }
 
 function daySummaryOf(session: WorkSessionRecord): string | undefined {
-  const summary: SessionDaySummary | undefined = dayInsights.value?.days.get(localDayOf(session.completedAt));
-  if (!summary) {
-    return undefined;
-  }
-  if (summary.failed > 0) {
-    const passed = summary.passed - summary.partial;
-    return t("sessions.daySummaryFailed", { total: summary.total, passed, failed: summary.failed });
-  }
-  if (summary.passed === summary.total && summary.partial === 0) {
-    return t("sessions.daySummaryAllPassed", { total: summary.total });
-  }
-  const fullyPassed = summary.passed - summary.partial;
-  return fullyPassed > 0
-    ? t("sessions.daySummaryPassed", { total: summary.total, passed: fullyPassed })
-    : t("sessions.daySummaryTotal", { total: summary.total });
+  const summary = dayInsights.value?.days.get(localDayOf(session.completedAt));
+  return summary && daySummaryText(summary);
 }
 
 watch(

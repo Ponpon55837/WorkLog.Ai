@@ -1,11 +1,12 @@
 import type { TimelineResult } from "@work-intelligence/core";
+import { t } from "../i18n";
 import { toDateInputValue } from "./format";
 
 /** The timeline API caps a range at 366 days; a page that spans more shows no day summaries. */
 const MAX_RANGE_DAYS = 366;
 const DAY_MS = 86_400_000;
 
-export type SessionDaySummary = { total: number; passed: number; failed: number; partial: number };
+type SessionDaySummary = { total: number; passed: number; failed: number; partial: number };
 export type SessionDayInsights = {
   days: ReadonlyMap<string, SessionDaySummary>;
 };
@@ -40,4 +41,17 @@ export function buildSessionDayInsights(result: TimelineResult | undefined): Ses
     ]),
   );
   return { days };
+}
+
+export function daySummaryText({ total, passed, failed, partial }: SessionDaySummary): string {
+  const fullyPassed = passed - partial;
+  if (failed > 0) {
+    return t("sessions.daySummaryFailed", { total, passed: fullyPassed, failed });
+  }
+  if (fullyPassed === total) {
+    return t("sessions.daySummaryAllPassed", { total });
+  }
+  return fullyPassed > 0
+    ? t("sessions.daySummaryPassed", { total, passed: fullyPassed })
+    : t("sessions.daySummaryTotal", { total });
 }
