@@ -2,7 +2,7 @@
 
 受測者、兩步問法與分開判分同 [`../comprehension-p4-3`](../comprehension-p4-3/README.md)，執行與重判共用它的 `round.mjs`。結果在 [results.md](results.md)。
 
-產品樹放在同一個資料夾，各自安裝並建置：`new` 是 c114f34f9，`old` 是 35a34431c（對照）。舊題用 `comprehension-p4-3` 的 `run.mjs`，它要的 `a`、`b` 都指向 `new`。
+產品樹放在同一個資料夾，各自安裝並建置：`new` 是 c114f34f9，`old` 是 35a34431c（對照）。舊題用 `comprehension-p4-3` 的 `run.mjs`，它要的 `a`、`b` 都指向 `new`。草稿在 `drafts.mjs`：執行時版本寫 `a` 或 `b`，由代理改寫 `new` 的回應。
 
 ## 重跑
 
@@ -10,7 +10,7 @@
 node tools/comprehension-rw/seed.mjs <trees>/new <worlds>/new tools/comprehension-p4-4/worlds.mjs
 node tools/comprehension-p4-4/probe.mjs <trees> <worlds> [題號,…] [new|old]
 node --test tools/comprehension-p4-4/grade.test.mjs
-node tools/comprehension-p4-4/run.mjs <trees> <worlds> <raw> <results.jsonl> <小,中,大模型> [題號,…] [new|old] [次數]
+node tools/comprehension-p4-4/run.mjs <trees> <worlds> <raw> <results.jsonl> <小,中,大模型> [題號,…] [new|old|a|b] [次數]
 node tools/comprehension-p4-4/regrade.mjs <worlds> <raw> <results.jsonl> tools/comprehension-p4-4/results.jsonl
 ```
 
