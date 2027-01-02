@@ -225,7 +225,7 @@ jobs:
     steps: *quality-leg-steps
 
   # The storage suite in shards (`vitest --shard`), each on a runner of its own. How many: the fewest whose longest one
-  # ends no later than the longest other job of this file, and macOS leaves one of its five runners to the rest
+  # ends no later than the longest other job of this file; macOS has few runners, so one waits less than several
   # (docs/testing.md, "儲存測試的分片"). The total of `--shard` is the number of matrix entries, so a shard added or
   # removed cannot leave files that no runner takes; tests/scripts/storage-shards.test.ts compares them with the suite.
   storage-part-ubuntu-latest:
@@ -326,7 +326,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest]
-        shard: [1, 2, 3, 4]
+        shard: [1]
     steps: *storage-part-steps
 
   # The coverage floors of the storage package on the shards' coverage put together. `always()`, so that a red shard

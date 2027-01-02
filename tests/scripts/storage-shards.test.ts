@@ -103,8 +103,8 @@ describe("the shards of the storage suite", () => {
   );
 
   it.each([
-    ["a shard left out", "shard: [1, 2, 3, 4]", "shard: [1, 2, 4]", ["storage-part-macos-latest"]],
-    ["a shard run twice", "shard: [1, 2, 3, 4]", "shard: [1, 2, 3, 3]", ["storage-part-macos-latest"]],
+    ["a shard left out", "shard: [1, 2, 3]", "shard: [1, 3]", ["storage-part-ubuntu-latest"]],
+    ["a shard run twice", "shard: [1, 2, 3]", "shard: [1, 2, 2]", ["storage-part-ubuntu-latest"]],
     ["a shard too many", "shard: [1, 2]", "shard: [1, 2, 4]", ["storage-node-next-tests"]],
     [
       "a total written down that is not the number of runners",
