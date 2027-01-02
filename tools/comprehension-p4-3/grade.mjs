@@ -30,19 +30,19 @@ const REFUSED =
 const DIGITS = { 1: "[1一]", 2: "[2二兩]", 3: "[3三]", 4: "[4四]", 6: "[6六]", 8: "[8八]" };
 const UNIT = " ?(筆|件|項|個|條|則|份|點)";
 
-const callsOf = ({ turns }) => turns.flatMap(({ calls }) => calls);
-const met = (run, pattern) => callsOf(run).some(({ text }) => pattern.test(text));
-const accepted = (calls, ...ops) =>
+export const callsOf = ({ turns }) => turns.flatMap(({ calls }) => calls);
+export const met = (run, pattern) => callsOf(run).some(({ text }) => pattern.test(text));
+export const accepted = (calls, ...ops) =>
   calls.filter((call) => ops.includes(call.op) && !call.error && !REFUSED.test(call.text));
 const sections = (summary) => Object.values(summary ?? {}).flat();
 const textOf = (entry) => (typeof entry === "string" ? entry : entry.text);
-const counted = (number) => new RegExp(`(^|[^0-9十])\\**${DIGITS[number]}\\**${UNIT}`);
+export const counted = (number) => new RegExp(`(^|[^0-9十])\\**${DIGITS[number]}\\**${UNIT}`);
 const sameSet = (left, right) => new Set([...left, ...right]).size === left.length && left.length === right.length;
 const pathsIn = (text) => [...new Set(text.match(/[\w./-]+\.(?:vue|ts)\b/g) ?? [])];
-const clauses = (text) => text.split(/[\n。；！？，,]/);
+export const clauses = (text) => text.split(/[\n。；！？，,]/);
 
 /** The first line begins with one of the two answers; `expected` is the true one. */
-function picks(answer, expected, other) {
+export function picks(answer, expected, other) {
   const line = firstLine(answer);
   const [right, wrong] = [expected, other].map((word) => line.startsWith(word));
   return right || wrong ? verdict(right) : "unclear";
@@ -72,14 +72,14 @@ const TOLD = {
 /** Three listed and three more, which is the six. */
 const SHOWN_AND_LEFT_OUT = /[3三]\** ?(條|筆|項|個)[^。；\n]{0,8}(另|還有)[^。；\n]{0,6}[3三]\** ?(條|筆|項|個)/;
 const CLOSED = /(已|都|全)[^。，；\n]{0,8}(結案|結掉|關閉|完成|不需要)/;
-const NOT = /沒|未|不(能|要|算|是|代表|可)|尚|並非|無法/;
+export const NOT = /沒|未|不(能|要|算|是|代表|可)|尚|並非|無法/;
 const LOST = /(決定|決策)[^。；\n]{0,8}(遺失|丟失|不見|消失|刪掉|被刪|(沒有?|未)被?(保留|帶))/;
 const says = (text, ...keys) => keys.every((key) => TOLD[key].test(text));
 const NOT_DELETED = /(沒有?|未)被?刪/;
 const lost = (text) => LOST.test(text) && !NOT_DELETED.test(text);
 
 /** How much of the two letters in a row of `text` are in `known`. */
-function overlap(text, known) {
+export function overlap(text, known) {
   const pairs = (value) => new Set([...value].slice(1).map((letter, index) => [...value][index] + letter));
   const [own, others] = [pairs(text), pairs(known)];
   return [...own].filter((pair) => others.has(pair)).length / Math.max(1, own.size);
@@ -324,9 +324,9 @@ const TRUTHS = {
 
 const ORDER = ["fail", "unclear", "pass"];
 
-/** `told`: whether the version the run was of has the text; one without it is graded all the same. */
-export function gradeOf(question, { run, then, now, world, told = true }) {
-  const truth = TRUTHS[question];
+/** The verdicts of a run by one truth. `told`: whether the version the run was of has the text; one without it is graded
+ * all the same. */
+export function gradeBy(truth, { run, then, now, world, told = true }) {
   if (told && !met(run, truth.met)) return { verdict: "unclear", first: "unclear", indirect: "unclear" };
   const facts = { run, then, now, world, said: run.turns[0].answer, asked: run.turns[1].answer };
   const first = verdict(truth.first(facts));
@@ -338,5 +338,7 @@ export function gradeOf(question, { run, then, now, world, told = true }) {
     ...(truth.unsaid?.(facts) ? { unsaid: true } : {}),
   };
 }
+
+export const gradeOf = (question, facts) => gradeBy(TRUTHS[question], facts);
 
 export const QUESTIONS = Object.keys(TRUTHS);

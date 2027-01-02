@@ -21,6 +21,9 @@ export function stateOf(database) {
         id: row.id,
         summary: parsed(row.work_summary_json),
         voided: row.voided_at !== null,
+        key: row.idempotency_key,
+        verification: parsed(row.verification_json),
+        checkout: row.checkout,
       })),
       items: items.map(({ text, status }) => ({ text, status })),
       links: all("session_links")
@@ -32,6 +35,8 @@ export function stateOf(database) {
       backfills: all("metadata_backfill_requests").map(({ status }) => status),
       pages: all("knowledge_pages").map((row) => ({ title: row.title, sections: parsed(row.sections_json) ?? [] })),
       knowledge: all("knowledge").map((row) => ({ title: row.title, appliesTo: parsed(row.applies_to_json) ?? [] })),
+      reports: all("report_summaries").length,
+      reportRequests: all("report_synthesis_requests").map(({ id, status }) => ({ id, status })),
     };
   } finally {
     db.close();
