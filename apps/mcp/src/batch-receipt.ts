@@ -763,6 +763,7 @@ const BACKFILL_SHAPES = {
     request: BACKFILL_REQUEST_AFTER,
     server: SERVER,
   },
+  not_found: NOT_FOUND,
   skipped: SKIPPED,
 } as const satisfies Record<BackfillApplyResult["outcome"], Shape>;
 
@@ -802,6 +803,7 @@ export function toBackfillApplyReceipt(
   around: ReceiptSurroundings,
 ): Record<string, unknown> {
   if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "metadata_backfill_request_not_ready") return requestNotReadyReceipt(result, around);
   const shape = BACKFILL_SHAPES.backfill_applied;
   const receipt = new Receipt(shape);

@@ -294,6 +294,8 @@ All notable changes to Work Intelligence are documented here. The project follow
   `POST /api/work/finalize` 與 `PATCH /api/sessions/:id/metadata` 列出的檔案是空白、在專案外或就是專案資料夾時，回 400 `invalid_input` 並寫出原因（REST）。以前回 500，沒有原因；MCP 原本就會說原因。
 - The handoff preview and import answer 400 `invalid_input` with the reason when the handoff folder or an excluded path is outside the project or the project folder itself, or the handoff folder is a file (REST). They answered 500 without one. MCP no longer shows a system error with the full path for such a folder.
   handoff 的預覽與匯入，遇到 handoff 資料夾或排除路徑在專案外、就是專案資料夾，或 handoff 資料夾其實是檔案時，回 400 `invalid_input` 並寫出原因（REST）。以前回 500，沒有原因。MCP 也不再對這種資料夾顯示帶完整路徑的系統錯誤。
+- Metadata for a backfill request that is not there is answered `not_found`, as the other operations on a request are (REST, `work_apply_metadata_backfill`). REST answered 500 and MCP an error. Nothing is written, as before.
+  回補資料時找不到指定的請求，改回 `not_found`，和對請求的其他操作相同（REST、`work_apply_metadata_backfill`）。以前 REST 回 500，MCP 回錯誤。和以前一樣，什麼都不寫入。
 - Saving a decision as Knowledge is one request (Web, REST). Before, a review made in between could leave Knowledge that no decision points to; now a refusal leaves neither.
   把決策存成知識改為一次請求（Web、REST）。以前中間有別的審核時，可能留下沒有決策指向的 Knowledge；現在被拒絕時兩邊都不會寫入。
 - In the command menu (`Ctrl+K`), Enter opens the section you chose even when its page changes while the menu is open (#582; Web). A section added above it, or two that traded places, used to leave another one selected, and Enter opened that without a word. When the chosen row is no longer there, none is selected and Enter does nothing until you choose again.

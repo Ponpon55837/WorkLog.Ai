@@ -786,7 +786,7 @@ export class MetadataBackfillService {
   ): MetadataBackfillBatchResult {
     if (!input.requestId)
       return writeFor(this.db, EVERY_PROJECT, UNDER_LOCK, () => this.applyObservedBackfill(input, observed));
-    const applied = this.writeRequest(input.requestId, (row): MetadataBackfillBatchResult => {
+    return this.writeRequest(input.requestId, (row): MetadataBackfillBatchResult => {
       const request = toMetadataBackfillRequest(row);
       if (request.status === "cancelled") {
         return {
@@ -800,10 +800,6 @@ export class MetadataBackfillService {
       markActive(this.db, BACKFILL_REQUESTS, request.id, now);
       return this.applyObservedBackfill(input, observed, request);
     });
-    if (applied.outcome === "not_found") {
-      throw new Error(`Metadata backfill request was not found: ${input.requestId}`);
-    }
-    return applied;
   }
 
   /** Moves a pending request to processing, in the caller's write transaction. */

@@ -305,9 +305,10 @@ describe("the edges of a batch", () => {
       .run("2000-01-01T00:00:00.000Z", requestId);
     const before = dump(f.db);
 
-    expect(() => f.store.applyMetadataBackfill({ requestId: "no-such-request", updates: [update(ids[0]!)] })).toThrow(
-      /was not found/,
-    );
+    expect(f.store.applyMetadataBackfill({ requestId: "no-such-request", updates: [update(ids[0]!)] })).toEqual({
+      outcome: "not_found",
+      requestId: "no-such-request",
+    });
     expect(dump(f.db)).toEqual(before);
   });
 

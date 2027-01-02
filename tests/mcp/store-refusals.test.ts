@@ -60,6 +60,16 @@ describe("every error class the store exports", () => {
   });
 });
 
+it("a metadata backfill request that is not there is answered by REST as its other routes do", async () => {
+  const c = await entryComputer();
+  const sessionId = await c.finalize("kept");
+  const body = { requestId: "none", updates: [{ sessionId, changedFiles: ["src/a.ts"] }] };
+  const answer = await c.answer("POST", "/backfill/metadata", body);
+  expect(answer).toEqual({ status: 200, body: { outcome: "not_found", requestId: "none" } });
+  expect(answer).toEqual(await c.answer("POST", "/backfill/metadata-requests/none/cancel"));
+  expect((await c.person("GET", `/sessions/${sessionId}`)).session.changedFiles).toEqual([]);
+});
+
 describe("a handoff folder or an excluded path the project cannot have", () => {
   const INSIDE = "must remain inside the tracked project root: ../x";
   const ITSELF = "must identify a path inside the tracked project root: .";

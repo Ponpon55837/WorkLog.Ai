@@ -3735,7 +3735,10 @@ export interface MetadataBackfillResult {
 export type MetadataBackfillPreviewResult = MetadataBackfillPreview | SkippedResult;
 /** `skipped`: the project of the request the batch names is not recorded now; nothing was written. */
 export type MetadataBackfillBatchResult =
-  MetadataBackfillResult | MetadataBackfillRequestNotReadyResult | ProjectIdSkippedResult;
+  | MetadataBackfillResult
+  | MetadataBackfillRequestNotFoundResult
+  | MetadataBackfillRequestNotReadyResult
+  | ProjectIdSkippedResult;
 
 export const HANDOFF_IMPORT_DECISIONS = ["eligible", "excluded", "already_imported", "error"] as const;
 export type HandoffImportDecision = (typeof HANDOFF_IMPORT_DECISIONS)[number];

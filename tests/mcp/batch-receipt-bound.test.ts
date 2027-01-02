@@ -167,6 +167,7 @@ describe("static bounds", () => {
     expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
       backfill_applied: 5_295,
       metadata_backfill_request_not_ready: 395,
+      not_found: 233,
       skipped: 253,
     });
     expect(BATCH_RECEIPT_BOUNDS[HANDOFF_IMPORT]).toEqual({ imported: 17_986, skipped: 253 });
@@ -1305,6 +1306,15 @@ describe(BACKFILL, () => {
     within(BACKFILL, answer);
     expect(Object.keys(answer.json).sort()).toEqual(["outcome", "request", "server"]);
     expect(answer.json.request).toMatchObject({ id: request.id, status: "cancelled" });
+  });
+
+  it("answers a request that is not there as the other request tools do", async () => {
+    const world = await opened();
+    const [kept] = seedMany(world, 1, () => ({ changedFiles: [], verification: { status: "not_run" } }));
+    const answer = await world.call(BACKFILL, { requestId: WIDE_ID, updates: [update(kept!)] });
+    within(BACKFILL, answer);
+    expect(answer.json).toMatchObject({ outcome: "not_found", idRule: ID_RULE });
+    expect(answer.json).toEqual((await world.call("work_cancel_metadata_backfill", { requestId: WIDE_ID })).json);
   });
 });
 
