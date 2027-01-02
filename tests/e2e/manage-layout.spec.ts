@@ -342,7 +342,7 @@ test("Tab reaches a skip link, and the arrow keys walk the projects", async ({ p
 });
 
 /** The item sits wholly on screen, inside whatever scrolls it. */
-const onScreen = (page: Page, key: string) =>
+const expectOnScreen = (page: Page, key: string) =>
   expect(page.locator(`[data-manage-item="${key}"]`)).toBeInViewport({ ratio: 1 });
 
 test("the list scrolls to the chosen item however it was chosen", async ({ page }) => {
@@ -354,12 +354,12 @@ test("the list scrolls to the chosen item however it was chosen", async ({ page 
     ["/system-status?section=preferences", "preferences"],
   ] as const) {
     await page.goto(path);
-    await onScreen(page, key);
+    await expectOnScreen(page, key);
   }
 
   // Keys walk up the list from its end, then back down.
   await page.keyboard.press("k");
-  await onScreen(page, "reads");
+  await expectOnScreen(page, "reads");
   await page.keyboard.press("j");
-  await onScreen(page, "preferences");
+  await expectOnScreen(page, "preferences");
 });

@@ -235,9 +235,9 @@ test("a click lands on the button it started on when the list is read again in b
   await page.mouse.down();
   await read([-2, -1, ...ids]);
   await watchFrames(list);
-  const opened = page.waitForRequest((request) => request.url().includes(`/api/sessions/${pressed}`));
+  const opened = page.waitForRequest(/\/api\/sessions\/fictional-/);
   await page.mouse.up();
-  await opened;
+  expect(new URL((await opened).url()).pathname.split("/")[3]).toBe(pressed);
 });
 
 test("focus stays on its row when the list is read again @cross-browser", async ({ page }) => {

@@ -144,6 +144,7 @@ for (let run = 1; run <= PERF_RUNS; run += 1) {
     );
     samples.quitMs.push(performance.now() - quitting);
     await closed;
+    expect(processIsAlive(managed.pid), "the backend ends with the App").toBe(false);
   });
 }
 
@@ -157,6 +158,7 @@ for (let run = 1; run <= PERF_RUNS; run += 1) {
     // same "window opened and showing the repair content" the Data tab's choose button used to mark).
     await window.getByText("DB_MISSING").waitFor({ state: "visible", timeout: STEP_TIMEOUT_MS });
     samples.repairWindowMs.push(performance.now() - started);
+    expect((await readSnapshot(app)).backend, "no backend starts without a database").toBeNull();
   });
 }
 

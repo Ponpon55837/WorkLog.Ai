@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  backendFromLog,
   createSandbox,
   logLines,
   packagedExecutable,
@@ -149,6 +150,7 @@ async function measureRepairWindow(into: MutableSamples): Promise<void> {
   app = startApp(sandbox, [], { interactive: true });
   await waitForLog(sandbox, /\[shell\] repair window shown/);
   into.repairWindowMs.push(performance.now() - started);
+  expect(backendFromLog(sandbox), "no backend starts without a database").toBeUndefined();
 }
 
 interface Resampled {
@@ -190,12 +192,14 @@ test.afterEach(cleanUp);
 for (let run = 1; run <= PACKAGED_PERF_RUNS; run += 1) {
   test(`first start, warm start, idle memory and quit (run ${run} of ${PACKAGED_PERF_RUNS})`, async () => {
     await measureStartCycle(samples, idleBreakdowns);
+    expect(samples.quitMs, "one sample of each run").toHaveLength(run);
   });
 }
 
 for (let run = 1; run <= PACKAGED_PERF_RUNS; run += 1) {
   test(`repair window for a missing database (run ${run} of ${PACKAGED_PERF_RUNS})`, async () => {
     await measureRepairWindow(samples);
+    expect(samples.repairWindowMs, "one sample of each run").toHaveLength(run);
   });
 }
 

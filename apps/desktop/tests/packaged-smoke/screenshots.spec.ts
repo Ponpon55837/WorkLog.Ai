@@ -305,6 +305,7 @@ test("packaged page screenshots: Traditional Chinese for Status and Settings", a
     repair: repairState("zh-TW"),
   };
   const window = await show(scenario);
+  await expect(window.locator("html")).toHaveAttribute("lang", "zh-Hant");
   for (const tab of ["status", "settings"] as const) {
     await selectTab(window, tab);
     await shoot(window, scenario, tab);
