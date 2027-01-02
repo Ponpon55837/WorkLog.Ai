@@ -40,7 +40,7 @@ const {
 const { setActive, chooseProject, clearChoice, reloadCounts, reloadPreview, exportChosen } = projectExportStore;
 const projectsStore = useProjectsStore();
 const { projectsFailed } = storeToRefs(projectsStore);
-const { transferError, portableExporting } = storeToRefs(useProjectDataTransferStore());
+const { transferError, portableExporting, exportedUnreadable } = storeToRefs(useProjectDataTransferStore());
 const { boxRef, listRef, restoreFocus } = useFocusRestore({
   rowIdAttribute: "data-project-id",
   actionSelector: ".ui-checkbox",
@@ -223,14 +223,20 @@ onBeforeUnmount(() => setActive(false));
           <UiFlash v-if="preview.editedReports > 0">{{
             t("projectExport.editedReports", { count: preview.editedReports, action: t("projects.exportAllData") })
           }}</UiFlash>
-          <UiFlash v-if="preview.unreadableCells > 0">{{
-            t("projectExport.unreadableCells", { count: preview.unreadableCells })
+          <UiFlash v-if="preview.unreadableReports" tone="attention">{{
+            t("projectExport.unreadableReports", {
+              count: preview.unreadableReports,
+              action: t("projects.exportAllData"),
+            })
           }}</UiFlash>
         </template>
       </div>
     </template>
 
     <UiFlash v-if="transferError" class="project-export__state" tone="danger">{{ transferError }}</UiFlash>
+    <UiFlash v-if="exportedUnreadable > 0" class="project-export__state" tone="attention">{{
+      t("projectExport.unreadableCells", { count: exportedUnreadable })
+    }}</UiFlash>
     <div class="project-export__footer">
       <span v-if="exportCount === 0" class="project-export__hint">{{ t("projectExport.chooseFirst") }}</span>
       <UiButton

@@ -3,9 +3,9 @@ import { decode, type ProjectDataRow, type WorkSummaryDecisionInput } from "@wor
 import { throughIndex } from "./database-schema.js";
 import { prepared } from "./prepared-statements.js";
 import type { TextSource } from "./replaced-text.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 import { CELLS } from "./stored-cells.js";
 import { keepUnreadableLeft } from "./unreadable-cells.js";
-import { storedCellSql } from "./stored-cell-sql.js";
 
 /** What a write says is left of a decision: the places in its `nextSteps` of what is still to do. */
 export interface LeftSaid {
@@ -81,6 +81,14 @@ export function originAndLeft(origin: unknown, left: unknown): unknown {
   return left ? [origin, left] : origin;
 }
 
+/** Every part of what is left is named, so another one can only be one nobody spoke for. */
+const NAMES_EVERY_ITEM_SQL = storedCaseSql("left_json", CELLS.session_decisions.left_json, {
+  value: `json_type(left_json, '$.items') = 'array' AND COALESCE(json_type(left_json, '$.rule'), 'true') = 'true'
+    AND NOT EXISTS (SELECT 1 FROM json_each(left_json, '$.items') part WHERE part.type <> 'text')`,
+  absent: "0",
+  unreadable: "0",
+});
+
 /**
  * Stores what a write says is left of its decisions, once their rows and the Session's items are written: `decisions`
  * are the live rows by position, and a step is the live item at that place. A decision the write says nothing about
@@ -99,9 +107,7 @@ export function storeDecisionsLeft(
       db,
       `UPDATE session_decisions SET left_json = json_insert(left_json, '$.items[#]', NULL)
        WHERE session_id = ? AND position NOT IN (SELECT value FROM json_each(?))
-         AND CASE WHEN ${storedCellSql("left_json", CELLS.session_decisions.left_json).certain} THEN json_type(left_json, '$.items') = 'array'
-           AND COALESCE(json_type(left_json, '$.rule'), 'true') = 'true'
-           AND NOT EXISTS (SELECT 1 FROM json_each(left_json, '$.items') part WHERE part.type <> 'text') END`,
+         AND ${NAMES_EVERY_ITEM_SQL}`,
     ).run(sessionId, JSON.stringify(said.map(({ position }) => position)));
   }
   if (said.length === 0) return;

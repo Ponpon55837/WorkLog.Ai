@@ -293,6 +293,103 @@ describe("a section's sources are checked by the order of this database's writes
   });
 });
 
+describe("marks that nobody can read are of sources nobody checked", () => {
+  /** One more than JavaScript counts exactly, and no whole number: a number to SQL, and no mark to anybody. */
+  const NUMBERS = ["1.5", "9007199254740992"];
+  const ONE = { k: 9_000_000, stale: [] };
+
+  function storeMarks(here: ReturnType<typeof written>, text: string, slug = SLUG) {
+    const writer = new DatabaseSync(here.databasePath);
+    writer.prepare("UPDATE knowledge_pages SET source_marks_json = ? WHERE slug = ?").run(text, slug);
+    writer.close();
+  }
+
+  const textOf = (here: ReturnType<typeof written>, slug = SLUG) =>
+    (
+      database(here.store)
+        .prepare("SELECT source_marks_json AS marks FROM knowledge_pages WHERE slug = ?")
+        .get(slug) as { marks: string | null }
+    ).marks;
+
+  it.each(NUMBERS)("keeps no name of a deleted Session, and every other source to be checked (k %s)", (k) => {
+    const here = written();
+    const { store, projectRoot, first, second } = here;
+    store.requestKnowledgePageUpdate({ projectRoot, slug: "overview", title: "Overview", question: "Which hives?" });
+    const otherRead = store.getKnowledgePageContext({ projectRoot, slug: "overview" });
+    if (!("reviewToken" in otherRead)) throw new Error("Expected a read.");
+    const otherSaved = store.saveKnowledgePage({
+      projectRoot,
+      slug: "overview",
+      idempotencyKey: "other-page",
+      sections: [{ heading: "Hives", content: "Two hives.", sourceSessionIds: [second] }],
+      reviewToken: otherRead.reviewToken,
+    });
+    expect(otherSaved.outcome).toBe("knowledge_page_saved");
+    const other = JSON.stringify([ONE]);
+    storeMarks(here, other, "overview");
+    storeMarks(here, `[{"k":9000000,"stale":["${first}"]},{"k":${k},"stale":[]}]`);
+    store.setSessionVoid({ sessionId: first, voided: true, reason: "Fictional." });
+    store.deleteSession(first);
+    expect(textOf(here)).toBeNull();
+    expect(here.flagged()["Hive B"]).toEqual([second]);
+    expect(textOf(here, "overview")).toBe(other);
+    // An edit that does not check Hive B does not say that somebody did.
+    here.finalize("third");
+    here.save(
+      [{ heading: "Hive A", content: "Frames face east.", sourceSessionIds: [] }],
+      here.read().reviewToken,
+      true,
+    );
+    expect(here.flagged()["Hive B"]).toEqual([second]);
+  });
+
+  it("leaves marks that hold no name of the deleted Session as they are", () => {
+    const here = written();
+    const text = `[{"k":1.5,"stale":["${here.second}"]}]`;
+    storeMarks(here, text);
+    here.store.setSessionVoid({ sessionId: here.first, voided: true, reason: "Fictional." });
+    here.store.deleteSession(here.first);
+    expect(textOf(here)).toBe(text);
+    expect(here.flagged()["Hive B"]).toEqual([here.second]);
+  });
+
+  it.each([...NUMBERS.map((k) => `[{"k":${k},"stale":[]},{"k":9000000,"stale":[]}]`), "not json"])(
+    "does not call a section checked that an update of another one leaves alone (%s)",
+    (text) => {
+      const here = written();
+      storeMarks(here, text);
+      here.save([sections(here.first, here.second, "rewritten")[0]!], here.read().reviewToken, true);
+      expect(here.flagged()).toEqual({ "Hive B": [here.second] });
+    },
+  );
+
+  it("does not call a section checked that the write did not read", () => {
+    const here = written();
+    storeMarks(here, "not json");
+    const saved = here.store.saveKnowledgePage({
+      projectRoot: here.projectRoot,
+      slug: SLUG,
+      idempotencyKey: "without-a-read",
+      sections: sections(here.first, here.second),
+    });
+    expect(saved.outcome).toBe("knowledge_page_saved");
+    expect(here.flagged()).toEqual({ "Hive A": [here.first], "Hive B": [here.second] });
+  });
+
+  it("does not call a section checked that an import keeps", () => {
+    const here = written();
+    const there = computer(here.projectRoot);
+    send(here, there);
+    // The other computer writes Hive A anew; Hive B is the one of both.
+    there.save([sections(here.first, here.second, "there")[0]!], there.read().reviewToken, true);
+    storeMarks(here, "not json");
+    expect(here.flagged()).toEqual({ "Hive A": [here.first], "Hive B": [here.second] });
+    send(there, here);
+    expect(here.page().sections[0]!.content).toContain("there");
+    expect(here.flagged()["Hive B"]).toEqual([here.second]);
+  });
+});
+
 describe("a read counts only the sections it showed", () => {
   const SLUG_AT = (projectRoot: string) => ({ projectRoot, slug: SLUG });
 

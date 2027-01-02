@@ -139,7 +139,7 @@ async function connect() {
   const read = (operation: string, args: object) => call("work_read", operation, args);
   const save = (entry: Entry, sessionId: string) =>
     call("work_write_overwrite", entry.tool!, argumentsOf(entry, sessionId));
-  return { ...here, finalize, link, resolve, read, save };
+  return { ...here, call, finalize, link, resolve, read, save };
 }
 
 const entries = (receipt: Receipt) => receipt.unresolved?.items ?? [];
@@ -384,6 +384,27 @@ describe("the call an entry or the guide names for a code", () => {
     expect(JSON.stringify(answer)).toContain("already_completed");
     expect(JSON.stringify(answer)).toContain("source_voided");
     expect(JSON.stringify(answer)).toContain("other_project");
+  });
+
+  it("a page whose sections nobody can read: saving the whole page, as the guide says, and it is listed no more", async () => {
+    const { store, project, request, finalize, call } = await connect();
+    const a = project("a");
+    const cited = await finalize(request(a.root, "cited", { completedAt: day(1) }));
+    const page = { projectRoot: a.root, slug: "build" };
+    store.requestKnowledgePageUpdate({ ...page, title: "Build", question: "How is it built?" }, "web");
+    const sections = [{ heading: "Steps", content: "Run it.", sourceSessionIds: [cited.session.id] }];
+    const save = (key: string) =>
+      call("work_write_idempotent", "work_save_knowledge_page", { ...page, idempotencyKey: key, sections });
+    expect(await save("first")).toMatchObject({ outcome: "knowledge_page_saved" });
+    store.databaseHandle.exec(`UPDATE knowledge_pages SET sections_json = '{"not":"a list"}'`);
+
+    const input = request(a.root, "upkeep", { completedAt: day(2), maintainedKnowledgePages: ["build"] });
+    const entry = { list: "maintainedKnowledgePages", code: "sections_unreadable", index: 0 };
+    expect((await finalize(input)).unresolved).toEqual({ items: [entry] });
+    expect((await finalize(input)).unresolved).toEqual({ items: [entry] });
+    expect(FINALIZE_RECEIPT_GUIDE).toContain("sections_unreadable: tell the user, then save the whole page");
+    expect(await save("whole")).toMatchObject({ outcome: "knowledge_page_saved" });
+    expect((await finalize(input)).unresolved).toBeUndefined();
   });
 
   it("held_by_cleanup and not_saved of an item of either list: the entry's call closes it once the hold is gone", async () => {

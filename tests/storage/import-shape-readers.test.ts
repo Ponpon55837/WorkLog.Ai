@@ -124,9 +124,10 @@ describe.each(IMPORT_PATHS)("what an import takes is read (%s)", (path) => {
         });
       expect(world.tables[table].length).toBeGreaterThan(0);
       const store = run();
-      expect(store.previewProjectDataExport(everyProject(store)).unreadableCells).toBe(
-        readable ? 0 : world.tables[table].length,
-      );
+      expect(
+        store.writeProjectDataExport(everyProject(store), join(mkdtempSync(join(directory, "export-")), "all.json"))
+          .unreadableCells,
+      ).toBe(readable ? 0 : world.tables[table].length);
       expect(store.exportProjectData(everyProject(store)).tables[table][0]![column]).toBe(cell);
     },
   );

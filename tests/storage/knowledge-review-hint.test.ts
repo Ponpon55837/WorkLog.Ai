@@ -1,5 +1,6 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { compileAppliesTo } from "../../packages/storage/src/applies-to-match.js";
@@ -84,6 +85,11 @@ function finalize(
   return result;
 }
 
+function whole(): [WorkIntelligenceStore, string, string[]] {
+  const { store, root } = setup();
+  return [store, root, ["packages/shared/src/lease.ts"]];
+}
+
 afterEach(() => {
   vi.useRealTimers();
   for (const store of stores.splice(0)) store.close();
@@ -107,6 +113,20 @@ describe("knowledge to review at finalize", () => {
     // The contradiction is a report of its own: no Knowledge record is written.
     expect(updatedAt(after)).toEqual(updatedAt(before));
   });
+
+  it.each(["7", '["packages/shared/src/lease.ts"', '[7,"packages/shared/src/lease.ts"]'])(
+    "says that it may leave out one whose files nobody can read: %s",
+    (text) => {
+      const { store, root, ids } = setup();
+      const db = (store as unknown as { db: DatabaseSync }).db;
+      const damage = db.prepare("UPDATE knowledge SET applies_to_json = ? WHERE id IN (?, ?)");
+      damage.run(text, ids.exactNewer, ids.globNarrow);
+      const result = finalize(store, root, ["packages/shared/src/lease.ts"], ids);
+      expect(result.knowledgeToReview?.map(({ id }) => id)).toEqual([ids.exact, ids.glob]);
+      expect(result).toMatchObject({ knowledgeToReviewTotal: 2, knowledgeToReviewTruncated: true });
+      expect(finalize(...whole())).not.toHaveProperty("knowledgeToReviewTruncated");
+    },
+  );
 
   it("skips Knowledge the Session recorded or gave feedback on, also on a retry", () => {
     const { store, root, ids } = setup();

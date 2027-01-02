@@ -3,6 +3,7 @@ import { createInterface } from "node:readline/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import type {
   DatabaseBackup,
+  ProjectDataExportResult,
   ProjectDataImportInput,
   ImportTake,
   ProjectDataCounts,
@@ -277,7 +278,7 @@ function writePortableExport(
   output: string | undefined,
   invocationDirectory: string,
   language: DisplayLanguage,
-): { target: string; bytes: number } {
+): { target: string } & ProjectDataExportResult {
   const projects = store.listProjects().map(({ id, name }) => ({ id, name }));
   if (projects.length === 0) fail(CLI_TEXT.noProjects[language]());
   const everyProject = names.length === 0;
@@ -287,7 +288,7 @@ function writePortableExport(
   const target = output ?? defaultPortableFileName(projectIds, everyProject, invocationDirectory);
   mkdirSync(resolve(target, ".."), { recursive: true, mode: 0o700 });
   try {
-    return { target, bytes: store.writeProjectDataExport({ projectIds }, target, MAX_PROJECT_IMPORT_BYTES).bytes };
+    return { target, ...store.writeProjectDataExport({ projectIds }, target, MAX_PROJECT_IMPORT_BYTES) };
   } catch (error) {
     const refusal =
       error instanceof ProjectDataTransferError ? projectExportRefusal(error, projectIds.length, language) : undefined;
@@ -867,6 +868,7 @@ export async function runDatabaseCli(
           writePortableExport(store, projectValues, output, invocationDirectory, language),
         );
         print(CLI_TEXT.exportedJson[language](result.target, (result.bytes / 1024 / 1024).toFixed(1)));
+        if (result.unreadableCells > 0) print(CLI_TEXT.exportedUnreadable[language](result.unreadableCells));
       } else {
         if (parsed.positionals.length === 0) fail(CLI_TEXT.exportPathRequired[language]());
         if (parsed.positionals.length > 1) fail(CLI_TEXT.unknownArgument[language](String(parsed.positionals[1])));

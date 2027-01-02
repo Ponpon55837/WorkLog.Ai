@@ -38,7 +38,9 @@ export interface FirstWrite {
   corrected?: ReportPlaces;
   /** Conventions it took the mark from (`contradicted`), and those a report it took back left without (`applied`). */
   conventions?: ReportPlaces;
+  /** The pages it confirmed, and those it did not because nobody can read their sections. */
   pages?: readonly number[];
+  pagesUnreadable?: readonly number[];
   resolved?: readonly RefusedItem[];
   superseded?: readonly RefusedItem[];
   supersededNow?: readonly number[];

@@ -65,6 +65,8 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
   const importUploading = ref(false);
   const importApplying = ref(false);
   const portableExporting = ref(false);
+  /** How many damaged values the last exported file carries. */
+  const exportedUnreadable = ref(0);
   const importError = ref("");
   const importNotice = ref("");
   const importResult = ref<ProjectDataImportResult | null>(null);
@@ -431,9 +433,11 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
 
   async function exportProjectData(scope: ProjectDataExportScope): Promise<void> {
     transferError.value = "";
+    exportedUnreadable.value = 0;
     portableExporting.value = true;
     try {
-      const { blob, fileName } = await useApi().client.exportProjectData(scope);
+      const { blob, fileName, unreadableCells } = await useApi().client.exportProjectData(scope);
+      exportedUnreadable.value = unreadableCells;
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -458,6 +462,7 @@ export const useProjectDataTransferStore = defineStore("project-data-transfer", 
   return {
     transferError,
     portableExporting,
+    exportedUnreadable,
     importProjects,
     importName,
     importFileName,

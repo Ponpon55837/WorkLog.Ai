@@ -164,6 +164,8 @@ export class SameWords {
   private readonly refusals = new Map<string, Refusal>();
   /** The decisions whose copy here says something of what is left that nobody can read, and the copies of the file. */
   private readonly unreadableLeft = new Set<string>();
+  /** What is left of a decision here whose own text nobody can read, as the file has it of the same version. */
+  private readonly filledLeft = new Map<string, ProjectDataRow[string]>();
   /** The Sessions of the file where that is so of its copy of a decision, and this computer has another one. */
   private readonly tornLeft = new Set<string>();
 
@@ -213,7 +215,7 @@ export class SameWords {
 
   /**
    * Nobody can tell a value they cannot read from the one of the file, so it asks nothing and changes no other row: the
-   * decision reads as the file has it, and its row stays as it is stored.
+   * decision reads as the file has it. Its row takes that where both are one version, and else stays as it is stored.
    */
   private readableLeft(rows: readonly ProjectDataRow[], sessionId: string): ProjectDataRow[] {
     const file = this.file.session_decisions.get(sessionId) ?? [];
@@ -223,12 +225,24 @@ export class SameWords {
       const copy =
         file.find((each) => idOf(each) === idOf(row)) ??
         file.find((each) => each.text === row.text && isListed(each) === isListed(row) && !taken.has(idOf(each)));
+      const filled = copy && this.fillsLeft(row, copy);
+      if (filled) this.filledLeft.set(idOf(row), copy.left_json!);
       for (const each of [row, ...(copy ? [copy] : [])]) {
-        this.unreadableLeft.add(idOf(each));
+        if (!filled) this.unreadableLeft.add(idOf(each));
         taken.add(idOf(each));
       }
       return { ...row, origin: copy?.origin ?? row.origin!, left_json: copy?.left_json ?? null };
     });
+  }
+
+  private fillsLeft(here: ProjectDataRow, file: ProjectDataRow): boolean {
+    return (
+      idOf(here) === idOf(file) &&
+      standingOf(String(file.vv), String(here.vv)) === "same" &&
+      file.left_json !== undefined &&
+      !isUnreadableLeft(file.left_json) &&
+      this.rules.takesNewer("session_decisions", file)
+    );
   }
 
   /** Whether the file's copy of a decision of the Session says something nobody can read of what is left. */
@@ -320,7 +334,9 @@ export class SameWords {
    * reviewed can be stored as waiting or as confirmed where its maker asks for no review, which is one state, so both
    * copies are read as one.
    */
-  public withMaker(row: ProjectDataRow): ProjectDataRow {
+  public withMaker(given: ProjectDataRow): ProjectDataRow {
+    const filled = this.filledLeft.get(idOf(given));
+    const row = filled !== undefined && isUnreadableLeft(given.left_json) ? { ...given, left_json: filled } : given;
     const said = this.makers.get(idOf(row));
     if (said === undefined) return this.withLeft([row])[0]!;
     const { origin, left } = said;

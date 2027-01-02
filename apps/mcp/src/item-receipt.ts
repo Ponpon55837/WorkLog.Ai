@@ -6,11 +6,13 @@ import {
 } from "@work-intelligence/core";
 import type { AgentStore } from "@work-intelligence/storage";
 import {
+  KEY_CONFLICT,
   NOT_FOUND,
   REDACTIONS,
   SERVER,
   SKIPPED,
   answerBounds,
+  keyConflictReceipt,
   notFoundReceipt,
   putRedactions,
   putServer,
@@ -218,7 +220,7 @@ function verdictRefusedReceipt(result: KnowledgeVerdictRefusedResult, around: Re
 const RECORD_KNOWLEDGE_SHAPES = {
   rejected: VERDICT_REFUSED,
   knowledge_recorded: { outcome: oneOf("knowledge_recorded"), duplicate: BOOL, ...WRITTEN_KNOWLEDGE },
-  idempotency_conflict: codeOnly("idempotency_conflict"),
+  idempotency_conflict: KEY_CONFLICT,
   not_found: NOT_FOUND,
   skipped: SKIPPED,
 } as const satisfies Record<RecordKnowledgeResult["outcome"], Shape>;
@@ -284,7 +286,7 @@ export function toKnowledgeRecordReceipt(
 ): Record<string, unknown> {
   if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
-  if (result.outcome === "idempotency_conflict") return codeReceipt(result.outcome, around);
+  if (result.outcome === "idempotency_conflict") return keyConflictReceipt(result, around);
   if (result.outcome === "rejected") return verdictRefusedReceipt(result, around);
   const receipt = new Receipt(RECORD_KNOWLEDGE_SHAPES.knowledge_recorded);
   receipt.put("outcome", result.outcome);

@@ -6,9 +6,14 @@
 
 import { LAST_INSTANT, type KnowledgeSourceState, type ReportVerificationStatus } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
-import { LONG_SESSION_SECONDS, TOP_LENGTH_CLASS, verificationStateSql } from "./session-index-sql.js";
+import {
+  LONG_SESSION_SECONDS,
+  readVerificationStateSql,
+  TOP_LENGTH_CLASS,
+  verificationStateSql,
+} from "./session-index-sql.js";
 import { CELLS } from "../stored-cells.js";
-import { storedCellSql } from "../stored-cell-sql.js";
+import { storedCaseSql } from "../stored-cell-sql.js";
 
 type StateValue = string | number | null | undefined;
 
@@ -41,7 +46,7 @@ export function sessionStands(row: { voided_at?: StateValue } | undefined): bool
  */
 export function SOURCE_STATE_SQL(alias: string): string {
   return `CASE WHEN NOT ${SESSION_STANDS_SQL(alias)} THEN 'voided'
-    WHEN ${SESSION_VERIFICATION_SQL(alias)} = 'failed' THEN 'verification_failed' END`;
+    WHEN ${STORED_VERIFICATION_SQL(alias)} = 'failed' THEN 'verification_failed' END`;
 }
 
 /**
@@ -160,12 +165,18 @@ export function SESSION_VERIFICATION_SQL(alias: string): string {
 
 const VERIFICATION = CELLS.sessions.verification_json;
 
-/** `SESSION_VERIFICATION_SQL`, or `unreadable` for a stored verification that nobody can read or of no known status. */
+/** `SESSION_VERIFICATION_SQL`, or `unreadable` for a stored verification that nobody can read. */
 export function STORED_VERIFICATION_SQL(alias: string): string {
-  const state = SESSION_VERIFICATION_SQL(alias);
-  const { certain, unreadable } = storedCellSql(`${alias}.verification_json`, VERIFICATION);
-  return `CASE ${state} WHEN 'not_supplied' THEN CASE WHEN ${certain} OR ${unreadable} THEN 'unreadable' ELSE 'not_supplied' END
-  ELSE ${state} END`;
+  return storedVerificationSql(`${alias}.verification_json`);
+}
+
+/** The same of any place that holds a verification. */
+export function storedVerificationSql(json: string): string {
+  return storedCaseSql(json, VERIFICATION, {
+    value: readVerificationStateSql(json),
+    absent: "'not_supplied'",
+    unreadable: "'unreadable'",
+  });
 }
 
 /**
@@ -175,9 +186,12 @@ export function STORED_VERIFICATION_SQL(alias: string): string {
  */
 export function SESSION_GAPS_SQL(alias: string): string {
   const json = `${alias}.verification_json`;
-  return `CASE WHEN ${storedCellSql(json, CELLS.sessions.verification_json).certain} THEN CASE
-  WHEN json_type(${json}, '$.gaps') = 'array' AND ${SESSION_VERIFICATION_SQL(alias)} <> 'not_supplied'
-  THEN json_extract(${json}, '$.gaps') END END`;
+  return storedCaseSql(json, VERIFICATION, {
+    value: `CASE WHEN json_type(${json}, '$.gaps') = 'array' AND ${SESSION_VERIFICATION_SQL(alias)} <> 'not_supplied'
+  THEN json_extract(${json}, '$.gaps') END`,
+    absent: "NULL",
+    unreadable: "NULL",
+  });
 }
 
 /** The non-blank strings of what `SESSION_GAPS_SQL` answered. */

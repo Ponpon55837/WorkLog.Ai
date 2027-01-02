@@ -196,7 +196,7 @@ describe("gaps of every stored shape", () => {
     ["a number", { status: "passed", gaps: 5 }, []],
     ["a boolean", { status: "failed", gaps: true }, []],
     ["a string", { status: "passed", gaps: "Not an array." }, []],
-    ["an array with other elements", { status: "passed", gaps: [1, "Read me.", null, "  ", { a: 1 }] }, ["Read me."]],
+    ["an array with other elements", { status: "passed", gaps: [1, "Read me.", null, "  ", { a: 1 }] }, []],
     ["gaps without a status", { gaps: ["Nobody said."] }, []],
     ["gaps of a status no one records", { status: "unheard_of", gaps: ["Of what?"] }, []],
     ["gaps of a run not started", { status: "not_run", gaps: ["Kept."] }, ["Kept."]],
@@ -204,7 +204,9 @@ describe("gaps of every stored shape", () => {
     ["a failure with gaps", { status: "failed", gaps: ["Kept."] }, ["Kept."]],
   ];
 
-  it.each(SHAPES)("answers every thread when the latest Session holds %s", (_, verification, expected) => {
+  const READABLE = new Set(["gaps of a run not started", "gaps of work in progress", "a failure with gaps"]);
+
+  it.each(SHAPES)("answers every thread when the latest Session holds %s", (shape, verification, expected) => {
     const f = fixture();
     const project = f.project("a");
     const first = f.finalize(project, "one", { completedAt: at(0), files: ["a.ts"] });
@@ -225,6 +227,10 @@ describe("gaps of every stored shape", () => {
     );
     expect(brief(owed(f, first))).toEqual(brief(thread.owed.items));
     expect(thread.thread.owedCount).toBe(thread.owed.items.length);
+    // No gap of a verification nobody can read is shown, and its row says so.
+    const [latest] = thread.thread.rows.filter((row) => row.kind === "session" && row.sessionId === second);
+    expect(latest).toMatchObject(READABLE.has(shape) ? {} : { unreadable: ["verification"] });
+    if (READABLE.has(shape)) expect(latest).not.toHaveProperty("unreadable");
   });
 });
 

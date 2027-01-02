@@ -34,8 +34,9 @@ import { readReportWorks } from "./report-works-service.js";
 import { reportPeriodsFromCalendar, storedCalendar } from "./report-service.js";
 import { CELLS } from "./stored-cells.js";
 import { joinMarks } from "./stored-fields.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 
+type PresentedSources = { sources: ReportSourceNotice[] } & Unreadable<"sources">;
 type Base = { id: string; project_id: string | null; source_session_ids_json: string; request_id: string };
 export class ReportPresentationError extends Error {
   public constructor(public readonly code: "not_found" | "report_unreadable" | "conflict" | "invalid_input") {
@@ -53,10 +54,7 @@ export class ReportPresentationService {
    * The report as stored and masked, and its sources as they are now: a missing report and an unreadable one are refused apart.
    * `current` is that of `ReportSynthesisService.getReportSummaryById`.
    */
-  public base(
-    summaryId: string,
-    current?: ReadonlySet<string>,
-  ): { summary: ReportSummary; sources: ReportSourceNotice[] } {
+  public base(summaryId: string, current?: ReadonlySet<string>): { summary: ReportSummary } & PresentedSources {
     const row = this.db
       .prepare(
         `SELECT s.id,s.request_id,s.project_id,s.source_session_ids_json
@@ -65,7 +63,10 @@ export class ReportPresentationService {
       )
       .get(summaryId) as Base | undefined;
     if (!row) throw new ReportPresentationError("not_found");
-    const ids = readable(CELLS.report_summaries.source_session_ids_json, row.source_session_ids_json);
+    const ids = withoutWord(
+      decode(CELLS.report_summaries.source_session_ids_json, row.source_session_ids_json),
+      "beside",
+    );
     if (ids && ids.length > REPORT_SOURCE_SESSION_LIMIT) throw new ReportPresentationError("report_unreadable");
     const rows = readReportSourceRows(this.db, ids ?? []);
     // A source of another project is no report of this one.
@@ -81,12 +82,13 @@ export class ReportPresentationService {
       // Each field was stored, and is masked, as its own document.
       summary: redactFields(summary, reportBlockShapes()).value,
       sources: reportSourceNotices(this.db, row.request_id, rows),
+      ...(ids ? {} : { unreadable: ["sources"] }),
     };
   }
 
   public get(summaryId: string): ReportPresentation {
     return runReadTransaction(this.db, () => {
-      const { summary, sources } = this.base(summaryId);
+      const { summary, ...sources } = this.base(summaryId);
       return this.withWorks(this.read(summaryId, sources), summary);
     });
   }
@@ -107,7 +109,7 @@ export class ReportPresentationService {
     const parsed = reportPresentationExportQuerySchema.safeParse(input);
     if (!parsed.success) throw new ReportPresentationError("invalid_input");
     return runReadTransaction(this.db, () => {
-      const { summary: base, sources } = this.base(parsed.data.summaryId);
+      const { summary: base, ...sources } = this.base(parsed.data.summaryId);
       const current = this.read(base.id, sources);
       if (current.revision !== parsed.data.revision) throw new ReportPresentationError("conflict");
       const presentation = this.withWorks(current, base, true);
@@ -140,7 +142,7 @@ export class ReportPresentationService {
     if (!sanitized.success) throw new ReportPresentationError("invalid_input");
     const state = sanitized.data;
     const admit = () => ({ found: this.base(input.summaryId) });
-    return writeAdmitted(this.db, admit, UNDER_LOCK, ({ summary: base, sources }) => {
+    return writeAdmitted(this.db, admit, UNDER_LOCK, ({ summary: base, ...sources }) => {
       const current = this.read(input.summaryId, sources);
       if (current.revision !== input.expectedRevision) throw new ReportPresentationError("conflict");
       if (
@@ -165,7 +167,7 @@ export class ReportPresentationService {
 
   private withWorks(presentation: ReportPresentation, summary: ReportSummary, forExport = false): ReportPresentation {
     const works = this.works(summary, forExport);
-    return { ...presentation, ...works, ...joinMarks<"state" | "works">(presentation, works) };
+    return { ...presentation, ...works, ...joinMarks<"state" | "works" | "sources">(presentation, works) };
   }
 
   /** `works` for a report written by work; nothing for any other, whose answer keeps its shape. */
@@ -180,22 +182,26 @@ export class ReportPresentationService {
       | (Parameters<typeof storedCalendar>[0] & { source_session_ids_json: string; read_revision: number | null })
       | undefined;
     if (!request) throw new ReportPresentationError("not_found");
-    const ids = readable(CELLS.report_synthesis_requests.source_session_ids_json, request.source_session_ids_json);
+    const ids = withoutWord(
+      decode(CELLS.report_synthesis_requests.source_session_ids_json, request.source_session_ids_json),
+      "beside",
+    );
     if (!ids) return { unreadable: ["works"] };
     if (ids.length > REPORT_SOURCE_SESSION_LIMIT) throw new ReportPresentationError("not_found");
     // A request from before stored calendars does not say which instants its days are.
-    const calendar = forExport ? storedCalendar(request) : undefined;
+    const calendar = forExport ? storedCalendar(request) : ({ kind: "absent" } as const);
     const works = readReportWorks(this.db, summary, {
       sourceSessionIds: ids,
       readRevision: request.read_revision,
-      ...(calendar ? { running: reportPeriodsFromCalendar(calendar).range } : {}),
+      ...(calendar.kind === "value" ? { running: reportPeriodsFromCalendar(calendar.value).range } : {}),
     });
     if (!forExport) return { works };
     const requestedNotices = reportSourceNotices(this.db, summary.requestId, readReportSourceRows(this.db, ids));
-    return { works: { ...works, requestedNotices } };
+    const unread = calendar.kind === "unreadable" ? { running: "unreadable" as const } : {};
+    return { works: { ...works, ...unread, requestedNotices } };
   }
 
-  private read(summaryId: string, sources: ReportSourceNotice[]): ReportPresentation {
+  private read(summaryId: string, { sources, ...marks }: PresentedSources): ReportPresentation {
     const latest = this.db
       .prepare(
         `SELECT revision,state_json,created_at FROM report_presentations WHERE summary_id=? ORDER BY revision DESC LIMIT 1`,
@@ -213,7 +219,7 @@ export class ReportPresentationService {
       updatedAt: latest?.created_at,
       history,
       sources,
-      ...(stored.kind === "unreadable" ? { unreadable: ["state"] } : {}),
+      ...joinMarks<"state" | "sources">(marks, stored.kind === "unreadable" ? { unreadable: ["state"] } : {}),
     };
   }
 }

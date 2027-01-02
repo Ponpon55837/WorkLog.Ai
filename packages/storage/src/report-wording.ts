@@ -37,14 +37,14 @@ function reportEvidenceIn(item: ReportEvidence, session: WorkSessionRecord, lang
     return { ...item, ...REPORT_EVIDENCE_TEXT.verification[language](session.verification) };
   }
   if (item.kind === "changed-files") {
-    return { ...item, ...REPORT_EVIDENCE_TEXT.changedFiles[language]({ count: session.changedFiles.length }) };
+    return { ...item, ...REPORT_EVIDENCE_TEXT.changedFiles[language](session) };
   }
   return item;
 }
 
 /**
  * The data risks of a period by its counts, in the order the report gives them, naming the Sessions it lists. Each test
- * holds for the stored values its count does, damaged ones too (`PERIOD_STATUS_SQL`, `NO_FILES_SQL`).
+ * holds for the stored values its count does, damaged ones too (`STORED_VERIFICATION_SQL`, `FILES_UNREADABLE_SQL`).
  */
 export function reportRiskFacts(
   counts: Readonly<Record<ReportRiskCode, number>>,

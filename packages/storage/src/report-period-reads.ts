@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ClosedCalendarRange } from "@work-intelligence/core";
+import type { ClosedCalendarRange, UnreadableReportSessions } from "@work-intelligence/core";
 import { reportSessionFilter } from "./report-service.js";
 import type { SessionKey, SessionStep, WalkReads } from "./session-repository.js";
 
@@ -18,6 +18,8 @@ export interface ListRead<Item> {
   page(after: SessionKey | undefined): SessionStep<Item>;
   /** How many the whole list has; `first` is its first page. */
   total(first: SessionStep<Item>): number;
+  /** The Sessions of the period the list cannot place or count, as nobody can read what it asks of them. */
+  unreadable?(): Required<UnreadableReportSessions>;
 }
 
 /** The Sessions one step of a walk reads. */

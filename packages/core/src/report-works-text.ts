@@ -37,6 +37,7 @@ export interface ReportWorksWording {
   unreadable: (count: number) => string;
   projectMore: (project: string, count: number, unfinished: number) => string;
   running: (count: number) => string;
+  runningUnreadable: string;
   moreWorks: (count: number) => string;
   lastTouched: string;
   files: (total: number) => string;
@@ -137,6 +138,7 @@ export const REPORT_WORKS_TEXT: Record<ReportLocale, ReportWorksWording> = {
     projectMore: (project, count, unfinished) =>
       `${project}：另有 ${count} 筆${unfinished ? `，其中 ${unfinished} 筆還沒完成` : ""}`,
     running: (count) => `現在還在進行的 ${count} 件：`,
+    runningUnreadable: "這份報告存下的日期範圍讀不懂，所以沒有列出現在還在進行的工作。",
     moreWorks: (count) => `另有 ${count} 件`,
     lastTouched: "最後停在",
     files: (total) => `等 ${total} 個檔案`,
@@ -213,6 +215,7 @@ export const REPORT_WORKS_TEXT: Record<ReportLocale, ReportWorksWording> = {
     projectMore: (project, count, unfinished) =>
       `${project}: ${count} more${unfinished ? `, ${unfinished} unfinished` : ""}`,
     running: (count) => `Still in progress now (${count}): `,
+    runningUnreadable: "What is in progress now is not listed: the dates stored for this report cannot be read.",
     moreWorks: (count) => `${count} more`,
     lastTouched: "Last touched",
     files: (total) => `and more (${total} files in all)`,

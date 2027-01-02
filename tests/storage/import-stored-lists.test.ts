@@ -535,39 +535,24 @@ describe("an import stores each appliesTo list in one spelling (#659 mcp-a round
     }
   });
 
-  it("M-1: refuses on the first import an appliesTo entry that redaction lengthens past 4,096 characters, by row", () => {
-    // A 4,079-character entry is within the import bound, but redaction makes it 11,474 characters: the old import
-    // stored it and then refused its own export. A non-empty database stays as it was (revision, audits, rows).
-    // Red team a5 (4,079 characters, stored as 11,474) and V2 (999 characters a write takes, stored as 4,107). The
-    // invariants advice's probe K (4,059 characters of `a://SK…@h/`) is gone: since #675 the masker stores it as 3,564.
+  it("M-1: takes an appliesTo entry that redaction lengthens past 4,096 characters, and its export comes back", () => {
+    // A 4,079-character entry is stored as 11,474 (red team a5) and one of 999 characters as 4,107 (V2). The length is a
+    // rule of a write, not of what is stored, so neither the import nor the import of its own export refuses it.
     const entries = ["a://:abcdefgh@h ".repeat(255).slice(0, 4_079), 'cookie:="'.repeat(111)];
     expect(entries.map((entry) => entry.length)).toEqual([4_079, 999]);
     const { bundle } = source();
-    for (const [entry, table] of entries.flatMap((entry) =>
-      (["knowledge", "knowledge_candidates"] as const).map((table) => [entry, table] as const),
-    )) {
-      for (const path of IMPORT_PATHS) {
-        const { store, db } = open();
-        importThrough(path, store, bundle);
-        const revision = store.getChangeToken().dataRevision;
-        const audits = () =>
-          (db.prepare("SELECT COUNT(*) AS n FROM project_data_import_audits").get() as { n: number }).n;
-        const auditsBefore = audits();
-        const changed = withValue(
-          withValue(bundle, "knowledge", "title", "Synthetic changed title"),
-          table,
-          "applies_to_json",
-          JSON.stringify(["src/a.ts", entry]),
-        );
-        expect(() => importThrough(path, store, changed), `${path} ${table}`).toThrow(
-          new RegExp(`tables\\.${table}\\[0\\]\\.applies_to_json`),
-        );
-        expect(store.getChangeToken().dataRevision, `${path} ${table}`).toBe(revision);
-        expect(audits(), `${path} ${table}`).toBe(auditsBefore);
-        expect(storedText(db, "knowledge", "title"), `${path} ${table}`).toBe("Synthetic lease rule");
-        expect(storedText(db, table, "applies_to_json"), `${path} ${table}`).toBe('["src/a.ts"]');
-      }
-    }
+    for (const entry of entries)
+      for (const table of ["knowledge", "knowledge_candidates"])
+        for (const path of IMPORT_PATHS) {
+          const { store, db } = open();
+          const changed = withValue(bundle, table, "applies_to_json", JSON.stringify(["src/a.ts", entry]));
+          expect(importThrough(path, store, changed), `${path} ${table}`).not.toHaveProperty("unreadableCells");
+          const stored = JSON.parse(storedText(db, table, "applies_to_json")) as string[];
+          expect(stored[1]!.length, `${path} ${table}`).toBeGreaterThan(4_096);
+          const again = open();
+          importThrough(path, again.store, store.exportProjectData(everyProject(store)));
+          expect(storedText(again.db, table, "applies_to_json"), `${path} ${table}`).toBe(JSON.stringify(stored));
+        }
   });
 
   it.each(IMPORT_PATHS)(

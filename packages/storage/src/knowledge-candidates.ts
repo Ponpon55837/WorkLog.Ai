@@ -994,10 +994,7 @@ export class KnowledgeCandidateService {
     );
     // Anyone can record under this key, so Knowledge of other content may already hold it: the candidate stays open.
     if (recorded.outcome === "idempotency_conflict") {
-      return {
-        outcome: "idempotency_conflict",
-        reason: REASON_ZH.candidateKeyTaken,
-      };
+      return recorded.cause ? recorded : { ...recorded, reason: REASON_ZH.candidateKeyTaken };
     }
     if (recorded.outcome !== "knowledge_recorded") {
       return recorded.outcome === "skipped"

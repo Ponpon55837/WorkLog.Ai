@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  decode,
   PROJECT_DATA_IMPORT_STRATEGIES,
   PROJECT_DATA_TABLES,
   type ImportTakenCounts,
@@ -8,7 +9,7 @@ import {
   type ProjectDataImportHistoryItem,
 } from "@work-intelligence/core";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 
 interface ImportAuditRow {
   source_digest: string;
@@ -54,10 +55,10 @@ function takenOf(value: unknown): ImportTakenCounts | null {
 function historyItem(row: ImportAuditRow, previous: ImportAuditRow | undefined): ProjectDataImportHistoryItem {
   const base = { importedAt: row.imported_at, sameSourceAsPrevious: previous?.source_digest === row.source_digest };
   const cells = CELLS.project_data_import_audits;
-  const additions = countsOf(readable(cells.additions_json, row.additions_json));
-  const skipped = countsOf(readable(cells.skipped_json, row.skipped_json));
-  const conflicts = countsOf(readable(cells.conflicts_json, row.conflicts_json));
-  const details = readable(cells.remapped_paths_json, row.remapped_paths_json);
+  const additions = countsOf(withoutWord(decode(cells.additions_json, row.additions_json), "beside"));
+  const skipped = countsOf(withoutWord(decode(cells.skipped_json, row.skipped_json), "beside"));
+  const conflicts = countsOf(withoutWord(decode(cells.conflicts_json, row.conflicts_json), "beside"));
+  const details = withoutWord(decode(cells.remapped_paths_json, row.remapped_paths_json), "beside");
   if (!additions || !skipped || !conflicts || !details) {
     return { ...base, unreadable: true };
   }

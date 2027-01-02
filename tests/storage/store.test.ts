@@ -762,11 +762,21 @@ describe("WorkIntelligenceStore", () => {
     expect(preview.scannedSessions).toBe(9);
     expect(Object.fromEntries(preview.items.map((item) => [item.title, item.gaps]))).toEqual({
       "unspecified-files": ["changed_files"],
+      "statusless-verification": ["verification"],
       "corrupted-json": ["changed_files", "verification"],
       "non-string-changed-file": ["changed_files"],
       "falsy-verification": ["verification"],
       "missing-verification": ["verification"],
       "not-run-verification": ["verification"],
+    });
+    // A verification without its status is a text nobody can read: asked for again, and said to be there.
+    expect(
+      Object.fromEntries(preview.items.flatMap(({ title, unreadable }) => (unreadable ? [[title, unreadable]] : []))),
+    ).toEqual({
+      "statusless-verification": ["verification"],
+      "corrupted-json": ["changedFiles", "verification"],
+      "non-string-changed-file": ["changedFiles"],
+      "falsy-verification": ["verification"],
     });
     expect(preview.items.some((item) => item.sessionId === passedWithoutFiles)).toBe(false);
     expect(store.countMetadataBackfillFollowUps()).toEqual(preview.totals);

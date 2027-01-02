@@ -587,4 +587,34 @@ describe("two replacements of one Knowledge item", () => {
       expect(stored(a)[2]).toHaveLength(1);
     },
   );
+
+  const LOST: Array<[string, string, string]> = [
+    ["what it kept", "after_json", "{"],
+    ["what it kept", "after_json", '{"keptSuccessorIds":7}'],
+    ["which field it is of", "changed_fields_json", "{"],
+  ];
+  it.each(IMPORT_PATHS.flatMap((path) => LOST.map((lost) => [...lost, path] as const)))(
+    "asks before a branch goes that a decision kept, where nobody can read %s (%s %s, %s)",
+    (_what, column, text, path) => {
+      for (const decides of ["here", "there"] as const) {
+        const [a, b] = [machine(), machine()];
+        const rule = record(a, "Old rule");
+        const [x, y, z] = [record(a, "X", rule), record(a, "Y", rule), record(a, "Z", rule)];
+        carry(a, b, path);
+        const [keeps, drops] = decides === "here" ? [a, b] : [b, a];
+        keep(keeps, rule, [x, y, z]);
+        const { changes } = keeps.store.databaseHandle
+          .prepare(`UPDATE knowledge_audit SET ${column} = ? WHERE changed_fields_json LIKE '%keptSuccessorIds%'`)
+          .run(text);
+        expect(changes).toBe(1);
+        vi.useFakeTimers({ now: Date.now() + 60_000, toFake: ["Date"] });
+        setStatus(drops, x, "archived");
+        const { conflictDetails } = carry(b, a, path);
+        vi.useRealTimers();
+        const told = conflictDetails.filter(({ table }) => table === "knowledge").map(({ id }) => id);
+        expect(told.sort()).toEqual([rule, x, y, z].sort());
+        expect(activeRules(a).some(([id]) => id === x)).toBe(decides === "here");
+      }
+    },
+  );
 });

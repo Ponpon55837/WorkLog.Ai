@@ -66,10 +66,12 @@ import {
   type SessionOrderRequest,
 } from "./query/session-order.js";
 import type { SpanningRead } from "./query/spanning-sessions.js";
-import { SESSION_VERIFICATION_SQL, STORED_VERIFICATION_SQL } from "./query/validity.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
+import { CELLS } from "./stored-cells.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { storedCallerNames } from "./secret-redaction.js";
-import { readVerification } from "./stored-json.js";
+import { readVerification, withoutWord } from "./stored-json.js";
 import type { StoredVerificationState } from "./session-verification.js";
 
 type RequestSourceRow = SessionRow & { position: number };
@@ -357,7 +359,14 @@ function rowTestConditions(options: SessionListOptions) {
   else if (options.inProgress === "only") clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
   if (options.verification === "unreadable") {
     // The index holds such a row as one without any, so only those rows are read.
-    clauses.push(`${SESSION_VERIFICATION_SQL("s")} = 'not_supplied'`, `${STORED_VERIFICATION_SQL("s")} = 'unreadable'`);
+    clauses.push(
+      `${SESSION_VERIFICATION_SQL("s")} = 'not_supplied'`,
+      storedCaseSql("s.verification_json", CELLS.sessions.verification_json, {
+        value: "0",
+        absent: "0",
+        unreadable: "1",
+      }),
+    );
   } else if (options.verification) {
     clauses.push(`${SESSION_VERIFICATION_SQL("s")} = ?`);
     parameters.push(options.verification);
@@ -829,9 +838,11 @@ export class SessionRepository {
     // The one project of the filter is the Session's, checked above, so the filter need not read it again.
     const scope = options.projectId ? { ...options, trackedOnly: false } : options;
     const { from, filter } = this.wholeFilter(scope);
-    return filter.tests || filter.terms.length > 0
-      ? this.adjacentInPass(current, scope, filter)
-      : this.adjacentByKey(current, scope, from, filter);
+    const place =
+      filter.tests || filter.terms.length > 0
+        ? this.adjacentInPass(current, scope, filter)
+        : this.adjacentByKey(current, scope, from, filter);
+    return { ...place, ...this.unreadableLeftOut(scope) };
   }
 
   private adjacentInPass(
@@ -1100,7 +1111,7 @@ export class SessionRepository {
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`,
     ).get(sessionId) as { request_fingerprint: string | null; verification_json: string | null } | undefined;
     if (!row) return undefined;
-    const verification = readVerification(row.verification_json);
+    const verification = withoutWord(readVerification(row.verification_json), "running");
     const { fingerprint } = readFinalizeCell(row.request_fingerprint);
     return { fingerprint, ...(verification ? { verification } : {}) };
   }

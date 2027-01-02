@@ -20,6 +20,9 @@ function markdownTable(columns: string[], rows: (string | number)[][]): string[]
   ];
 }
 
+/** A row that is there only where it counts something. */
+const rowIfAny = (label: string, count: number | undefined) => (count ? [[label, count]] : []);
+
 function evidenceLine(aside: (text: string) => string) {
   return ({ kind, label, detail, sessionTitle, reference }: ReportEvidence): string => {
     // An event's reference is its id, which is of no use to a person the report is given to.
@@ -109,7 +112,7 @@ export class ReportBuilder {
       lines.push("");
     }
 
-    const { verification, passedWithGaps } = report.totals;
+    const { verification, passedWithGaps, unreadableSessions } = report.totals;
     lines.push(
       `## ${t("verificationHeading")}`,
       "",
@@ -117,10 +120,11 @@ export class ReportBuilder {
         [t("status"), t("count")],
         [
           [t("passed"), verification.passed],
-          ...(passedWithGaps > 0 ? [[t("passedWithGaps"), passedWithGaps]] : []),
+          ...rowIfAny(t("passedWithGaps"), passedWithGaps),
           [t("failed"), verification.failed],
           [t("notRun"), verification.not_run],
           [t("notSupplied"), verification.not_supplied],
+          ...rowIfAny(t("unreadableVerification"), unreadableSessions?.verification),
         ],
       ),
       "",

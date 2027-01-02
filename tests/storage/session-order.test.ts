@@ -412,7 +412,7 @@ describe("the Sessions list in display order", () => {
       expect(listed, label).toHaveLength("verification" in filter ? 3 : 2);
       for (const { plan } of [total!, chosen!])
         expect(plan, label).toContain("USING COVERING INDEX idx_sessions_project_voided_completed");
-      if (unreadable) expect(unreadable.sql, label).toMatch(/= 'not_supplied' AND .* = 'unreadable'/s);
+      if (unreadable) expect(unreadable.sql, label).toMatch(/= 'not_supplied' AND \(CASE WHEN json_valid\(/);
       expect(listed[1]!.rows, label).toBe(truth.slice(5, 10).length);
     }
     db.exec("ROLLBACK");

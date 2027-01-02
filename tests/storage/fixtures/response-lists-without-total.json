@@ -42,6 +42,7 @@
     "ThreadResult.thread.rows": "ThreadFold.count",
     "TimelineResult.knowledgeEvents": "TimelineResult.totals",
     "TimelineResult.sessions": "TimelineResult.totals",
+    "UndeterminedReports.items": "UndeterminedReports.count",
     "WorkReport.completedWork": "WorkReport.completeness",
     "WorkReport.evidence": "WorkReport.completeness",
     "WorkReport.sessions": "WorkReport.completeness",

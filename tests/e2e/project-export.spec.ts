@@ -123,7 +123,6 @@ async function pretendProjects(page: Page, count: number, name: (index: number) 
         counts: { sessions: projectIds.length * 12, knowledge: projectIds.length * 3, knowledgePages: 1 },
         linksLeftOut: left.map((projectId) => ({ projectId, links: 2 })),
         editedReports: 1,
-        unreadableCells: 0,
       },
     });
   });

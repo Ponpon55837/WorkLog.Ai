@@ -29,7 +29,8 @@ export type FileRenameHint = { previousPaths: string[]; uncertain: boolean; curs
 /** The path asked for and, when the answer is about another one, that path; one cut to its width is marked. */
 type AnsweredPath = { path: string } & AnswerLabel<"path" | "resolved">;
 
-export interface FileHistorySessionDigest extends AnswerId<"id">, RecordedVerification, Unreadable<"workSummary"> {
+export interface FileHistorySessionDigest
+  extends AnswerId<"id">, RecordedVerification, Unreadable<"workSummary" | "verification"> {
   completedAt: string;
   title: string;
   checkout: SessionSource;
@@ -47,8 +48,8 @@ export interface FileHistoryTotals {
   lastAt?: string;
   verification: Partial<Record<ReportVerificationStatus, number>>;
   withDecisions: number;
-  /** Sessions whose work summary nobody can read, where there are any: in `sessions`, never in `withDecisions`. */
-  unreadableSessions?: { workSummary: number };
+  /** Sessions counted in `sessions`, but not in `withDecisions` or `verification`, as nobody can read it there. */
+  unreadableSessions?: { workSummary?: number; verification?: number };
   pendingItems: number;
   /** Sessions that recorded more than 20 changed files (broad changes such as renames or formatting). */
   broadChanges: number;

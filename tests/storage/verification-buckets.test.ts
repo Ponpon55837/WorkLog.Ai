@@ -17,6 +17,8 @@ interface Written {
   gaps: string[];
   /** Stored, and of no status anyone can read: the report counts it apart. */
   unreadable: boolean;
+  /** Its status says the work goes on: the report then lists it as open, also when the rest of it is unreadable. */
+  open: boolean;
 }
 
 const open: Opened[] = [];
@@ -60,11 +62,12 @@ const GAPS = [
 
 /** One stored value and what it means: of a repeated key the database reads the first. */
 function written(): Written {
-  const unreadable = (json: string | null): Written => ({
+  const unreadable = (json: string | null, open = false): Written => ({
     json,
     state: "not_supplied",
     gaps: [],
     unreadable: json !== null && json !== "" && json !== "null",
+    open,
   });
   const shape = next(12);
   if (shape === 0) return unreadable(null);
@@ -87,12 +90,17 @@ function written(): Written {
       : status === "failed" || status === "in_progress" || status === "not_run"
         ? status
         : "not_supplied";
-  const carries = state !== "not_supplied";
+  const isGapList =
+    list === undefined || list === null || (Array.isArray(list) && list.every((gap) => typeof gap === "string"));
+  const json = `{${pairs.map(([key, value]) => `"${key}":${JSON.stringify(value)}`).join(",")}}`;
+  // One part of another shape makes the whole verification one nobody can read, which no state claims.
+  if (state === "not_supplied" || !isGapList) return unreadable(json, state === "in_progress");
   return {
-    json: `{${pairs.map(([key, value]) => `"${key}":${JSON.stringify(value)}`).join(",")}}`,
+    json,
     state,
-    gaps: carries && Array.isArray(list) ? list.filter((gap) => typeof gap === "string" && gap.trim() !== "") : [],
-    unreadable: !carries,
+    gaps: (list ?? []).filter((gap) => gap.trim() !== ""),
+    unreadable: false,
+    open: state === "in_progress",
   };
 }
 
@@ -201,7 +209,8 @@ describe("the verification buckets of every surface", () => {
       const { verification, passedWithGaps, sessions: finished, unreadableSessions } = report.totals;
       const readable = (state: State) =>
         sessions.filter((session) => session.state === state && !session.unreadable).length;
-      const unread = sessions.filter((session) => session.unreadable).length;
+      const unread = sessions.filter((session) => session.unreadable && !session.open).length;
+      const running = sessions.filter((session) => session.open).length;
       expect(
         {
           finished,
@@ -212,7 +221,7 @@ describe("the verification buckets of every surface", () => {
         },
         where,
       ).toEqual({
-        finished: total - inProgress!,
+        finished: total - running,
         passedWithGaps: readable("partial"),
         passed: readable("passed") + readable("partial"),
         failed: readable("failed"),
@@ -220,7 +229,7 @@ describe("the verification buckets of every surface", () => {
         not_run: readable("not_run"),
         not_supplied: readable("not_supplied"),
         unread,
-        open: inProgress,
+        open: running,
       });
 
       if (total > 1) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { trendBars, trendPeriods, trendRequests } from "../../../apps/web/src/utils/report-trend";
+import { trendBars, trendPeriods, trendRequests, trendTotal } from "../../../apps/web/src/utils/report-trend";
 
 const day = (date: string, sessions: number, passed: number, partial: number, failed: number) => ({
   date,
@@ -63,10 +63,10 @@ describe("the last eight periods of the trend chapter", () => {
     const bars = trendBars(periods, requests, [
       [day("2026-12-20", 1, 1, 0, 0), day("2026-12-21", 7, 4, 1, 2), day("2026-12-27", 2, 0, 0, 0)],
     ]);
-    expect(bars.at(-1)?.counts).toEqual({ passed: 3, partial: 1, failed: 2, none: 3 });
-    expect(bars.at(-2)?.counts).toEqual({ passed: 1, partial: 0, failed: 0, none: 0 });
+    expect(bars.at(-1)?.counts).toEqual({ passed: 3, partial: 1, failed: 2, none: 3, unreadable: 0 });
+    expect(bars.at(-2)?.counts).toEqual({ passed: 1, partial: 0, failed: 0, none: 0, unreadable: 0 });
     // A period without work is zero, not unread.
-    expect(bars[0]?.counts).toEqual({ passed: 0, partial: 0, failed: 0, none: 0 });
+    expect(bars[0]?.counts).toEqual({ passed: 0, partial: 0, failed: 0, none: 0, unreadable: 0 });
   });
 
   it("leaves the work still in progress out of every column", () => {
@@ -74,7 +74,16 @@ describe("the last eight periods of the trend chapter", () => {
     const bars = trendBars(periods, trendRequests(periods, "2026-12-25"), [
       [{ ...day("2026-12-21", 5, 2, 0, 1), inProgress: 2 }],
     ]);
-    expect(bars.at(-1)?.counts).toEqual({ passed: 2, partial: 0, failed: 1, none: 0 });
+    expect(bars.at(-1)?.counts).toEqual({ passed: 2, partial: 0, failed: 1, none: 0, unreadable: 0 });
+  });
+
+  it("counts the work whose verification nobody can read apart from the unverified", () => {
+    const periods = trendPeriods("week", week);
+    const bars = trendBars(periods, trendRequests(periods, "2026-12-25"), [
+      [{ ...day("2026-12-21", 5, 2, 0, 1), unreadable: 1 }, day("2026-12-22", 1, 0, 0, 0)],
+    ]);
+    expect(bars.at(-1)?.counts).toEqual({ passed: 2, partial: 0, failed: 1, none: 2, unreadable: 1 });
+    expect(trendTotal(bars.at(-1)!.counts)).toBe(6);
   });
 
   it("leaves the periods of a failed request unread instead of zero", () => {
@@ -84,6 +93,6 @@ describe("the last eight periods of the trend chapter", () => {
     const unread = bars.filter((bar) => bar.counts === null).map((bar) => bar.from);
     expect(unread).toEqual(periods.filter((period) => period.from <= requests[0]!.to).map((period) => period.from));
     expect(unread.length).toBeGreaterThan(0);
-    expect(bars.at(-1)?.counts).toEqual({ passed: 0, partial: 0, failed: 0, none: 0 });
+    expect(bars.at(-1)?.counts).toEqual({ passed: 0, partial: 0, failed: 0, none: 0, unreadable: 0 });
   });
 });

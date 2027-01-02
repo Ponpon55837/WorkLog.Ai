@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  decode,
   SESSION_READ_FIELDS,
   type AgentNextStepStatus,
   type ChangedFileChange,
@@ -22,7 +23,7 @@ import {
 import { SESSION_REVISION_LENGTH, sessionDetailQuerySchema } from "@work-intelligence/schema";
 import { truncateText } from "@work-intelligence/shared";
 import { readFields } from "./stored-fields.js";
-import { readable, readChangedFiles, readVerification } from "./stored-json.js";
+import { readChangedFiles, readVerification, withoutWord } from "./stored-json.js";
 import {
   toDecision as toSessionDecision,
   type SessionDecisionRow as SessionDecisionDbRow,
@@ -320,7 +321,7 @@ export class SessionAgentReadService {
     };
     const unavailable = new Set<SessionReadField>();
     if (selected.has("session.summary")) result.session.summary = row.summary;
-    const workSummary = readable(CELLS.sessions.work_summary_json, row.work_summary_json);
+    const workSummary = withoutWord(decode(CELLS.sessions.work_summary_json, row.work_summary_json), "beside");
     for (const key of WORK_SECTIONS) {
       const field: SessionReadField = `session.workSummary.${key}`;
       if (!selected.has(field)) continue;
@@ -332,7 +333,7 @@ export class SessionAgentReadService {
       (result.session.workSummary ??= {})[key] = value;
     }
     if (selected.has("session.verification")) {
-      const verification = readVerification(row.verification_json);
+      const verification = withoutWord(readVerification(row.verification_json), "beside");
       if (verification) result.session.verification = verification;
       else unavailable.add("session.verification");
     }

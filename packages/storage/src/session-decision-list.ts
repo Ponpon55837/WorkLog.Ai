@@ -35,7 +35,7 @@ import {
   type KeysetRequest,
   type KeysetSpec,
 } from "./query/keyset.js";
-import { followUpLevelSql, followUpOfLevel, levelsOfState } from "./query/decision-follow-up.js";
+import { followUpLevelSql, followUpOfLevel, isLeftUnreadableSql, levelsOfState } from "./query/decision-follow-up.js";
 import { PROJECT_NAME_SQL, TRACKED_PROJECT_IDS_SQL } from "./query/single-candidate.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { holdsWordSql } from "./search-fold.js";
@@ -60,6 +60,8 @@ interface DecisionGroup {
   origin: SessionDecisionOrigin;
   /** NULL where the state was not asked for, or no user made the decision. */
   level: number | null;
+  /** Whether nobody can read what they left, where the state was asked for. */
+  unreadable: 0 | 1 | null;
   decisions: number;
 }
 
@@ -191,6 +193,24 @@ function askedClauses({ origin, followUp }: DecisionFilter): { clauses: string[]
   };
 }
 
+/** What `SessionDecisionList.count` answers of the groups of every project it read. */
+function countGroups(groups: readonly DecisionGroup[], filter: DecisionFilter) {
+  const states: DecisionFollowUpCounts = { open: 0, unknown: 0, done: 0, doneSelfReported: 0, not_needed: 0, rule: 0 };
+  let total = 0;
+  let unspecifiedOriginCount = 0;
+  let unread = 0;
+  for (const { origin, level, unreadable, decisions } of groups) {
+    const followUp = level === null ? undefined : followUpOfLevel(level);
+    if (followUp) states[followUp.state] += decisions;
+    if (followUp?.selfReported) states.doneSelfReported += decisions;
+    if (unreadable) unread += decisions;
+    if (origin === "unspecified") unspecifiedOriginCount += decisions;
+    if ((filter.origin ?? origin) === origin && (filter.followUp ?? followUp?.state) === followUp?.state)
+      total += decisions;
+  }
+  return { total, unspecifiedOriginCount, followUpCounts: unread > 0 ? { ...states, unreadable: unread } : states };
+}
+
 /** Whether a list is of every waiting decision of its scope: no condition of it leaves one out. */
 function listsEveryPending(input: ListSessionDecisionsInput): boolean {
   const { status, followUp, q, from, to, retired, origin } = input;
@@ -301,35 +321,15 @@ export class SessionDecisionList {
     const statement = prepared(
       this.db,
       `SELECT d.origin, ${ofUser ? `iif(d.origin = 'user_requested', ${followUpLevelSql("d")}, NULL)` : "NULL"} AS level,
-         COUNT(*) AS decisions
-       FROM ${[filter.from, ...completed.clauses, ...filter.clauses].join(" AND ")} GROUP BY 1, 2`,
+         ${ofUser ? `iif(d.origin = 'user_requested', ${isLeftUnreadableSql("d")}, NULL)` : "NULL"} AS unreadable, COUNT(*) AS decisions
+       FROM ${[filter.from, ...completed.clauses, ...filter.clauses].join(" AND ")} GROUP BY 1, 2, 3`,
     );
-    const states: DecisionFollowUpCounts = {
-      open: 0,
-      unknown: 0,
-      done: 0,
-      doneSelfReported: 0,
-      not_needed: 0,
-      rule: 0,
-    };
-    let total = 0;
-    let unspecifiedOriginCount = 0;
-    for (const projectId of projects) {
-      const groups = statement.all(
-        projectId,
-        ...completed.parameters,
-        ...filter.parameters,
-      ) as unknown as DecisionGroup[];
-      for (const { origin, level, decisions } of groups) {
-        const followUp = level === null ? undefined : followUpOfLevel(level);
-        if (followUp) states[followUp.state] += decisions;
-        if (followUp?.selfReported) states.doneSelfReported += decisions;
-        if (origin === "unspecified") unspecifiedOriginCount += decisions;
-        if ((filter.origin ?? origin) === origin && (filter.followUp ?? followUp?.state) === followUp?.state)
-          total += decisions;
-      }
-    }
-    return { total, unspecifiedOriginCount, ...(ofUser ? { followUpCounts: states } : {}) };
+    const groups = projects.flatMap(
+      (projectId) =>
+        statement.all(projectId, ...completed.parameters, ...filter.parameters) as unknown as DecisionGroup[],
+    );
+    const { followUpCounts, ...counts } = countGroups(groups, filter);
+    return { ...counts, ...(ofUser ? { followUpCounts } : {}) };
   }
 
   private read(

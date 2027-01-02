@@ -160,13 +160,13 @@ describe("static bounds", () => {
       }
     }
     // docs/mcp-tools.md and CHANGELOG.md name these.
-    expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_665);
+    expect(BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved).toBe(2_719);
     expect(BATCH_RECEIPT_BOUNDS[CLEANUP].rejected).toBe(7_778);
     expect(BATCH_RECEIPT_BOUNDS[VERDICTS].agent_review_verdicts_submitted).toBe(7_908);
-    expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_885);
+    expect(BATCH_RECEIPT_BOUNDS[CANDIDATES].knowledge_candidates_submitted).toBe(21_919);
     expect(BATCH_RECEIPT_BOUNDS[BACKFILL]).toEqual({
-      backfill_applied: 5_261,
-      metadata_backfill_request_not_ready: 361,
+      backfill_applied: 5_295,
+      metadata_backfill_request_not_ready: 395,
       skipped: 253,
     });
     expect(BATCH_RECEIPT_BOUNDS[HANDOFF_IMPORT]).toEqual({ imported: 17_986, skipped: 253 });
@@ -246,6 +246,7 @@ describe(RESOLVE, () => {
       "held_by_cleanup",
       "not_earlier",
       "no_next_steps",
+      "next_steps_unreadable",
       "both_lists",
     ];
     const ids = times(200, (index) => wideName(index));
@@ -253,9 +254,9 @@ describe(RESOLVE, () => {
       ids.map((id, index) => ({
         id,
         list,
-        // The last code of eleven is one this version does not know.
-        code: codes[index % 11] ?? IMPORTED,
-        ...(index % 11 === 6 ? { requestId: `${FULL_ID.slice(1)}${Math.floor(index / 11) % 3}` } : {}),
+        // The last code of twelve is one this version does not know.
+        code: codes[index % 12] ?? IMPORTED,
+        ...(index % 12 === 6 ? { requestId: `${FULL_ID.slice(1)}${Math.floor(index / 12) % 3}` } : {}),
       })),
     );
     const receipt = made(
@@ -277,7 +278,7 @@ describe(RESOLVE, () => {
     // narrower of the 200 positions.
     const spare = BATCH_RECEIPT_BOUNDS[RESOLVE].outstanding_items_resolved - sizeOf(receipt);
     const narrower = 10 * 2 + 90;
-    expect(spare).toBe(3 * 6 + `,"cleanupRequestIdsOmitted":9999999`.length + 2 * (narrower + 11));
+    expect(spare).toBe(3 * 6 + `,"cleanupRequestIdsOmitted":9999999`.length + 2 * (narrower + 12));
   });
 
   it("names the holding requests once, and counts those too wide or past three", () => {
@@ -975,7 +976,7 @@ describe(CANDIDATES, () => {
     expect(spare).toBe(
       30 * 4 * mark +
         `,"requestIdOmitted":"too_wide"`.length +
-        `,"unreadable":["sourceSessionIds"]`.length +
+        2 * `,"unreadable":["sourceSessionIds"]`.length +
         `,"unreadableRequests":9999999`.length +
         `,"overlapsOmitted":9999999`.length +
         90 * ("overlaps_archived".length - "possible_duplicate".length + 1) +
@@ -1233,6 +1234,16 @@ describe(BACKFILL, () => {
       remainingReadWith: "work_get_metadata_backfill_context",
     });
     expect(positionsOf(answer.json.privateTagWarnings as Any as Record<string, number[]>)).toHaveLength(100);
+
+    // Nobody can count what is left of a list nobody can read.
+    database(world)
+      .prepare("UPDATE metadata_backfill_requests SET source_session_ids_json = '{' WHERE id = ?")
+      .run(request.id);
+    const uncounted = await world.call(BACKFILL, { requestId: request.id, updates: updates.slice(0, 1) });
+    within(BACKFILL, uncounted);
+    expect(uncounted.json.request).toMatchObject({ status: "processing", unreadable: ["sourceSessionIds"] });
+    expect(uncounted.json).not.toHaveProperty("remaining");
+    expect(uncounted.json).not.toHaveProperty("remainingReadWith");
   });
 
   it("skips the whole call of a request whose project was paused", async () => {

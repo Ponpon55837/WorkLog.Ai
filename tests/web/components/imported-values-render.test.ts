@@ -79,12 +79,15 @@ async function renderRows(edit: RowEdit): Promise<string> {
 }
 
 describe("the rows of an imported file", () => {
-  it.each(named)("show a name no table has as unknown or not supplied: $table $values", async (edit) => {
-    const html = await renderRows(edit);
-    expect(html).not.toMatch(/\[object |function |native code/);
-    expect(html).toContain(t("common.unknown"));
-    if (edit.table === "sessions") expect(html).toContain(t("common.notReported"));
-  });
+  it.each(named)(
+    "show a name no table has as unknown, and a state no version wrote as unreadable: $table $values",
+    async (edit) => {
+      const html = await renderRows(edit);
+      expect(html).not.toMatch(/\[object |function |native code/);
+      expect(html).toContain(t("common.unknown"));
+      if (edit.table === "sessions") expect(html).toContain(t("status.unreadable"));
+    },
+  );
 
   it.each(edgeEdits())("render: $table $values", async (edit) => {
     await expect(renderRows(edit)).resolves.not.toMatch(/\[object |function |native code/);

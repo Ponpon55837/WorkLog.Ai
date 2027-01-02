@@ -604,6 +604,12 @@ The repair also updates the database, and this is not a place to update one: it 
     "en-US": (target: string, size: string) =>
       `Exported to ${target} (${size} MiB). The JSON is not encrypted; keep it safe.`,
   },
+  exportedUnreadable: {
+    "zh-TW": (count: number) =>
+      `損壞的內容：匯出的資料有 ${count} 處讀不出來，檔案照原文帶著（憑證一樣會遮蔽），不會當成空白。`,
+    "en-US": (count: number) =>
+      `Damaged values: ${count} in the exported data cannot be read; the file carries their text as it is, with credentials masked as usual, and does not show them as empty.`,
+  },
   exportPathRequired: {
     "zh-TW": () => "請指定匯出檔案的路徑。",
     "en-US": () => "Give the path of the export file.",

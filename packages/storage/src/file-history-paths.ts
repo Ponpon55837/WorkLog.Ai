@@ -1,12 +1,12 @@
 /*
  * What an input path of a file history read may mean (#659): the spellings tried, in order, against the path tables.
  */
-import { pathExact, pathKey } from "@work-intelligence/core";
+import { decode, pathExact, pathKey } from "@work-intelligence/core";
 import { renameEnds } from "./projector/session-paths.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { belowPrefix, prefixKey, type PathContext } from "./search-text.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 
 export type PathMatch = "key" | "exact";
 
@@ -83,7 +83,7 @@ export function pathCandidates(raw: string, mode: PathMatch, contexts: readonly 
  * list (a -> b with x -> a), as the list records no order. O(r log r).
  */
 export function renameHint(changesJson: string, mode: PathMatch, match: string): RenameSources | undefined {
-  const list = readable(CELLS.sessions.changed_file_changes_json, changesJson);
+  const list = withoutWord(decode(CELLS.sessions.changed_file_changes_json, changesJson), "beside");
   if (!list) return undefined;
   const same = (path: string) => pathMatch(path, mode);
   const renames = list.flatMap((item) => {

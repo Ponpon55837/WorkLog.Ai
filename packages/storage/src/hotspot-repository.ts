@@ -37,7 +37,7 @@ import {
   PROJECT_NUMBER_SQL,
   TRACKED_PROJECT_IDS_SQL,
 } from "./query/single-candidate.js";
-import { SESSION_VERIFICATION_SQL, STORED_VERIFICATION_SQL } from "./query/validity.js";
+import { STORED_VERIFICATION_SQL } from "./query/validity.js";
 import { windowScan } from "./query/scan-window.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import type { ProjectionDefinition, ProjectionRead } from "./projector/projector.js";
@@ -487,7 +487,7 @@ export class HotspotRepository {
     const q = options.q === undefined ? undefined : foldForSearch(pathNeedle(options.q));
     const period = rangeClauses("s.completed_at", options.range);
     const given = projectId !== undefined;
-    const state = outcomes ? `, ${SESSION_VERIFICATION_SQL("s")} AS status` : "";
+    const state = outcomes ? `, ${STORED_VERIFICATION_SQL("s")} AS status` : "";
     return {
       sql: `SELECT live.project_id, ${key} AS path_key, sp.completed_at, sp.session_walk_seq,
               ${outcomes ? "live" : "sp"}.status

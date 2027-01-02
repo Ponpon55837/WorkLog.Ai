@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath, URL } from "node:url";
 import {
   CHANGE_POSITION_HEADER,
+  EXPORT_UNREADABLE_CELLS_HEADER,
   changePosition,
   DISPLAY_LANGUAGE_HEADER,
   EVENT_STREAM_RETRY_SECONDS,
@@ -144,7 +145,7 @@ function applyCorsHeaders(request: IncomingMessage, response: ServerResponse): v
   response.setHeader("Access-Control-Allow-Headers", `Content-Type,${DISPLAY_LANGUAGE_HEADER}`);
   response.setHeader("Access-Control-Allow-Methods", "GET,POST,PUT,PATCH,DELETE,OPTIONS");
   response.setHeader("Access-Control-Allow-Origin", origin);
-  response.setHeader("Access-Control-Expose-Headers", CHANGE_POSITION_HEADER);
+  response.setHeader("Access-Control-Expose-Headers", `${CHANGE_POSITION_HEADER},${EXPORT_UNREADABLE_CELLS_HEADER}`);
   response.setHeader("Vary", "Origin");
 }
 

@@ -8,6 +8,7 @@ import {
   type SessionDecisionOrigin,
   type SessionDecisionReviewStatus,
   type VerificationSummary,
+  type WorkSessionRecord,
   type WorkReport,
 } from "@work-intelligence/core";
 
@@ -65,6 +66,7 @@ interface MarkdownParams {
   failed: void;
   notRun: void;
   notSupplied: void;
+  unreadableVerification: void;
   risksHeading: void;
   noRisks: void;
   riskSources: { count: number };
@@ -252,7 +254,7 @@ export const REPORT_HOTSPOT_TEXT: Worded<{ path: string; sessions: number; faile
 export const REPORT_EVIDENCE_TEXT: {
   handoff: Worded<void>;
   verification: Worded<VerificationSummary>;
-  changedFiles: Worded<{ count: number }>;
+  changedFiles: Worded<Pick<WorkSessionRecord, "changedFiles" | "unreadable">>;
 } = {
   handoff: {
     "zh-TW": () => ({ label: "Handoff snapshot", detail: "Closing handoff 已保存為 raw snapshot。" }),
@@ -275,13 +277,13 @@ export const REPORT_EVIDENCE_TEXT: {
     }),
   },
   changedFiles: {
-    "zh-TW": ({ count }) => ({
+    "zh-TW": ({ changedFiles: { length: count }, unreadable }) => ({
       label: "變更的檔案",
-      detail: `記錄 ${count} 個檔案變更；不等同 Git commit。`,
+      detail: `記錄 ${count} 個檔案變更${unreadable?.includes("changedFiles") ? "，清單另有讀不懂的內容" : ""}；不等同 Git commit。`,
     }),
-    "en-US": ({ count }) => ({
+    "en-US": ({ changedFiles: { length: count }, unreadable }) => ({
       label: "Changed files metadata",
-      detail: `${counted(count, "file change", "file changes")} recorded; not the same as a Git commit.`,
+      detail: `${counted(count, "file change", "file changes")} recorded${unreadable?.includes("changedFiles") ? ", and a part of the list that cannot be read" : ""}; not the same as a Git commit.`,
     }),
   },
 };
@@ -411,6 +413,10 @@ export const REPORT_MARKDOWN_TEXT: {
   notSupplied: {
     "zh-TW": () => "Not supplied",
     "en-US": () => "Not reported",
+  },
+  unreadableVerification: {
+    "zh-TW": () => "讀不懂（沒有算進上面任何一列）",
+    "en-US": () => "Cannot be read (in no row above)",
   },
   risksHeading: {
     "zh-TW": () => "風險與待確認事項",
@@ -555,7 +561,12 @@ export const REPORT_PRESENTATION_TEXT = {
     edited: "使用者改稿",
     sourceNotice: "有來源在報告開始後有過變動、已作廢或無法確認：",
     unreadable: (names: string) => `存著的資料有一部分已經損壞，讀不出來：${names}。這不代表原本沒有內容。`,
-    unreadableParts: { sourceSessionIds: "來源清單", state: "你對這份報告的調整", works: "依工作整理的內容" },
+    unreadableParts: {
+      sourceSessionIds: "來源清單",
+      sources: "來源清單",
+      state: "你對這份報告的調整",
+      works: "依工作整理的內容",
+    },
     separator: "、",
     reasons: {
       changed: "在報告開始後有過變動",
@@ -586,6 +597,7 @@ export const REPORT_PRESENTATION_TEXT = {
       `Part of what is stored is damaged and cannot be read: ${names}. That does not mean there was nothing.`,
     unreadableParts: {
       sourceSessionIds: "list of sources",
+      sources: "list of sources",
       state: "your changes to this report",
       works: "text arranged by work",
     },
@@ -628,5 +640,5 @@ export function unreadableReportLines(
   const parts = [...(summary.unreadable ?? []), ...(presentation.unreadable ?? [])];
   if (parts.length === 0) return [];
   const names = { ...l.sections, ...l.unreadableParts };
-  return ["", l.unreadable(parts.map((part) => names[part]).join(l.separator))];
+  return ["", l.unreadable([...new Set(parts.map((part) => names[part]))].join(l.separator))];
 }

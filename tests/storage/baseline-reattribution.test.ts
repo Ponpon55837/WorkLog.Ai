@@ -415,6 +415,30 @@ describe("baseline paths re-edited during the work", () => {
     });
   });
 
+  it.each(['["src/a.ts"', '[7,"src/c.ts"]'])(
+    "vetoes every path where nobody can read which files an overlapping session lists (%s)",
+    async (list) => {
+      const { root, store, request, start, complete, finalize, events } = setup();
+      dirtyBaseline(root);
+      const startInput = await start(["src/a.ts", "src/b.ts"]);
+      const overlapping = request({ changedFiles: ["src/a.ts"], verification: { status: "passed" } });
+      await finalize(overlapping);
+      store.databaseHandle
+        .prepare("UPDATE sessions SET changed_files_json = ? WHERE idempotency_key = ?")
+        .run(list, overlapping.idempotencyKey);
+      write(root, "src/a.ts", "export const a = 2;\n");
+      write(root, "src/b.ts", "export const b = 2;\n");
+
+      const claimed = ["src/a.ts", "src/b.ts"];
+      const result = await complete(startInput, { changedFiles: claimed, baselineReEditedFiles: claimed });
+
+      expect(result.session.changedFiles).toEqual([]);
+      expect(
+        events(result.session.id).find((event) => event.details?.field === "baselineChangedFiles")?.details,
+      ).toMatchObject({ vetoed: claimed.map((path) => ({ path, reason: "concurrent_session" })) });
+    },
+  );
+
   // A start stored after its completion counts from the completion (`effectiveStart`), as everywhere else.
   it("vetoes a path a concurrent session lists even when its stored start is after its completion", async () => {
     const { root, store, request, start, complete, finalize } = setup();

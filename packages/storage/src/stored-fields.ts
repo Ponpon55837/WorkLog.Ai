@@ -1,5 +1,5 @@
 import { decode, type Cell, type CellValue, type Unreadable } from "@work-intelligence/core";
-import { CELLS } from "./stored-cells.js";
+import { CELLS, WHOLE_CHANGED_FILES } from "./stored-cells.js";
 
 /** The fields of a record that come from one JSON column each. `CELLS` says what each column holds. */
 const FIELDS = {
@@ -42,6 +42,9 @@ const FIELDS = {
   agent_read_audit: { sessionIds: "session_ids_json", knowledgeIds: "knowledge_ids_json" },
 } as const satisfies { [T in keyof typeof CELLS]?: Readonly<Record<string, keyof (typeof CELLS)[T]>> };
 
+/** By column: the cell that judges a list whose readable entries are given beside its mark. */
+const WHOLE: Readonly<Record<string, Cell<unknown>>> = { changed_files_json: WHOLE_CHANGED_FILES };
+
 type Table = keyof typeof FIELDS;
 export type FieldOf<T extends Table> = keyof (typeof FIELDS)[T] & string;
 type ColumnOf<T extends Table, F extends FieldOf<T>> = (typeof FIELDS)[T][F] & keyof (typeof CELLS)[T];
@@ -49,8 +52,8 @@ type Values<T extends Table, F extends FieldOf<T>> = { [K in F]?: CellValue<(typ
 type Row<T extends Table, F extends FieldOf<T>> = { readonly [C in ColumnOf<T, F> & string]?: string | null };
 
 /**
- * The stored values of `fields`, and the names of those nobody can read, which a record carries beside them. A field that
- * is in neither has nothing stored.
+ * The stored values of `fields`, and the names of those nobody can read whole, which a record carries beside them. A field
+ * that is in neither has nothing stored.
  */
 export function readFields<T extends Table, F extends FieldOf<T>>(
   table: T,
@@ -62,9 +65,11 @@ export function readFields<T extends Table, F extends FieldOf<T>>(
   const cells = CELLS[table] as Readonly<Record<string, Cell<unknown>>>;
   for (const field of fields) {
     const column = FIELDS[table][field] as string;
-    const read = decode(cells[column]!, (row as Readonly<Record<string, string | null | undefined>>)[column]);
+    const text = (row as Readonly<Record<string, string | null | undefined>>)[column];
+    const read = decode(cells[column]!, text);
     if (read.kind === "value") values[field] = read.value;
-    if (read.kind === "unreadable") unreadable.push(field);
+    const whole = WHOLE[column] ? decode(WHOLE[column], text) : read;
+    if (whole.kind === "unreadable") unreadable.push(field);
   }
   return { values: values as Values<T, F>, marks: unreadable.length > 0 ? { unreadable } : {} };
 }

@@ -537,7 +537,8 @@ export const DEPENDS: Readonly<Record<string, Dependent>> = {
     present: ({ user, ids }) => {
       const overrides = [{ section: "highlights" as const, ordinal: 0, title: PERSON, detail: PERSON }];
       const state = { pinned: [], hidden: [], overrides };
-      const saved = user.updateReportPresentation({ summaryId: ids.summary!, expectedRevision: 0, state });
+      const expectedRevision = user.getReportPresentation(ids.summary!).revision;
+      const saved = user.updateReportPresentation({ summaryId: ids.summary!, expectedRevision, state });
       if (saved.outcome !== "report_presentation") throw new Error(JSON.stringify(saved));
     },
     done: (w) => one(w, "SELECT 1 FROM report_presentations WHERE state_json LIKE ?", `%${PERSON}%`) !== undefined,
@@ -568,3 +569,20 @@ export const DEPENDS: Readonly<Record<string, Dependent>> = {
   "work_link_sessions of a voided Session": whileVoided(SESSION_WRITES.work_link_sessions!),
   "work_apply_metadata_backfill of a voided Session": whileVoided(REQUEST_WRITES.work_apply_metadata_backfill!, gap),
 };
+
+/** The writes that meet a state of the database in which they do more than they are asked, but for one that is a bad text already. */
+export const MCP_WRITE_STATES: Readonly<Record<string, WriteEntry>> = Object.fromEntries(
+  Object.entries(DEPENDS)
+    .filter(([name]) => !name.endsWith("nobody can read"))
+    .map(([name, { entry, present }]) => [
+      name,
+      {
+        ...entry,
+        given: (w: WriteWorld) => {
+          const found = entry.given?.(w);
+          present({ ...w, found: { ...w.found, ...found } });
+          return found;
+        },
+      },
+    ]),
+);

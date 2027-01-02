@@ -30,6 +30,7 @@ const WIDEST_COUNTS: DecisionFollowUpCounts = {
   doneSelfReported: WIDEST_INTEGER,
   not_needed: WIDEST_INTEGER,
   rule: WIDEST_INTEGER,
+  unreadable: WIDEST_INTEGER,
 };
 
 /** The state, and only the parts that may still need work: what became of the others is in their Session. */

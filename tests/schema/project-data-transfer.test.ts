@@ -254,7 +254,7 @@ function rowAt(bundle: ReturnType<typeof validBundle>, table: ProjectDataCarried
 }
 
 describe("project data transfer schemas", () => {
-  it("validates architecture import references and versions while preserving legacy Mermaid source limits", () => {
+  it("leaves what a diagram holds to its reader, and checks the version of its kind", () => {
     const bundle = validBundle();
     const row = rowAt(bundle, "session_diagrams");
     row.kind = "architecture";
@@ -265,7 +265,7 @@ describe("project data transfer schemas", () => {
       nodes: [{ id: "api", label: "API" }],
       edges: [{ id: "missing", from: "api", to: "unknown" }],
     });
-    expect(projectDataExportSchema.safeParse(bundle).success).toBe(false);
+    expect(projectDataExportSchema.safeParse(bundle).success).toBe(true);
     row.kind = "mermaid";
     row.source = "x".repeat(20_001);
     delete row.format_version;
@@ -310,7 +310,7 @@ describe("project data transfer schemas", () => {
     expect(projectDataExportSchema.safeParse(bundle).success).toBe(false);
   });
 
-  it("accepts a stored candidate overlap advisory only in its stored form", () => {
+  it("takes any text for a stored candidate overlap advisory, which the import marks where nobody can read it", () => {
     const withAdvisory = validBundle();
     rowAt(withAdvisory, "knowledge_candidates").overlaps_json = JSON.stringify([
       { relation: "possible_duplicate", type: "knowledge", id: "knowledge-1", status: "active", score: 0.5 },
@@ -319,10 +319,14 @@ describe("project data transfer schemas", () => {
     const schema32 = validBundle();
     delete rowAt(schema32, "knowledge_candidates").overlaps_json;
     expect(projectDataExportSchema.safeParse(schema32).success).toBe(true);
-    for (const invalid of ["{}", "not json", 3]) {
+    for (const [value, taken] of [
+      ["{}", true],
+      ["not json", true],
+      [3, false],
+    ] as const) {
       const bundle = validBundle();
-      rowAt(bundle, "knowledge_candidates").overlaps_json = invalid;
-      expect(projectDataExportSchema.safeParse(bundle).success).toBe(false);
+      rowAt(bundle, "knowledge_candidates").overlaps_json = value;
+      expect(projectDataExportSchema.safeParse(bundle).success, String(value)).toBe(taken);
     }
   });
 
@@ -493,16 +497,9 @@ describe("a refused file is explained in both languages", () => {
     [
       "knowledge_feedback",
       "seen_json",
-      "[1]",
-      "tables.knowledge_feedback[0].seen_json 必須是 Session ID 的 JSON 陣列。",
-      "tables.knowledge_feedback[0].seen_json must be a JSON array of Session IDs.",
-    ],
-    [
-      "knowledge_candidates",
-      "overlaps_json",
-      "{}",
-      "tables.knowledge_candidates[0].overlaps_json 不是有效的重複提示。",
-      "tables.knowledge_candidates[0].overlaps_json is not a valid list of possible duplicates.",
+      3,
+      "tables.knowledge_feedback[0].seen_json 必須是文字或允許的空值。",
+      "tables.knowledge_feedback[0].seen_json must be text, or empty where that is allowed.",
     ],
     [
       "knowledge",
@@ -526,13 +523,6 @@ describe("a refused file is explained in both languages", () => {
       "tables.sessions[0].title must be text, or empty where that is allowed.",
     ],
     [
-      "sessions",
-      "work_summary_json",
-      "not JSON",
-      "tables.sessions[0].work_summary_json 必須包含有效的 JSON。",
-      "tables.sessions[0].work_summary_json must contain valid JSON.",
-    ],
-    [
       "projects",
       "root_path",
       "relative/path",
@@ -543,14 +533,15 @@ describe("a refused file is explained in both languages", () => {
     expect(explain(table, column, value)).toEqual([[message, english]]);
   });
 
-  it("takes a list of Session ids, no list, and refuses one that cannot be read", () => {
-    for (const taken of ['["session-1"]', "[]", null])
-      expect(explain("knowledge_feedback", "seen_json", taken)).toEqual([]);
-    for (const refused of ["not JSON", 3]) {
-      expect(explain("knowledge_feedback", "seen_json", refused)[0]?.[1]).toContain(
-        "must be a JSON array of Session IDs",
-      );
-    }
+  it.each<[ProjectDataCarriedTable, string, string | null]>([
+    ["knowledge_feedback", "seen_json", '["session-1"]'],
+    ["knowledge_feedback", "seen_json", null],
+    ["knowledge_feedback", "seen_json", "[1]"],
+    ["knowledge_feedback", "seen_json", "not JSON"],
+    ["knowledge_candidates", "overlaps_json", "{}"],
+    ["sessions", "work_summary_json", "not JSON"],
+  ])("does not refuse a file for a stored value, read or not: %s.%s %s", (table, column, value) => {
+    expect(explain(table, column, value)).toEqual([]);
   });
 
   it("names a value over the size limit from a path in the file, a path in a row, and a long column", () => {

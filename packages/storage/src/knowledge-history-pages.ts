@@ -15,7 +15,7 @@ import { firstPageTotal, keysetScope, runKeyset, type KeysetScope, type KeysetSp
 import { SESSION_TITLE_SQL } from "./query/single-candidate.js";
 import { toKnowledgeAudit, type KnowledgeAuditRow } from "./session-record-codecs.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
-import { storedCellSql, storedEntriesSql } from "./stored-cell-sql.js";
+import { storedCaseSql, storedEntriesSql } from "./stored-cell-sql.js";
 import { CELLS } from "./stored-cells.js";
 import { joinMarks, readFields } from "./stored-fields.js";
 
@@ -132,19 +132,35 @@ export function readAuditPage(
   );
 }
 
+const CHANGED_FIELDS_SQL = storedEntriesSql("a.changed_fields_json", CELLS.knowledge_audit.changed_fields_json);
+
 /**
  * `snapshot`'s values of the row's changed fields, taken in SQL so that the fields left as they were stay there. `->`
  * gives each value's own JSON text. A field name is compared with the snapshot's keys and never written as a JSON path:
  * an imported one may be any text.
  */
-const CHANGED_FIELDS_SQL = storedEntriesSql("a.changed_fields_json", CELLS.knowledge_audit.changed_fields_json);
 function changedValuesSql(snapshot: "a.before_json" | "a.after_json"): string {
   return `(SELECT json_group_object(part.key, ${snapshot} -> part.fullkey)
            FROM json_each(${snapshot}) AS part WHERE part.key IN (SELECT value FROM json_each(${CHANGED_FIELDS_SQL})))`;
 }
 
-const BEFORE = storedCellSql("a.before_json", CELLS.knowledge_audit.before_json);
-const AFTER = storedCellSql("a.after_json", CELLS.knowledge_audit.after_json);
+const AUDIT = CELLS.knowledge_audit;
+const BEFORE_SQL = storedCaseSql("a.before_json", AUDIT.before_json, {
+  value: changedValuesSql("a.before_json"),
+  absent: "NULL",
+  unreadable: "NULL",
+});
+const BEFORE_UNREADABLE_SQL = storedCaseSql("a.before_json", AUDIT.before_json, {
+  value: "0",
+  absent: "0",
+  unreadable: "1",
+});
+/** A change always has what it wrote: without it, the item says that nobody can read it. */
+const AFTER_SQL = storedCaseSql("a.after_json", AUDIT.after_json, {
+  value: `CASE WHEN a.action = 'created' THEN a.after_json ELSE ${changedValuesSql("a.after_json")} END`,
+  absent: "NULL",
+  unreadable: "NULL",
+});
 
 interface ChangeRow extends AuditKeyRow {
   id: string;
@@ -187,11 +203,8 @@ export function readChangesPage(
     request,
     keysetScope(db),
     `a.id, a.action, a.changed_fields_json,
-     CASE WHEN a.action <> 'created' AND ${BEFORE.certain} THEN ${changedValuesSql("a.before_json")} END
-       AS before_values, ${BEFORE.unreadable} AS before_unreadable,
-     CASE WHEN NOT ${AFTER.certain} THEN NULL
-          WHEN a.action = 'created' THEN a.after_json
-          ELSE ${changedValuesSql("a.after_json")} END AS after_values`,
+     CASE WHEN a.action <> 'created' THEN ${BEFORE_SQL} END AS before_values, ${BEFORE_UNREADABLE_SQL} AS before_unreadable,
+     ${AFTER_SQL} AS after_values`,
     toKnowledgeChange,
   );
 }

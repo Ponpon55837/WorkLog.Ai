@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { cutToItems, listTextOf, privateStretchesOf, type ProjectDataRow } from "@work-intelligence/core";
+import { decode, cutToItems, listTextOf, privateStretchesOf, type ProjectDataRow } from "@work-intelligence/core";
 import { importedForm } from "./project-data-stored-lists.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { byIdList, idListJson, SESSION_EVENTS_FROM } from "./query/single-candidate.js";
@@ -7,7 +7,7 @@ import { NOTED_TEXT_FIELDS, textNote } from "./replaced-text.js";
 import { redactJsonText, redactStoredText, redactStoredValue, type CopiedBlocks } from "./secret-redaction.js";
 import { DETAIL_FIELD_SQL, HISTORY_EVENT_SQL, insertServerFacts, serverFact, type ServerFact } from "./server-facts.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 import { storedShape } from "./stored-json-shapes.js";
 import { keptCopy } from "./stored-value-limits.js";
 import { isUnreadableSummary } from "./summary-lists.js";
@@ -120,7 +120,8 @@ const differs = ({ was, is }: Replaced, columns: readonly string[]) =>
 
 /** The row with each section of its work summary as a column; an empty one holds no text, so it is NULL. */
 function withSections(row: ProjectDataRow): ProjectDataRow {
-  const summary: Details = readable(CELLS.sessions.work_summary_json, row.work_summary_json as string | null) ?? {};
+  const summary: Details =
+    withoutWord(decode(CELLS.sessions.work_summary_json, row.work_summary_json as string | null), "history") ?? {};
   const sections = SECTION_COLUMNS.map((column) => {
     const items = summary[column.slice(SECTION.length)];
     return [column, Array.isArray(items) && items.length > 0 ? JSON.stringify(items) : null];

@@ -8,6 +8,7 @@ import type {
   ProjectRecord,
   ProjectListRecord,
   ProjectDataExportPreview,
+  ProjectDataExportResult,
   ProjectDataExportScope,
   ProjectDataImportHistory,
   ProjectDataImportInput,
@@ -19,14 +20,18 @@ import type {
   ProjectDataStagedImportOptions,
   ProjectStatus,
 } from "@work-intelligence/core";
+import { EXPORT_UNREADABLE_CELLS_HEADER } from "@work-intelligence/core";
 import { appendQuery, type ApiTransport } from "./transport";
 import { t } from "../i18n";
 
 /** The route changes one grant at a time. */
 export type ProjectGitSourceChange = { checkoutRoot: string | null } | { followWorktrees: boolean };
 
+/** An exported file, and how many damaged values it carries. */
+export type ProjectDataDownload = { blob: Blob; fileName: string } & Pick<ProjectDataExportResult, "unreadableCells">;
+
 export interface ProjectsApi {
-  exportProjectData(scope: ProjectDataExportScope): Promise<{ blob: Blob; fileName: string }>;
+  exportProjectData(scope: ProjectDataExportScope): Promise<ProjectDataDownload>;
   listProjectExportCounts(signal?: AbortSignal): Promise<ProjectDataProjectCounts[]>;
   previewProjectExport(scope: ProjectDataExportScope, signal?: AbortSignal): Promise<ProjectDataExportPreview>;
   previewProjectDataImport(input: ProjectDataImportInput): Promise<ProjectDataImportPreview>;
@@ -210,11 +215,11 @@ export function createProjectsApi(client: ApiTransport): ProjectsApi {
       );
     },
 
-    async exportProjectData(scope: ProjectDataExportScope): Promise<{ blob: Blob; fileName: string }> {
-      const blob = await client.download("/api/export", scope, t("api.couldNotExportProjectData"));
+    async exportProjectData(scope: ProjectDataExportScope): Promise<ProjectDataDownload> {
+      const { blob, headers } = await client.download("/api/export", scope, t("api.couldNotExportProjectData"));
       const fileName =
         "work-intelligence-projects-" + new Date().toLocaleDateString("sv-SE").replace(/-/g, "") + ".json";
-      return { blob, fileName };
+      return { blob, fileName, unreadableCells: Number(headers.get(EXPORT_UNREADABLE_CELLS_HEADER)) };
     },
 
     async listProjectExportCounts(signal?: AbortSignal): Promise<ProjectDataProjectCounts[]> {

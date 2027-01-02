@@ -9,6 +9,7 @@ import {
   type FinalizeRejectionCode,
   type FinalizeSessionInput,
   type FinalizeTimeWarningCode,
+  type NextStepsLack,
   type PrivateSelectionRejectedResult,
   type SessionLinkDirection,
   type SessionLinkRelation,
@@ -84,28 +85,29 @@ const OID: Leaf = { width: 66 };
 const NEXT_ACTIONS = {
   complete_start_record: "finalize again, same key",
   started_at_missing: "work_update_session_metadata { sessionId, startedAt }, only with evidence",
-  verification_missing:
-    "work_update_session_metadata { sessionId, verification } with the confirmed result, or not_run",
+  verification_missing: "the same tool { sessionId, verification } with the confirmed result, or not_run",
   changed_files_unconfirmed:
     "check the diff, then work_update_session_metadata { sessionId, changedFiles } ([] only if none changed)",
-  change_status_missing:
-    'work_update_session_metadata { sessionId, changedFilesMode: "merge", changedFileChanges } from the diff',
+  change_status_missing: 'the same tool { sessionId, changedFilesMode: "merge", changedFileChanges } from the diff',
   summary_sections_missing: "work_update_session_work_summary { sessionId, mode: replace }, all five sections",
-  decisions_unsaid: "work_update_session_work_summary { sessionId, mode: patch, decisions with places, nextSteps }",
+  summary_sections_unreadable: "the same call: stored text damaged",
+  decisions_unsaid: "the same tool { sessionId, mode: patch, decisions with places, nextSteps }",
+  gaps_without_next_steps: "the same tool { sessionId, mode: patch, nextSteps }",
   verification_gaps_missing:
     "unverified scope named: resend verification whole with gaps via work_update_session_metadata",
-  gaps_without_next_steps: "work_update_session_work_summary { sessionId, mode: patch, nextSteps }",
   knowledge_page_maintenance:
     "work_get_knowledge_page_context with reviewOnly: true (slugs: work_get_context pendingRequests.knowledgePages)",
 } as const;
 type NextCode = keyof typeof NEXT_ACTIONS;
 const NEXT_CODES = Object.keys(NEXT_ACTIONS) as NextCode[];
-/** The widest `next`: a result has one gaps hint at most, so the shorter of its two codes adds nothing. */
-const WIDEST_NEXT = NEXT_CODES.filter((code) => code !== "gaps_without_next_steps");
+/** The widest `next`: a result has one gaps hint and one of the sections, so the shorter code of each pair adds nothing. */
+const WIDEST_NEXT = NEXT_CODES.filter(
+  (code) => code !== "gaps_without_next_steps" && code !== "summary_sections_missing",
+);
 
 /** What each non-zero `counts` key says, for the same table; the detail is one read away. */
 const COUNT_MEANINGS = {
-  redacted: "values masked",
+  redacted: "sensitive values masked",
   notNeeded: "items closed as not_needed",
   held: "see notes",
   changeStatusMissing: "files without status",
@@ -193,10 +195,10 @@ type CodeOf<List extends LeftOutList, Entry = LeftOut> = Entry extends LeftOut
   : never;
 /**
  * What still stands in the way of an entry of a list. both_lists never reaches a finalized receipt (REJECTION_ACTIONS),
- * and nor does no_next_steps from the call that writes; a repeat finds it only once the record has lost its nextSteps,
+ * and nor does a `NextStepsLack` from the call that writes; a repeat finds it only once the record has lost its nextSteps,
  * and it has no line here: the item is counted in `omitted`.
  */
-type BlockedCode<List extends LeftOutList> = Exclude<CodeOf<List>, "both_lists" | "no_next_steps" | "not_saved">;
+type BlockedCode<List extends LeftOutList> = Exclude<CodeOf<List>, "both_lists" | NextStepsLack | "not_saved">;
 
 const NOTHING_TO_DO = "nothing to do";
 const ITEM_ACTIONS = {
@@ -222,6 +224,9 @@ const KNOWLEDGE_ACTIONS = {
   not_found: "see work_search_knowledge",
   already_corrected: NOTHING_TO_DO,
 } as const satisfies Record<BlockedCode<"appliedKnowledgeIds">, string>;
+const PAGE_ACTIONS = {
+  sections_unreadable: "tell the user, then save the whole page",
+} as const satisfies Record<BlockedCode<"maintainedKnowledgePages">, string>;
 
 /**
  * What to do about an entry of each list that something still stands in the way of, by its code. A list, or a code of
@@ -234,9 +239,12 @@ const UNRESOLVED_ACTIONS = {
   relatedSessionIds: LINK_ACTIONS,
   appliedKnowledgeIds: KNOWLEDGE_ACTIONS,
   contradictedKnowledgeIds: KNOWLEDGE_ACTIONS,
+  maintainedKnowledgePages: PAGE_ACTIONS,
 } as const satisfies { [List in LeftOutList]: Record<BlockedCode<List>, string> };
 const UNRESOLVED_LISTS = Object.keys(UNRESOLVED_ACTIONS) as LeftOutList[];
 
+/** The lists an entry of can be left with nothing in its way. */
+type SavedList = { [List in LeftOutList]: "not_saved" extends CodeOf<List> ? List : never }[LeftOutList];
 /**
  * The call that saves an entry nothing stands in the way of (`not_saved`), which the entry itself carries: the tool, and
  * the argument whose default would save something else.
@@ -248,14 +256,15 @@ const SAVED_BY = {
   relatedSessionIds: { tool: "work_link_sessions" },
   appliedKnowledgeIds: { tool: "work_update_session_metadata" },
   contradictedKnowledgeIds: { tool: "work_update_session_metadata" },
-} as const satisfies Record<LeftOutList, { tool: string; relation?: SessionLinkRelation }>;
+} as const satisfies Record<SavedList, { tool: string; relation?: SessionLinkRelation }>;
 
-/** The codes of an id that is not a row of this project's to name: the entry gives its place in the request instead. */
+/** The codes of an id that is not a row of this project's to name, or is a slug: the entry gives its place in the request. */
 const NAMED_BY_PLACE: ReadonlySet<string> = new Set([
   "not_found",
   "other_project",
   "related_not_found",
   "related_not_tracked",
+  "sections_unreadable",
 ] satisfies Array<BlockedCode<LeftOutList>>);
 
 /** The key every list may hold beside its items. */
@@ -384,7 +393,7 @@ const ITEMS = {
     list: oneOf(...UNRESOLVED_LISTS),
     code: oneOf("not_saved", ...new Set(UNRESOLVED_LISTS.flatMap((list) => Object.keys(UNRESOLVED_ACTIONS[list])))),
     requestId: ID,
-    tool: oneOf(...UNRESOLVED_LISTS.map((list) => SAVED_BY[list].tool)),
+    tool: oneOf(...Object.values(SAVED_BY).map(({ tool }) => tool)),
     // of not_saved, the one to send; of linked_otherwise, the one stored
     relation: oneOf(...everyCode<SessionLinkDirection>({ continues: true, continued_by: true, related: true })),
   },
@@ -452,9 +461,9 @@ export const FINALIZE_RECEIPT_GUIDE = [
   `\`gitOmitted\` (no HEAD stored; send your checkout's full HEAD as ${GIT_OMITTED.send} via ${GIT_OMITTED.tool}):`,
   ...GIT_OMITTED_CODES.map((code) => `- ${code}: ${GIT_OMITTED.causes[code]}`),
   "`position`: the folder you named; `session.checkout`: the stored kind (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: they differ. `session.projectId`: stored here through a followed worktree.",
-  "A `rejected` code (fix, then resend, same key):",
+  "`rejected` (fix, then resend, same key):",
   ...actionLines(REJECTION_ACTIONS),
-  "An `idempotency_conflict` about the key itself:",
+  "`idempotency_conflict` about the key:",
   ...actionLines(KEY_QUESTION_ACTIONS),
   "`unresolved`: ids you sent, not done, by `list` (your argument; index: place in it) and `code`.",
   "- not_saved: call its `tool` now with this sessionId and the id (same list, or relatedSessionId with its `relation`)",
@@ -571,10 +580,12 @@ function unresolvedEntries(
     relatedSessionIds: positionsOf(input.relatedSessionIds),
     appliedKnowledgeIds: positionsOf(input.appliedKnowledgeIds),
     contradictedKnowledgeIds: positionsOf(input.contradictedKnowledgeIds),
+    maintainedKnowledgePages: positionsOf(input.maintainedKnowledgePages),
   } satisfies Record<Exclude<LeftOutList, "parentSessionId">, Map<string, number>>;
   const named = (entry: LeftOut): Candidate[] => {
     const { id, list, code, requestId } = entry;
-    if (code === "both_lists" || code === "no_next_steps") return []; // no line in the guide
+    const savedBy = entry.code === "not_saved" ? SAVED_BY[entry.list] : {};
+    if (code === "both_lists" || code === "no_next_steps" || code === "next_steps_unreadable") return []; // no line in the guide
     if (NAMED_BY_PLACE.has(code)) {
       if (list === "parentSessionId") return [{ list, code }];
       const index = places[list].get(id);
@@ -587,7 +598,7 @@ function unresolvedEntries(
         list,
         code: codeOf(ITEMS.unresolved.code, code),
         ...(requestId !== undefined ? { requestId } : {}),
-        ...(code === "not_saved" ? SAVED_BY[list] : {}),
+        ...savedBy,
         ...(entry.code === "linked_otherwise" ? { relation: entry.relation } : {}),
       },
     ];
@@ -618,7 +629,9 @@ function nextCodes(input: FinalizeReceiptRequest, result: FinalizedResult): Next
   if (result.verificationFollowUp) next.push("verification_missing");
   if (result.changedFilesFollowUp) next.push("changed_files_unconfirmed");
   if (result.changedFileChangesFollowUp) next.push("change_status_missing");
-  if (result.workSummaryFollowUp) next.push("summary_sections_missing");
+  if (result.workSummaryFollowUp) {
+    next.push(session.unreadable?.includes("workSummary") ? "summary_sections_unreadable" : "summary_sections_missing");
+  }
   if (result.decisionsUnsaid) next.push("decisions_unsaid");
   if (result.verificationGapsHint) {
     next.push(session.verification?.gaps?.length ? "gaps_without_next_steps" : "verification_gaps_missing");

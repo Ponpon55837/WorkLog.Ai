@@ -85,8 +85,9 @@ const summary = computed(() =>
 );
 
 /** How the legend and the report's bar mark a result: by shape and shade, never by a passing color. */
-function mark(segment: { tone: string; partial?: boolean }): string {
+function mark(segment: { label: string; tone: string; partial?: boolean }): string {
   if (segment.partial) return "partial";
+  if (segment.label === unreadableStatus.label) return "unreadable";
   if (segment.tone === verificationStatus.failed.tone) return "failed";
   return segment.tone === verificationStatus.passed.tone ? "passed" : "none";
 }

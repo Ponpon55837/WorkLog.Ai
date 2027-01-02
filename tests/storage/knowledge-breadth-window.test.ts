@@ -40,12 +40,14 @@ function covers(pattern: string, path: string): boolean {
   return `/${path}/`.includes(`/${pattern}/`) || (path !== "" && `/${pattern}`.endsWith(`/${path}`));
 }
 
-/** The files a stored list counts as: none when it is too long to load, `undefined` when it is no JSON array. */
-function listed(text: string): unknown[] | undefined {
+/** The files a stored list counts as: none when it is too long to load, `undefined` when it is no list of texts. */
+function listed(text: string): string[] | undefined {
   if (Buffer.byteLength(text) > MAX_STORED_CHANGED_FILES_JSON_BYTES) return [];
   try {
     const files: unknown = JSON.parse(text);
-    return Array.isArray(files) ? files : undefined;
+    if (!Array.isArray(files)) return undefined;
+    // A long list is no focused change, whatever it holds.
+    return files.length > 20 || files.every((file) => typeof file === "string") ? files : undefined;
   } catch {
     return undefined;
   }
@@ -71,9 +73,7 @@ function truth(db: DatabaseSync, project: Project, rule: readonly string[]) {
   const unreadable = newest.length - window.length;
   if (window.length === 0) return { broad: false, unchecked: false };
   const touching = window.filter(({ files }) =>
-    files.some(
-      (file) => typeof file === "string" && patterns.some((pattern) => covers(pattern, fileKeyTruth(file, context))),
-    ),
+    files.some((file) => patterns.some((pattern) => covers(pattern, fileKeyTruth(file, context)))),
   ).length;
   const broad = window.length >= 10 && touching / window.length > 0.15;
   return {
@@ -192,7 +192,7 @@ describe("the Sessions a breadth is taken over", () => {
     add([...Array.from({ length: 20 }, (_, i) => i), "src/a.ts"]);
     for (const text of ["null", "{}", '{"a":"src/a.ts"}', "[", "not json", '"src/a.ts"']) add(text);
     add(JSON.stringify(["src/a.ts", "x".repeat(MAX_STORED_CHANGED_FILES_JSON_BYTES)]));
-    expect(scan("src/a.ts")).toMatchObject({ touching: 2, sessions: 3, unreadable: 6 });
+    expect(scan("src/a.ts")).toMatchObject({ touching: 1, sessions: 1, unreadable: 8 });
   });
 
   it("gives a list nobody can read its place in the window, and never an answer about it", () => {
@@ -340,7 +340,7 @@ describe("a window kept for the next read", () => {
     const sessions = () => scanAppliesToBreadth(db, project.id, context, ["a.ts"], windows).breadth?.sessions;
     const windowsRead = (read: () => unknown) =>
       [...withReadProbe(db, read).totals.bySql]
-        .filter(([sql]) => sql.startsWith("SELECT changed_files_json, "))
+        .filter(([sql]) => sql.startsWith("SELECT changed_files_json FROM"))
         .reduce((sum, [, { executions }]) => sum + executions, 0);
     add(["a.ts"]);
     const twice = () => runImmediateTransaction(db, () => [sessions(), sessions()]);

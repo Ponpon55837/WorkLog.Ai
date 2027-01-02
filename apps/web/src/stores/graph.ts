@@ -95,6 +95,7 @@ export const useGraphStore = defineStore("graph", () => {
       totalNodes: firstPage.totalNodes,
       totalEdges: firstPage.totalEdges,
       totalNodesByKind: firstPage.totalNodesByKind,
+      unreadableSessions: firstPage.unreadableSessions,
       nodes: uniqueById(pages.flatMap((page) => page.nodes)),
       edges: uniqueById(pages.flatMap((page) => page.edges)),
       projects: firstPage.projects,

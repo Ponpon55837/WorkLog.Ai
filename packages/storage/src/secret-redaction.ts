@@ -2705,10 +2705,6 @@ function maskValue<T>(input: T, shape: StoredShape | undefined, kind: "new" | "s
   return walkValue(input, literal, shape, context()) ?? walkValue(input, true, shape, context())!;
 }
 
-/**
- * Copies a value and, when `lay` is set, lays its strings out as one document and masks it. Without `lay`, returns
- * undefined on meeting a `toJSON` method, whose JSON text is not what the copy holds.
- */
 /** The private tags of one string, or of one list, that the write left unpaired. */
 export interface UnpairedTags {
   path: string;
@@ -2761,6 +2757,10 @@ export function redactUpdatedValue<T extends object>(
   return { ...result, tags };
 }
 
+/**
+ * Copies a value and, when `lay` is set, lays its strings out as one document and masks it. Without `lay`, returns
+ * undefined on meeting a `toJSON` method, whose JSON text is not what the copy holds.
+ */
 function walkValue<T>(
   input: T & object,
   lay: boolean,

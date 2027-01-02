@@ -150,6 +150,7 @@ export function buildReportDays(
     if (status === "passed" || status === "partial") day.passed += 1;
     if (status === "partial") day.partial += 1;
     if (status === "failed") day.failed += 1;
+    if (status === "unreadable") day.unreadable = (day.unreadable ?? 0) + 1;
     totals.set(date, day);
   }
   return [...totals.values()].sort((left, right) => (left.date < right.date ? -1 : 1));

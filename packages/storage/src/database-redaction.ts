@@ -1,6 +1,7 @@
 import { existsSync } from "node:fs";
 import type { DatabaseSync, StatementSync } from "node:sqlite";
 import {
+  decode,
   cutToItems,
   listTextOf,
   privateBlocksOf,
@@ -32,7 +33,7 @@ import { ONE_MARKER, type CopiedBlocks, type RedactedText } from "./secret-redac
 import { isDatabaseBusyError, isDiskIoError, isNotDatabaseError } from "./sqlite-errors.js";
 import { grownExcess, mayExceedLimits, StoredValueTooLargeError } from "./stored-value-limits.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 
 export type DatabaseRedactionErrorCode =
   | "DATABASE_MISSING"
@@ -362,8 +363,8 @@ function liveTexts(own: OwnFields | undefined): Set<string> {
   };
   collect(own?.title);
   collect(own?.summary);
-  collect(readable(CELLS.sessions.work_summary_json, own?.work_summary_json));
-  collect(readable(CELLS.sessions.verification_json, own?.verification_json));
+  collect(withoutWord(decode(CELLS.sessions.work_summary_json, own?.work_summary_json), "masking"));
+  collect(withoutWord(decode(CELLS.sessions.verification_json, own?.verification_json), "masking"));
   return live;
 }
 

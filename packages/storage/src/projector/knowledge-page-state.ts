@@ -27,7 +27,7 @@ import { NEWEST_REQUEST_SQL } from "../knowledge-page-requests.js";
 import { baselineOf, parseMarks, sourceNeedsCheck } from "../knowledge-page-source-marks.js";
 import { prepared, rebound, type PrepareOnce } from "../prepared-statements.js";
 import { byIdList, idListJson, PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
-import { hasUnreadableSections, parseStoredSections, type StoredKnowledgePageSection } from "../knowledge-page-row.js";
+import { citingSections, hasUnreadableSections, type StoredKnowledgePageSection } from "../knowledge-page-row.js";
 import { ReadableSessions, type ReadableSession, type SessionFiles } from "./readable-sessions.js";
 import {
   projectionStanding,
@@ -219,7 +219,7 @@ function derivePage(db: DatabaseSync, id: string): Derived {
     )
     .get(id) as PageFacts | undefined;
   if (!page) return { rows: { knowledge_page_state: [], knowledge_page_sources: [] } };
-  const sections = parseStoredSections(page.sections_json);
+  const sections = citingSections(page);
   const cited = [...new Set(sections.flatMap((section) => section.sourceSessionIds))];
   const position: PagePoint | undefined =
     page.covered_through_completed_at === null

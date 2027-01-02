@@ -154,19 +154,27 @@ describe("report presentation REST boundary", () => {
     expect(await failure.json()).toEqual({ error: "Internal server error.", code: "internal_error" });
   });
   it.each([
-    ["report_summaries", "highlights_json", '[{"title":1,"detail":"D","sourceSessionIds":[]}]', "id"],
-    ["report_summaries", "source_session_ids_json", "{", "id"],
-    ["report_presentations", "state_json", '{"pinned":["no such section"]}', "summary_id"],
-  ])("answers that a report whose %s.%s it cannot read is there and unreadable", async (table, column, json, key) => {
+    ["report_summaries", "highlights_json", '[{"title":1,"detail":"D","sourceSessionIds":[]}]', "id", "highlights"],
+    ["report_summaries", "source_session_ids_json", "{", "id", "sources"],
+    ["report_presentations", "state_json", '{"pinned":["no such section"]}', "summary_id", "state"],
+  ])("shows a report whose %s.%s nobody can read, and names it", async (table, column, json, key, named) => {
     const { store, summary, url } = await fixture();
     const state = { pinned: ["risks" as const], hidden: [], overrides: [] };
     store.updateReportPresentation({ summaryId: summary.id, expectedRevision: 0, state });
     const { databaseHandle: db } = store;
     db.prepare(`UPDATE ${table} SET ${column} = ? WHERE ${key} = ?`).run(json, summary.id);
-    for (const read of [url, url + "/export?revision=1"]) {
-      const result = await fetch(read);
-      expect(result.status, read).toBe(409);
-      expect(await result.json()).toEqual({ error: "The stored report cannot be read.", code: "report_unreadable" });
+    const shown = await fetch(url);
+    expect(shown.status).toBe(200);
+    const answer = (await shown.json()) as { unreadable?: string[] };
+    const listed = await (await fetch(url.replace(/summaries\/.*/, "summaries?currentOnly=false"))).json();
+    const [report] = (listed as { summaries: Array<{ unreadable?: string[] }> }).summaries;
+    expect([...(answer.unreadable ?? []), ...(report?.unreadable ?? [])]).toContain(named);
+    for (const locale of ["zh-TW", "en-US"]) {
+      const exported = await fetch(`${url}/export?revision=1&locale=${locale}`);
+      expect(exported.status).toBe(200);
+      const { content } = (await exported.json()) as { content: string };
+      expect(content).toMatch(locale === "en-US" ? /cannot be read/ : /損壞，讀不出來/);
+      expect(content).not.toMatch(/根據 0 筆|0 work records/);
     }
     expect((await fetch(url.replace(summary.id, "no-such-report"))).status).toBe(404);
   });

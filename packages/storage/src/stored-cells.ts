@@ -6,6 +6,7 @@ import {
   anyCell,
   CHANGED_FILE_SOURCES,
   eitherCell,
+  enumCell,
   integerCell,
   KNOWLEDGE_CONVENTION_ACTORS,
   KNOWLEDGE_CONVENTION_PUT_BACKS,
@@ -13,8 +14,6 @@ import {
   KNOWLEDGE_KINDS,
   KNOWLEDGE_STATUSES,
   listCell,
-  MAX_STORED_APPLIES_TO_ENTRIES,
-  MAX_STORED_APPLIES_TO_ENTRY_LENGTH,
   nullableCell,
   objectCell,
   parseVersionVector,
@@ -30,7 +29,8 @@ import {
 } from "@work-intelligence/core";
 
 // Nothing here may import `@work-intelligence/schema` (zod): export masks with these shapes, and the backup worker
-// loads export on its own. stored-cells.test.ts holds each cell to the zod shapes of requests and imports.
+// loads export on its own. A cell says what an older version could store: a limit on a length or a count is a rule of a
+// write, never one of these. stored-cells.test.ts holds each cell to the zod shapes of requests and imports.
 
 const TIME: StoredNameRule = { format: "datetime" };
 /** The names of `sessionReferenceSchema` and `storedRecordIdSchema`. */
@@ -46,21 +46,12 @@ const plainRecord = recordCell(anyCell());
 const counts = recordCell(integerCell);
 const versions = whereCell(counts, (value) => parseVersionVector(JSON.stringify(value)) !== undefined);
 
-const appliesTo = whereCell(
-  texts,
-  (entries) =>
-    entries.length <= MAX_STORED_APPLIES_TO_ENTRIES &&
-    entries.every((entry) => entry.length <= MAX_STORED_APPLIES_TO_ENTRY_LENGTH),
-);
 /** `{}` is a Session without a summary; one section that is not a list of texts makes the whole cell unreadable. */
 const workSummary = objectCell(
   {},
   { outcomes: texts, scope: texts, decisions: texts, verification: texts, nextSteps: texts },
 );
-const verification = objectCell(
-  { status: textCell(oneOf(VERIFICATION_STATUSES)) },
-  { summary: textCell(), gaps: texts },
-);
+const verification = objectCell({ status: enumCell(VERIFICATION_STATUSES) }, { summary: textCell(), gaps: texts });
 const pageSections = listCell(
   objectCell(
     { heading: textCell({ maxLength: 120 }), content: textCell() },
@@ -117,6 +108,12 @@ const reviewPages = listCell(
 );
 const sectionKeys = listCell(textCell(oneOf(REPORT_SECTION_KEYS)));
 
+/** The decisions of a summary alone, for a read that says nothing of the rest of it. */
+export const SUMMARY_DECISIONS = objectCell({}, { decisions: texts });
+
+/** A list of changed files as its writers store it. A legacy one may hold other entries: the cell takes those too. */
+export const WHOLE_CHANGED_FILES = texts;
+
 /**
  * The shape of every JSON column of the database, by table and column: `{ columns that hold JSON } = { keys here }`.
  * Masking, the type SQL asks for and the TypeScript type are read from it. A cell takes a JSON null only where a column
@@ -135,19 +132,14 @@ export const CELLS = {
     changed_file_changes_json: listCell(objectCell({ path: textCell() }, { previousPath: textCell() })),
     verification_json: nullableCell(verification),
     /** The entry of the call that wrote the row (`readFinalizeCell`). */
-    request_fingerprint: nullableCell(plainRecord),
+    request_fingerprint: nullableCell(objectCell({}, { fingerprint: textCell() })),
     vv: versions,
   },
   work_events: { details_json: anyCell() },
   evidence: { vv: versions },
   session_links: { vv: versions },
   session_decisions: {
-    left_json: nullableCell(
-      whereCell(
-        objectCell({ items: listCell(nullableCell(textCell())) }, { rule: trueCell }),
-        ({ rule }) => rule !== null,
-      ),
-    ),
+    left_json: nullableCell(objectCell({ items: listCell(nullableCell(textCell())) }, { rule: trueCell })),
     vv: versions,
   },
   session_verification_updates: { previous_json: nullableCell(verification), resulting_json: verification },
@@ -162,7 +154,7 @@ export const CELLS = {
   knowledge: {
     tags_json: texts,
     references_json: texts,
-    applies_to_json: appliesTo,
+    applies_to_json: texts,
     review_json: nullableCell(review),
     convention_withdrawal_json: nullableCell(withdrawal),
     vv: versions,
@@ -173,7 +165,7 @@ export const CELLS = {
   knowledge_candidates: {
     tags_json: texts,
     references_json: texts,
-    applies_to_json: appliesTo,
+    applies_to_json: texts,
     overlaps_json: listCell(
       objectCell({
         relation: textCell(),
@@ -219,7 +211,7 @@ export const CELLS = {
     }),
   },
   agent_review_requests: {
-    /** The list with its total, or the list alone as versions before 1.8.0 stored it. */
+    /** The list with its total, which is no less, or the list alone as versions before 1.8.0 stored it. */
     completion_pages_json: nullableCell(
       eitherCell(
         reviewPages,

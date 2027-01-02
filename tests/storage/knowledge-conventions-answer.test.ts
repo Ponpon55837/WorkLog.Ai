@@ -10,6 +10,8 @@ import {
   type KnowledgeRecord,
   type UpdateKnowledgeByPersonInput,
 } from "../../packages/core/src/index.js";
+import { lostToDoubt } from "../../packages/storage/src/knowledge-conventions.js";
+import { CONVENTION_LOST_SQL } from "../../packages/storage/src/knowledge-feedback.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
 import { overturnAsListed } from "../helpers/agent-review-overturn.js";
 
@@ -247,6 +249,25 @@ describe("a mark that nobody took away here", () => {
     expect(here.marks()).toEqual([]);
   });
 
+  it("is not put back, by a file or a restore, where nobody can read who took it away", () => {
+    const { here, there, id } = pair();
+    here.agentArchives(id);
+    there.agentArchives(id);
+    there.restore(id);
+    expect(there.marks()).toHaveLength(1);
+    const text = '{"reason":"archived","by":7}';
+    here.db.prepare("UPDATE knowledge SET convention_withdrawal_json = ? WHERE id = ?").run(text, id);
+    const stored = () =>
+      here.db.prepare("SELECT status, convention_withdrawal_json AS text FROM knowledge WHERE id = ?").get(id);
+
+    expect(here.restore(id)).not.toMatchObject({ convention: "restored" });
+    expect([stored(), here.marks()]).toEqual([{ status: "active", text }, []]);
+    expect(here.read(id)).toMatchObject({ unreadable: ["conventionWithdrawal"] });
+
+    expect(here.take(there.export())).toMatchObject({ conventionsKeptLocal: 1 });
+    expect([stored(), here.marks()]).toEqual([{ status: "active", text }, []]);
+  });
+
   it("is the same on both computers after three rounds, and then no file changes a row", () => {
     const { here, there, id } = pair();
     there.agentArchives(id);
@@ -440,5 +461,48 @@ describe("a rule a person restores", () => {
       knowledge: { status: "active", conventionConfirmedAt: markedAt },
     });
     expect(here.rows()).toEqual(before);
+  });
+});
+
+describe("a mark that a doubt took away", () => {
+  const withdrawnFor = (reason: string) => JSON.stringify({ at: "2030-01-01T00:00:00.000Z", by: "user", reason });
+
+  it.each<[string | null, string | null, boolean]>([
+    [null, null, false],
+    [null, "", false],
+    [null, "null", false],
+    [null, withdrawnFor("needs_review"), true],
+    [null, withdrawnFor("archived"), false],
+    [null, "{", true],
+    [null, '{"reason":"needs_review"}', true],
+    ["2030-01-01T00:00:00.000Z", null, false],
+    ["2030-01-01T00:00:00.000Z", "{", false],
+  ])("is one in SQL and in TypeScript: confirmed %s, withdrawal %s: %s", (confirmed, withdrawal, lost) => {
+    const { all, id } = computers(1);
+    const [here] = all as [Computer];
+    here.db
+      .prepare("UPDATE knowledge SET convention_confirmed_at = ?, convention_withdrawal_json = ? WHERE id = ?")
+      .run(confirmed, withdrawal, id);
+    const inSql = here.db.prepare(`SELECT ${CONVENTION_LOST_SQL("k")} AS lost FROM knowledge k WHERE k.id = ?`).get(id);
+    expect({ inSql, inTypeScript: lostToDoubt(here.read(id)) }).toEqual({
+      inSql: { lost: lost ? 1 : 0 },
+      inTypeScript: lost,
+    });
+  });
+
+  it("is not told of Knowledge that never was a convention, when its contradiction is voided or reported again", () => {
+    const { all, id } = computers(1);
+    const [here] = all as [Computer];
+    here.tick();
+    const call = {
+      ...{ projectRoot: here.projectRoot, idempotencyKey: "fictional-doubt", title: "A fictional doubt" },
+      ...{ summary: "Fictional.", contradictedKnowledgeIds: [id] },
+    };
+    const first = here.store.finalizeSession(call);
+    if (!("session" in first)) throw new Error(JSON.stringify(first));
+    here.tick();
+    const again = here.store.finalizeSession(call);
+    const voided = here.store.setSessionVoid({ sessionId: first.session.id, voided: true, reason: "Fictional." });
+    for (const answer of [first, again, voided]) expect(JSON.stringify(answer)).not.toMatch(/convention/i);
   });
 });

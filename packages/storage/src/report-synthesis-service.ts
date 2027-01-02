@@ -1055,8 +1055,11 @@ export class ReportSynthesisService {
 
       const range = { from: row.range_from, to: row.range_to };
       const stored = storedCalendar(row);
-      const timeZone = stored?.timeZone ?? readingZone(options.timeZone);
-      const instants = stored ? [...stored.instants] : reportCalendarInstants(timeZone, row.period, range);
+      // The zone still says which calendar it was, where nobody can read its instants.
+      const kept = stored.kind === "absent" ? null : row.time_zone;
+      const timeZone = kept ?? readingZone(options.timeZone);
+      const instants =
+        stored.kind === "value" ? [...stored.value.instants] : reportCalendarInstants(timeZone, row.period, range);
       if (!instants) {
         return {
           outcome: "report_synthesis_retry_rejected",
@@ -1439,11 +1442,12 @@ export class ReportSynthesisService {
       };
     }
     const calendar = storedCalendar(row);
-    if (!calendar) {
+    if (calendar.kind !== "value") {
       return {
         outcome: "report_synthesis_request_not_ready",
         request,
-        reason: REASON_ZH.synthesisWithoutCalendar,
+        reason:
+          calendar.kind === "unreadable" ? REASON_ZH.synthesisCalendarUnreadable : REASON_ZH.synthesisWithoutCalendar,
       };
     }
     if (request.status === "failed") {
@@ -1453,7 +1457,7 @@ export class ReportSynthesisService {
         reason: request.failureReason ?? SYNTHESIS_REQUESTS.failureReason,
       };
     }
-    return { request, calendar };
+    return { request, calendar: calendar.value };
   }
 
   private claim(requestId: string, now: string): void {

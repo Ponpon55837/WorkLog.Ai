@@ -1,21 +1,18 @@
 import type { DatabaseSync } from "node:sqlite";
-import {
-  PROJECT_DATA_CARRIED_TABLES,
-  type ProjectDataContentCounts,
-  type ProjectDataExportPreview,
-  type ProjectDataExportScope,
-  type ProjectDataLeftOutLinks,
-  type ProjectDataProjectCounts,
-  type ProjectDataRow,
+import type {
+  ProjectDataContentCounts,
+  ProjectDataExportPreview,
+  ProjectDataExportScope,
+  ProjectDataLeftOutLinks,
+  ProjectDataProjectCounts,
 } from "@work-intelligence/core";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
 import { exportedProjects } from "./project-data-export.js";
-import { countRows, JSON_IDS, rowsOfProjects, withExportSessions } from "./project-data-export-rows.js";
-import { jsonColumnNames, unreadableColumns } from "./project-data-json-shapes.js";
+import { countRows, JSON_IDS, rowsOfProjects } from "./project-data-export-rows.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { CELLS } from "./stored-cells.js";
 import { holdsOverridesSql } from "./report-manual-text.js";
-import { storedEntriesSql } from "./stored-cell-sql.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 
 function contentCounts(db: DatabaseSync, projectIds: readonly string[]): ProjectDataContentCounts {
   return {
@@ -48,39 +45,32 @@ function linksLeftOut(db: DatabaseSync, projectIds: readonly string[]): ProjectD
  * Reports a person has rewritten a part of: their own words, which writing the report anew does not bring back.
  *
  *   { r : the newest layout of r has an override, and (project(r) in S, or r is of all projects and cites a Session of S) }
+ *
+ * `unreadable` counts those of which a stored value nobody can read leaves open whether they are one.
  */
-function editedReports(db: DatabaseSync, projectIds: readonly string[]): number {
+function editedReports(db: DatabaseSync, projectIds: readonly string[]): { edited: number; unreadable: number } {
   const ids = JSON.stringify(projectIds);
-  const { count } = db
+  const isEdited = holdsOverridesSql("layout.state_json", "NULL");
+  const citesChosen = storedCaseSql("report.source_session_ids_json", CELLS.report_summaries.source_session_ids_json, {
+    value: `EXISTS (
+      SELECT 1 FROM json_each(report.source_session_ids_json) cited
+      CROSS JOIN ${throughIndex("idx_sessions_id_project", "source")} ON source.id = cited.value
+      WHERE source.project_id IN ${JSON_IDS})`,
+    absent: "0",
+    unreadable: "NULL",
+  });
+  return db
     .prepare(
-      `SELECT COUNT(*) AS count
-       FROM report_presentations layout
-       CROSS JOIN ${throughIndex("sqlite_autoindex_report_summaries_1", "report")} ON report.id = layout.summary_id
-       WHERE layout.revision = (SELECT MAX(revision) FROM report_presentations WHERE summary_id = layout.summary_id)
-         AND ${holdsOverridesSql("layout.state_json")}
-         AND (report.project_id IN ${JSON_IDS}
-           OR (report.project_id IS NULL AND EXISTS (
-             SELECT 1
-             FROM json_each(${storedEntriesSql("report.source_session_ids_json", CELLS.report_summaries.source_session_ids_json)}) cited
-             CROSS JOIN ${throughIndex("idx_sessions_id_project", "source")} ON source.id = cited.value
-             WHERE source.project_id IN ${JSON_IDS})))`,
+      `SELECT IFNULL(SUM(is_edited), 0) AS edited, COUNT(*) - COUNT(is_edited) AS unreadable
+       FROM (
+         SELECT (${isEdited})
+           AND CASE WHEN report.project_id IS NULL THEN ${citesChosen} ELSE report.project_id IN ${JSON_IDS} END AS is_edited
+         FROM report_presentations layout
+         CROSS JOIN ${throughIndex("sqlite_autoindex_report_summaries_1", "report")} ON report.id = layout.summary_id
+         WHERE layout.revision = (SELECT MAX(revision) FROM report_presentations WHERE summary_id = layout.summary_id)
+           AND (${isEdited}) IS NOT 0)`,
     )
-    .get(ids, ids) as { count: number };
-  return count;
-}
-
-/** The cells of the projects nobody can read, which a file carries as they are; a computed one it leaves out. It runs inside `withExportSessions`. */
-function unreadableCells(db: DatabaseSync, projectIds: readonly string[]): number {
-  let count = 0;
-  for (const table of PROJECT_DATA_CARRIED_TABLES) {
-    const columns = jsonColumnNames(table);
-    if (columns.length === 0) continue;
-    const { where, values } = rowsOfProjects(table, projectIds);
-    const rows = db.prepare(`SELECT ${columns.join(", ")} FROM ${table} WHERE ${where}`).iterate(...values);
-    for (const row of rows as IterableIterator<ProjectDataRow>)
-      count += unreadableColumns(table, row).filter(({ derived }) => !derived).length;
-  }
-  return count;
+    .get(ids, ids) as { edited: number; unreadable: number };
 }
 
 /** How much each project has to export, in one statement. */
@@ -103,12 +93,13 @@ export function projectDataProjectCounts(db: DatabaseSync): ProjectDataProjectCo
 export function previewProjectDataExport(db: DatabaseSync, asked: ProjectDataExportScope): ProjectDataExportPreview {
   return runReadTransaction(db, () => {
     const projectIds = exportedProjects(db, asked);
+    const { edited, unreadable } = editedReports(db, projectIds);
     return {
       projectIds,
       counts: contentCounts(db, projectIds),
       linksLeftOut: linksLeftOut(db, projectIds),
-      editedReports: editedReports(db, projectIds),
-      unreadableCells: withExportSessions(db, projectIds, () => unreadableCells(db, projectIds)),
+      editedReports: edited,
+      ...(unreadable > 0 ? { unreadableReports: unreadable } : {}),
     };
   });
 }

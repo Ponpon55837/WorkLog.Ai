@@ -383,7 +383,7 @@ describe("stored appliesTo above the write-time limits", () => {
     });
   });
 
-  it("imports lists up to the structural bound and refuses only lists beyond it, with the reason", () => {
+  it("imports a list longer than a write may name, and says so of one nobody can read", () => {
     const { store, root } = trackedStore();
     const recorded = store.recordKnowledge(
       {
@@ -401,19 +401,29 @@ describe("stored appliesTo above the write-time limits", () => {
     if (!project) throw new Error("Expected the synthetic project.");
     const bundle = store.exportProjectData({ projectIds: [project.id] });
     const knowledge = bundle.tables.knowledge as Array<Record<string, unknown>>;
-    const reason =
-      "tables.knowledge[0].applies_to_json 必須是最多 100 筆、每筆最多 4,096 字元的文字清單（遮蔽憑證之後計算）。";
-    for (const crafted of [
-      JSON.stringify([`src/${"a".repeat(4_097)}`]),
-      JSON.stringify(Array.from({ length: 101 }, (_, item) => `src/${item}`)),
-      JSON.stringify([7]),
-      JSON.stringify({ src: "a.ts" }),
-    ]) {
-      knowledge[0]!.applies_to_json = crafted;
+    // What a write may name is no rule about what is stored: an older version may have kept more.
+    for (const [crafted, isRead] of [
+      [[`src/${"a".repeat(4_097)}`], true],
+      [Array.from({ length: 101 }, (_, item) => `src/${item}`), true],
+      [[7], false],
+      [{ src: "a.ts" }, false],
+    ] as const) {
+      const text = JSON.stringify(crafted);
+      knowledge[0]!.applies_to_json = text;
       const destination = new WorkIntelligenceStore(":memory:");
       buildProjections(destination);
       cleanups.push(() => destination.close());
-      expect(() => destination.previewProjectDataImport({ bundle, remap: [] })).toThrow(reason);
+      expect(destination.importProjectData({ bundle, remap: [] }).additions.knowledge).toBe(1);
+      destination.updateProject(project.id, { status: "tracked" });
+      const found = destination.searchKnowledge({ projectRoot: root, limit: 10 });
+      const item = "items" in found ? found.items[0] : undefined;
+      if (isRead) {
+        expect(item).toMatchObject({ appliesTo: crafted });
+        expect(item).not.toHaveProperty("unreadable");
+      } else expect(item).toMatchObject({ unreadable: expect.arrayContaining(["appliesTo"]) });
+      expect(destination.databaseHandle.prepare("SELECT applies_to_json AS text FROM knowledge").get()).toEqual({
+        text,
+      });
     }
     const atBound = [
       `src/${"a".repeat(4_092)}`,

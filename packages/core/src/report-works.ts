@@ -115,9 +115,9 @@ export interface ReportWorks {
   laterCount: number;
   /**
    * The records of the report's period and scope that are in progress now and that no work or listed source leads to;
-   * answered for an export only.
+   * answered for an export only. "unreadable": nobody can read which days the period has.
    */
-  running?: { titles: string[]; total: number };
+  running?: { titles: string[]; total: number } | "unreadable";
   /** The sources of the request not confirmed unchanged since the report, answered for an export only. */
   requestedNotices?: ReportSourceNotice[];
   /** The database cannot tell which records came after the report. */

@@ -194,13 +194,13 @@ export class ApiTransport {
     if (!response.ok) throw await this.responseError(response, t("api.theRequestFailedCheckThat"));
   }
 
-  public async download(path: string, body: unknown, fallback: string): Promise<Blob> {
+  public async download(path: string, body: unknown, fallback: string): Promise<{ blob: Blob; headers: Headers }> {
     const response = await this.fetchResponse(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
     if (!response.ok) throw await this.responseError(response, fallback);
-    return response.blob();
+    return { blob: await response.blob(), headers: response.headers };
   }
 }

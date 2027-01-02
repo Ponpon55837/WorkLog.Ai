@@ -32,8 +32,8 @@ import { byIdList, idListJson } from "./query/single-candidate.js";
 import { LIVE_FEEDBACK_SQL, SESSION_STANDS_SQL, SOURCE_STATE_SQL, sessionStands } from "./query/validity.js";
 import { CELLS } from "./stored-cells.js";
 import { readFields } from "./stored-fields.js";
-import { readable } from "./stored-json.js";
-import { storedCellSql, storedEntriesSql } from "./stored-cell-sql.js";
+import { withoutWord } from "./stored-json.js";
+import { storedCaseSql, storedEntriesSql } from "./stored-cell-sql.js";
 
 const DERIVED_KNOWLEDGE_COLUMNS = ["last_confirmed_at", "last_confirmed_session_id", "review_json"] as const;
 
@@ -399,11 +399,17 @@ export function conventionsInDoubt(db: DatabaseSync, knowledgeIds: readonly stri
   ).map(({ id }) => id);
 }
 
-/** Whether the mark of a convention was taken away by a doubt and is not set again. */
+/**
+ * Whether the mark of a convention was taken away by a doubt, or by what nobody can read, and is not set again. One that
+ * never was a convention lost nothing.
+ */
 export const CONVENTION_LOST_SQL = (knowledge: string) =>
   `(COALESCE(${knowledge}.convention_confirmed_at, '') = ''
-    AND CASE WHEN ${storedCellSql(`${knowledge}.convention_withdrawal_json`, CELLS.knowledge.convention_withdrawal_json).certain}
-             THEN json_extract(${knowledge}.convention_withdrawal_json, '$.reason') = 'needs_review' ELSE 0 END)`;
+    AND ${storedCaseSql(`${knowledge}.convention_withdrawal_json`, CELLS.knowledge.convention_withdrawal_json, {
+      value: `json_extract(${knowledge}.convention_withdrawal_json, '$.reason') = 'needs_review'`,
+      absent: "0",
+      unreadable: "1",
+    })})`;
 
 /** The Knowledge that the Session contradicts, whose convention mark a doubt took away: voiding brings none back. */
 export function lostConventionsOf(db: DatabaseSync, sessionId: string): string[] {
@@ -518,15 +524,28 @@ export function reportedKnowledgeIds(db: DatabaseSync, sessionIds: readonly stri
   ).map(({ id }) => id);
 }
 
-/** A permanently deleted Session leaves no mark behind in what a confirmation saw. */
+const SEEN = CELLS.knowledge_feedback.seen_json;
+/** What a confirmation saw, where nobody can read it: of no contradiction it proves that a person saw it. */
+const SAW_NOTHING = "[]";
+
+/**
+ * A permanently deleted Session leaves no mark behind in what a confirmation saw. A list that nobody can read and that
+ * holds its id says from then on what it said before, that nothing was seen.
+ */
 export function forgetSeenSession(db: DatabaseSync, projectId: string, sessionId: string): void {
   db.prepare(
-    `UPDATE knowledge_feedback SET seen_json =
-       (SELECT json_group_array(value) FROM json_each(knowledge_feedback.seen_json) WHERE value <> @sessionId)
+    `UPDATE knowledge_feedback SET seen_json = ${storedCaseSql("seen_json", SEEN, {
+      value: "(SELECT json_group_array(value) FROM json_each(knowledge_feedback.seen_json) WHERE value <> @sessionId)",
+      absent: "seen_json",
+      unreadable: `'${SAW_NOTHING}'`,
+    })}
      WHERE id IN (SELECT f.id FROM ${throughIndex("idx_knowledge_feedback_project_occurred_walk", "f")}
-                  WHERE f.project_id = @projectId AND f.seen_json IS NOT NULL
-                    AND EXISTS (SELECT 1 FROM json_each(${storedEntriesSql("f.seen_json", CELLS.knowledge_feedback.seen_json)})
-                                WHERE value = @sessionId))`,
+                  WHERE f.project_id = @projectId AND instr(f.seen_json, @sessionId) > 0
+                    AND ${storedCaseSql("f.seen_json", SEEN, {
+                      value: "EXISTS (SELECT 1 FROM json_each(f.seen_json) WHERE value = @sessionId)",
+                      absent: "0",
+                      unreadable: "1",
+                    })})`,
   ).run({ projectId, sessionId });
 }
 
@@ -592,8 +611,10 @@ export function dropDeletedSeen(db: DatabaseSync, reports: readonly ProjectDataR
     `SELECT value FROM json_each(?) WHERE value IN (SELECT session_id FROM session_deletion_audit)
        AND value NOT IN (SELECT id FROM sessions)`,
   );
+  const inText = db.prepare("SELECT 1 FROM session_deletion_audit WHERE instr(?, session_id) > 0 LIMIT 1");
   for (const row of reports) {
     const saw = seenIn(row.seen_json);
+    if (saw.kind === "unreadable" && inText.get(saw.text)) row.seen_json = SAW_NOTHING;
     if (saw.kind !== "value") continue;
     const gone = new Set((deleted.all(String(row.seen_json)) as Array<{ value: string }>).map(({ value }) => value));
     if (gone.size === 0) continue;
@@ -616,7 +637,7 @@ const textOf = (value: unknown): string | undefined => (typeof value === "string
 /** What an audit row says was reported at its own time, compared as instants. */
 function auditedFacts(row: ProjectDataRow): Fact[] {
   const at = instant(row.occurred_at);
-  const after = readable(CELLS.knowledge_audit.after_json, storedText(row.after_json));
+  const after = withoutWord(decode(CELLS.knowledge_audit.after_json, storedText(row.after_json)), "again");
   const changed = typeof row.changed_fields_json === "string" ? row.changed_fields_json : "";
   if (at === undefined || !after) return [];
   const facts: Fact[] = [];
@@ -660,7 +681,7 @@ function joinByNaturalKey(reports: readonly ProjectDataRow[]) {
 /** The reports the item's own columns speak of: its last confirmation and its open contradiction. */
 function reportsOfColumns(item: ProjectDataRow) {
   const doubt = item.review_json
-    ? (readable(CELLS.knowledge.review_json, storedText(item.review_json)) ?? {})
+    ? (withoutWord(decode(CELLS.knowledge.review_json, storedText(item.review_json)), "again") ?? {})
     : undefined;
   const confirmedBy = textOf(item.last_confirmed_session_id) ?? null;
   return [

@@ -2,9 +2,9 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { prepared } from "./prepared-statements.js";
 import { refuseOversizedRow } from "./stored-value-limits.js";
-import { eventDetails } from "./stored-json.js";
+import { readEventDetails, withoutWord } from "./stored-json.js";
 import { CELLS } from "./stored-cells.js";
-import { storedCellSql } from "./stored-cell-sql.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 
 /*
  * What the server says of a Session, kept apart from what an Agent says (#706 A3 r3, M-3).
@@ -53,7 +53,7 @@ const FACTS_AT_ONCE = 5_000;
 
 declare const serverFactBrand: unique symbol;
 
-/** An event the server wrote: made only by `serverFact`, and the only kind `insertServerFact` takes. */
+/** An event the server wrote: made only by `serverFact`, and the only kind `insertServerFacts` takes. */
 export type ServerFact = ServerEvent & { readonly [serverFactBrand]: true };
 
 const made = new WeakSet<object>();
@@ -70,14 +70,22 @@ function isServerFact(event: object): event is ServerFact {
   return made.has(event);
 }
 
-/** The stored details of the event `e`. */
-export const DETAILS = storedCellSql("e.details_json", CELLS.work_events.details_json);
+/** One of `answers` for the stored details of the event `e`. */
+export const detailsCaseSql = (answers: Parameters<typeof storedCaseSql>[2]): string =>
+  storedCaseSql("e.details_json", CELLS.work_events.details_json, answers);
 /** The `field` those details name. */
-export const DETAIL_FIELD_SQL = `CASE WHEN ${DETAILS.certain} THEN json_extract(e.details_json, '$.field') END`;
+export const DETAIL_FIELD_SQL = detailsCaseSql({
+  value: "json_extract(e.details_json, '$.field')",
+  absent: "NULL",
+  unreadable: "NULL",
+});
 
 /** Whether the event `e` is history: it tells a value that was replaced, and no Agent of this database said it. */
-export const HISTORY_EVENT_SQL = `(e.origin IS NOT NULL AND CASE WHEN ${DETAILS.certain}
-  THEN json_type(e.details_json, '$.previous') IS NOT NULL ELSE 0 END)`;
+export const HISTORY_EVENT_SQL = `(e.origin IS NOT NULL AND ${detailsCaseSql({
+  value: "json_type(e.details_json, '$.previous') IS NOT NULL",
+  absent: "0",
+  unreadable: "0",
+})})`;
 
 /** `source` in the details of the closing event the server writes into a Session it imports from a handoff file. */
 export const HANDOFF_IMPORT_SOURCE = "handoff-import";
@@ -86,10 +94,12 @@ export const HANDOFF_IMPORT_SOURCE = "handoff-import";
  * Whether the event `e` is a note the server wrote. Every fact names its `field`, so an `unverified` one that does is
  * read as a fact here: this only leaves it out of what Agents said and trusts nothing it holds.
  */
-export const SERVER_NOTE_SQL = `(e.origin IS 'server' OR CASE WHEN ${DETAILS.certain}
-  THEN (e.origin IS NOT NULL AND json_type(e.details_json, '$.field') IS NOT NULL)
-    OR json_extract(e.details_json, '$.source') IS '${HANDOFF_IMPORT_SOURCE}'
-  ELSE 0 END)`;
+export const SERVER_NOTE_SQL = `(e.origin IS 'server' OR ${detailsCaseSql({
+  value: `((e.origin IS NOT NULL AND json_type(e.details_json, '$.field') IS NOT NULL)
+    OR json_extract(e.details_json, '$.source') IS '${HANDOFF_IMPORT_SOURCE}')`,
+  absent: "0",
+  unreadable: "0",
+})})`;
 
 type Insertable = { type: string; summary: string; details?: Record<string, unknown>; occurredAt?: string };
 
@@ -163,7 +173,7 @@ export function readServerFact(
        ORDER BY e.occurred_at ASC LIMIT 1`,
     )
     .get(sessionId, field) as { details_json: string } | undefined;
-  return eventDetails(row?.details_json);
+  return withoutWord(readEventDetails(row?.details_json), "again");
 }
 
 /** Removes the events of K_local, `unverified` ones too (older, imported); an Agent's of the same field stays. */
@@ -183,7 +193,10 @@ export function deleteLocalFacts(db: DatabaseSync, sessionId: string): void {
 export function deleteReplacedEvents(db: DatabaseSync, sessionId: string, keptFields: readonly string[]): void {
   db.prepare(
     `DELETE FROM work_events AS e WHERE e.session_id = ? AND NOT ${HISTORY_EVENT_SQL}
-     AND NOT (e.origin IS NOT NULL AND CASE WHEN ${DETAILS.certain}
-       THEN IFNULL(json_extract(e.details_json, '$.field') IN (SELECT value FROM json_each(?)), 0) ELSE ${DETAILS.unreadable} END)`,
+     AND NOT (e.origin IS NOT NULL AND ${detailsCaseSql({
+       value: "IFNULL(json_extract(e.details_json, '$.field') IN (SELECT value FROM json_each(?)), 0)",
+       absent: "0",
+       unreadable: "1",
+     })})`,
   ).run(sessionId, JSON.stringify(keptFields));
 }

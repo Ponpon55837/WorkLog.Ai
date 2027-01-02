@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  decode,
   conventionAnswer,
   isMissingProjectRoot,
   isSafeRepositoryUrl,
@@ -39,6 +40,7 @@ import {
   type ProjectDataTable,
   type ProjectDataValue,
   type ProjectPathRemap,
+  type ProjectDataExportResult,
   type ProjectDataExportScope,
   type RedactionSummary,
 } from "@work-intelligence/core";
@@ -147,7 +149,7 @@ import { missingProjectName } from "./missing-parents.js";
 import { remapPathPrefix, storedProjectRoot } from "./project-path-remap.js";
 import { rebound } from "./prepared-statements.js";
 import { NEXT_RECEIPT_REVISION_SQL, receiptRevisionAssignment } from "./session-receipt.js";
-import { eventDetails, readable, readVerification } from "./stored-json.js";
+import { readEventDetails, readVerification, withoutWord } from "./stored-json.js";
 import { deleteLocalFacts, LOCAL_FACT_KEYS, EVIDENCE_SUMMARY_FIELD } from "./server-facts.js";
 import { runImmediateTransactionWithBackup } from "./pre-write-backup.js";
 import {
@@ -391,7 +393,6 @@ const VERSIONS_PER_WRITE = 1_000;
 const NO_IDS: ReadonlySet<string> = new Set();
 const NO_SIDES: ReadonlyMap<string, RowSide> = new Map();
 const CONFLICT_GROUP_SAMPLE_LIMIT = 5;
-/** Added to what a conflict says of an item that more than one other replaces once the file is in. */
 
 /**
  * Refuses an import request whose file has a version outside `[OLDEST_IMPORTABLE_EXPORT_SCHEMA_VERSION,
@@ -934,7 +935,11 @@ function sameColumnValue(
   if (leftValue === rightValue) return true;
   if (
     CLEARABLE_REPLAY_FIELDS[table]?.includes(column) &&
-    (leftValue === PRUNED_REPLAY_VALUE || rightValue === PRUNED_REPLAY_VALUE)
+    (leftValue === PRUNED_REPLAY_VALUE || rightValue === PRUNED_REPLAY_VALUE) &&
+    // A text nobody can read is not the same as a cleared one, which takes its place.
+    ![{ [column]: leftValue }, { [column]: rightValue }].some(
+      (row) => unreadableColumns(table, row as ProjectDataRow).length > 0,
+    )
   ) {
     return true;
   }
@@ -1212,10 +1217,12 @@ function pageHistoryOf(db: DatabaseSync, pageId: string, importedRows: readonly 
 }
 
 /** What a page says, without the check time of each section, which only the page row carries. */
-const pageText = (sectionsJson: string): string =>
-  hasUnreadableSections(sectionsJson)
-    ? sectionsJson
-    : JSON.stringify(parseStoredSections(sectionsJson).map(({ sourcedThrough: _time, ...section }) => section));
+function pageText(sectionsJson: string): string {
+  const read = parseStoredSections(sectionsJson);
+  return read.kind === "value"
+    ? JSON.stringify(read.value.map(({ sourcedThrough: _time, ...section }) => section))
+    : read.text;
+}
 
 const latestFirst = (versions: readonly PageVersionEntry[]): PageVersionEntry[] =>
   [...versions].sort((left, right) => byCreation(right, left));
@@ -1584,7 +1591,7 @@ function correctionsInFile(events: readonly ProjectDataRow[]): Set<string> {
   for (const event of events) {
     const text = String(hydrateRow(event).details_json ?? "");
     if (!text.includes(EVIDENCE_SUMMARY_FIELD)) continue;
-    const details = eventDetails(text);
+    const details = withoutWord(readEventDetails(text), "again");
     if (details?.field === EVIDENCE_SUMMARY_FIELD) corrections.add(correctionKey(details.evidenceId, details.next));
   }
   return corrections;
@@ -2103,18 +2110,18 @@ function takingEvidenceCount(
 /** Whether a row is of a table whose changes are counted. */
 const hasVersion = (row: ProjectDataRow): row is ProjectDataRow & { vv: string } => typeof row.vv === "string";
 
-/** `conventionAnswer` of a row; none for one that never lost a mark. */
-const withdrawalAnswer = ({
-  convention_withdrawal_json: json,
-}: ProjectDataRow): KnowledgeConventionAnswer | undefined =>
-  (json ?? null) === null
-    ? undefined
-    : conventionAnswer(
-        (readable(CELLS.knowledge.convention_withdrawal_json, String(json)) ??
-          {}) as Partial<KnowledgeConventionWithdrawal>,
-      );
+/** `conventionAnswer` of a row; none for one that never lost a mark, and "unreadable" where nobody can tell. */
+function withdrawalAnswer(row: ProjectDataRow): KnowledgeConventionAnswer | "unreadable" | undefined {
+  const json = row.convention_withdrawal_json ?? null;
+  if (json === null) return undefined;
+  const read = decode(CELLS.knowledge.convention_withdrawal_json, String(json));
+  return read.kind === "value" ? conventionAnswer(read.value as Partial<KnowledgeConventionWithdrawal>) : "unreadable";
+}
 
-/** Whether nobody answered here for the mark of a rule: it never had one, or lost it with something else. */
+/**
+ * Whether nobody answered here for the mark of a rule: it never had one, or lost it with something else. Where nobody
+ * can read how it was lost, a person may have answered.
+ */
 const opensToMark = (row: ProjectDataRow): boolean =>
   !hasMark(row) && (withdrawalAnswer(row) ?? "consequence") === "consequence";
 
@@ -3561,12 +3568,16 @@ const IMPORTED_REVISION_ASSIGNMENT = receiptRevisionAssignment("? IS NULL AND ?"
 
 /** Whether the stored verification of a Session row says it is still in progress; one nobody can read does not. */
 function isInProgressRow(row: ProjectDataRow): boolean {
-  return readVerification(row.verification_json as string | null)?.status === "in_progress";
+  return withoutWord(readVerification(row.verification_json as string | null), "running")?.status === "in_progress";
 }
+
+/** Whether a Session row is out of progress; one whose verification nobody can read may still be in it. */
+const isFinishedRow = (row: ProjectDataRow): boolean =>
+  !isInProgressRow(row) && readVerification(row.verification_json as string | null).kind !== "unreadable";
 
 /** A work event of K_local (`LOCAL_FACT_KEYS`): a file carries no origin, so the field alone tells it. */
 function isLocalFactEvent(row: ProjectDataRow): boolean {
-  return LOCAL_FACT_KEYS.has(eventDetails(row.details_json as string | null)?.field);
+  return LOCAL_FACT_KEYS.has(withoutWord(readEventDetails(row.details_json as string | null), "again")?.field);
 }
 
 function updateRow(table: ProjectDataTable, row: ProjectDataRow, statement: InsertStatement): void {
@@ -3706,7 +3717,7 @@ export class ProjectDataTransferService {
     return buildProjectDataExport(readProjectDataRows(this.db, scope), redactArchitectureDiagramSource);
   }
 
-  public writeExport(scope: ProjectDataExportScope, target: string, maxBytes?: number): { bytes: number } {
+  public writeExport(scope: ProjectDataExportScope, target: string, maxBytes?: number): ProjectDataExportResult {
     return writeProjectDataExport(this.db, scope, redactArchitectureDiagramSource, target, maxBytes);
   }
 
@@ -3785,7 +3796,7 @@ export class ProjectDataTransferService {
       moveImportedMarks(this.db, before.keys());
       // A record the file takes out of progress keeps no identity of a checkout (the file never carries one).
       for (const { row, disposition } of plan.rows.sessions) {
-        if (disposition === "update" && !isInProgressRow(hydrateRow(row))) deleteLocalFacts(this.db, String(row.id));
+        if (disposition === "update" && isFinishedRow(hydrateRow(row))) deleteLocalFacts(this.db, String(row.id));
       }
       syncPageVersionCounters(this.db, [
         ...new Set([

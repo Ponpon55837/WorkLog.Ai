@@ -129,6 +129,7 @@ const REJECTION_CODES = everyCode<OutstandingItemRejectionCode>({
   held_by_cleanup: true,
   not_earlier: true,
   no_next_steps: true,
+  next_steps_unreadable: true,
   both_lists: true,
 });
 
@@ -544,7 +545,11 @@ const CANDIDATE_SHAPES = {
   knowledge_candidates_submitted: {
     outcome: oneOf("knowledge_candidates_submitted"),
     duplicate: BOOL,
-    request: { status: oneOf(...KNOWLEDGE_CANDIDATE_REQUEST_STATUSES), candidateCount: COUNT },
+    request: {
+      status: oneOf(...KNOWLEDGE_CANDIDATE_REQUEST_STATUSES),
+      candidateCount: COUNT,
+      unreadable: subsetOf("sourceSessionIds"),
+    },
     candidates: byPosition(BATCH_LIMITS.candidates, CANDIDATE),
     skippedCandidates: groupsOf(
       everyCode<SkippedKnowledgeCandidate["outcome"]>({ skipped_source_voided: true }),
@@ -651,6 +656,7 @@ export function toKnowledgeCandidatesReceipt(
   receipt.put("duplicate", result.duplicate === true);
   receipt.put("request.status", result.request.status);
   receipt.put("request.candidateCount", count(result.request.candidateCount));
+  receipt.put("request.unreadable", result.request.unreadable);
   let overlapsOmitted = 0;
   const skipped = result.skippedCandidates ?? [];
   const skippedAt = new Set(skipped.map(({ candidateIndex }) => candidateIndex));
@@ -723,6 +729,7 @@ const BACKFILL_REQUEST_AFTER = {
   idOmitted: TOO_WIDE,
   status: oneOf(...METADATA_BACKFILL_REQUEST_STATUSES),
   completedAt: INSTANT,
+  unreadable: subsetOf("sourceSessionIds"),
 } as const satisfies Shape;
 
 const BACKFILL_SHAPES = {
@@ -764,6 +771,7 @@ function putRequestAfter(
   if (!id) receipt.put("request.idOmitted", "too_wide");
   receipt.put("request.status", request.status);
   receipt.put("request.completedAt", storedInstant(request.completedAt));
+  if (request.unreadable) receipt.put("request.unreadable", request.unreadable);
 }
 
 /** The answer to a batch whose request takes no updates now: what the request is, and none of the updates. */

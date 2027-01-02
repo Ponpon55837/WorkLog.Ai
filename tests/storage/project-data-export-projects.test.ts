@@ -81,7 +81,7 @@ function rewrite(summaryId: string, revision: number, overrides: unknown[]): voi
     );
 }
 
-const override = [{ section: "themes", ordinal: 0, text: "Rewritten by hand" }];
+const override = [{ section: "themes", ordinal: 0, title: "Rewritten by hand", detail: "" }];
 
 beforeAll(() => {
   world = seedProjectDataWorld(directory);
@@ -202,6 +202,33 @@ describe("the preview of a choice", () => {
     expect([edited([alpha]), edited([beta])]).toEqual([1, 0]);
   });
 
+  it("says of how many reports nobody can tell, apart from those changed by hand", () => {
+    const [alpha, beta, gamma] = projectIds as [string, string, string];
+    const counted = (chosen: string[]) => {
+      const { editedReports, unreadableReports } = store.previewProjectDataExport({ projectIds: chosen });
+      return [editedReports, unreadableReports];
+    };
+    const own = fixtureId("report-summary-alpha");
+    const ofAll = fixtureId("report-summary-all");
+    const db = store.databaseHandle;
+    rewrite(own, 5, override);
+    db.prepare("UPDATE report_presentations SET state_json = '{' WHERE summary_id = ? AND revision = 5").run(own);
+    expect([counted([alpha]), counted([beta]), counted(projectIds)]).toEqual([
+      [0, 1],
+      [0, undefined],
+      [0, 1],
+    ]);
+    // Which Sessions a report of all projects cites decides nothing while it has no words of a person.
+    db.prepare("UPDATE report_summaries SET source_session_ids_json = '[' WHERE id = ?").run(ofAll);
+    rewrite(ofAll, 5, []);
+    expect(counted([gamma])).toEqual([0, undefined]);
+    rewrite(ofAll, 6, override);
+    expect([counted([gamma]), counted([alpha])]).toEqual([
+      [0, 1],
+      [0, 2],
+    ]);
+  });
+
   it("follows a project that is renamed, paused or deleted", () => {
     const folder = mkdtempSync(join(directory, "changes-"));
     const target = new WorkIntelligenceStore(join(folder, "here.db"), { backup: { directory: join(folder, "b") } });
@@ -273,7 +300,7 @@ describe("the counts of every project", () => {
       ...before.reads,
       ...observeReads(target.databaseHandle, () => target.listProjectDataCounts()).reads,
     ])
-      expect(plan, sql).not.toMatch(/SCAN (?!projects|json_each|cited|value|layout|\()/);
+      expect(plan, sql).not.toMatch(/SCAN (?!projects|json_each|cited|entry|value|layout|\()/);
     grow(4, 44);
     const after = read();
     expect(after.result).toEqual(before.result);

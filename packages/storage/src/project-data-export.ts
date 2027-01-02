@@ -179,13 +179,13 @@ export function redactRow(
   table: ProjectDataTable,
   row: ProjectDataRow,
   redactArchitectureDiagram: ArchitectureDiagramRedactor,
-): { row: ProjectDataRow; redactions: ReturnType<typeof combineRedactionSummaries> } {
+): { row: ProjectDataRow; redactions: ReturnType<typeof combineRedactionSummaries>; unreadable: number } {
   let output: Record<string, ProjectDataValue> | undefined;
   const redactions = combineRedactionSummaries();
   const fields = redactableFields(table);
   // A column that holds names and paths only is kept as it is, but a text nobody can read may hold anything.
-  const unread = unreadableColumns(table, row).flatMap(({ column }) => (fields.includes(column) ? [] : [column]));
-  for (const field of [...fields, ...unread]) {
+  const unread = unreadableColumns(table, row).map(({ column }) => column);
+  for (const field of new Set([...fields, ...unread])) {
     const value = row[field];
     if (typeof value !== "string") {
       continue;
@@ -202,7 +202,7 @@ export function redactRow(
       redactions.byKind[key] = (redactions.byKind[key] ?? 0) + (count ?? 0);
     }
   }
-  return { row: (output ?? row) as ProjectDataRow, redactions };
+  return { row: (output ?? row) as ProjectDataRow, redactions, unreadable: unread.length };
 }
 
 /** A Session's rows come later in the bundle than the Session, so the counts are read once every later table is masked. */
@@ -282,12 +282,15 @@ export function oversizeRefusal(oversize: ProjectDataOversize): ProjectDataTrans
 export class ExportMask {
   private readonly tally = new SessionRedactionTally();
   private readonly projection = new ListProjection();
+  /** The cells nobody can read of the rows masked so far. */
+  public unreadable = 0;
 
   public constructor(private readonly redactArchitectureDiagram: ArchitectureDiagramRedactor) {}
 
   public row(table: ProjectDataTable, row: ProjectDataRow): ProjectDataRow {
     const redacted = redactRow(table, row, this.redactArchitectureDiagram);
     this.tally.add(table, row, redacted.row, redacted.redactions);
+    this.unreadable += redacted.unreadable;
     if (table === "sessions") this.projection.session(row, redacted.row);
     return table === "outstanding_items" ? this.projection.row(row, redacted.row) : redacted.row;
   }

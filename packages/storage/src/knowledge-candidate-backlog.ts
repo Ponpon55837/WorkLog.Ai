@@ -1,13 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
 import { throughIndex } from "./database-schema.js";
-import { LIVE_DECISION_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { LIVE_DECISION_SQL, STORED_VERIFICATION_SQL, storedVerificationSql } from "./query/validity.js";
 import { CONTINUES_FAILED_LINK_SQL, INBOUND_LINK_COUNT_SQL } from "./query/link-candidates.js";
-import { verificationStateSql } from "./query/session-index-sql.js";
 import { perTrackedProject } from "./query/single-candidate.js";
 import { uncoveringStatusSql } from "./request-statuses.js";
-import { CELLS } from "./stored-cells.js";
+import { CELLS, SUMMARY_DECISIONS } from "./stored-cells.js";
 import { type KnowledgeCandidateBacklog, type KnowledgeCandidateBacklogCounts } from "@work-intelligence/core";
-import { storedCellSql, storedEntriesSql } from "./stored-cell-sql.js";
+import { storedCaseSql, storedEntriesSql } from "./stored-cell-sql.js";
 
 /** @internal test-only */
 export const BACKLOG_SCORE_WEIGHTS = {
@@ -57,11 +56,13 @@ type BacklogRow = {
 const WEIGHTS = BACKLOG_SCORE_WEIGHTS;
 const SOURCE_CELL = CELLS.knowledge_candidate_requests.source_session_ids_json;
 const SOURCES = storedEntriesSql("r.source_session_ids_json", SOURCE_CELL);
-const SUMMARY = storedCellSql("s.work_summary_json", CELLS.sessions.work_summary_json);
 
 // Decisions that predate session_decisions were never subject to review, so they count as confirmed.
-const LEGACY_DECISION_COUNT = `CASE WHEN ${SUMMARY.certain}
-  THEN IFNULL(json_array_length(s.work_summary_json, '$.decisions'), 0) ELSE 0 END`;
+const LEGACY_DECISION_COUNT = storedCaseSql("s.work_summary_json", SUMMARY_DECISIONS, {
+  value: "IFNULL(json_array_length(s.work_summary_json, '$.decisions'), 0)",
+  absent: "0",
+  unreadable: "0",
+});
 
 function compareBacklogSessions(left: BacklogSession, right: BacklogSession): number {
   return (
@@ -107,11 +108,11 @@ export function loadUncoveredBacklogSessions(db: DatabaseSync, projectId?: strin
            EXISTS (
              SELECT 1 FROM ${throughIndex("idx_session_verification_updates_session", "u")}
              WHERE u.session_id = s.id
-               AND ${verificationStateSql("u.previous_json")} = 'failed'
-               AND ${verificationStateSql("u.resulting_json")} IN ('passed', 'partial')
+               AND ${storedVerificationSql("u.previous_json")} = 'failed'
+               AND ${storedVerificationSql("u.resulting_json")} IN ('passed', 'partial')
            )
            OR (
-             ${SESSION_VERIFICATION_SQL("s")} IN ('passed', 'partial')
+             ${STORED_VERIFICATION_SQL("s")} IN ('passed', 'partial')
              AND EXISTS (
                ${CONTINUES_FAILED_LINK_SQL}
              )
@@ -159,7 +160,7 @@ export function countUnreadableRequests(db: DatabaseSync, projectId?: string): R
       `SELECT r.project_id AS projectId, COUNT(*) AS count
        FROM ${projectId ? throughIndex("idx_knowledge_candidate_requests_project", "r") : "knowledge_candidate_requests r NOT INDEXED"}
        WHERE ${projectId ? "r.project_id = ? AND" : ""} r.status NOT IN ${uncoveringStatusSql("knowledge_candidate_requests")}
-         AND ${storedCellSql("r.source_session_ids_json", SOURCE_CELL, { entries: true }).unreadable} = 1
+         AND ${storedCaseSql("r.source_session_ids_json", SOURCE_CELL, { value: "0", absent: "0", unreadable: "1" })}
        GROUP BY r.project_id`,
     )
     .all(...(projectId ? [projectId] : [])) as Array<{ projectId: string; count: number }>;

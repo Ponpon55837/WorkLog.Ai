@@ -4,11 +4,19 @@
  */
 import { execFileSync } from "node:child_process";
 import { mkdirSync } from "node:fs";
-import { createServer } from "node:http";
+import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
 import { createApiHandler } from "../../apps/server/src/server.js";
-import { cancelOpen, reportOf, type Call, type WriteEntry, type WriteWorld } from "./write-world.js";
+import {
+  cancelOpen,
+  nextPageOf,
+  reportOf,
+  type Answer,
+  type Call,
+  type WriteEntry,
+  type WriteWorld,
+} from "./write-world.js";
 
 /** Routes other than GET that store no record of a project in their own request. */
 export const OUTSIDE: Readonly<Record<string, string>> = {
@@ -90,7 +98,7 @@ export const SESSION_WRITES: Readonly<Record<string, RestEntry>> = {
     input: ({ ids }) => ({ params: { sessionId: ids.first }, body: { changedFiles: ["src/other.ts"] } }),
   },
   "PUT /api/sessions/:sessionId/edits": {
-    given: ({ user, ids }) => ({ version: user.getSessionDetail(ids.first!)!.session.writeRevision! }),
+    copied: ({ user, ids }) => ({ version: user.getSessionDetail(ids.first!)!.session.writeRevision! }),
     input: ({ ids, found }) => ({
       params: { sessionId: ids.first },
       body: { idempotencyKey: "e", title: "Changed", summary: "Changed.", baseVersion: found.version },
@@ -162,7 +170,7 @@ export const KNOWLEDGE_WRITES: Readonly<Record<string, RestEntry>> = {
     }),
   },
   "POST /api/knowledge/:knowledgeId/overturn": {
-    given: ({ user, root }) => {
+    copied: ({ user, root }) => {
       const list = user.listAgentReviewedKnowledge({ projectRoot: root });
       if (list.outcome !== "agent_reviewed_knowledge") throw new Error(list.outcome);
       return { revision: list.items[0]!.knowledgeRevision };
@@ -248,9 +256,10 @@ export const REQUEST_WRITES: Readonly<Record<string, RestEntry>> = {
   "POST /api/reports/summaries": { input: ({ ids }) => ({ body: reportOf(ids.report!, ids.first!) }) },
   "DELETE /api/reports/summaries/:summaryId": { input: ({ ids }) => ({ params: { summaryId: ids.summary } }) },
   "PATCH /api/reports/summaries/:summaryId/presentation": {
-    input: ({ ids }) => ({
+    copied: ({ user, ids }) => ({ revision: String(user.getReportPresentation(ids.summary!).revision) }),
+    input: ({ ids, found }) => ({
       params: { summaryId: ids.summary },
-      body: { expectedRevision: 0, state: { pinned: ["highlights"], hidden: [], overrides: [] } },
+      body: { expectedRevision: Number(found.revision), state: { pinned: ["highlights"], hidden: [], overrides: [] } },
     }),
   },
   "POST /api/backfill/metadata-requests": {
@@ -310,6 +319,17 @@ export const REQUEST_WRITES: Readonly<Record<string, RestEntry>> = {
   },
 };
 
+async function ask(server: Server, method: string, path: string, body?: object): Promise<Answer> {
+  const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, {
+    method,
+    headers: { "content-type": "application/json", connection: "close" },
+    ...(body ? { body: JSON.stringify(body) } : {}),
+  });
+  const { status } = response;
+  const answered = (await response.json()) as object;
+  return { failed: status >= 400, refused: status >= 400 && status < 500, body: { status, ...answered } };
+}
+
 export const callOf =
   (route: string): Call =>
   async (w, entry) => {
@@ -325,14 +345,13 @@ export const callOf =
     const server = createServer(handler);
     await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
     try {
-      const response = await fetch(`http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`, {
-        method,
-        headers: { "content-type": "application/json", connection: "close" },
-        ...(body ? { body: JSON.stringify(body) } : {}),
-      });
-      const { status } = response;
-      const answered = (await response.json()) as object;
-      return { failed: status >= 400, refused: status >= 400 && status < 500, body: { status, ...answered } };
+      const first = await ask(server, method, path, body);
+      if (!entry.continues || first.failed) return first;
+      const cursor = nextPageOf(first.body);
+      if (!cursor) return { ...first, body: { first: first.body } };
+      const more = `${path.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}`;
+      const next = await ask(server, method, `${path}${more}`);
+      return { ...next, body: { first: first.body, next: next.body } };
     } finally {
       await new Promise((resolve) => server.close(resolve));
     }

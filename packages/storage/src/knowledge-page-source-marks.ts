@@ -9,9 +9,9 @@
  * before 1.8 compared times; their rule lands a section at the upgrade (`knowledge-page-source-landing.ts`).
  */
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgePageReviewReason } from "@work-intelligence/core";
+import { decode, type KnowledgePageReviewReason } from "@work-intelligence/core";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 
 /** One per stored section, in the same order; `knowledge_pages.source_marks_json`. */
 export interface SectionMark {
@@ -25,8 +25,11 @@ export interface SourceVoidEvent {
 }
 
 export function parseMarks(json: string | null | undefined): SectionMark[] {
-  return readable(CELLS.knowledge_pages.source_marks_json, json) ?? [];
+  return withoutWord(decode(CELLS.knowledge_pages.source_marks_json, json), "again") ?? [];
 }
+
+/** What a section whose page has no mark for it knows of its sources: nothing, so each is to be checked. */
+export const unknownMark = (sources: readonly string[]): SectionMark => ({ k: 0, stale: [...new Set(sources)] });
 
 /** A section without a mark knows nothing of its sources. */
 export function sourceNeedsCheck(mark: SectionMark | undefined, sourceId: string, contentSeq: number): boolean {
@@ -58,17 +61,21 @@ export function baselineOf(section: { sourcedThrough?: string | null }, pageSour
   return "sourcedThrough" in section ? (section.sourcedThrough ?? null) : pageSourcedThrough;
 }
 
-/** Takes a permanently deleted Session out of every `P`. One pass over the pages that name it. */
+/**
+ * Takes a permanently deleted Session out of every `P`. One pass over the pages that name it. Marks that nobody can read
+ * cannot lose one name, nor stay with it: the page is left without any, and each of its sources is to be checked again.
+ */
 export function dropMarkedSource(db: DatabaseSync, sessionId: string): void {
   const pages = db
     .prepare("SELECT id, source_marks_json FROM knowledge_pages WHERE instr(source_marks_json, ?) > 0")
-    .all(JSON.stringify(sessionId)) as Array<{ id: string; source_marks_json: string }>;
+    .all(sessionId) as Array<{ id: string; source_marks_json: string }>;
   const write = db.prepare("UPDATE knowledge_pages SET source_marks_json = ? WHERE id = ?");
   for (const page of pages) {
-    const marks = parseMarks(page.source_marks_json);
-    write.run(
-      JSON.stringify(marks.map((mark) => ({ k: mark.k, stale: mark.stale.filter((id) => id !== sessionId) }))),
-      page.id,
-    );
+    const marks = decode(CELLS.knowledge_pages.source_marks_json, page.source_marks_json);
+    const left =
+      marks.kind === "value"
+        ? JSON.stringify(marks.value.map(({ k, stale }) => ({ k, stale: stale.filter((id) => id !== sessionId) })))
+        : null;
+    write.run(left, page.id);
   }
 }

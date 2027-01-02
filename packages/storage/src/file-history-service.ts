@@ -40,8 +40,8 @@ import {
 import { skippedByRoot } from "./policy-helper.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import { PROJECT_NUMBER_SQL, byIdList, idListJson } from "./query/single-candidate.js";
-import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
-import { readFields } from "./stored-fields.js";
+import { STORED_VERIFICATION_SQL } from "./query/validity.js";
+import { joinMarks, readFields } from "./stored-fields.js";
 import { pathCandidates, pathMatch, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
 import { forkMarks } from "./knowledge-forks.js";
@@ -51,17 +51,18 @@ import {
   FAILED,
   NEWEST_FIRST_SQL,
   NOT_RUN,
+  NOT_SUPPLIED,
   STATUS_NAMES,
   pathRowBounds,
   rowsOfSpelling,
   spellingTag,
 } from "./session-path-rows.js";
-import { markedVerification } from "./session-verification.js";
+import { markedVerification, shownState, type StoredVerificationState } from "./session-verification.js";
 import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 import { CELLS } from "./stored-cells.js";
-import { storedCellSql } from "./stored-cell-sql.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 
 export interface FileHistoryServiceDependencies {
   checkProjectRoot(projectRoot: string): PolicyDecision;
@@ -87,7 +88,8 @@ interface TotalsRow {
   first: number;
   last: number;
   decisions: number | null;
-  unreadable: number | null;
+  summaries_unreadable: number | null;
+  verification_unreadable: number;
   pending: number | null;
 }
 
@@ -114,8 +116,7 @@ interface SessionTextRow {
   title: string;
   checkout: string | null;
   work_summary_json: string | null;
-  /** Its verification is a pass with gaps. */
-  gaps: number;
+  verification: StoredVerificationState;
   /** The rename list is above `HINT_BYTES` and was not loaded. */
   changes_over: number;
   /** NULL when the list is above the bound or holds nothing ("[]"). */
@@ -552,26 +553,36 @@ export class FileHistoryService {
    * Session, its own row and its pending items.
    */
   private totalsOf(projectId: string, path: PathScope | undefined): FileHistoryTotals {
-    const { certain, unreadable } = storedCellSql("s.work_summary_json", CELLS.sessions.work_summary_json);
+    const hasDecisions = storedCaseSql("s.work_summary_json", CELLS.sessions.work_summary_json, {
+      value: "IFNULL(json_array_length(s.work_summary_json, '$.decisions'), 0) > 0",
+      absent: "0",
+      unreadable: "NULL",
+    });
     const groups = path
       ? (this.db
           .prepare(
-            `SELECT sp.status, COUNT(*) AS sessions,
-               SUM(sp.broad) AS broad,
-               MIN(sp.completed_at) AS first, MAX(sp.completed_at) AS last,
-               SUM(CASE WHEN ${certain} THEN json_array_length(s.work_summary_json, '$.decisions') > 0 ELSE 0 END) AS decisions,
-               SUM(${unreadable}) AS unreadable,
-               SUM((SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_project_status", "i")}
-                 WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id = s.id)) AS pending
-             FROM ${throughIndex("idx_session_paths_key", "sp")}
-             LEFT JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = sp.session_walk_seq
-             WHERE ${path.where} GROUP BY sp.status`,
+            `SELECT status, COUNT(*) AS sessions, SUM(broad) AS broad, MIN(completed_at) AS first, MAX(completed_at) AS last,
+               SUM(decisions) AS decisions, SUM(decisions IS NULL AND id IS NOT NULL) AS summaries_unreadable,
+               SUM(verification_unreadable) AS verification_unreadable, SUM(pending) AS pending
+             FROM (
+               SELECT sp.status, sp.broad, sp.completed_at, s.id, ${hasDecisions} AS decisions,
+                 sp.status = ${NOT_SUPPLIED} AND s.id IS NOT NULL AND ${STORED_VERIFICATION_SQL("s")} = 'unreadable'
+                   AS verification_unreadable,
+                 (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_project_status", "i")}
+                   WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id = s.id) AS pending
+               FROM ${throughIndex("idx_session_paths_key", "sp")}
+               LEFT JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = sp.session_walk_seq
+               WHERE ${path.where} LIMIT -1
+             ) GROUP BY status`,
           )
           .all(projectId, ...path.parameters) as unknown as TotalsRow[])
       : [];
     const sum = (value: (row: TotalsRow) => number | null): number =>
       groups.reduce((total, row) => total + (value(row) ?? 0), 0);
-    const summariesUnreadable = sum((row) => row.unreadable);
+    const unreadable = Object.entries({
+      workSummary: sum((row) => row.summaries_unreadable),
+      verification: sum((row) => row.verification_unreadable),
+    }).filter(([, count]) => count > 0);
     const instant = (milliseconds: number): string => new Date(milliseconds).toISOString();
     return {
       sessions: sum((row) => row.sessions),
@@ -581,9 +592,14 @@ export class FileHistoryService {
             lastAt: instant(Math.max(...groups.map((row) => row.last))),
           }
         : {}),
-      verification: Object.fromEntries(groups.map((row) => [STATUS_NAMES[row.status]!, row.sessions])),
+      verification: Object.fromEntries(
+        groups.flatMap((row) => {
+          const readable = row.sessions - row.verification_unreadable;
+          return readable > 0 ? [[STATUS_NAMES[row.status]!, readable]] : [];
+        }),
+      ),
       withDecisions: sum((row) => row.decisions),
-      ...(summariesUnreadable > 0 ? { unreadableSessions: { workSummary: summariesUnreadable } } : {}),
+      ...(unreadable.length > 0 ? { unreadableSessions: Object.fromEntries(unreadable) } : {}),
       pendingItems: sum((row) => row.pending),
       broadChanges: sum((row) => row.broad),
     };
@@ -678,9 +694,9 @@ export class FileHistoryService {
       ...answerRecordId("id", text.id),
       completedAt: text.completed_at,
       title: truncateText(title, level.title),
-      ...markedVerification(STATUS_NAMES[row.status]!, text.gaps > 0),
+      ...markedVerification(STATUS_NAMES[row.status]!, text.verification === "partial"),
       checkout: storedSource(text.checkout),
-      ...marks,
+      ...joinMarks<"workSummary" | "verification">(marks, shownState(text.verification).marks),
       ...(shownDecisions.length > 0
         ? { decisions: shownDecisions.map((value) => truncateText(value, level.decision)) }
         : {}),
@@ -765,7 +781,7 @@ export class FileHistoryService {
     const texts = this.db
       .prepare(
         `SELECT s.id, s.completed_at, s.title, s.checkout, s.work_summary_json,
-           ${SESSION_VERIFICATION_SQL("s")} = 'partial' AS gaps,
+           ${STORED_VERIFICATION_SQL("s")} AS verification,
            octet_length(s.changed_file_changes_json) > ${HINT_BYTES} AS changes_over,
            CASE WHEN octet_length(s.changed_file_changes_json) BETWEEN 3 AND ${HINT_BYTES}
              THEN s.changed_file_changes_json END AS changes

@@ -3,11 +3,11 @@
  * pass over text or paths is charged to the caller's match budget before it runs.
  */
 import type { DatabaseSync } from "node:sqlite";
+import { decode } from "@work-intelligence/core";
 import { chargeAppliesTo, chargeNormalizePath, type AppliesToBudget } from "./applies-to-match.js";
 import { normalizePath, type PathContext } from "./search-text.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
 
 export interface KnowledgeText {
   title: string;
@@ -15,8 +15,10 @@ export interface KnowledgeText {
   references: readonly string[];
 }
 
-export interface KnowledgeTextRow extends KnowledgeText {
+export interface KnowledgeTextRow extends Omit<KnowledgeText, "references"> {
   id: string;
+  /** Undefined where nobody can read which paths it names there. */
+  references: readonly string[] | undefined;
 }
 
 export interface MentionSet {
@@ -153,12 +155,13 @@ export function* knowledgeTextRows(db: DatabaseSync, ids: readonly string[]): Ge
        FROM ${byIdList("sqlite_autoindex_knowledge_1", "k")} ON k.id = ids.value`,
     )
     .iterate(idListJson(ids)) as Iterable<{ id: string; title: string; body: string; references_json: string }>;
-  for (const row of rows) {
+  for (const { id, title, body, references_json } of rows) {
+    const references = decode(CELLS.knowledge.references_json, references_json);
     yield {
-      id: row.id,
-      title: row.title,
-      body: row.body,
-      references: readable(CELLS.knowledge.references_json, row.references_json) ?? [],
+      id,
+      title,
+      body,
+      references: references.kind === "unreadable" ? undefined : references.kind === "value" ? references.value : [],
     };
   }
 }

@@ -7,6 +7,7 @@ import {
   type ProjectDataExcess,
   PROJECT_DATA_CARRIED_TABLES,
   type ProjectDataCarriedTable,
+  type ProjectDataExportResult,
   type ProjectDataExportScope,
   type ProjectDataRow,
 } from "@work-intelligence/core";
@@ -254,14 +255,14 @@ export function writeProjectDataExport(
   redactArchitectureDiagram: ArchitectureDiagramRedactor,
   target: string,
   maxBytes?: number,
-): { bytes: number } {
+): ProjectDataExportResult {
   const output = new ExportFileWriter(target);
   if (maxBytes !== undefined) output.limit = maxBytes;
   let sessionSide: ExportFileWriter | undefined;
   let later: ExportFileWriter | undefined;
+  const mask = new ExportMask(redactArchitectureDiagram);
   try {
     readExport(db, asked, (scope) => {
-      const mask = new ExportMask(redactArchitectureDiagram);
       const findings = new OversizeFindings((id) => maskedTitle(db, id, redactArchitectureDiagram));
       const pass: ExportPass = { scope, mask, findings };
       // No limit on this side file: its rows and bytes are counted as they are copied to their place.
@@ -291,7 +292,7 @@ export function writeProjectDataExport(
       output.write(`}${suffix}`);
     });
     output.close();
-    return { bytes: output.bytes };
+    return { bytes: output.bytes, unreadableCells: mask.unreadable };
   } catch (error) {
     output.discard();
     throw error;

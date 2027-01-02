@@ -49,6 +49,16 @@ describe("the graph's totals past the Sessions the path projection skipped", () 
     });
   }
 
+  it.each(["invalid_json", "json_null", "invalid_path"])("say how many Sessions have a list of %s", (reason) => {
+    for (const passed of [0, 2]) {
+      const { store } = world(reason, passed);
+      const { unreadableSessions } = store.getGraph({}) as ReturnType<typeof store.getGraph> & {
+        unreadableSessions?: unknown;
+      };
+      expect(unreadableSessions).toEqual(passed > 0 ? { changedFiles: passed } : undefined);
+    }
+  });
+
   it("read the lists of the skipped Sessions of the projects asked about, and no other", () => {
     const { db, projects } = world("invalid_path", 3);
     const read = (asked: string[]) => {

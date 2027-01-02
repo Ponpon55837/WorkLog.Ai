@@ -3,6 +3,7 @@ import { createReadStream } from "node:fs";
 import { join } from "node:path";
 import { pipeline } from "node:stream/promises";
 import type { DatabaseBackup, ProjectDataExportScope, SystemStatus } from "@work-intelligence/core";
+import { EXPORT_UNREADABLE_CELLS_HEADER } from "@work-intelligence/core";
 import { APP_VERSION } from "@work-intelligence/shared/app-version";
 import { INSTANCE_PROOF_HEADER } from "@work-intelligence/shared/instance-proof";
 import {
@@ -80,7 +81,11 @@ async function sendProjectDataExport(
     const target = join(directory, "export.json");
     // Counted while written: a file over the import limit could not be imported again, and writing gigabytes first
     // only to answer 413 wastes disk and time.
-    const { bytes } = await services.backgroundStore.exportProjectData(scope, target, MAX_PROJECT_IMPORT_BYTES);
+    const { bytes, unreadableCells } = await services.backgroundStore.exportProjectData(
+      scope,
+      target,
+      MAX_PROJECT_IMPORT_BYTES,
+    );
     const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, "");
     const fileName = `work-intelligence-projects-${stamp}.json`;
     response.writeHead(200, {
@@ -89,6 +94,7 @@ async function sendProjectDataExport(
       "Content-Disposition": `attachment; filename="${fileName}"`,
       "Cache-Control": "no-store",
       "X-Content-Type-Options": "nosniff",
+      [EXPORT_UNREADABLE_CELLS_HEADER]: String(unreadableCells),
     });
     await pipeline(createReadStream(target, { highWaterMark: EXPORT_READ_CHUNK_BYTES }), response);
   } finally {

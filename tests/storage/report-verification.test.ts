@@ -36,8 +36,8 @@ it("adds its verification columns up to the Sessions of the period, whatever is 
 
   if (report.outcome !== "report") throw new Error(report.outcome);
   const { sessions, verification, passedWithGaps, unreadableSessions } = report.totals;
-  expect(verification).toEqual({ passed: 3, failed: 1, in_progress: 0, not_run: 1, not_supplied: 3 });
-  expect(unreadableSessions).toEqual({ verification: 4 });
+  expect(verification).toEqual({ passed: 2, failed: 1, in_progress: 0, not_run: 1, not_supplied: 3 });
+  expect(unreadableSessions).toEqual({ verification: 5 });
   expect(passedWithGaps).toBe(1);
-  expect(Object.values(verification).reduce((sum, count) => sum + count, 4)).toBe(sessions);
+  expect(Object.values(verification).reduce((sum, count) => sum + count, 5)).toBe(sessions);
 });

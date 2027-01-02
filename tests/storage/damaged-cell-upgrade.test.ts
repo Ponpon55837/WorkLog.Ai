@@ -1,5 +1,6 @@
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
 import { databaseName } from "../../packages/shared/src/database-path.js";
 import { restoreDatabase } from "../../packages/storage/src/backup.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
@@ -8,9 +9,10 @@ import { copySample } from "../helpers/sample-copy.js";
 import { rowsOf } from "../helpers/row-changes.js";
 
 for (const version of [31, 46]) {
+  const sample = fileURLToPath(new URL(`../fixtures/upgrade/schema-${version}.sqlite`, import.meta.url));
   tryOnEveryColumn(`upgrades the restored backup of schema ${version}`, {
     open: () => {
-      const { databasePath, directory } = copySample(`tests/fixtures/upgrade/schema-${version}.sqlite`);
+      const { databasePath, directory } = copySample(sample);
       const db = new DatabaseSync(databasePath);
       // The root is a folder of its own in every copy.
       db.exec("UPDATE projects SET root_path = '/orchard/' || rowid");

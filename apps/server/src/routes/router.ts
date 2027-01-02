@@ -6,6 +6,7 @@ import type {
   DeleteProjectResult,
   DeleteSessionResult,
   FolderPickResult,
+  ProjectDataExportResult,
   ProjectDataExportScope,
   ProjectDataImportPreview,
   ProjectDataImportResult,
@@ -53,7 +54,7 @@ export interface BackgroundStoreOperations {
   createBackup(): Promise<DatabaseBackupCreated | DatabaseBackupUnavailable>;
   backupIfDue(): Promise<DatabaseBackupCreated | null>;
   exportTo(target: string, options?: ExportOptions): Promise<{ bytes: number }>;
-  exportProjectData(scope: ProjectDataExportScope, target: string, maxBytes?: number): Promise<{ bytes: number }>;
+  exportProjectData(scope: ProjectDataExportScope, target: string, maxBytes?: number): Promise<ProjectDataExportResult>;
   previewProjectDataImport(upload: ProjectDataImportUpload): Promise<ProjectDataImportPreviewWithFolderStatus>;
   importProjectData(upload: ProjectDataImportUpload): Promise<ProjectDataImportResult>;
   inspectStagedProjectDataImport(upload: ProjectDataImportUpload): Promise<StagedProjectDataImportInspection>;

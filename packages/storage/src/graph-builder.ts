@@ -958,7 +958,7 @@ export class GraphBuilder {
   /** Counts over the whole scope, each one aggregate row; nothing is counted from listed rows. */
   private totals(
     projects: readonly ProjectRecord[],
-  ): Pick<GraphResult, "totalNodes" | "totalEdges" | "totalNodesByKind"> {
+  ): Pick<GraphResult, "totalNodes" | "totalEdges" | "totalNodesByKind" | "unreadableSessions"> {
     if (projects.length === 0) return { totalNodes: 0, totalEdges: 0, totalNodesByKind: { ...ZERO_TOTALS } };
     // Every count is driven from the scope's projects, read by the caller in this read transaction and bound as one
     // list (alias `ids`), each project's rows through a named index, so no statistics change its walk
@@ -971,7 +971,11 @@ export class GraphBuilder {
     const count = (sql: string, lists = 1) =>
       (this.db.prepare(sql).get(...Array.from({ length: lists }, () => list)) as { count: number }).count;
     const sessions = count(`SELECT COUNT(*) AS count FROM ${liveSessions} WHERE ${liveScope}`);
-    const { files, edges: fileEdges } = graphFileTotals(
+    const {
+      files,
+      edges: fileEdges,
+      unreadable,
+    } = graphFileTotals(
       this.db,
       projects.map((project) => project.id),
     );
@@ -987,6 +991,7 @@ export class GraphBuilder {
       totalNodes: projects.length + sessions + files + knowledge + evidence,
       totalEdges: links + sessions + fileEdges + knowledge + evidence,
       totalNodesByKind: { project: projects.length, session: sessions, knowledge, evidence, file: files },
+      ...(unreadable > 0 ? { unreadableSessions: { changedFiles: unreadable } } : {}),
     };
   }
 }

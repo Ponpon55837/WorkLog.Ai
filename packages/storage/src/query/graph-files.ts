@@ -1,5 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
-import { pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
+import { decode, pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
 import {
   countedRowsOfKey,
@@ -14,10 +14,10 @@ import { projectionReadState } from "../projector/read-gate.js";
 import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../projector/session-paths.js";
 import { shownState, type StoredVerificationState } from "../session-verification.js";
 import { NEWEST_FIRST_SQL, pathsOfSession, rowsOfSpelling, spellingTag } from "../session-path-rows.js";
-import { storedCellSql } from "../stored-cell-sql.js";
+import { storedCaseSql } from "../stored-cell-sql.js";
 import { CELLS } from "../stored-cells.js";
 import { joinMarks, readFields } from "../stored-fields.js";
-import { readable, readChangedFiles } from "../stored-json.js";
+import { readChangedFiles, withoutWord } from "../stored-json.js";
 import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./single-candidate.js";
 
 export function fileNodeId(projectId: string, path: string): string {
@@ -79,17 +79,19 @@ export interface GraphFileTotals {
   readonly files: number;
   /** `changed_file` edges: the entries of those lists. */
   readonly edges: number;
+  /** Sessions whose list nobody can read, so that what it names is in neither. */
+  readonly unreadable: number;
 }
 
 /** From the totals the path projection keeps: one row per project. */
-function keptFileTotals(db: DatabaseSync, projectList: string): GraphFileTotals {
+function keptFileTotals(db: DatabaseSync, projectList: string): Omit<GraphFileTotals, "unreadable"> {
   return db
     .prepare(
       `SELECT COALESCE(SUM(g.files), 0) AS files, COALESCE(SUM(g.edges), 0) AS edges
        FROM ${byIdList("sqlite_autoindex_projects_1", "p")} ON p.id = ids.value
        CROSS JOIN ${byRowid("graph_file_totals", "g")} ON g.project = p.walk_seq`,
     )
-    .get(projectList) as unknown as GraphFileTotals;
+    .get(projectList) as { files: number; edges: number };
 }
 
 /** A live Session with its list as text, also when the row holds a blob, and N(s), the names the kept counts have of it. */
@@ -101,13 +103,18 @@ interface CountedRow {
   unread: string;
 }
 
-const NAMES = storedCellSql("sp.stored_as", CELLS.session_paths.stored_as);
+const STORED_AS = CELLS.session_paths.stored_as;
+/** The names a path holds: its own alone, those of its list, or nobody can say. */
+const NAMES_SQL = storedCaseSql("sp.stored_as", STORED_AS, {
+  value: "json_array_length(sp.stored_as)",
+  absent: "1",
+  unreadable: "NULL",
+});
+const NAMES_UNREADABLE_SQL = storedCaseSql("sp.stored_as", STORED_AS, { value: "0", absent: "0", unreadable: "1" });
 const ofChangedPathsSql = (value: string) =>
   `(SELECT ${value} FROM ${byRowid("session_paths", "sp")} WHERE ${pathsOfSession("s.walk_seq")} AND sp.changed = 1)`;
-const HELD_NAMES_SQL = ofChangedPathsSql(
-  `COALESCE(SUM(CASE WHEN sp.stored_as IS NULL THEN 1 WHEN ${NAMES.certain} THEN json_array_length(sp.stored_as) END), 0)`,
-);
-const UNREAD_PATHS_SQL = ofChangedPathsSql(`json_group_array(sp.path_exact) FILTER (WHERE ${NAMES.unreadable})`);
+const HELD_NAMES_SQL = ofChangedPathsSql(`COALESCE(SUM(${NAMES_SQL}), 0)`);
+const UNREAD_PATHS_SQL = ofChangedPathsSql(`json_group_array(sp.path_exact) FILTER (WHERE ${NAMES_UNREADABLE_SQL})`);
 
 /** The live Sessions of the projects that the path projection passed over, whole or in part. */
 function skippedSessions(db: DatabaseSync, projectList: string): Iterable<CountedRow> {
@@ -142,9 +149,11 @@ function listedTotals(
   const names = new Set<string>();
   let files = 0;
   let edges = 0;
+  let unreadable = 0;
   for (const { project_id: projectId, files: json, held, unread } of sessions) {
     // Whatever the list holds is counted, a name or not.
-    const list = readable(CELLS.sessions.changed_files_json, json) ?? [];
+    const list = withoutWord(decode(CELLS.sessions.changed_files_json, json), "beside") ?? [];
+    if (readChangedFiles(json).unreadable) unreadable += 1;
     const unreadPaths = new Set(JSON.parse(unread) as string[]);
     const heldUnread = list.filter((item) => typeof item === "string" && unreadPaths.has(pathExact(item) ?? ""));
     edges += list.length - held - heldUnread.length;
@@ -155,7 +164,7 @@ function listedTotals(
       if (typeof item !== "string" || !isKept(projectId, item)) files += 1;
     }
   }
-  return { files, edges };
+  return { files, edges, unreadable };
 }
 
 /** A file of a project by the numbers its index rows hold. */
@@ -272,13 +281,13 @@ export function graphFileTotals(db: DatabaseSync, projectIds: readonly string[])
     return listedTotals(liveSessions(db, projectList), () => false);
   }
   const kept = keptFileTotals(db, projectList);
-  if (completeness.state === "complete") return kept;
+  if (completeness.state === "complete") return { ...kept, unreadable: 0 };
   const entries = new FileEntries(db);
   const more = listedTotals(
     skippedSessions(db, projectList),
     (projectId, name) => entries.count(projectId, name, 1) > 0,
   );
-  return { files: kept.files + more.files, edges: kept.edges + more.edges };
+  return { files: kept.files + more.files, edges: kept.edges + more.edges, unreadable: more.unreadable };
 }
 
 /** A Session a file's index entry names: a relation only when it is live, of the project and lists the file so. */

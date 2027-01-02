@@ -708,7 +708,7 @@ describe("the breadth of what an answer flags", () => {
   ];
   const windowReads = (db: DatabaseSync, read: () => unknown) =>
     [...withReadProbe(db, read).totals.bySql]
-      .filter(([sql]) => sql.startsWith("SELECT changed_files_json, "))
+      .filter(([sql]) => sql.startsWith("SELECT changed_files_json FROM "))
       .reduce((sum, [, { executions }]) => sum + executions, 0);
   const contextOf = (w: World, focus = {}) => {
     const answer = w.store.getContext(w.root, focus);

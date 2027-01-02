@@ -42,8 +42,9 @@ export function withdrawConvention(
 }
 
 /** `CONVENTION_LOST_SQL` of a record. */
-export const lostToDoubt = ({ conventionConfirmedAt, conventionWithdrawal }: KnowledgeRecord) =>
-  !conventionConfirmedAt && conventionWithdrawal?.reason === "needs_review";
+export const lostToDoubt = ({ conventionConfirmedAt, conventionWithdrawal, unreadable }: KnowledgeRecord): boolean =>
+  !conventionConfirmedAt &&
+  (conventionWithdrawal?.reason === "needs_review" || unreadable?.includes("conventionWithdrawal") === true);
 
 /** What a write did to conventions, as its result says it: a list with nothing in it is left out. */
 export const conventionEffects = (
@@ -127,8 +128,8 @@ export function conventionToPutBack(db: DatabaseSync, archived: KnowledgeRecord)
 
 /**
  * Gives `record`, active again and not yet stored so, the mark it lost, with its own time. `undefined` when a person
- * took the mark away on this computer, whose own history an archive made on another one does not know, or when a doubt
- * did that no longer stands: only a person marks it again.
+ * took the mark away on this computer, whose own history an archive made on another one does not know, or may have,
+ * where nobody can read who did, or when a doubt did that no longer stands: only a person marks it again.
  */
 export function putBackMark(
   db: DatabaseSync,
@@ -139,7 +140,7 @@ export function putBackMark(
   const { review, ...supported } = record;
   const doubted = review !== undefined && review.reason !== "source_voided";
   const answer = record.conventionWithdrawal && conventionAnswer(record.conventionWithdrawal);
-  if (answer === "person") return undefined;
+  if (answer === "person" || record.unreadable?.includes("conventionWithdrawal")) return undefined;
   if (answer === "doubt") return doubted ? "needs_review" : undefined;
   if (!confirmedAt || record.title !== title || record.body !== body) return "text_changed";
   const refused = conventionRefusal(db, doubted ? record : supported);

@@ -18,6 +18,7 @@ import type {
   DeleteKnowledgePageResult,
   DeleteProjectResult,
   DeleteSessionResult,
+  ProjectDataExportResult,
   ProjectDataExportScope,
   ProjectDataImportResult,
 } from "@work-intelligence/core";
@@ -292,7 +293,7 @@ export class BackupWorkerClient implements BackgroundStoreOperations {
     scope: ProjectDataExportScope,
     target: string,
     maxBytes?: number,
-  ): Promise<{ bytes: number }> {
+  ): Promise<ProjectDataExportResult> {
     return this.run({ type: "exportProjectData", scope, target, maxBytes });
   }
 

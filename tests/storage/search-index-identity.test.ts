@@ -14,7 +14,7 @@ import { searchPathRows } from "../helpers/search-path-rows.js";
  * rowid by its position in its document, which is all that may differ between two runs. The clock is fixed, so dates
  * are part of what is pinned. A change here is a change of the index: it needs a new projection version.
  */
-const PINNED = "8ae225a0382629339c0f509ddd3a5f63ec5c50f36fddb57d9faaa795d9ea1d42";
+const PINNED = "0b73203aed9cb6bb630c4f023e1a4a3262a23c309f0603ffb50b03c231ac9792";
 
 const base = mkdtempSync(join(tmpdir(), "wi-index-identity-"));
 

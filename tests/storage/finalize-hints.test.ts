@@ -183,6 +183,19 @@ describe("outstandingItemWarnings reasons", () => {
     expect(noSteps.outstandingItemWarnings?.reasons).toEqual([
       { id: open, list: "supersededOutstandingItemIds", code: "no_next_steps" },
     ]);
+    // A summary nobody can read may hold next steps: the item stays open, and the answer says which of the two it is.
+    fixture.store.databaseHandle
+      .prepare("UPDATE sessions SET work_summary_json = '{' WHERE id = ?")
+      .run(actor.session.id);
+    expect(
+      fixture.store.resolveOutstandingItems({
+        sessionId: actor.session.id,
+        supersededOutstandingItemIds: [open],
+      }),
+    ).toMatchObject({
+      supersededOutstandingItemIds: [],
+      outstandingItemWarnings: { reasons: [{ id: open, code: "next_steps_unreadable" }] },
+    });
   });
 
   it("reports held_by_cleanup while a cleanup request holds the item", () => {

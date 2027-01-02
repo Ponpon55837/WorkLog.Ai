@@ -27,7 +27,7 @@ import {
 } from "./knowledge-page-progress.js";
 import { baselineOf, parseMarks, sourceNeedsCheck } from "./knowledge-page-source-marks.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { parseStoredSections, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
+import { citingSections, knownSections, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
 
 interface ProgressColumns {
   project_id: string;
@@ -122,19 +122,14 @@ export function exportedPageRow(db: DatabaseSync, stored: ProjectDataRow): Proje
     )
     .get(String(stored.id)) as ProgressColumns | undefined;
   if (!page || page.version === 0) return stored;
-  const lowered = loweredSections(db, page, parseStoredSections(String(stored.sections_json)));
+  const lowered = loweredSections(db, page, knownSections(String(stored.sections_json), "beside"));
   const row = lowered ? { ...stored, sections_json: JSON.stringify(lowered) } : stored;
   if (page.covered_through_completed_at === null) return row;
   const position: PagePoint = {
     completedAt: page.covered_through_completed_at,
     ...(page.covered_through_session_id !== null ? { id: page.covered_through_session_id } : {}),
   };
-  const pending = firstPending(
-    db,
-    page,
-    readPageBasis(db, page.project_id, parseStoredSections(page.sections_json)).basis,
-    position,
-  );
+  const pending = firstPending(db, page, readPageBasis(db, page.project_id, citingSections(page)).basis, position);
   if (!pending) return row;
   const last = db
     .prepare(

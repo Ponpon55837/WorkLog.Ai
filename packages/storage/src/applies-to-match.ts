@@ -4,6 +4,7 @@
  * imports, so the weights per operation are measured costs and must not be lowered without re-measuring.
  */
 import {
+  decode,
   APPLIES_TO_TOKEN_ANY,
   APPLIES_TO_TOKEN_FOLDERS,
   APPLIES_TO_TOKEN_LITERAL,
@@ -17,7 +18,7 @@ import {
 } from "@work-intelligence/core";
 import { normalizePath, type PathContext } from "./search-text.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 
 export interface AppliesToBudget {
   limit: number;
@@ -519,7 +520,7 @@ export function storedAppliesTo(
   if (stored === null) return [];
   grantAppliesTo(budget, APPLIES_TO_GRANT_FACTOR * (JSON_UNITS_PER_CHAR * stored.length + 1));
   if (!charge(budget, JSON_UNITS_PER_CHAR * stored.length + 1)) return [];
-  const list = readable(CELLS.knowledge.applies_to_json, stored);
+  const list = withoutWord(decode(CELLS.knowledge.applies_to_json, stored), "beside");
   if (!list) return [];
   const context = contexts.reduce((total, item) => total + item.name.length + item.rootPath.length, 0);
   for (const raw of list) {

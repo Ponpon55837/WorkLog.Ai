@@ -277,6 +277,7 @@ import type {
   DatabaseBackupUnavailable,
   ProjectDataExport,
   ProjectDataExportPreview,
+  ProjectDataExportResult,
   ProjectDataExportScope,
   ProjectDataImportHistory,
   ProjectDataImportInput,
@@ -449,7 +450,7 @@ import {
 } from "./session-record-service.js";
 import { SessionDecisionList } from "./session-decision-list.js";
 import { SessionDecisionService } from "./session-decision-service.js";
-import { OutstandingItemService } from "./outstanding-item-service.js";
+import { nextStepsLackOf, OutstandingItemService } from "./outstanding-item-service.js";
 import { AgentReviewService } from "./agent-review-service.js";
 import type { VerdictId } from "./agent-verdicts.js";
 import { OutstandingCleanupService, SOURCED_SESSIONS, STORED_SESSIONS } from "./outstanding-cleanup-service.js";
@@ -3067,9 +3068,11 @@ export class AgentStore {
           ? this.diagrams.replaceWithFinalize(sessionId, project.id, input.diagrams, createdAt)
           : this.diagrams.attachWithFinalize(sessionId, project.id, input.idempotencyKey, input.diagrams, createdAt));
 
-      const knowledgePagesAcknowledged = input.maintainedKnowledgePages?.length
-        ? this.knowledgePages.acknowledgeMaintenance(project.id, sessionId, input.maintainedKnowledgePages)
-        : [];
+      const pages = this.knowledgePages.acknowledgeMaintenance(
+        project.id,
+        sessionId,
+        input.maintainedKnowledgePages ?? [],
+      );
       hideSessionCopies(this.db, sessionId, hidden);
       checkGrown(sessionId, hidden.length > 0);
       dateContent?.(createdAt);
@@ -3090,7 +3093,7 @@ export class AgentStore {
             held: listed.held,
             heldForReview: listed.heldForReview,
             knowledge: knowledgeFeedback,
-            pages: knowledgePagesAcknowledged,
+            pages,
           }),
         },
       });
@@ -3544,24 +3547,25 @@ export class AgentStore {
 
   /** Reads how what the first call left out stands now; nothing left out, nothing read. */
   private leftOutNow(input: FinalizeSessionInput, entry: FinalizeLogEntry, record: WorkSessionRecord): LeftOutNow {
-    const { resolved, superseded, links, knowledge, conventions } = leftOut(input, entry.first, record);
+    const { resolved, superseded, links, knowledge, conventions, pages } = leftOut(input, entry.first, record);
     const items = this.outstandingItems.explainRejections(record.projectId, {
       unresolvedIds: resolved.ids,
       unsupersededIds: superseded.ids,
       ambiguous: new Set(),
       // Asked as if there were next steps, so that a closed item is told as closed; the answer adds the lack of them.
-      hasNextSteps: true,
+      nextStepsLack: undefined,
       actorSessionId: record.id,
     });
     return {
       items,
-      hasNextSteps: (record.workSummary?.nextSteps.length ?? 0) > 0,
+      nextStepsLack: nextStepsLackOf(record.workSummary?.nextSteps, record),
       links: this.linksLeftOutNow(record.id, links),
       knowledge: this.knowledgeService.namedKnowledge(
         record.projectId,
         record.id,
         [...knowledge, ...conventions].map(({ id }) => id),
       ),
+      unreadablePages: this.knowledgePages.unreadablePages(record.projectId, pages),
     };
   }
 
@@ -4252,7 +4256,11 @@ export class WorkIntelligenceStore extends AgentStore {
     return this.projectDataTransfer.export(scope);
   }
 
-  public writeProjectDataExport(scope: ProjectDataExportScope, target: string, maxBytes?: number): { bytes: number } {
+  public writeProjectDataExport(
+    scope: ProjectDataExportScope,
+    target: string,
+    maxBytes?: number,
+  ): ProjectDataExportResult {
     return this.projectDataTransfer.writeExport(scope, target, maxBytes);
   }
 

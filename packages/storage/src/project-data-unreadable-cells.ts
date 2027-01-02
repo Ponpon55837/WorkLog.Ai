@@ -106,15 +106,18 @@ export function replacedCells(table: ProjectDataTable, here: ProjectDataRow, nex
 }
 
 /**
- * Keeps those texts before they are replaced: one of a Session or its rows in the history of the Session, and answers
- * the others, which the record of the import keeps. `owner` is the page of a version of it, otherwise the row itself.
+ * Keeps those texts before they are replaced, each where the deletion of its row takes it too: one of a Session or of a
+ * row deleted with it in the history of that Session; the others are answered, for the record of the import, each with
+ * its project and `owner`, the page of a version and otherwise the row itself.
  */
 export function keepReplacedCells(db: DatabaseSync, cells: readonly ReplacedCell[], at: string): object[] {
   const facts: Array<{ sessionId: string; fact: ServerFact }> = [];
   const rest: object[] = [];
   for (const { table, column, text, row } of cells) {
-    const fact = importedOver(table, column, text);
-    if (fact) facts.push({ sessionId: String(table === "sessions" ? row.id : row.session_id), fact });
+    const sessionId = table === "sessions" ? row.id : row.session_id;
+    // A feedback may name no Session.
+    const fact = typeof sessionId === "string" ? importedOver(table, column, text) : undefined;
+    if (fact) facts.push({ sessionId: String(sessionId), fact });
     else {
       const owner = row.page_id ?? row.id;
       rest.push(keptCopy({ projectId: row.project_id, owner, table, column, previous: unreadableMark(text) }));
@@ -124,14 +127,23 @@ export function keepReplacedCells(db: DatabaseSync, cells: readonly ReplacedCell
   return rest;
 }
 
-/** A permanent deletion leaves none of them: those of a project, or of one page. */
+/**
+ * A permanent deletion leaves none of them: those of a project, or of one page. A record that nobody can read cannot lose
+ * one of them, so it loses its text, and `null` is one nobody can read either.
+ */
 export function forgetReplacedCells(db: DatabaseSync, of: "projectId" | "owner", id: string): void {
   db.prepare(
     `UPDATE project_data_import_audits
-        SET remapped_paths_json = json_set(remapped_paths_json, '$.replacedUnreadable', json((
-              SELECT json_group_array(json(value)) FROM json_each(remapped_paths_json, '$.replacedUnreadable')
-               WHERE value ->> ? IS NOT ?)))
-      WHERE CASE WHEN json_valid(remapped_paths_json)
-                 THEN json_type(remapped_paths_json, '$.replacedUnreadable') = 'array' END`,
-  ).run(of, id);
+        SET remapped_paths_json = CASE
+              WHEN json_valid(remapped_paths_json) AND json_type(remapped_paths_json) = 'object'
+              THEN json_set(remapped_paths_json, '$.replacedUnreadable', json((
+                SELECT json_group_array(json(value)) FROM json_each(remapped_paths_json, '$.replacedUnreadable')
+                 WHERE type = 'object' AND value ->> @of IS NOT @id)))
+              ELSE 'null' END
+      WHERE instr(remapped_paths_json, @id) > 0
+        AND CASE WHEN NOT json_valid(remapped_paths_json) THEN 1
+                 WHEN json_type(remapped_paths_json) = 'object'
+                 THEN json_type(remapped_paths_json, '$.replacedUnreadable') IS NOT NULL
+                 ELSE json_type(remapped_paths_json) <> 'array' END`,
+  ).run({ of, id });
 }

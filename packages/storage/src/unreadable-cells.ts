@@ -42,7 +42,19 @@ const FIELD_NAMES = {
 
 const LEFT_NAME: LanguageText = { "zh-TW": "決策剩下的工作", "en-US": "work left of a decision" };
 
-/** What the history calls the cells of a Session and of its rows that an import can replace. */
+const SUMMARY_UPDATE = {
+  field: "workSummaryUpdate",
+  name: { "zh-TW": "工作摘要修改紀錄", "en-US": "change of the work summary" },
+};
+const VERIFICATION_UPDATE = {
+  field: "verificationUpdate",
+  name: { "zh-TW": "驗證修改紀錄", "en-US": "change of the verification" },
+};
+
+/**
+ * What the history calls the cells an import can replace of a Session and of the rows deleted with it: a text kept there
+ * goes with its row.
+ */
 const REPLACED_CELLS: Readonly<Record<string, { field: string; name: LanguageText }>> = {
   ...Object.fromEntries(
     (Object.keys(FIELD_NAMES) as SessionField[]).map((field) => [
@@ -52,6 +64,16 @@ const REPLACED_CELLS: Readonly<Record<string, { field: string; name: LanguageTex
   ),
   "session_decisions.left_json": { field: "decisionLeft", name: LEFT_NAME },
   "session_diagrams.source": { field: "diagramSource", name: { "zh-TW": "圖表", "en-US": "diagram" } },
+  "work_events.details_json": { field: "eventDetails", name: { "zh-TW": "事件細節", "en-US": "event details" } },
+  "session_verification_updates.previous_json": VERIFICATION_UPDATE,
+  "session_verification_updates.resulting_json": VERIFICATION_UPDATE,
+  "session_work_summary_updates.work_summary_json": SUMMARY_UPDATE,
+  "session_work_summary_updates.previous_work_summary_json": SUMMARY_UPDATE,
+  "session_work_summary_updates.resulting_work_summary_json": SUMMARY_UPDATE,
+  "knowledge_feedback.seen_json": {
+    field: "knowledgeFeedback",
+    name: { "zh-TW": "知識回饋", "en-US": "Knowledge feedback" },
+  },
 };
 
 export const SESSION_CELL_FIELDS = Object.keys(FIELD_NAMES) as readonly SessionField[];
@@ -92,16 +114,20 @@ export function copiedLists(
 
 export const unreadableMark = (text: string): UnreadableMark => ({ unreadable: redactJsonText(text).value });
 
+const REPLACED_TEXT = {
+  "zh-TW": (name: string) => `原有的${name}讀不懂，已由後來的寫入取代；原文保留在此事件。`,
+  "en-US": (name: string) =>
+    `The stored ${name} could not be read, and a later write replaced it; this event keeps its text.`,
+};
+
 const keptText = (name: LanguageText, kept: KeptText): ServerFact =>
   serverFact({
     type: "note",
-    summary:
-      `原有的${name["zh-TW"]}讀不懂，已由後來的寫入取代；原文保留在此事件。 ` +
-      `The stored ${name["en-US"]} could not be read, and a later write replaced it; this event keeps its text.`,
+    summary: `${REPLACED_TEXT["zh-TW"](name["zh-TW"])} ${REPLACED_TEXT["en-US"](name["en-US"])}`,
     details: keptCopy({ ...kept }),
   });
 
-/** The event that keeps the text of a cell of a Session an import replaces; undefined for a cell with no such history. */
+/** The event that keeps the text of a cell an import replaces; undefined for one of a row that outlives its Session. */
 export function importedOver(table: string, column: string, text: string): ServerFact | undefined {
   const cell = REPLACED_CELLS[`${table}.${column}`];
   return cell && keptText(cell.name, { field: cell.field, previous: unreadableMark(text), source: "import" });

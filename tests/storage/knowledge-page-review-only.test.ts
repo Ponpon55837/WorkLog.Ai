@@ -323,6 +323,28 @@ describe("review-only Knowledge page reads", () => {
     expect(JSON.stringify(words).length).toBeLessThanOrEqual(3_000);
   });
 
+  it("says that a list of files nobody can read may touch a section, of a new Session and of a cited one", () => {
+    const { store, finalize, hive, read } = writtenPage();
+    const shared = finalize("shared", { changedFiles: ["src/hive.ts"] });
+    const answer = () => reviewOnly(read({ reviewOnly: true }));
+    const damage = (id: string) =>
+      store.databaseHandle.prepare("UPDATE sessions SET changed_files_json = '[7' WHERE id = ?").run(id);
+    expect(answer()).not.toHaveProperty("unreadable");
+    expect(answer().sections[0]).toMatchObject({ heading: "Hive layout", newSessionIds: [shared] });
+
+    damage(shared);
+    expect(answer()).toMatchObject({
+      unreadable: ["changedFiles"],
+      unmappedSessions: [{ id: shared, unreadable: ["changedFiles"] }],
+    });
+    store.databaseHandle
+      .prepare("UPDATE sessions SET changed_files_json = '[\"src/hive.ts\"]' WHERE id = ?")
+      .run(shared);
+    damage(hive);
+    expect(answer().unreadable).toEqual(["changedFiles"]);
+    expect(answer().unmappedSessions[0]).not.toHaveProperty("unreadable");
+  });
+
   it("maps each new Session to the section owning its own file, not to every section a release file touches", () => {
     for (const count of [3, 8]) {
       const { read, newIds } = sectionedPage(count, (index) => index % 3);

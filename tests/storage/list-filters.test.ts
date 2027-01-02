@@ -104,19 +104,24 @@ describe("the Sessions list filtered by verification", () => {
           const where = `history ${history}, ${verification}`;
           const truth = all.filter((session) => shown(session) === verification).map((session) => session.id);
           const filter = { ...scope, verification };
+          const unread = all.filter((session) => session.unreadable?.includes("verification")).length;
+          // Those without any verification are listed with the unreadable ones, each marked itself.
+          const leftOut =
+            unread > 0 && verification !== "not_supplied" ? { unreadableSessions: { verification: unread } } : {};
           expect(sessionPages(f, filter), where).toEqual({ ids: truth, total: truth.length });
           expect(sessionCursor(f, filter), where).toEqual(truth);
           for (const session of all) {
             const index = truth.indexOf(session.id);
             expect(f.store.getAdjacentSessions({ ...filter, sessionId: session.id }), where).toEqual(
               index < 0
-                ? { outcome: "not_found" }
+                ? { outcome: "not_found", ...leftOut }
                 : {
                     outcome: "adjacent",
                     previousId: truth[index - 1] ?? null,
                     nextId: truth[index + 1] ?? null,
                     position: index + 1,
                     total: truth.length,
+                    ...leftOut,
                   },
             );
           }

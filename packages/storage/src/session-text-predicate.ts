@@ -12,15 +12,19 @@ import {
 } from "./list-search-scan.js";
 import { foldedSql, holdsWordSql } from "./search-fold.js";
 import { CELLS } from "./stored-cells.js";
-import { storedCellSql, storedEntriesSql } from "./stored-cell-sql.js";
+import { storedCaseSql, storedEntriesSql } from "./stored-cell-sql.js";
 
 const COLUMN_BYTES_SQL = `COALESCE(octet_length(s.title), 0) + COALESCE(octet_length(s.summary), 0)
   + COALESCE(octet_length(s.work_summary_json), 0) + COALESCE(octet_length(s.changed_files_json), 0)`;
 /** The event bytes are summed only when a word was not found in the columns, at most once per row. */
 const EVENT_BYTES_SQL = `(SELECT COALESCE(SUM(octet_length(charged_events.summary)), 0) FROM ${throughIndex("idx_events_session_occurred", "charged_events")}
      WHERE charged_events.session_id = s.id)`;
-const SUMMARY = storedCellSql("s.work_summary_json", CELLS.sessions.work_summary_json);
-const SUMMARY_LINES_SQL = `json_each(CASE WHEN ${SUMMARY.certain} THEN s.work_summary_json ELSE '{}' END) section,
+const SUMMARY_SQL = storedCaseSql("s.work_summary_json", CELLS.sessions.work_summary_json, {
+  value: "s.work_summary_json",
+  absent: "'{}'",
+  unreadable: "'{}'",
+});
+const SUMMARY_LINES_SQL = `json_each(${SUMMARY_SQL}) section,
               json_each(CASE WHEN section.type = 'array' THEN section.value ELSE '[]' END) line`;
 const CHANGED_FILES_SQL = `json_each(${storedEntriesSql("s.changed_files_json", CELLS.sessions.changed_files_json)}) file`;
 

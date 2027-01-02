@@ -10,7 +10,7 @@ import {
 } from "@work-intelligence/core";
 import { comparedColumns } from "./project-data-row-verdict.js";
 import { CELLS, cellOf } from "./stored-cells.js";
-import { readable, readSections, readVerification } from "./stored-json.js";
+import { readSections, readVerification, withoutWord } from "./stored-json.js";
 
 /** What a difference of a kind of record is shown as: the columns a field stands for, and how they read as text. */
 interface FieldReader {
@@ -37,7 +37,7 @@ const list = (field: ImportDifferenceField, column: string, cell: Cell<unknown[]
   columns: [column],
   read: (row) =>
     linesOf(
-      (readable(cell, textOf(row[column])) ?? []).map((entry) =>
+      (withoutWord(decode(cell, textOf(row[column])), "beside") ?? []).map((entry) =>
         typeof entry === "string" ? entry : JSON.stringify(entry),
       ),
     ),
@@ -64,15 +64,16 @@ const summaryPart = (
 ): FieldReader => ({
   field,
   columns: ["work_summary_json"],
-  read: (row) => textOf(row[marked]) ?? linesOf(readSections(textOf(row.work_summary_json))?.[part] ?? []),
+  read: (row) =>
+    textOf(row[marked]) ?? linesOf(withoutWord(readSections(textOf(row.work_summary_json)), "beside")?.[part] ?? []),
 });
 
 const VERIFICATION: FieldReader = {
   field: "verification",
   columns: ["verification_json", "work_summary_json"],
   read: (row) => {
-    const stored = readVerification(textOf(row.verification_json));
-    const said = readSections(textOf(row.work_summary_json))?.verification ?? [];
+    const stored = withoutWord(readVerification(textOf(row.verification_json)), "beside");
+    const said = withoutWord(readSections(textOf(row.work_summary_json)), "beside")?.verification ?? [];
     return linesOf([stored?.status, stored?.summary, ...(stored?.gaps ?? []), ...said]);
   },
 };
@@ -80,7 +81,7 @@ const VERIFICATION: FieldReader = {
 const SCOPE: FieldReader = {
   field: "other",
   columns: ["work_summary_json"],
-  read: (row) => linesOf(readSections(textOf(row.work_summary_json))?.scope ?? []),
+  read: (row) => linesOf(withoutWord(readSections(textOf(row.work_summary_json)), "beside")?.scope ?? []),
 };
 
 const KNOWLEDGE_TEXT: readonly FieldReader[] = [
@@ -164,7 +165,11 @@ function otherColumns(table: VersionedTable): readonly FieldReader[] {
 }
 
 /** The stored texts of `columns` nobody can read, by column. A diagram's source is JSON in one of its kinds only. */
-function unreadableColumns(table: VersionedTable, columns: readonly string[], row: ProjectDataRow): Map<string, string> {
+function unreadableColumns(
+  table: VersionedTable,
+  columns: readonly string[],
+  row: ProjectDataRow,
+): Map<string, string> {
   return new Map(
     columns.flatMap((column) => {
       const cell = column === "source" && row.kind !== "architecture" ? undefined : cellOf(table, column);

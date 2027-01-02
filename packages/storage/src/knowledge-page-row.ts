@@ -4,11 +4,13 @@ import {
   type KnowledgePageAuthor,
   type KnowledgePageRecord,
   type KnowledgePageSection,
+  type Read,
+  type Unreadable,
 } from "@work-intelligence/core";
 import { NEWEST_REQUEST_SQL, PENDING_REQUESTS_SQL, REQUEST_COUNT_SQL } from "./knowledge-page-requests.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 
 export type PageRow = {
   id: string;
@@ -107,22 +109,37 @@ export function compareCursor(left: CompletedSessionCursor, right: CompletedSess
   return compareSqlText(left.completedAt, right.completedAt) || compareSqlText(left.id, right.id);
 }
 
-/**
- * The one reader of a `sections_json`. An imported section may lack its Sessions (or hold null): it cites none. A text
- * nobody can read has no sections here; a writer or a comparison asks `hasUnreadableSections` first.
- */
-export function parseStoredSections(json: string | null): StoredKnowledgePageSection[] {
-  const stored = (readable(CELLS.knowledge_pages.sections_json, json) ?? []) as StoredKnowledgePageSection[];
-  return stored.map(({ heading, content, sourceSessionIds, ...rest }) => ({
-    heading,
-    content,
-    sourceSessionIds: sourceSessionIds ?? [],
-    ...rest,
-  }));
+/** The one reader of a `sections_json`. An imported section may lack its Sessions (or hold null): it cites none. */
+export function parseStoredSections(
+  json: string | null,
+): Exclude<Read<StoredKnowledgePageSection[]>, { kind: "absent" }> {
+  const read = decode(CELLS.knowledge_pages.sections_json, json);
+  if (read.kind === "unreadable") return read;
+  const stored = (read.kind === "value" ? read.value : []) as StoredKnowledgePageSection[];
+  return {
+    kind: "value",
+    value: stored.map(({ heading, content, sourceSessionIds, ...rest }) => ({
+      heading,
+      content,
+      sourceSessionIds: sourceSessionIds ?? [],
+      ...rest,
+    })),
+  };
 }
 
-export const hasUnreadableSections = (json: string): boolean =>
-  decode(CELLS.knowledge_pages.sections_json, json).kind === "unreadable";
+/** The sections somebody can read: none of a text nobody can, for a reader that needs no word of it (`withoutWord`). */
+export const knownSections = (
+  json: string | null,
+  why: Parameters<typeof withoutWord>[1],
+): StoredKnowledgePageSection[] => withoutWord(parseStoredSections(json), why) ?? [];
+
+export const hasUnreadableSections = (json: string): boolean => parseStoredSections(json).kind === "unreadable";
+
+/** The sections a record shows, and the mark where nobody can read them. */
+export function shownSections(json: string): { sections: StoredKnowledgePageSection[] } & Unreadable<"sections"> {
+  const read = parseStoredSections(json);
+  return read.kind === "value" ? { sections: read.value } : { sections: [], unreadable: ["sections"] };
+}
 
 /** What a page says where nobody can read its sections: whether a source of theirs needs a check is then not known. */
 export const unreadablePageFields = (
@@ -132,12 +149,16 @@ export const unreadablePageFields = (
 
 /** Equal for two stored texts exactly when their readers see the same sections, or neither can be read and both say the same. */
 export function sectionsText(json: string): string {
-  return hasUnreadableSections(json) ? json : JSON.stringify(parseStoredSections(json));
+  const read = parseStoredSections(json);
+  return read.kind === "value" ? JSON.stringify(read.value) : read.text;
 }
 
-export function publicSections(row: Pick<PageRow, "sections_json">): KnowledgePageSection[] {
-  return parseStoredSections(row.sections_json).map(publicSection);
-}
+/**
+ * What a page cites, for its basis. Where nobody can read it the basis lacks its evidence, so every Session of the
+ * project may matter to the page: it is listed, never passed.
+ */
+export const citingSections = (row: Pick<PageRow, "sections_json">): StoredKnowledgePageSection[] =>
+  knownSections(row.sections_json, "again");
 
 export function publicSection(section: StoredKnowledgePageSection): KnowledgePageSection {
   return { heading: section.heading, content: section.content, sourceSessionIds: section.sourceSessionIds };

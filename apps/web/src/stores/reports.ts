@@ -37,11 +37,14 @@ export function reportSynthesisInstruction(): string {
 }
 
 /** What the count of changed files leaves out. */
-function changedFilesFoot({ changedFilesOversizedSessions: count, unreadableSessions }: WorkReport["totals"]): string {
+function changedFilesFoot({ totals, comparison }: Pick<WorkReport, "totals" | "comparison">): string {
+  const { changedFilesOversizedSessions: count, unreadableSessions } = totals;
   const unreadable = unreadableSessions?.changedFiles;
+  const before = comparison.changedFiles.previousUnreadable;
   return [
     count ? t("common.notTheSameAsGitOversized", { count }) : t("common.notTheSameAsGit"),
     ...(unreadable ? [t("unreadable.reportFiles", { count: unreadable })] : []),
+    ...(before ? [t("unreadable.reportFilesBefore", { count: before })] : []),
   ].join(" · ");
 }
 
@@ -373,7 +376,7 @@ export const useReportsStore = defineStore("reports", () => {
         key: "changedFiles",
         label: t("reports.changedFiles"),
         comparison: report.value.comparison.changedFiles,
-        foot: changedFilesFoot(report.value.totals),
+        foot: changedFilesFoot(report.value),
       },
     ];
   });

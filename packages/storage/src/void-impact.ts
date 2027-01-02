@@ -1,5 +1,6 @@
 import type { DatabaseSync } from "node:sqlite";
 import {
+  decode,
   REPORT_SECTION_KEYS,
   REPORT_SOURCE_SESSION_LIMIT,
   type KnowledgeReview,
@@ -23,9 +24,9 @@ import { redactText } from "./secret-redaction.js";
 import type { SessionAdmission } from "./session-record-service.js";
 import { REPORT_BLOCK_COLUMNS } from "./stored-json-shapes.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
+import { withoutWord } from "./stored-json.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
-import { citesSessionsSql, storedCellSql } from "./stored-cell-sql.js";
+import { citesSessionsSql, storedCaseSql } from "./stored-cell-sql.js";
 
 export interface VoidImpactDependencies {
   writeAdmission: (sessionId: string) => SessionAdmission;
@@ -49,11 +50,11 @@ type ReportRow = ReportGroup & NamedReportRow & { created_at: string; cites: num
 
 const VOID_IMPACT_LIST_LIMIT = 50;
 
-// NOT INDEXED on purpose: in file order the cold read is several times faster than through the project index.
 const SOURCES = CELLS.report_summaries.source_session_ids_json;
+// NOT INDEXED on purpose: in file order the cold read is several times faster than through the project index.
 const PROJECT_REPORTS_SQL = `SELECT r.id, r.project_id, r.period, r.range_from, r.range_to, r.calendar_key, r.created_at, r.title,
     ${citesSessionsSql("r.source_session_ids_json", SOURCES)} AS cites,
-    ${storedCellSql("r.source_session_ids_json", SOURCES, { entries: true }).unreadable} AS unreadable
+    ${storedCaseSql("r.source_session_ids_json", SOURCES, { value: "0", absent: "0", unreadable: "1" })} AS unreadable
   FROM report_summaries r NOT INDEXED
   WHERE r.project_id = ? OR r.project_id IS NULL`;
 
@@ -189,7 +190,7 @@ function namedReport(row: NamedReportRow): VoidImpactReport {
  * A report of one project goes with that project, whatever its list says.
  */
 export function undeterminedReports(db: DatabaseSync, deletedRequestIds: readonly string[] = []): UndeterminedReports {
-  const { unreadable } = storedCellSql("source_session_ids_json", SOURCES, { entries: true });
+  const unreadable = storedCaseSql("source_session_ids_json", SOURCES, { value: "0", absent: "0", unreadable: "1" });
   const found = db
     .prepare(
       `SELECT id, project_id, period, range_from, range_to, title FROM report_summaries
@@ -246,12 +247,12 @@ interface StoredReport {
 }
 
 function storedIds(json: string): string[] | undefined {
-  const ids = readable(CELLS.report_summaries.source_session_ids_json, json);
+  const ids = withoutWord(decode(CELLS.report_summaries.source_session_ids_json, json), "beside");
   return ids && ids.length <= REPORT_SOURCE_SESSION_LIMIT ? ids : undefined;
 }
 
 /** A section nobody can read is named as such in the report, which is shown. */
 function citesOnly(section: string | null, sources: ReadonlySet<string>): boolean {
-  const blocks = readable(CELLS.report_summaries.highlights_json, section) ?? [];
+  const blocks = withoutWord(decode(CELLS.report_summaries.highlights_json, section), "beside") ?? [];
   return blocks.every((block) => block.sourceSessionIds.every((id) => sources.has(id)));
 }

@@ -78,6 +78,7 @@ const STATEMENTS = {
     "timeline-repository.ts TimelineRepository.totals": 1,
   },
   "a guarded expression of its file stands around it or is what it is given": {
+    "agent-verdicts.ts takenOver": 1,
     "knowledge-candidate-backlog.ts loadUncoveredBacklogSessions": 2,
     "knowledge-history-pages.ts changedValuesSql": 2,
     "project-data-overwritten.ts heldInNotes": 1,
@@ -85,10 +86,18 @@ const STATEMENTS = {
     "query/decision-follow-up.ts answerOf": 1,
     "query/decision-follow-up.ts partsOf": 1,
     "session-receipt.ts changedFilesDifferSql.onlyIn": 2,
+    "session-text-predicate.ts SUMMARY_LINES_SQL": 2,
   },
-  "the two expressions themselves": { "stored-cell-sql.ts storedCellSql.answer": 3 },
-  "an index holds the expression, so it names no cell: it gives no state where the text cannot be read, and readers ask `storedCellSql` beside it":
-    { "query/session-index-sql.ts verificationStateSql": 3 },
+  "the expression itself": {
+    "stored-cell-sql.ts at": 1,
+    "stored-cell-sql.ts insideSql": 3,
+  },
+  "an index holds the expression, so it names no cell: it gives no state where the text cannot be read, and readers ask `storedCaseSql` beside it":
+    {
+      "query/session-index-sql.ts readVerificationStateSql": 1,
+      "query/session-index-sql.ts stateOfStatusSql": 1,
+      "query/session-index-sql.ts verificationStateSql": 2,
+    },
   "the version of a row, whose reader and triggers are `row-versions.ts`": {
     "row-versions.ts NEXT_VERSION_SQL": 3,
     "row-versions.ts readableVersionSql": 2,

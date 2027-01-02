@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import {
   combineCompleteness,
   contradictionsShown,
+  decode,
   KNOWLEDGE_CONTENT_FIELDS,
   KNOWLEDGE_WRITE_BASIS,
   KNOWLEDGE_CONVENTION_LIMIT,
@@ -137,7 +138,6 @@ import { byIdList, idListJson, PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./q
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { admitting, forFolder, UNDER_LOCK, writeAdmitted, writeFor } from "./observation-stamp.js";
 import { CELLS } from "./stored-cells.js";
-import { readable } from "./stored-json.js";
 
 export interface KnowledgeFeedbackResult {
   /** Each id not recorded as sent, with the code that says which list holds it. */
@@ -1042,10 +1042,13 @@ export class KnowledgeService {
       .get(projectId, input.idempotencyKey) as KnowledgeRow | undefined;
     if (!existing) return undefined;
     const asked = { ...sanitizedContent.value, sessionId: input.sessionId, kind: input.kind };
-    if (!this.asksAsCreated(existing.id, projectId, asked, input.supersedesId)) {
+    const same = this.asksAsCreated(existing.id, projectId, asked, input.supersedesId);
+    if (same !== true) {
       return {
         outcome: "idempotency_conflict",
-        reason: REASON_ZH.knowledgeKeyTaken,
+        ...(same === "unknown"
+          ? { cause: "unconfirmed", reason: REASON_ZH.knowledgeKeyUnreadable }
+          : { reason: REASON_ZH.knowledgeKeyTaken }),
       };
     }
     return this.trustedOnceCommitted({
@@ -1112,23 +1115,25 @@ export class KnowledgeService {
   /**
    * Whether a record request asks for what its key already stored, read from the creation audit because the item may
    * have been edited since; both sides under today's masking. A supersedesId naming nothing here stores nothing, so it
-   * asks for none. Without a creation record anyone can read there is nothing to compare, so it counts as the same.
+   * asks for none. Without a creation record there is nothing to compare, so it counts as the same; one nobody can read
+   * leaves it unknown.
    */
   private asksAsCreated(
     knowledgeId: string,
     projectId: string,
     asked: Pick<KnowledgeRecord, "sessionId" | "kind" | "title" | "body" | "tags" | "references" | "appliesTo">,
     supersedesId: string | undefined,
-  ): boolean {
+  ): boolean | "unknown" {
     const audit = this.db
       .prepare(
         `SELECT after_json FROM knowledge_audit WHERE knowledge_id = ? AND action = 'created'
          ORDER BY sequence LIMIT 1`,
       )
       .get(knowledgeId) as { after_json: string } | undefined;
-    const snapshot = readable(CELLS.knowledge_audit.after_json, audit?.after_json);
-    if (!snapshot) return true;
-    const created = withKnowledgeDefaults(snapshot as KnowledgeRecord);
+    const snapshot = decode(CELLS.knowledge_audit.after_json, audit?.after_json);
+    if (snapshot.kind === "unreadable") return "unknown";
+    if (snapshot.kind === "absent") return true;
+    const created = withKnowledgeDefaults(snapshot.value as KnowledgeRecord);
     const namesNothing =
       supersedesId !== undefined &&
       supersedesId !== created.supersedesId &&

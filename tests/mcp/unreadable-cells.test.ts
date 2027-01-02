@@ -58,6 +58,28 @@ it("names in a receipt what it cannot say of a Session, instead of no files and 
   expect(session).not.toHaveProperty("verificationStatus");
 });
 
+it("says of sections nobody can read that they are damaged, and only of no sections that none came", async () => {
+  const c = await entryComputer();
+  const sent = {
+    projectRoot: c.root,
+    idempotencyKey: "sent again",
+    title: "Pruned",
+    summary: "Synthetic.",
+    ...workSummary({ outcomes: ["Pruned"] }),
+    changedFiles: ["a.ts"],
+    verification: { status: "passed" },
+  };
+  const { session, next = [] } = await c.agent("work_finalize_session", sent);
+  const codesWith = async (stored: string) => {
+    c.store.databaseHandle.prepare("UPDATE sessions SET work_summary_json = ? WHERE id = ?").run(stored, session.id);
+    const again = await c.agent("work_finalize_session", sent);
+    expect(again.duplicate).toBe(true);
+    return again.next.filter((code: string) => !next.includes(code));
+  };
+  expect(await codesWith("{")).toEqual(["summary_sections_unreadable"]);
+  expect(await codesWith("{}")).toEqual(["summary_sections_missing"]);
+});
+
 it("does not complete a record that may be finished already, and writes nothing of the call", async () => {
   const c = await entryComputer();
   const sessionId = await c.finalize("work", { title: "Begun", verification: { status: "in_progress" } });

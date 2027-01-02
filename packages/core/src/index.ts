@@ -645,6 +645,9 @@ export type BatchUpdateOutstandingItemStatusResult =
   | OutstandingItemStatusConflict
   | (Refused & { outcome: "skipped"; projectStatus: PolicyStatus; reason?: string });
 
+/** Why a Session replaces no item: it has no next steps, or nobody can read which it has. */
+export type NextStepsLack = "no_next_steps" | "next_steps_unreadable";
+
 export type OutstandingItemRejectionCode =
   | "not_found"
   | "other_project"
@@ -655,7 +658,7 @@ export type OutstandingItemRejectionCode =
   | "source_voided"
   | "held_by_cleanup"
   | "not_earlier"
-  | "no_next_steps"
+  | NextStepsLack
   | "both_lists";
 
 /** The argument an item was named in. */
@@ -686,7 +689,8 @@ export type FinalizeLinkRefusal =
 
 /**
  * A link or a Knowledge id a finalize named that the Session still does not hold, by the argument it came in and what
- * stands in its way now (`not_saved`: nothing).
+ * stands in its way now (`not_saved`: nothing); or the slug of a page it did not confirm as maintained because nobody
+ * can read its sections.
  */
 export type FinalizeReferenceReason =
   | ({ id: string; list: "parentSessionId" | "relatedSessionIds"; requestId?: never } & (
@@ -697,7 +701,8 @@ export type FinalizeReferenceReason =
       list: "appliedKnowledgeIds" | "contradictedKnowledgeIds";
       code: "not_found" | "already_corrected" | "not_saved";
       requestId?: never;
-    };
+    }
+  | { id: string; list: "maintainedKnowledgePages"; code: "sections_unreadable"; requestId?: never };
 
 export interface ResolveOutstandingItemsInput {
   sessionId: string;
@@ -779,8 +784,13 @@ export interface AgentSessionDecision {
   projectName?: string;
 }
 
-/** The user's decisions in each state; `doneSelfReported` are those of `done` nobody but their own Session spoke for. */
-export type DecisionFollowUpCounts = Record<DecisionFollowUpState | "doneSelfReported", number>;
+/**
+ * The user's decisions in each state; `doneSelfReported` are those of `done` nobody but their own Session spoke for, and
+ * `unreadable` those of `unknown` where nobody can read what the decision left.
+ */
+export type DecisionFollowUpCounts = Record<DecisionFollowUpState | "doneSelfReported", number> & {
+  unreadable?: number;
+};
 
 /** What frames a decision list beside its items; the counts come with the first page only. */
 export interface SessionDecisionListFrame extends ListFrame {
@@ -1400,6 +1410,8 @@ export interface EvidenceSkippedResult extends Refused {
 
 export interface ReplayConflictResult {
   outcome: "idempotency_conflict";
+  /** What the key stored cannot be read, so nobody can tell whether this is the same request. */
+  cause?: "unconfirmed";
   reason: string;
 }
 
@@ -1965,10 +1977,13 @@ export interface AdjacentSessions {
   position: number;
   total: number;
   warnings?: string[];
+  /** As that of the list. */
+  unreadableSessions?: SessionListResult["unreadableSessions"];
 }
 
-/** `not_found`: no such Session, or the filter does not list it. */
-export type AdjacentSessionsResult = AdjacentSessions | { outcome: "not_found" } | ProjectIdSkippedResult;
+/** `not_found`: no such Session, or the filter does not list it, perhaps as it is one of `unreadableSessions`. */
+export type AdjacentSessionsResult =
+  AdjacentSessions | ({ outcome: "not_found" } & Pick<AdjacentSessions, "unreadableSessions">) | ProjectIdSkippedResult;
 
 export interface CompactKnowledgeItem {
   id: string;
@@ -2280,6 +2295,8 @@ export interface GraphResult {
   totalNodes?: number;
   totalEdges?: number;
   totalNodesByKind?: GraphNodeTotals;
+  /** First page only: Sessions whose list of files nobody can read, so the totals lack what it names; none where all can. */
+  unreadableSessions?: { changedFiles: number };
   sourceProjectIds: string[];
   sourceSessionIds: string[];
   /** Either flag is set exactly when `completeness` is partial: the walk continues on a later page. */
@@ -2348,7 +2365,8 @@ export interface ReportMetricComparison {
 export interface ReportComparison {
   sessions: ReportMetricComparison;
   events: ReportMetricComparison;
-  changedFiles: ReportMetricComparison;
+  /** `previousUnreadable`: Sessions of the period before whose files nobody can read, so `previous` counts none of them. */
+  changedFiles: ReportMetricComparison & { previousUnreadable?: number };
 }
 
 export interface ReportTrendPoint {
@@ -2592,6 +2610,8 @@ export interface ReportListPage<Name extends ReportListName = ReportListName> {
   items: ReportListItems[Name][];
   /** On the first page: how many rows the whole period has; for `evidence`, the pieces of evidence. */
   total?: number;
+  /** On the first page: the Sessions this list may lack or `total` count short, as nobody can read what it asks of them. */
+  unreadableSessions?: UnreadableReportSessions;
   completeness: Completeness;
 }
 
@@ -2841,7 +2861,7 @@ export interface ReportSynthesisContextHandoff {
 }
 
 /** A source Session as an Agent report read previews it: read the full Session with work_get_session. */
-export interface ReportSourcePreview extends RecordedVerification {
+export interface ReportSourcePreview extends RecordedVerification, Unreadable<"verification"> {
   id: string;
   title: string;
   summary: string;
@@ -3472,10 +3492,10 @@ export interface MetadataBackfillItem extends Unreadable<Exclude<SessionCellFiel
   gaps: MetadataBackfillGap[];
 }
 
-/** The Agent's read of the Sessions with gaps, by cursor only (see `MetadataBackfillPreviewCursorResult`). */
 /** `MetadataBackfillItem` as an Agent is given it: REST keeps the other. */
 export type AgentMetadataBackfillItem = MetadataBackfillItem & { checkout: SessionSource };
 
+/** The Agent's read of the Sessions with gaps, by cursor only (see `MetadataBackfillPreviewCursorResult`). */
 export interface MetadataBackfillPreviewCursorQuery {
   projectRoot?: string;
   cursor?: string;
@@ -4036,7 +4056,9 @@ export interface ItemsLeftOpen {
   heldForReview: number;
 }
 
-export interface UpdatedSessionWorkSummaryResult extends DecisionQuestions, SessionSideEffects, KeptUnlisted {
+/** `previousWorkSummary` is named in `unreadable` where the record had one that nobody can read. */
+export interface UpdatedSessionWorkSummaryResult
+  extends DecisionQuestions, SessionSideEffects, KeptUnlisted, Unreadable<"previousWorkSummary"> {
   outcome: "work_summary_updated";
   duplicate: boolean;
   session: WorkSessionRecord;
@@ -4540,6 +4562,7 @@ export type MarkKnowledgePageCheckedResult =
       warningCodes?: KnowledgePageWarningCode[];
     }
   | { outcome: "not_found"; slug: string; reason: string }
+  | StoredValueUnreadableResult
   | KnowledgePageCursorRefusal
   | KnowledgePageTokenRefusal
   | KnowledgePageSkippedResult;
@@ -4570,6 +4593,8 @@ export interface AnswerKnowledgePageRequestsInput {
 export type AnswerKnowledgePageRequestsResult =
   | { outcome: "knowledge_page_requests_answered"; page: KnowledgePageRecord; answered: number }
   | { outcome: "not_found"; pageId: string; reason: string }
+  /** Of "checked": nobody checked what nobody can read. */
+  | StoredValueUnreadableResult
   | KnowledgePageSkippedResult;
 
 export interface KnowledgePageContextSession extends Unreadable<"workSummary"> {
@@ -4616,7 +4641,10 @@ export interface KnowledgePageFocusedContext {
   outcome: "knowledge_page_context";
   focused: true;
   match: "sections" | "none";
-  page: Pick<KnowledgePageRecord, "slug" | "title" | "version" | "status" | "newSessionCount" | "updatedAt"> & {
+  page: Pick<
+    KnowledgePageRecord,
+    "slug" | "title" | "version" | "status" | "newSessionCount" | "updatedAt" | "unreadable"
+  > & {
     needsReview?: true;
     updateRequestsWaiting?: number;
   };
@@ -4632,7 +4660,8 @@ export interface KnowledgePageFocusedContext {
   warnings?: string[];
 }
 
-export interface KnowledgePageReviewContext {
+/** `unreadable`: a list of changed files is, of a new Session or of a cited one, so a section it touches may not be named. */
+export interface KnowledgePageReviewContext extends Unreadable<"changedFiles"> {
   outcome: "knowledge_page_context";
   reviewOnly: true;
   review: "sections" | "new_sessions" | "none";
@@ -4649,7 +4678,9 @@ export interface KnowledgePageReviewContext {
   size: KnowledgePageSize;
   splitSuggestion?: KnowledgePageSplitSuggestion;
   sessions: Array<KnowledgePageContextSession | KnowledgePageContextSessionStub>;
-  unmappedSessions: Array<Pick<KnowledgePageContextSession, "id" | "title" | "completedAt" | "checkout">>;
+  unmappedSessions: Array<
+    Pick<KnowledgePageContextSession, "id" | "title" | "completedAt" | "checkout"> & Unreadable<"changedFiles">
+  >;
   checkedThroughCandidate?: string;
   omittedSessionFields: KnowledgePageContext["omittedSessionFields"];
   sessionReadWith: "work_get_session";
@@ -4680,7 +4711,7 @@ export type KnowledgePageListResult =
   { outcome: "knowledge_pages"; items: KnowledgePageRecord[] } | KnowledgePageSkippedResult;
 
 /** What a list says of one page, without its text. The counts are absent unless they are those of the records now. */
-export interface KnowledgePageSummary {
+export interface KnowledgePageSummary extends Unreadable<"sections"> {
   id: string;
   projectId: string;
   slug: string;
@@ -4800,7 +4831,7 @@ export interface KnowledgePageSectionChanges {
 
 export type SaveKnowledgePageResult =
   | StoredValueUnreadableResult
-  | {
+  | (Unreadable<"previousSections"> & {
       outcome: "knowledge_page_saved";
       duplicate: boolean;
       page: KnowledgePageRecord;
@@ -4817,13 +4848,13 @@ export type SaveKnowledgePageResult =
       droppedSourceSessionIds?: Array<{ heading: string; sessionIds: string[] }>;
       size?: KnowledgePageSize;
       splitSuggestion?: KnowledgePageSplitSuggestion;
-    }
+    })
   | { outcome: "not_found"; slug: string; reason: string }
   | { outcome: "invalid_sources"; reason: string; sessionIds: string[] }
   | KnowledgePageTokenRefusal
   | KnowledgePageCursorRefusal
   /** The idempotencyKey already saved different sections for this page; nothing was written. */
-  | { outcome: "idempotency_conflict"; reason: string }
+  | ReplayConflictResult
   /** removeHeadings the page has no section for, as sent; nothing was written. */
   | { outcome: "section_not_found"; reason: string; headings: string[] }
   /** The merged page would have no sections, more than maxSections, or more than maxContentChars; nothing was written. */
@@ -4906,7 +4937,7 @@ export type DeleteKnowledgePageResult =
     }
   | KnowledgePageSkippedResult;
 
-export interface KnowledgePageDigest {
+export interface KnowledgePageDigest extends Unreadable<"sections"> {
   slug: string;
   title: string;
   status: KnowledgePageStatus;
@@ -5024,6 +5055,7 @@ export interface ContextResult {
       newSessionCount?: number;
       updateRequested: boolean;
       needsReview?: boolean;
+      unreadable?: ["sections"];
     }>;
     /** How many more pages need an update than are listed; absent when none, and while it is not known. */
     morePagesWaiting?: number;
@@ -5080,6 +5112,8 @@ export interface ContextOmission {
     staleReason?: "broad_applies_to";
     forked?: true;
     needsReview?: true;
+    /** Knowledge pages only: nobody can read its sections, so whether it is relevant is not known. */
+    unreadable?: Array<"sections">;
     sourceState?: KnowledgeSourceState;
   }>;
   readWith: string;
@@ -6636,9 +6670,19 @@ export interface ProjectDataExportPreview {
   linksLeftOut: ProjectDataLeftOutLinks[];
   /** Reports whose words were changed by hand; only a full backup keeps those. */
   editedReports: number;
+  /** Reports of which a stored value nobody can read leaves open whether they are such a one; none ⇒ left out. */
+  unreadableReports?: number;
+}
+
+/** What an export wrote. */
+export interface ProjectDataExportResult {
+  bytes: number;
   /** Stored values nobody can read; the file carries their text, masked. */
   unreadableCells: number;
 }
+
+/** The answer that carries the file says `ProjectDataExportResult.unreadableCells` here. */
+export const EXPORT_UNREADABLE_CELLS_HEADER = "x-work-intelligence-unreadable-cells";
 
 /** What a file's header says it holds; 1.7.x wrote the last two forms. */
 export type ProjectDataFileScope = ProjectDataExportScope | { type: "all" } | { type: "project"; projectId: string };

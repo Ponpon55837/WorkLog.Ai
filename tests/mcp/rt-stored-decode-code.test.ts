@@ -76,7 +76,9 @@ describe("a bad text that an import replaced goes with its record", () => {
     await carry(a, b);
     const kept = holders(b);
     expect(kept).not.toEqual([]);
-    expect(kept).not.toContain(column);
+    // What is kept of an event's details is in the details of another event, so the cell itself is asked.
+    const [table, name] = column.split(".");
+    expect(b.store.databaseHandle.prepare(`SELECT 1 FROM ${table} WHERE ${name} = ?`).get(BAD)).toBeUndefined();
     return { b, id };
   }
   const OF_SESSION = [
@@ -86,13 +88,13 @@ describe("a bad text that an import replaced goes with its record", () => {
     "session_work_summary_updates.work_summary_json",
   ];
 
-  it.fails.each(OF_SESSION)("H1: %s, once the Session is deleted for good", async (column) => {
+  it.each(OF_SESSION)("H1: %s, once the Session is deleted for good", async (column) => {
     const { b, id } = await replaced(column);
     await deleteSession(b, id);
     expect(holders(b)).toEqual([]);
   });
 
-  it.fails.each(OF_SESSION)("H1: %s, once the project is deleted", async (column) => {
+  it.each(OF_SESSION)("H1: %s, once the project is deleted", async (column) => {
     const { b } = await replaced(column);
     await b.person("DELETE", `/projects/${await b.projectId()}`, { confirmationName: "Orchard" });
     expect(b.store.databaseHandle.prepare("SELECT 1 FROM projects").get()).toBeUndefined();
@@ -120,7 +122,7 @@ describe("a Knowledge page whose sections nobody can read", () => {
   }
   const shown = async (c: EntryComputer) => ((await c.person("GET", "/knowledge-pages")).items as Answered[])[0]!;
 
-  it.fails("H2: is named so by the context of an Agent and of a person", async () => {
+  it("H2: is named so by the context of an Agent and of a person", async () => {
     const c = await entryComputer();
     await page(c);
     damage(c, "knowledge_pages.sections_json");
@@ -146,12 +148,12 @@ describe("a Knowledge page whose sections nobody can read", () => {
     return { a, b, at, newer, answer };
   }
 
-  it.fails("H3: is not marked as checked, and its request stays open", async () => {
+  it("H3: is not marked as checked, and its request stays open", async () => {
     const { b } = await checked(true);
     expect(await shown(b)).toMatchObject({ status: "has_new_data", updateRequestsWaiting: 1 });
   });
 
-  it.fails("H3: lists what nobody compared with it, once a file brought its sections back", async () => {
+  it("H3: lists what nobody compared with it, once a file brought its sections back", async () => {
     const { a, b, at, newer } = await checked(true);
     await carry(a, b);
     expect(await shown(b)).not.toHaveProperty("unreadable");
@@ -159,7 +161,7 @@ describe("a Knowledge page whose sections nobody can read", () => {
     expect(sessions.map(({ id }: Answered) => id)).toContain(newer);
   });
 
-  it.fails("H3: is not passed by a finalize that says the page was kept up", async () => {
+  it("H3: is not passed by a finalize that says the page was kept up", async () => {
     const c = await entryComputer();
     await page(c);
     damage(c, "knowledge_pages.sections_json");
@@ -168,7 +170,7 @@ describe("a Knowledge page whose sections nobody can read", () => {
   });
 });
 
-it.fails("H4: a backfill whose list nobody can read does not say that nothing is left", async () => {
+it("H4: a backfill whose list nobody can read does not say that nothing is left", async () => {
   const c = await entryComputer();
   const ids = [await c.finalize("one"), await c.finalize("two")];
   write(c, "sessions.verification_json", "null");
@@ -195,7 +197,7 @@ describe("a verification that only one of TypeScript and SQL can read", () => {
     return { c, report, session: (await c.person("GET", `/sessions/${id}`)).session as Answered };
   }
 
-  it.fails.each(INNER)("M1: is not counted as passed in a report: %s", async (_name, text) => {
+  it.each(INNER)("M1: is not counted as passed in a report: %s", async (_name, text) => {
     const { report, session } = await one(text);
     expect(session.unreadable).toEqual(["verification"]);
     expect(report.totals.verification.passed).toBe(0);
@@ -206,7 +208,7 @@ describe("a verification that only one of TypeScript and SQL can read", () => {
     expect(report.totals.verification[session.verification.status]).toBe(1);
   });
 
-  it.fails("M1: counts no changed files of a list whose record says it cannot be read", async () => {
+  it("M1: counts no changed files of a list whose record says it cannot be read", async () => {
     const c = await entryComputer();
     const id = await c.finalize("work", { changedFiles: [FILE] });
     expect(write(c, "sessions.changed_files_json", `["${FILE}",7,null]`)).toBe(1);
@@ -232,7 +234,7 @@ describe("a row of a list names what nobody can read", () => {
     return { c, id };
   }
 
-  it.fails("M2: the history of a file, which counts it as not reported", async () => {
+  it("M2: the history of a file, which counts it as not reported", async () => {
     const { c, id } = await damaged("sessions.verification_json");
     const { files } = await c.agent("work_get_file_history", { projectRoot: c.root, paths: [FILE] });
     const row = (files[0].recent.items as Answered[]).find((item) => item.id === id)!;
@@ -240,7 +242,7 @@ describe("a row of a list names what nobody can read", () => {
     expect(row.unreadable).toEqual(["verification"]);
   });
 
-  it.fails("M3: a Session of the report an Agent reads", async () => {
+  it("M3: a Session of the report an Agent reads", async () => {
     const { c, id } = await damaged("sessions.verification_json");
     const report = await c.agent("work_get_report", { period: "month", date: "2030-01-01" });
     const row = (report.sessions as Answered[]).find((item) => item.id === id)!;
@@ -248,7 +250,7 @@ describe("a row of a list names what nobody can read", () => {
     expect(row.unreadable).toEqual(["verification"]);
   });
 
-  it.fails("L1: a day of the report, whose passed Sessions are fewer", async () => {
+  it("L1: a day of the report, whose passed Sessions are fewer", async () => {
     const { c } = await damaged("sessions.verification_json");
     const { days } = await c.person("GET", `/reports?${MONTH}`);
     const day = (days as Answered[]).find((item) => item.sessions === 2)!;
@@ -256,7 +258,7 @@ describe("a row of a list names what nobody can read", () => {
     expect(JSON.stringify(day)).toMatch(/unreadable/iu);
   });
 
-  it.fails("L3: the comparison with the period before", async () => {
+  it("L3: the comparison with the period before", async () => {
     const { c } = await damaged("sessions.changed_files_json");
     const report = await c.person("GET", "/reports?period=month&date=2030-02-01&timeZone=UTC");
     expect(report.comparison.changedFiles.previous).toBe(1);
@@ -271,7 +273,7 @@ describe("a row of a list names what nobody can read", () => {
   });
 });
 
-it.fails("M4: what a decision left is taken from the file that holds it whole", async () => {
+it("M4: what a decision left is taken from the file that holds it whole", async () => {
   const a = await entryComputer();
   const decision = { text: "Paint it", origin: "user_requested", places: [{ place: "the gate", nextStep: 0 }] };
   await a.finalize("work", workSummary({ decisions: [decision], nextSteps: ["Paint the gate"] }));

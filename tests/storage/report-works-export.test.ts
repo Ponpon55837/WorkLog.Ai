@@ -350,6 +350,16 @@ describe("an exported report written by work", () => {
     for (const id of running) created.store.setSessionVoid({ sessionId: id, voided: true, reason: "Fictional" });
     expect(content()).not.toContain("現在還在進行的");
   });
+
+  it("says that it does not name them where nobody can read which days the period has", () => {
+    const created = world();
+    const a = created.add("A", 8, "passed");
+    created.add("Running", 9, "in_progress");
+    const content = exported(created, [[a]]);
+    expect(content()).toContain("現在還在進行的 1 件");
+    created.db.prepare("UPDATE report_synthesis_requests SET calendar_json = '[1'").run();
+    expect(content()).toContain("日期範圍讀不懂，所以沒有列出現在還在進行的工作");
+  });
 });
 
 describe("a report of the old layout, as Markdown", () => {

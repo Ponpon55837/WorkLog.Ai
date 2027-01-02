@@ -357,3 +357,7 @@ svg[viewBox="0 0 256 256"] {
 .verify-mark--none {
   border: 1px solid var(--fg-muted);
 }
+
+.verify-mark--unreadable {
+  border: 1px dashed var(--fg-muted);
+}

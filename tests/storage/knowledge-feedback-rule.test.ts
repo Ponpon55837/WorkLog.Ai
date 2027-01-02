@@ -637,6 +637,41 @@ describe("two rules at a time", () => {
     expect([other.review(rule), seen(other)]).toEqual(["settled", JSON.stringify([session])]);
   });
 
+  it("keeps no id of a deleted Session in a list nobody can read, here or from a file", () => {
+    const m = here();
+    const [rule, kept] = [m.rule(), m.rule()];
+    const session = m.say(rule, "contradicted");
+    m.confirm(rule);
+    m.confirm(kept);
+    const damage = (machine: Machine, knowledgeId: string, seen: unknown) =>
+      machine.db
+        .prepare("UPDATE knowledge_feedback SET seen_json = ? WHERE knowledge_id = ? AND session_id IS NULL")
+        .run(JSON.stringify(seen), knowledgeId);
+    const lists = (machine: Machine) =>
+      [rule, kept].map(
+        (knowledgeId) =>
+          (
+            machine.db
+              .prepare("SELECT seen_json AS seen FROM knowledge_feedback WHERE knowledge_id = ? AND session_id IS NULL")
+              .get(knowledgeId) as { seen: string }
+          ).seen,
+      );
+    const other = m.copy();
+    for (const machine of [m, other]) {
+      damage(machine, rule, [session, 7]);
+      damage(machine, kept, ["another", 7]);
+    }
+    expect(m.review(rule)).toBe("in doubt");
+    m.setVoided(session, true);
+    expect(m.store.deleteSession(session).outcome).toBe("session_deleted");
+    expect(lists(m)).toEqual(["[]", '["another",7]']);
+
+    // The file has the confirmation that is gone here, with the id of the Session that is.
+    m.db.prepare("DELETE FROM knowledge_feedback WHERE knowledge_id = ? AND session_id IS NULL").run(rule);
+    m.receive(other.file());
+    expect(lists(m)).toEqual(["[]", '["another",7]']);
+  });
+
   it("23 and 24: a mark never stays beside a doubt that returns", () => {
     const m = here();
     const rule = m.rule();

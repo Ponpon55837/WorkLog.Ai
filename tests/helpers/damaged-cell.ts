@@ -9,6 +9,8 @@
 import crypto from "node:crypto";
 import { copyFileSync } from "node:fs";
 import { constants, type DatabaseSync } from "node:sqlite";
+import { decode } from "../../packages/core/src/index.js";
+import { cellOf } from "../../packages/storage/src/stored-cells.js";
 import { buildProjections } from "./build-projections.js";
 import { DERIVED, WriteWorlds, type Call, type WriteEntry, type WriteWorld } from "./write-world.js";
 
@@ -72,7 +74,7 @@ export const MARK = "damaged-7f3a";
 export const DAMAGES = ["not JSON", "null", "a text", "the other container", "members of another type"] as const;
 export type Damage = (typeof DAMAGES)[number];
 
-/** The columns that may hold no value and whose JSON `null` an import reads as that (`NULL_COLUMNS` there). */
+/** The columns that may hold no value and whose JSON `null` an import reads as that (`withoutJsonNulls` there). */
 const NULL_IS_NONE: ReadonlySet<Column> = new Set([
   "agent_review_requests.completion_pages_json",
   "knowledge.convention_withdrawal_json",
@@ -94,14 +96,17 @@ export const isNone = (column: Column, damage: Damage) =>
 /** What a bad text is compared with: the same value written otherwise, so that the row was changed too, and no value. */
 export type Compared = "respelled" | "empty";
 
-/** The text in place of `text`. */
-export function damaged(text: string, damage: Damage | Compared): string {
+/** The text in place of `text`. Nothing is `null` where an object without its parts is no value. */
+export function damaged(column: Column, text: string, damage: Damage | Compared): string {
   if (damage === "respelled") return `${text} `;
   if (damage === "not JSON") return `{${MARK}`;
   if (damage === "null") return "null";
   if (damage === "a text") return JSON.stringify(MARK);
   const value = JSON.parse(text) as object;
-  if (damage === "empty") return Array.isArray(value) ? "[]" : "{}";
+  if (damage === "empty") {
+    const none = Array.isArray(value) ? "[]" : "{}";
+    return decode(cellOf(...parts(column))!, none).kind === "unreadable" ? "null" : none;
+  }
   const other = { [MARK]: MARK };
   if (damage === "the other container") return JSON.stringify(Array.isArray(value) ? other : [MARK]);
   if (Array.isArray(value)) {
@@ -213,6 +218,11 @@ function enrich(w: WriteWorld): void {
   db.exec(REPLACEMENT);
   buildProjections(store);
   fill(FILLED_LAST);
+  // What was proposed of a Session before it changed is refused as stale, whatever a text of it says.
+  store.cancelOutstandingCleanupRequest(ids.cleanup!);
+  const cleanup = store.requestOutstandingCleanup({ projectRoot: root, idempotencyKey: "cleanup again" });
+  if (!("request" in cleanup)) throw new Error(cleanup.outcome);
+  ids.cleanup = cleanup.request.id;
 }
 
 export interface Touch {
@@ -313,7 +323,7 @@ export function damageCell(
   if (!cell) return undefined;
   const rowid = cell.damaged_row as Hit["rowid"];
   const was = String(cell[name]);
-  const text = damaged(was, damage);
+  const text = damaged(column, was, damage);
   try {
     db.prepare(`UPDATE ${table} SET ${name} = ? WHERE ${key} = ?`).run(text, rowid);
   } catch (error) {

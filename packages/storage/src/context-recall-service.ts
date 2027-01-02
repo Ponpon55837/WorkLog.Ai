@@ -101,10 +101,15 @@ import type { KnowledgePageList } from "./knowledge-page-list.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";
 import { SessionSources } from "./session-source.js";
 import { CELLS } from "./stored-cells.js";
-import { storedCellSql } from "./stored-cell-sql.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
 
 const RECENT_DECISION_LIMIT = 12;
-const WORK_SUMMARY_CELL = storedCellSql("s.work_summary_json", CELLS.sessions.work_summary_json);
+/** A Session with decisions, or one that may have some, so that the answer names it. */
+const MAY_HAVE_DECISIONS_SQL = storedCaseSql("s.work_summary_json", CELLS.sessions.work_summary_json, {
+  value: "json_array_length(s.work_summary_json, '$.decisions') > 0",
+  absent: "0",
+  unreadable: "1",
+});
 const RECENT_KNOWLEDGE_LIMIT = 12;
 const RELEVANT_LIMIT = 5;
 // Chinese tasks have no word breaks, so pages match on character pairs; one shared pair is common wording.
@@ -153,6 +158,8 @@ const CONTEXT_PAGE_SECTION_LIMIT = 5;
 const CONTEXT_REVIEW_SOURCE_LIMIT = 8;
 const CONTEXT_SOURCE_SESSION_LIMIT = 8;
 const PAGE_BUDGET_REASON = "預算限制：較低優先頁面";
+/** Whether its words match is not known, so it is never said not to be relevant. */
+const PAGE_UNREADABLE_REASON = "章節讀不懂，無法判斷是否相關；用 readWith 讀取";
 const CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH = 500;
 const CONTEXT_PAGE_SECTION_CHARS = 500;
 const CONTEXT_EXCERPT_CHARS = 240;
@@ -170,6 +177,7 @@ type MetadataBackfillTotals = Extract<MetadataBackfillPreviewResult, { outcome: 
 interface OmittedItem extends StaleFlags {
   id: string;
   reason: string;
+  unreadable?: Array<"sections">;
   pathKnowledge?: Pick<PathKnowledge, "title" | "path" | "rank">;
 }
 
@@ -564,7 +572,7 @@ function addFlaggedEntry(omission: ContextOmission, item: OmittedItem): void {
     entry = { id: item.id };
     entries.push(entry);
   }
-  Object.assign(entry, staleFlags(item));
+  Object.assign(entry, staleFlags(item), item.unreadable && { unreadable: item.unreadable });
   omission.ids = omission.ids?.filter((id) => id !== item.id);
   if (omission.ids?.length === 0) delete omission.ids;
 }
@@ -603,13 +611,18 @@ function addOmission(context: ContextResult, section: string, item: OmittedItem,
 
 function omitKnowledgePage(
   context: ContextResult,
-  page: { slug: string; needsReview?: boolean },
+  page: { slug: string; needsReview?: boolean; unreadable?: Array<"sections"> },
   reason: string,
 ): void {
   addOmission(
     context,
     "knowledgePages",
-    { id: page.slug, reason, ...(page.needsReview ? { needsReview: true } : {}) },
+    {
+      id: page.slug,
+      reason: page.unreadable ? PAGE_UNREADABLE_REASON : reason,
+      ...(page.needsReview ? { needsReview: true } : {}),
+      ...(page.unreadable ? { unreadable: page.unreadable } : {}),
+    },
     "work_get_knowledge_page_context",
   );
 }
@@ -1549,7 +1562,7 @@ export class ContextRecallService {
       ],
       scans,
     );
-    const hits = this.withTrust(recalled.hits, trusted).map((hit) => this.contextHit(hit));
+    const hits = this.withMarks(this.withTrust(recalled.hits, trusted), trusted).map((hit) => this.contextHit(hit));
     const knowledgeHits = hits.filter((hit) => hit.type === "knowledge");
     const knowledge = knowledgeHits.slice(0, RELEVANT_LIMIT);
     const pageEntries = knowledgeHits.flatMap((hit, rank): PathKnowledge[] => {
@@ -2370,8 +2383,7 @@ export class ContextRecallService {
         columns: `s.id, s.title, s.completed_at, s.walk_seq, s.work_summary_json`,
         tests: {
           sql: `${projectId ? `${GIVEN_PROJECT_TRACKED_SQL} AND` : ""}
-            CASE WHEN ${WORK_SUMMARY_CELL.certain} THEN json_array_length(s.work_summary_json, '$.decisions') > 0
-              ELSE ${WORK_SUMMARY_CELL.unreadable} END`,
+            ${MAY_HAVE_DECISIONS_SQL}`,
           parameters: projectId ? [projectId] : [],
         },
         limit: RECENT_DECISION_LIMIT,

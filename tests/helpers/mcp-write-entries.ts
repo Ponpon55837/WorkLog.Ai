@@ -9,7 +9,16 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import type { BarrierSandbox } from "./old-writer-barrier.js";
-import { cancelOpen, diagramInput, reportOf, type Answer, type Call, type WriteEntry } from "./write-world.js";
+import {
+  cancelOpen,
+  diagramInput,
+  nextPageOf,
+  reportOf,
+  type Answer,
+  type Call,
+  type WriteEntry,
+  type WriteWorld,
+} from "./write-world.js";
 
 const SERVER_ENTRY = fileURLToPath(new URL("./old-writer-barrier-mcp-entry.ts", import.meta.url));
 
@@ -103,7 +112,7 @@ export const KNOWLEDGE_WRITES: Readonly<Record<string, WriteEntry>> = {
     }),
   },
   work_mark_knowledge_page_checked: {
-    given: (w) => {
+    copied: (w) => {
       const read = w.user.getKnowledgePageContext({ projectRoot: w.root, slug: "gates" });
       if (!("sessions" in read)) throw new Error(read.outcome);
       return { token: read.reviewToken!, last: read.sessions.at(-1)!.id };
@@ -127,7 +136,7 @@ export const REQUEST_WRITES: Readonly<Record<string, WriteEntry>> = {
   "work_get_agent_review_context of a folder": { input: ({ root }) => ({ projectRoot: root }) },
   work_submit_agent_review_verdicts: {
     supplements: ["completion"],
-    given: ({ user, ids }) => {
+    copied: ({ user, ids }) => {
       const read = user.getAgentReviewContext({ requestId: ids.review });
       if (read.outcome !== "agent_review_context") throw new Error(read.outcome);
       return { seen: read.items.find(({ id }) => id === ids.decision)!.seen! };
@@ -270,8 +279,45 @@ export const callOf =
   async (w, entry) => {
     const client = await connect(w.store);
     try {
-      return await send(client, name, entry.input(w));
+      const input = entry.input(w);
+      const first = await send(client, name, input);
+      if (!entry.continues || first.failed) return first;
+      const cursor = nextPageOf(first.body);
+      if (!cursor) return { ...first, body: { first: first.body } };
+      const next = await send(client, name, { ...input, [entry.continues]: cursor });
+      return { failed: next.failed, body: { first: first.body, next: next.body } };
     } finally {
       await client.close();
     }
   };
+
+/** The options of each operation that no entry of `all` uses. */
+export async function unusedOptions(
+  all: Readonly<Record<string, WriteEntry>>,
+  open: (entry: WriteEntry) => WriteWorld,
+): Promise<string[]> {
+  const used = new Map<string, Set<string>>();
+  for (const [name, entry] of Object.entries(all)) {
+    const options = [...Object.keys(entry.input(open(entry))), entry.continues ?? []].flat();
+    const operation = operationOf(name);
+    used.set(operation, new Set([...(used.get(operation) ?? []), ...options]));
+  }
+  const store = new WorkIntelligenceStore(":memory:");
+  const client = await connect(store);
+  try {
+    const unused: string[] = [];
+    for (const [operation, options] of used) {
+      const uri = `work-intelligence://agent/tool-contracts/${operation}`;
+      const [content] = (await client.readResource({ uri })).contents;
+      const schema = /```json\n([\s\S]*?)```/u.exec(content && "text" in content ? content.text : "")?.[1];
+      const { properties } = JSON.parse(schema ?? "{}") as { properties?: object };
+      if (!properties) throw new Error(`No schema of ${operation}.`);
+      const left = Object.keys(properties).filter((key) => !options.has(key));
+      unused.push(...left.map((key) => `${operation} ${key}`));
+    }
+    return unused;
+  } finally {
+    await client.close();
+    store.close();
+  }
+}

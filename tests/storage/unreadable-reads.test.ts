@@ -5,7 +5,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { reportPresentationMarkdown } from "../../packages/storage/src/report-presentation-export.js";
 import type { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
-import { DamagedWorlds, damageCell, type Column } from "../helpers/damaged-cell.js";
+import { DamagedWorlds, damageCell, type Column, type Damage } from "../helpers/damaged-cell.js";
 import { reportWorksWorld } from "../helpers/report-works-fixture.js";
 import { presentationOf, summaryOf } from "../helpers/report-summary-fixture.js";
 
@@ -17,9 +17,9 @@ describe("a record of which one part cannot be read", () => {
   afterAll(() => worlds.close());
 
   /** A world with the cell of the first row of `column` that holds a value damaged, and the id of that row. */
-  function beside(column: Column) {
+  function beside(column: Column, damage: Damage = "not JSON") {
     const { user, ids, root } = worlds.open();
-    const hit = damageCell(user.databaseHandle, column, "not JSON", "first");
+    const hit = damageCell(user.databaseHandle, column, damage, "first");
     return { user, ids, root, id: String(hit!.record.id) };
   }
 
@@ -46,6 +46,37 @@ describe("a record of which one part cannot be read", () => {
   it("names the tags of a Knowledge that a recall finds", () => {
     const { user, root, id } = beside("knowledge.tags_json");
     expect(recalled(user, root)).toMatchObject([{ id, unreadable: ["tags"] }]);
+  });
+
+  it("names a list of files whose entries are no texts, in a recall", () => {
+    const { user, root, id } = beside("sessions.changed_files_json", "members of another type");
+    expect(recalled(user, root)).toMatchObject([{ id, unreadable: ["changedFiles"] }]);
+  });
+
+  it("counts a verification of a file's history apart from those nobody reported, and names it", () => {
+    const totalsIn = (user: WorkIntelligenceStore, root: string) => {
+      const answer = user.getFileHistory({ projectRoot: root, paths: ["src/first.ts"] });
+      if (answer.outcome !== "file_history") throw new Error(answer.outcome);
+      return answer.files[0]!;
+    };
+    const whole = worlds.open();
+    const before = totalsIn(whole.user, whole.root).totals;
+    const { user, root, id } = beside("sessions.verification_json");
+    const { recent, totals } = totalsIn(user, root);
+    expect(before).not.toHaveProperty("unreadableSessions");
+    expect(totals).toMatchObject({
+      verification: { passed: before.verification.passed! - 1 },
+      unreadableSessions: { verification: 1 },
+    });
+    expect(totals.verification.not_supplied).toBe(before.verification.not_supplied);
+    expect(recent.items.find((item) => item.id === id)).toMatchObject({ unreadable: ["verification"] });
+  });
+
+  it("says that a presentation's list of sources cannot be read, and not that there is none", () => {
+    const { user, ids } = beside("report_summaries.source_session_ids_json");
+    expect(user.getReportPresentation(ids.summary!)).toMatchObject({ sources: [], unreadable: ["sources"] });
+    const whole = worlds.open();
+    expect(whole.user.getReportPresentation(ids.summary!)).not.toHaveProperty("unreadable");
   });
 
   it("counts a verification apart from those nobody reported, in the preview of a backfill and a filtered list", () => {

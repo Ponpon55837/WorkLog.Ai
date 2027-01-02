@@ -27,6 +27,7 @@ export const STATUS_NAMES: readonly ReportVerificationStatus[] = [
 export const FAILED = STATUS_NAMES.indexOf("failed");
 export const IN_PROGRESS = STATUS_NAMES.indexOf("in_progress");
 export const NOT_RUN = STATUS_NAMES.indexOf("not_run");
+export const NOT_SUPPLIED = STATUS_NAMES.indexOf("not_supplied");
 
 const NEWEST_FIRST = [
   { sql: "sp.completed_at", direction: "desc", kind: "integer" },

@@ -1,9 +1,9 @@
 /**
  * What the lists of Knowledge pages read (#659): the pages by their last save, the pages that need an update, and the
  * pages an Agent review touches.
- * None reads what a page's sections say (a review asks only whether the pages it shows can be read): what a list says of a
- * page is its row in the `knowledge_page_state` projection, and a total is a stored count, so a list costs its own rows
- * whatever the project holds.
+ * None reads what a page's sections say, only whether those of a page that needs a source check can be read: what a list
+ * says of a page is its row in the `knowledge_page_state` projection, and a total is a stored count, so a list costs its
+ * own rows whatever the project holds.
  */
 import type { DatabaseSync } from "node:sqlite";
 import {
@@ -26,6 +26,8 @@ import type { ProjectsAsked } from "./projector/projector.js";
 import { runKeyset, type KeysetRefusal, type KeysetSpec } from "./query/keyset.js";
 import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./query/single-candidate.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
+import { storedCaseSql } from "./stored-cell-sql.js";
+import { CELLS } from "./stored-cells.js";
 
 /** How many pages that need an update a context names, beside the total of all of them. */
 const WAITING_PAGES_SHOWN = 10;
@@ -67,6 +69,7 @@ interface SummaryRow extends PageRow {
   late: number;
   stale: number;
   readable: number;
+  sections_unreadable: number;
 }
 
 /** What the reader of a list may use: see `ProjectionReadState`. */
@@ -86,10 +89,12 @@ const PAGES_BY_SAVED: KeysetSpec<SummaryRow> = {
   maxLimit: 100,
 };
 
-// The columns before the sections in the row, and the rest from the state: no section text is read.
+/** Only a page that needs a source check is asked: one whose sections nobody can read always does. */
+const SECTIONS_UNREADABLE = `(st.stale = 1 AND ${storedCaseSql("k.sections_json", CELLS.knowledge_pages.sections_json, { value: "0", absent: "0", unreadable: "1" })})`;
+// The columns before the sections in the row, and the rest from the state.
 const PAGE_NAME_COLUMNS = "k.id, k.project_id, k.slug, k.title, k.version";
 const SUMMARY_COLUMNS = `${PAGE_NAME_COLUMNS}, ${NEWEST_REQUEST_SQL("k.id")} AS update_requested_at`;
-const STATE_COLUMNS = "st.saved_at, st.walk_seq, st.seen, st.late, st.stale, r.readable";
+const STATE_COLUMNS = `st.saved_at, st.walk_seq, st.seen, st.late, st.stale, r.readable, ${SECTIONS_UNREADABLE} AS sections_unreadable`;
 const PAGE_OF = (id: string) => `CROSS JOIN ${throughIndex("sqlite_autoindex_knowledge_pages_1", "k")} ON k.id = ${id}`;
 /** Outer joins keep the order written: each is one seek of a primary key. */
 const READABLE_OF = "LEFT JOIN knowledge_page_projects r ON r.project = st.project";
@@ -111,6 +116,7 @@ function summary(row: PageRow, counts?: SummaryRow): WaitingPage {
           newSessionCount: counts.seen === null ? 0 : counts.readable - counts.seen,
           lateSessionCount: counts.late,
           needsReview: counts.stale === 1,
+          ...(counts.sections_unreadable === 1 ? { unreadable: ["sections"] } : {}),
         }
       : {}),
   };
@@ -225,6 +231,7 @@ export class KnowledgePageList {
           ...(page.newSessionCount === undefined ? {} : { newSessionCount: page.newSessionCount }),
           updateRequested: page.updateRequestedAt !== undefined,
           ...(page.needsReview ? { needsReview: true } : {}),
+          ...(page.unreadable ? { unreadable: ["sections"] } : {}),
         };
       }),
       ...(omitted > 0 ? { morePagesWaiting: omitted } : {}),

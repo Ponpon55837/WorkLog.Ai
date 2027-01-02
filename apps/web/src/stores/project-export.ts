@@ -28,7 +28,7 @@ export const useProjectExportStore = defineStore("project-export", () => {
   const projectsStore = useProjectsStore();
   const { projects: listedProjects, projectsLoaded } = storeToRefs(projectsStore);
   const transferStore = useProjectDataTransferStore();
-  const { transferError, portableExporting } = storeToRefs(transferStore);
+  const { transferError, portableExporting, exportedUnreadable } = storeToRefs(transferStore);
 
   const active = ref(false);
   /** Chosen projects that were deleted since; kept until the next change, so the page can say why they left. */
@@ -81,6 +81,7 @@ export const useProjectExportStore = defineStore("project-export", () => {
   function forgetNotices(): void {
     goneCount.value = 0;
     transferError.value = "";
+    exportedUnreadable.value = 0;
   }
 
   function chooseProject(projectId: string, chosen: boolean): void {

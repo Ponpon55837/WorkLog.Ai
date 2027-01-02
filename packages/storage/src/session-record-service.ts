@@ -191,7 +191,7 @@ import { PROJECT_NAME_SQL, TRACKED_PROJECT_SQL } from "./query/single-candidate.
 import { SESSION_PART_SQL } from "./query/session-parts.js";
 import { refusal } from "./policy-helper.js";
 import { holdSessionContent } from "./session-content-time.js";
-import { readSections, readVerification } from "./stored-json.js";
+import { readSections, readVerification, withoutWord } from "./stored-json.js";
 
 /** The commit the record holds, when the request sends a prefix of it (or all of it). */
 function heldPrefix(input: UpdateSessionMetadataInput, commitSha: string | null): CommitOid | undefined {
@@ -460,7 +460,7 @@ export class SessionRecordService {
         | undefined,
     );
     const unreadable = keepUnreadable(this.db, sessionId, ["verification"], source, updatedAt).get("verification");
-    const previous = unreadable ? undefined : readVerification(row.verification_json);
+    const previous = unreadable ? undefined : withoutWord(readVerification(row.verification_json), "history");
     const result = redactUpdatedValue(
       normalizeVerification(verification),
       storedShape("sessions", "verification_json"),
@@ -1314,7 +1314,7 @@ export class SessionRecordService {
     const held = this.readSessionRow(sessionId);
     if (!held) return undefined;
     const unreadable = keepUnreadable(this.db, sessionId, ["workSummary"], source, createdAt).get("workSummary");
-    const storedWorkSummary = readSections(held.work_summary_json);
+    const storedWorkSummary = withoutWord(readSections(held.work_summary_json), "history");
     const merged = mergeWorkSummary(storedWorkSummary, sentPatch);
     const appliedResult = redactUpdatedValue(merged, undefined, selectedUnder(selected, "workSummary."));
     const appliedWorkSummary = appliedResult.value;
@@ -1365,6 +1365,7 @@ export class SessionRecordService {
     this.db.prepare("UPDATE projects SET updated_at = ? WHERE id = ?").run(createdAt, projectId);
     return {
       previousWorkSummary: storedWorkSummary ? redactStoredValue(storedWorkSummary).value : undefined,
+      wasUnreadable: unreadable !== undefined,
       appliedWorkSummary,
       redactions,
       hidden,
@@ -1574,6 +1575,7 @@ export class SessionRecordService {
             idempotencyKey: input.idempotencyKey,
             mode,
             ...(applied.previousWorkSummary ? { previousWorkSummary: applied.previousWorkSummary } : {}),
+            ...(applied.wasUnreadable ? { unreadable: ["previousWorkSummary"] } : {}),
             appliedWorkSummary: applied.appliedWorkSummary,
             maskedRequest: printed.value,
             redactions: applied.redactions,
@@ -1610,13 +1612,17 @@ export class SessionRecordService {
     if (!existing) return undefined;
     const logged = readUpdateLogEntry(existing.entry, existing.kept_copies === 1);
     const session = this.dependencies.getSessionById(input.sessionId);
-    if (existing.session_id !== input.sessionId || logged?.fingerprint !== fingerprint || !session) {
+    const isSameSession = existing.session_id === input.sessionId;
+    if (!isSameSession || logged.fingerprint !== fingerprint || !session) {
       return {
         outcome: "session_edits_idempotency_conflict",
         sessionId: input.sessionId,
         idempotencyKey: input.idempotencyKey,
-        // A row with no print is of a summary update of an earlier version, which no save can repeat.
-        ...keyConflict("conflict", REASON_ZH.editsKeyTaken),
+        // With copies, a row without a print is of a summary update of an earlier version, which no save can repeat.
+        ...keyConflict(
+          isSameSession && logged.fingerprint === undefined && existing.kept_copies !== 1 ? "unconfirmed" : "conflict",
+          REASON_ZH.editsKeyTaken,
+        ),
       };
     }
     return {

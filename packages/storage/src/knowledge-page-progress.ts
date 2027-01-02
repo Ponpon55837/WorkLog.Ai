@@ -11,7 +11,7 @@
  */
 import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import type { KnowledgePageSection } from "@work-intelligence/core";
+import { decode, type KnowledgePageSection } from "@work-intelligence/core";
 import { changedFilesConfirmedSql, isChangedFilesMetadataConfirmed } from "./changed-files-confirmation.js";
 import { throughIndex } from "./database-schema.js";
 import { rebound } from "./prepared-statements.js";
@@ -19,7 +19,7 @@ import { byIdList, idListJson } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { LINKED_TO_LISTED_SQL, linkedSessionRows } from "./query/link-candidates.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
-import { readable, readChangedFiles } from "./stored-json.js";
+import { readChangedFiles, withoutWord } from "./stored-json.js";
 import { CELLS } from "./stored-cells.js";
 import { storedEntriesSql } from "./stored-cell-sql.js";
 
@@ -207,9 +207,9 @@ export function movedBasis(
 }
 
 export function parseBasis(json: string | null): ReviewBasis | undefined {
-  const value: (Pick<ReviewBasis, "cited" | "files" | "linked"> & Record<string, unknown>) | undefined = readable(
-    CELLS.knowledge_pages.review_basis_json,
-    json,
+  const value: (Pick<ReviewBasis, "cited" | "files" | "linked"> & Record<string, unknown>) | undefined = withoutWord(
+    decode(CELLS.knowledge_pages.review_basis_json, json),
+    "again",
   );
   if (!value) return undefined;
   return {
@@ -319,18 +319,23 @@ export const idsOf = (sessions: readonly { id: string }[]): string[] => sessions
 
 /**
  * Before a Session row goes, takes its id and the paths only it gave out of every stored basis of the project: `files`
- * becomes its part that the other sources in W still name. A smaller basis can only return more, never less.
+ * becomes its part that the other sources in W still name. A smaller basis can only return more, never less. One that
+ * nobody can read and that holds any of them goes as a whole: a reader knows as little of it as of none.
  */
 export function shrinkReviewBases(db: DatabaseSync, projectId: string, sessionId: string): void {
   const doomed = citedFileColumns(db, projectId, [sessionId])[0];
   if (!doomed) return;
   const doomedFiles = readChangedFiles(doomed.changed_files_json).files;
+  const named = [sessionId, ...doomedFiles].map((name) => JSON.stringify(name).slice(1, -1));
   const update = db.prepare("UPDATE knowledge_pages SET review_basis_json = ? WHERE id = ?");
   for (const page of db
     .prepare("SELECT id, review_basis_json FROM knowledge_pages WHERE project_id = ? AND review_basis_json IS NOT NULL")
     .all(projectId) as Array<{ id: string; review_basis_json: string }>) {
     const basis = parseBasis(page.review_basis_json);
-    if (!basis) continue;
+    if (!basis) {
+      if (named.some((name) => page.review_basis_json.includes(name))) update.run(null, page.id);
+      continue;
+    }
     const paths = new Set(basis.files);
     const mentions = basis.cited.includes(sessionId) || basis.linked.includes(sessionId);
     if (!mentions && !doomedFiles.some((file) => paths.has(file))) continue;
