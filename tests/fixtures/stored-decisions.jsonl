@@ -27,13 +27,13 @@
 {"place":"apps/mcp/knowledge-page-receipt.ts savedReceipt","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/knowledge-page-receipt.ts toKnowledgePageCheckedReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
 {"place":"apps/mcp/knowledge-page-receipt.ts toKnowledgePageSaveReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
+{"place":"apps/mcp/query-answers.ts searchAnswer","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/receipt-blocks.ts finishedStatus","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the work may go on: the receipt does not say that it is done"}
 {"place":"apps/mcp/receipt-blocks.ts putBacklog","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/request-receipt.ts putSources","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/request-receipt.ts toReportSaveReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
 {"place":"apps/mcp/result.ts buildSessionStructuredContent","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the work may go on: neither done nor a verification is said, and the Session names it"}
 {"place":"apps/mcp/result.ts changedFilesCountOf","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the number is left out, and the mark stands in its place"}
-{"place":"apps/mcp/server.ts createWorkIntelligenceMcpServer","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/session-update-receipt.ts toSessionMetadataReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
 {"place":"apps/mcp/session-update-receipt.ts toSessionWorkSummaryReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
 {"place":"apps/server/cli-core.ts printRewritten","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the command prints the count"}

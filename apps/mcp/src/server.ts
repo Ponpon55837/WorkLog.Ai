@@ -15,16 +15,11 @@ import {
   KEYSET_CURSOR_SHAPES,
   listFrameLength,
   serializedLength,
-  shownProject,
   widestCompleteness,
   WIDEST_INTEGER,
-  withShownProjectName,
-  type AgentKnowledgeQueryResult,
   type CompactKnowledgeItem,
   type Completeness,
   type CountedSources,
-  foldForSearch,
-  lowercaseSpans,
   type KnowledgeListFrame,
   type KnowledgeRecord,
   type ListFrame,
@@ -130,7 +125,6 @@ import {
   flattenInputError,
   type UnrecognizedKeys,
 } from "@work-intelligence/schema";
-import { truncateText, sliceWholeCharacters } from "@work-intelligence/shared";
 import type { McpBuildCheck, McpRestartStatus } from "@work-intelligence/shared/mcp-runtime";
 import {
   DIGEST_ITEM_LENGTH,
@@ -152,7 +146,6 @@ import {
   StoredValueTooLargeError,
   WIDEST_LATER_CHANGE_PENDING,
   agentPageContext,
-  sessionSource,
   withSource,
   withoutRepeatedUpdate,
   type AgentStore,
@@ -214,7 +207,7 @@ import {
 import { describeUnknownArguments, parseMcpInput, parseReadInput, placeOfKey } from "./input.js";
 import { SegmentObserver, opensSegment, type ObservedSegmentStart } from "./segment-observer.js";
 import type { ReceiptSurroundings } from "./receipt-blocks.js";
-import { scopeProject, withoutProjectFields } from "./project-scope.js";
+import { withoutProjectFields } from "./project-scope.js";
 import {
   toBackfillCancelReceipt,
   toBackfillRequestReceipt,
@@ -235,6 +228,14 @@ import type { DisplayLanguage } from "../../../scripts/entry/display-language.mj
 import { serverLanguage } from "./server-language.js";
 import { countResponseChars, sessionTextResult, textResult } from "./result.js";
 import { describeUnknownOperation, servedElsewhere } from "./unknown-operation.js";
+import {
+  isSessionHit,
+  knowledgeAnswer,
+  recallAnswer,
+  searchAnswer,
+  sessionsAnswer,
+  totalField,
+} from "./query-answers.js";
 import { NOTES_CONTRACT, WRITE_NOTES_CONTRACT } from "./write-notes.js";
 import { McpStoreAccess, type McpStartupFailure, type StoreResolution } from "./store-access.js";
 import {
@@ -316,13 +317,6 @@ interface ToolDispatcherDefinition {
 }
 
 const READ_ONLY: ReadAnnotations = { readOnlyHint: true, openWorldHint: false };
-const COMPACT_KNOWLEDGE_VIEW = {
-  view: "compact",
-  readFull:
-    "Items omit body, tags, references, appliesTo and trust signals: read one with work_get_knowledge_history (view current).",
-} as const;
-// work_recall keeps each hit's matched fields in strength order up to this many (there are 11 possible names).
-const RECALL_MATCHED_IN_LIMIT = 4;
 /** The widest `openItems` a Session digest can hold: a control character takes six characters of JSON. */
 const WIDEST_OPEN_ITEMS = Array.from({ length: DIGEST_OPEN_ITEMS }, () => "\u0001".repeat(DIGEST_ITEM_LENGTH));
 const SOURCE_SUPPORT_TOOLS = new Set(["work_recall", "work_search", "work_get_context"]);
@@ -377,10 +371,6 @@ const TOOL_DISPATCHERS: readonly ToolDispatcherDefinition[] = [
   },
 ];
 
-function isSessionHit(hit: { type: string }): boolean {
-  return hit.type === "session";
-}
-
 /** A digest's `updatedAt` is left out when it is its `completedAt`: the one time is said once (the Session was not edited after it). */
 type SessionDigestForAgent = Omit<SessionDigest, "updatedAt"> & { updatedAt?: string };
 type AgentSessionDigest = (
@@ -398,11 +388,6 @@ export function agentSessionDigest(digest: SessionDigestForAgent, projectAtTop: 
   return projectAtTop ? withoutProjectFields(form) : form;
 }
 
-/** A list's total, which only its first page has: a cursor page has no such field. */
-function totalField(total: number | undefined): { total?: number } {
-  return total === undefined ? {} : { total };
-}
-
 /**
  * The frames of a list whose first page carries a total, from the length of its frame: `frame` reserves the widest
  * total on the first page, `rowFrame` on every page, so a row has the same room on each.
@@ -413,54 +398,6 @@ function firstPageTotalFrames<Frame>(
 ): { frame(frame: Frame): number; rowFrame(frame: Frame): number } {
   const withTotal = (frame: Frame) => length({ ...frame, total: WIDEST_INTEGER });
   return { frame: cursor === undefined ? withTotal : length, rowFrame: withTotal };
-}
-
-/** The answer of `work_list_sessions`, and with no items its frame F (`answerFrameLength`). */
-function sessionsAnswer<Item>(page: {
-  outcome: "sessions";
-  project?: { id: string; name: string };
-  items: Item[];
-  completeness: Completeness;
-  total?: number;
-  warnings?: string[];
-}) {
-  return {
-    outcome: page.outcome,
-    ...(page.project ? { project: page.project } : {}),
-    items: page.items,
-    completeness: page.completeness,
-    ...totalField(page.total),
-    ...(page.warnings?.length ? { warnings: page.warnings } : {}),
-  };
-}
-
-/**
- * The answer of `work_search_knowledge`, and with no items its frame F (`answerFrameLength`): a scoped read names its
- * project once (with its root) and its items come without the project fields; a read across projects gives only their
- * number, because each item names its own and F must not grow with the projects tracked.
- */
-function knowledgeAnswer<Item>(result: AgentKnowledgeQueryResult<Item>, compact: boolean) {
-  const { project } = result;
-  return {
-    outcome: result.outcome,
-    ...(project ? { project: scopeProject(project) } : { projectCount: result.projects.length }),
-    ...(compact ? COMPACT_KNOWLEDGE_VIEW : {}),
-    ...(result.match ? { match: result.match } : {}),
-    items: result.items,
-    completeness: result.completeness,
-    ...totalField(result.total),
-    ...(result.relaxedMatches
-      ? { relaxedMatches: project ? result.relaxedMatches.map(withoutProjectFields) : result.relaxedMatches }
-      : {}),
-    ...(result.otherStatusMatches ? { otherStatusMatches: result.otherStatusMatches } : {}),
-    ...(result.otherStatusFullMatches ? { otherStatusFullMatches: result.otherStatusFullMatches } : {}),
-    ...(result.effectiveQuery ? { effectiveQuery: result.effectiveQuery } : {}),
-    ...(result.queryTruncated ? { queryTruncated: result.queryTruncated } : {}),
-    ...(result.termHits ? { termHits: result.termHits } : {}),
-    ...(result.termHitsTruncated ? { termHitsTruncated: result.termHitsTruncated } : {}),
-    ...(result.warnings?.length ? { warnings: result.warnings } : {}),
-    ...(result.hint ? { hint: result.hint } : {}),
-  };
 }
 
 type AgentCleanupRequest =
@@ -688,30 +625,6 @@ function registerToolDispatchers(server: McpServer, operations: Map<string, Regi
       },
     );
   }
-}
-
-function compactSearchExcerpt(
-  value: string,
-  terms: readonly string[],
-  maxLength: number,
-): { text: string; truncated: boolean } {
-  if (value.length <= maxLength) return { text: value, truncated: false };
-  const folded = foldForSearch(value);
-  const found = terms.reduce((best, term) => {
-    const found = folded.indexOf(term);
-    return found >= 0 && (best < 0 || found < best) ? found : best;
-  }, -1);
-  const position = found < 0 ? found : lowercaseSpans(value)(found, found).start;
-  const leadingMarker = position > Math.floor(maxLength / 3);
-  const contentLength = maxLength - (leadingMarker ? 2 : 1);
-  const start = Math.max(
-    0,
-    Math.min(position < 0 ? 0 : position - Math.floor(contentLength / 3), value.length - contentLength),
-  );
-  return {
-    text: `${start > 0 ? "…" : ""}${sliceWholeCharacters(value, start, start + contentLength).trimEnd()}…`,
-    truncated: true,
-  };
 }
 
 function withServerRestartStatus(result: unknown, server: McpRestartStatus): unknown {
@@ -1384,24 +1297,7 @@ export function createWorkIntelligenceMcpServer(
       const result = store.recall(input);
       if (result.outcome !== "recall") return result;
       const sources = store.sessionSources().of(result.hits.filter(isSessionHit).map((hit) => hit.id));
-      const hits = result.hits.map((hit) => ({
-        ...hit,
-        matchedIn: hit.matchedIn.slice(0, RECALL_MATCHED_IN_LIMIT),
-        ...(hit.section ? { section: truncateText(hit.section, 24) } : {}),
-        ...(isSessionHit(hit) ? { checkout: sources.get(hit.id)! } : {}),
-      }));
-      if (!input.projectRoot || !result.project) return { ...result, hits };
-      return {
-        outcome: result.outcome,
-        project: shownProject({ id: result.project.id, name: result.project.name }),
-        confidence: result.confidence,
-        knowledgeConfidence: result.knowledgeConfidence,
-        hits: hits.map(withoutProjectFields),
-        ...(result.omitted ? { omitted: result.omitted } : {}),
-        ...(result.termHits ? { termHits: result.termHits } : {}),
-        ...(result.termHitsTruncated ? { termHitsTruncated: result.termHitsTruncated } : {}),
-        completeness: result.completeness,
-      };
+      return recallAnswer(result, sources, Boolean(input.projectRoot));
     },
   });
 
@@ -1419,42 +1315,7 @@ export function createWorkIntelligenceMcpServer(
     run: (input) => {
       const result = store.searchForAgent(input.q, input.projectRoot, { from: input.from, to: input.to });
       if (result.outcome !== "search") return result;
-      const queryTerms = foldForSearch(input.q).match(/[\p{L}\p{M}\p{N}_-]+/gu) ?? [];
-      const hits = result.hits.map(({ session, matchedIn, matchedVia, section, excerpt }) => {
-        const summary = foldForSearch(session.summary);
-        const excerptSource =
-          matchedIn === "title" && queryTerms.some((term) => summary.includes(term)) ? session.summary : excerpt;
-        const compactExcerpt = compactSearchExcerpt(excerptSource, queryTerms, 110);
-        return {
-          id: session.id,
-          ...(!input.projectRoot
-            ? withShownProjectName({
-                projectId: session.projectId,
-                ...(session.projectName ? { projectName: session.projectName } : {}),
-              })
-            : {}),
-          title: session.title,
-          date: session.completedAt,
-          ...(matchedIn ? { matchedIn } : {}),
-          ...(matchedVia ? { matchedVia } : {}),
-          ...(section ? { section: truncateText(section, 80) } : {}),
-          excerpt: compactExcerpt.text,
-          ...(compactExcerpt.truncated ? { truncated: true } : {}),
-          verificationStatus: session.verificationStatus,
-          ...(session.partiallyVerified ? { partiallyVerified: true } : {}),
-          ...(session.unreadable ? { unreadable: session.unreadable } : {}),
-          checkout: sessionSource(session.checkout),
-        };
-      });
-      return {
-        outcome: result.outcome,
-        confidence: result.confidence,
-        hits,
-        ...(result.omitted ? { omitted: result.omitted } : {}),
-        ...(result.termHits ? { termHits: result.termHits } : {}),
-        ...(result.termHitsTruncated ? { termHitsTruncated: result.termHitsTruncated } : {}),
-        completeness: result.completeness,
-      };
+      return searchAnswer(result, input.q, Boolean(input.projectRoot));
     },
   });
 
