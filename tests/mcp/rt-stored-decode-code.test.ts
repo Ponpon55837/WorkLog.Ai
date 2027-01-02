@@ -17,6 +17,7 @@ import {
   type EntryComputer,
 } from "../helpers/entry-computer.js";
 import { buildProjections } from "../helpers/build-projections.js";
+import { readKnowledgeRevision } from "../../packages/storage/src/agent-decision-order.js";
 
 const BAD = '{"broken": zebracorn';
 const MONTH = "period=month&date=2030-01-01&timeZone=UTC";
@@ -405,5 +406,135 @@ describe("round 2: what nobody can read is taken for nothing left to do", () => 
     expect(write(b, "knowledge_feedback.seen_json", '{"zebracorn":1}', "seen_json <> '[]'")).toBe(1);
     await carry(a, b);
     expect(holders(b)).not.toContain("knowledge_feedback.seen_json");
+  });
+});
+
+describe("round 2: what nobody can read decides an answer, or is lost by another write", () => {
+  const RULE = { kind: "gotcha", title: "Gate rule", body: "The gate stays shut.", appliesTo: ["src/**"] };
+  const textOf = (c: EntryComputer, sql: string) =>
+    c.store.databaseHandle.prepare(sql).all() as Array<Record<string, string | null>>;
+  const rule = async (c: EntryComputer): Promise<string> => {
+    const { knowledge } = await c.agent("work_record_knowledge", {
+      projectRoot: c.root,
+      idempotencyKey: "rule",
+      ...RULE,
+    });
+    tick();
+    return knowledge.id as string;
+  };
+  /** A person overturns what the Agent did to the one item the page shows. */
+  const overturn = async (c: EntryComputer, id: string): Promise<Answered> => {
+    const { items } = await c.person("GET", `/agent-review-knowledge?${c.project}`);
+    return c.person("POST", `/knowledge/${id}/overturn`, {
+      projectRoot: c.root,
+      expectedRequestId: items[0].requestId,
+      expectedKnowledgeRevision: items[0].knowledgeRevision,
+    });
+  };
+
+  it.fails("R2-H5: an overturn says it is done and leaves the Knowledge archived", async () => {
+    const c = await entryComputer();
+    const id = await rule(c);
+    await c.finalize("against", { contradictedKnowledgeIds: [id] });
+    buildProjections(c.store);
+    const { request } = await c.agent("work_request_agent_review", { projectRoot: c.root, idempotencyKey: "review" });
+    const { items } = await c.agent("work_get_agent_review_context", { requestId: request.id });
+    const verdict = { itemKind: "knowledge", itemId: id, seen: items[0].seen, verdict: "archive", reason: "Old." };
+    await c.agent("work_submit_agent_review_verdicts", {
+      requestId: request.id,
+      idempotencyKey: "verdict",
+      verdicts: [verdict],
+    });
+    tick();
+    damage(c, "knowledge_audit.after_json", "action = 'archived'");
+    const answer = await overturn(c, id);
+    const active = await c.knowledge("active");
+    expect([answer.outcome, active.length]).not.toEqual(["agent_review_overturned", 0]);
+  });
+
+  it.fails.each(["before_json", "changed_fields_json"])(
+    "R2-M2: an overturn loses the mark of a convention without a word where %s cannot be read",
+    async (column) => {
+      const c = await entryComputer();
+      const id = await rule(c);
+      await c.setConvention(id);
+      tick();
+      const seen = readKnowledgeRevision(c.store.databaseHandle, id);
+      const review = { seen, reason: "Old." };
+      await c.agent("work_update_knowledge", { projectRoot: c.root, knowledgeId: id, status: "archived", review });
+      tick();
+      damage(c, `knowledge_audit.${column}`, "action = 'archived'");
+      const { reviewedKnowledge } = await overturn(c, id);
+      expect(reviewedKnowledge.action).toBe("restored");
+      expect(reviewedKnowledge.convention ?? reviewedKnowledge.knowledge.conventionConfirmedAt).toBeDefined();
+    },
+  );
+
+  it.fails("R2-H6: a search that could not read a summary says there is nothing", async () => {
+    const c = await entryComputer();
+    const id = await c.finalize("one", workSummary({ outcomes: ["Painted gate"] }));
+    write(c, "sessions.work_summary_json", '{"outcomes":["Painted gate"', `id = '${id}'`);
+    buildProjections(c.store);
+    const found = await c.person("GET", "/search?q=painted");
+    expect(found.completeness).toEqual({ state: "complete" });
+    expect(found.hits.length > 0 || Object.keys(found).some((key) => key.startsWith("unreadable"))).toBe(true);
+  });
+
+  it.fails("R2-M3: a text with a NUL behind it is counted as read and shown as unreadable", async () => {
+    const c = await entryComputer();
+    const id = await c.finalize("one", { changedFiles: [FILE] });
+    write(c, "sessions.verification_json", '{"status":"passed"}\u0000', `id = '${id}'`);
+    const { session } = await c.person("GET", `/sessions/${id}`);
+    expect(session.unreadable).toEqual(["verification"]);
+    const { totals, unreadableSessions } = await c.person("GET", `/reports?${MONTH}`);
+    expect([totals.verification.passed, unreadableSessions ?? totals.unreadableSessions]).not.toEqual([1, undefined]);
+  });
+
+  it.fails("R2-M4: a long text that an edit replaces is cut, and the event says it is kept", async () => {
+    const c = await entryComputer();
+    const id = await c.finalize("one");
+    const text = `{"outcomes":["${'\\"x'.repeat(400_000)} zebracorn`;
+    write(c, "sessions.work_summary_json", text, `id = '${id}'`);
+    await c.agent("work_update_session_work_summary", {
+      sessionId: id,
+      idempotencyKey: "whole",
+      mode: "replace",
+      ...workSummary({ outcomes: ["Painted"] }),
+    });
+    const [event] = textOf(c, "SELECT summary FROM work_events WHERE summary LIKE '%could not be read%'");
+    expect(event!.summary).toContain("keeps its text");
+    expect(holders(c)).toContain("work_events.details_json");
+  });
+
+  it.fails("R2-L1: what a decision left is gone with the decision, unsaid", async () => {
+    const c = await entryComputer();
+    const id = await c.finalize("one", workSummary({ decisions: [{ text: "Green", origin: "agent_autonomous" }] }));
+    expect(write(c, "session_decisions.left_json", '{"zebracorn":1}')).toBe(1);
+    tick();
+    await c.agent("work_update_session_work_summary", {
+      sessionId: id,
+      idempotencyKey: "none",
+      mode: "replace",
+      ...workSummary({ outcomes: ["Painted"] }),
+    });
+    expect(holders(c)).not.toEqual([]);
+  });
+
+  it.fails("R2-L2: deleting a Session empties the basis of a page that does not name it", async () => {
+    const c = await entryComputer();
+    const page = { projectRoot: c.root, slug: "gates" };
+    const about = await c.finalize("about", { changedFiles: ["src/gate.tsx"] });
+    tick();
+    const other = await c.finalize("other", { changedFiles: [FILE] });
+    tick();
+    await c.agent("work_request_knowledge_page_update", { ...page, title: "Gates", question: "Which gates?" });
+    const { reviewToken } = await c.agent("work_get_knowledge_page_context", page);
+    const sections = [{ heading: "All", content: "Shut.", sourceSessionIds: [about] }];
+    await c.agent("work_save_knowledge_page", { ...page, idempotencyKey: "page", reviewToken, sections });
+    const bad = '{"broken": zebracorn, "files":["src/gate.tsx"]';
+    write(c, "knowledge_pages.review_basis_json", bad);
+    await c.agent("work_void_session", { sessionId: other, voided: true, reason: "Mistake." });
+    await c.person("DELETE", `/sessions/${other}`, { confirm: true });
+    expect(textOf(c, "SELECT review_basis_json AS basis FROM knowledge_pages")).toEqual([{ basis: bad }]);
   });
 });
