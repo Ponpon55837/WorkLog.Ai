@@ -289,7 +289,8 @@ function usesWriteAheadLog(db: DatabaseSync): boolean {
  * Switches to WAL once the upgrade is written. A connection joins the WAL index only at its next read, and until then
  * another process cannot see it holding the database (a restore's in-use check would pass), so it reads once here.
  */
-function useWriteAheadLog(db: DatabaseSync): void {
+function useWriteAheadLog(db: DatabaseSync, { writeAheadLog }: OpenState): void {
+  if (writeAheadLog) return;
   db.prepare("PRAGMA journal_mode = WAL").get();
   db.prepare("SELECT count(*) FROM sqlite_master").get();
 }
@@ -910,7 +911,7 @@ function openOrUpgrade(
     });
     committed = true;
     if (previousMaxPageCount !== undefined) db.exec(`PRAGMA max_page_count = ${previousMaxPageCount}`);
-    if (!state.writeAheadLog) useWriteAheadLog(db);
+    useWriteAheadLog(db, state);
     keepBackup(backup);
   } catch (error) {
     try {
