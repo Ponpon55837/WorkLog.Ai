@@ -4,13 +4,15 @@ import {
   shownProject,
   withShownProjectName,
   type AgentKnowledgeQueryResult,
+  type ProjectRecord,
   type RecallResult,
   type SearchQueryResult,
   type SessionCursorListResult,
 } from "@work-intelligence/core";
 import { sliceWholeCharacters, truncateText } from "@work-intelligence/shared";
 import { sessionSource, type AgentStore } from "@work-intelligence/storage";
-import { scopeProject, withoutProjectFields } from "./project-scope.js";
+import { scopeProject, withoutProjectFields, type ProjectFields } from "./project-scope.js";
+import { everyCode } from "./receipt-shape.js";
 
 const COMPACT_KNOWLEDGE_VIEW = {
   view: "compact",
@@ -19,6 +21,24 @@ const COMPACT_KNOWLEDGE_VIEW = {
 } as const;
 // work_recall keeps each hit's matched fields in strength order up to this many (there are 11 possible names).
 const RECALL_MATCHED_IN_LIMIT = 4;
+
+/** The keys of each member of a union, where `keyof` has only those all of them share. */
+type KeyOf<Union> = Union extends unknown ? keyof Union & string : never;
+type Unsaid<Result, Answer extends (...args: never[]) => unknown> = Exclude<KeyOf<Result>, KeyOf<ReturnType<Answer>>>;
+/** What the store knows and an answer leaves out. @internal test-only */
+export const UNSAID = {
+  work_list_sessions: everyCode<Unsaid<SessionCursorListResult, typeof sessionsAnswer>>({
+    createdKnowledge: true,
+    searchSkippedRecords: true,
+    timeZone: true,
+  }),
+  work_search_knowledge: everyCode<Unsaid<AgentKnowledgeQueryResult, typeof knowledgeAnswer>>({
+    projects: true,
+    searchSkippedRecords: true,
+  }),
+  work_recall: everyCode<Unsaid<RecallResult, typeof scopedRecall>>({}),
+  work_search: everyCode<Unsaid<SearchQueryResult, typeof searchAnswer>>({}),
+};
 
 export function isSessionHit(hit: { type: string }): boolean {
   return hit.type === "session";
@@ -82,10 +102,14 @@ export function recallAnswer(
     ...(hit.section ? { section: truncateText(hit.section, 24) } : {}),
     ...(isSessionHit(hit) ? { checkout: sources.get(hit.id)! } : {}),
   }));
-  if (!scoped || !result.project) return { ...result, hits };
+  return scoped && result.project ? scopedRecall(result, result.project, hits) : { ...result, hits };
+}
+
+function scopedRecall<Hit extends ProjectFields>(result: RecallResult, { id, name }: ProjectRecord, hits: Hit[]) {
   return {
     outcome: result.outcome,
-    project: shownProject({ id: result.project.id, name: result.project.name }),
+    project: shownProject({ id, name }),
+    ...(result.timeZone ? { timeZone: result.timeZone } : {}),
     confidence: result.confidence,
     knowledgeConfidence: result.knowledgeConfidence,
     hits: hits.map(withoutProjectFields),
@@ -126,6 +150,7 @@ export function searchAnswer(result: SearchQueryResult, q: string, scoped: boole
   });
   return {
     outcome: result.outcome,
+    ...(result.timeZone ? { timeZone: result.timeZone } : {}),
     confidence: result.confidence,
     hits,
     ...(result.omitted ? { omitted: result.omitted } : {}),

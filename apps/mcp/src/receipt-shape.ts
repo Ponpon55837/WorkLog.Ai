@@ -42,7 +42,7 @@ export const UNKNOWN_CODE = "other";
  * compile, which `satisfies readonly Union[]` does only for the second.
  */
 export const everyCode = <Union extends string = never>(
-  codes: [Union] extends [never] ? never : Record<Union, true>,
+  codes: [Union] extends [never] ? Record<string, never> : Record<Union, true>,
 ): Union[] => Object.keys(codes) as Union[];
 
 /** One of a closed set of literals, or the one code for any other value. */

@@ -4,7 +4,7 @@ export interface ScopeProject {
   rootPath: string;
 }
 
-type ProjectFields = { projectId: string; projectName?: string };
+export type ProjectFields = { projectId: string; projectName?: string };
 type WithoutProjectFields<T> = Omit<T, "projectId" | "projectName">;
 
 export function scopeProject(project: ScopeProject): ScopeProject {

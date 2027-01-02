@@ -28,6 +28,7 @@
 {"place":"apps/mcp/knowledge-page-receipt.ts toKnowledgePageCheckedReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
 {"place":"apps/mcp/knowledge-page-receipt.ts toKnowledgePageSaveReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
 {"place":"apps/mcp/query-answers.ts searchAnswer","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
+{"place":"apps/mcp/query-answers.ts sessionsAnswer","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"hands on the number of Sessions nobody could search"}
 {"place":"apps/mcp/receipt-blocks.ts finishedStatus","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the work may go on: the receipt does not say that it is done"}
 {"place":"apps/mcp/receipt-blocks.ts putBacklog","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/request-receipt.ts putSources","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}

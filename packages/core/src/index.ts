@@ -6216,7 +6216,6 @@ export interface SearchQueryResult {
   confidence: RecallConfidence;
   termHits?: RecallTermHits[];
   termHitsTruncated?: true;
-  warnings?: string[];
   /** The matches the limit left out. */
   omitted?: ContextOmission[];
   /** As a recall's: `pending` with no hits while the search index cannot be read. */
