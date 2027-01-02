@@ -731,8 +731,10 @@ describe("forEachLimited", () => {
   });
 
   it("handles an empty list", async () => {
-    await forEachLimited([], 4, async () => {
-      throw new Error("never");
-    });
+    await expect(
+      forEachLimited([], 4, async () => {
+        throw new Error("never");
+      }),
+    ).resolves.toBeUndefined();
   });
 });

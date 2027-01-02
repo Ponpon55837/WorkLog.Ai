@@ -180,12 +180,11 @@ describe("createLease: refresh after the file went missing", () => {
     expect(await leaseNames()).toHaveLength(1);
   });
 
-  it("refuses to follow a leases folder that became a link", async () => {
+  it.skipIf(IS_WINDOWS)("refuses to follow a leases folder that became a link", async () => {
     const lease = createLease(root, "rt-1", "mcp");
     const outside = path.join(root, "outside");
     await fs.mkdir(outside);
     await fs.rm(path.join(root, "leases"), { recursive: true });
-    if (IS_WINDOWS) return;
     await fs.symlink(outside, path.join(root, "leases"));
     expect(() => lease.refresh()).toThrow();
     expect(await fs.readdir(outside)).toEqual([]);

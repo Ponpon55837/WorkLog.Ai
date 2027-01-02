@@ -5,6 +5,7 @@ import { ciTestReport } from "../../tests/helpers/ci-test-report.ts";
 export default defineConfig({
   test: {
     ...ciTestReport(),
+    expect: { requireAssertions: true },
     setupFiles: [isolatedEnvironmentSetup],
     include: ["tests/project-policy/**/*.test.ts"],
     coverage: {

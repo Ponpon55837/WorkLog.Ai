@@ -25,6 +25,8 @@ pnpm test:e2e     # 使用隔離資料庫的 Playwright 瀏覽器回歸測試
 
 **時間與速度**：測試不得依賴真實日曆或機器的絕對速度。資料或 fixture 裡寫死的時間（暫停期限、7 天提示、租約）要在固定的時鐘下讀：vitest 用 `vi.useFakeTimers({ now, toFake: ["Date"] })`，bench 與子行程用 `lib/work-baseline.mjs` 的 `pinClock`，時間點取自 fixture 本身（例如 `tests/fixtures/time-hashes/facts.json` 的 `readAt`）。「夠快」的主張要寫成真正的主張：線性用輸入加倍的時間比（`tests/helpers/timing.ts` 的 `doublingGrowth`），工作量用語句、列數或 VM 步數，重操作用同一輪量到的參考工作的倍數。新的毫秒上限只用在至少是平常 10 倍的「不會卡住」防護；`read-paths.bench.mjs` 其餘重案例（`exportTo`、專案資料匯出、匯入預覽與匯入）、MCP 執行狀態與候選重疊，以及同一個 bench 的事件迴圈阻塞（100 ms）上限，仍是絕對毫秒預算，尚待改寫（#659）。
 
+**沒有斷言就是紅**：每份 vitest 設定都開 `expect.requireAssertions`，一條測試跑完沒有執行任何 `expect` 就失敗。「不會丟錯」寫成 `expect(...).resolves.toBeUndefined()` 這類斷言；等待與輪詢不算斷言；平台不符時用 `it.skipIf`，不要在測試裡直接 `return`；純量測放在 `bench/`。並行的測試（`describe.concurrent`、`it.concurrent`）要用測試參數給的 `{ expect }`，用全域的會把斷言算到別條測試上；參數化時用 `it.for`，因為 `it.each` 不給這個參數。Playwright 沒有對應的設定。
+
 `pnpm db:redact` 的 dry-run 與 `--apply` 測試只使用暫存目錄內的合成 SQLite 資料庫；不會讀寫使用者的實際資料庫。測試中的憑證字串由執行期片段組合，不在原始碼保存完整假 token。
 
 ## 介面契約與錯誤路徑

@@ -20,6 +20,7 @@ export const desktopCoreTestOptions = {
 export default defineConfig({
   test: {
     ...ciTestReport(),
+    expect: { requireAssertions: true },
     setupFiles: [isolatedEnvironmentSetup],
     ...desktopCoreTestOptions,
   },

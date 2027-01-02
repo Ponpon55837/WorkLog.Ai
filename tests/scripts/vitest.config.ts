@@ -9,6 +9,7 @@ import { ciTestReport } from "../helpers/ci-test-report.ts";
 export default defineConfig({
   test: {
     ...ciTestReport(),
+    expect: { requireAssertions: true },
     setupFiles: [isolatedEnvironmentSetup],
     include: ["tests/scripts/**/*.test.ts"],
     testTimeout: PROCESS_TIMEOUT_MS,

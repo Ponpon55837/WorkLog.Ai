@@ -25,6 +25,10 @@ const MANUAL: Record<string, ManualBench> = {
     why: "times a scan of this machine's disk and holds no limit",
     when: "before and after a change to how the Agent usage logs are read",
   },
+  "packages/storage/bench/agent-write-cost.bench.mjs": {
+    why: "reports this machine's times and holds no limit",
+    when: "after a change to how an Agent's write is judged against the text a person wrote",
+  },
   "packages/storage/bench/call-sites.mjs": {
     why: "the command that lists and updates the call-site ledger; tests/storage/call-sites.test.ts holds it in CI",
     when: "when that test is red, to see or record the sites",

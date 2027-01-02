@@ -56,6 +56,7 @@ export default defineConfig({
   resolve: { alias: storageAliases },
   test: {
     ...ciTestReport(),
+    expect: { requireAssertions: true },
     setupFiles: [
       sqliteTimingSetup,
       sqliteNoFlushSetup,

@@ -34,6 +34,7 @@ import {
   sweepTransferDirectories,
   transferRoot,
 } from "../../apps/server/src/transfer-workspace.js";
+import { eventually } from "../helpers/eventually.js";
 import { everyProject } from "../helpers/every-project.js";
 import { betweenPolls } from "../helpers/waits.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
@@ -435,7 +436,7 @@ describe("import uploads and the transfer root, over HTTP", () => {
     request.write('{"bundle":');
     await waitFor(() => transferDirectories(root).length > 0, "the upload directory to appear");
     request.destroy();
-    await waitFor(() => transferDirectories(root).length === 0, "the upload directory to be removed");
+    await eventually(() => expect(transferDirectories(root)).toEqual([]));
   });
 
   it("stages uploads beside a file database by default and leaves that directory empty", async () => {

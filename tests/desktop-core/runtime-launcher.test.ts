@@ -339,7 +339,7 @@ describe("checkLaunchConsistency", () => {
     "accepts the launch file %j",
     async (text) => {
       await fs.writeFile(launchFile(), text);
-      await check();
+      await expect(check()).resolves.toBeUndefined();
     },
   );
 
@@ -389,7 +389,7 @@ describe("checkLaunchConsistency", () => {
   it.skipIf(IS_WINDOWS)("compares real paths: a symlink to the executable is the executable", async () => {
     const alias = path.join(root, "alias-node");
     await fs.symlink(path.join(runtimeDirectory, "node/bin/node"), alias);
-    await check({ execPath: alias });
+    await expect(check({ execPath: alias })).resolves.toBeUndefined();
   });
 
   it.skipIf(process.platform === "win32" || process.platform === "darwin")(

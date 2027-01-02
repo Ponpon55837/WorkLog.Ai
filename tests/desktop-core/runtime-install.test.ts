@@ -242,10 +242,9 @@ describe("commitCurrent and the current pointer", () => {
     await expect(readCurrentRuntimeId(root)).rejects.toMatchObject({ code: "RUNTIME_POINTER_INVALID" });
   });
 
-  it.skipIf(IS_WINDOWS)("reports a pointer it cannot read", async () => {
+  // Root can read anything; elsewhere the read fails with EACCES, which is reported, not mistaken for "missing".
+  it.skipIf(IS_WINDOWS || process.getuid?.() === 0)("reports a pointer it cannot read", async () => {
     await fs.writeFile(path.join(root, "current"), "rt-1\n", { mode: 0o000 });
-    // Root can read anything; elsewhere the read fails with EACCES, which is reported, not mistaken for "missing".
-    if (process.getuid?.() === 0) return;
     await expect(readCurrentRuntimeId(root)).rejects.toMatchObject({ code: "RUNTIME_POINTER_INVALID" });
   });
 });

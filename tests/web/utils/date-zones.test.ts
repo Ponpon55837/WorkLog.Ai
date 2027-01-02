@@ -3,7 +3,7 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { describe, expect, it } from "vitest";
+import { describe, it } from "vitest";
 
 const probe = join(dirname(fileURLToPath(import.meta.url)), "helpers/calendar-probe.mjs");
 const run = promisify(execFile);
@@ -12,7 +12,7 @@ const run = promisify(execFile);
 describe.concurrent.each(["GMT", "Europe/London", "America/Santiago", "Africa/Cairo", "Asia/Taipei"])(
   "calendar days in %s",
   (zone) => {
-    it("counts one day back to yesterday and draws every day of a period", { timeout: 30_000 }, async () => {
+    it("counts one day back to yesterday and draws every day of a period", { timeout: 30_000 }, async ({ expect }) => {
       const { stdout } = await run(process.execPath, [probe], { env: { ...process.env, TZ: zone } });
       expect(JSON.parse(stdout)).toEqual({ yesterday: [], timeline: [] });
     });

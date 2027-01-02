@@ -142,6 +142,7 @@ export default defineConfig({
   resolve: { alias: mcpAliases },
   test: {
     ...ciTestReport(),
+    expect: { requireAssertions: true },
     setupFiles: [
       sqliteTimingSetup,
       sqliteNoFlushSetup,

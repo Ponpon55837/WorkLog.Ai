@@ -29,6 +29,7 @@ export default defineConfig({
   resolve: { alias: webAliases },
   test: {
     ...ciTestReport(),
+    expect: { requireAssertions: true },
     setupFiles: [isolatedEnvironmentSetup],
     // Compiles .vue files with their client render function so components can be mounted in a test renderer, with no DOM.
     environment: "./tests/web/helpers/client-render-environment.ts",

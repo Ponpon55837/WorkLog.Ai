@@ -131,6 +131,7 @@ describe("maxMinShares", () => {
   });
 
   it("stays within the room, under each demand, and at or over min(demand, floor(room / n))", () => {
+    const wrong: unknown[] = [];
     for (let a = 0; a <= 12; a += 1)
       for (let b = 0; b <= 12; b += 1)
         for (let c = 0; c <= 12; c += 1)
@@ -142,9 +143,9 @@ describe("maxMinShares", () => {
               const demand = demands[index]!;
               return share <= demand && share >= Math.min(demand, Math.floor(room / 3));
             });
-            if (sum > room || !fair)
-              throw new Error(`${JSON.stringify(demands)} in ${room}: ${JSON.stringify(shares)}`);
+            if (sum > room || !fair) wrong.push({ demands, room, shares });
           }
+    expect(wrong).toEqual([]);
   });
 });
 

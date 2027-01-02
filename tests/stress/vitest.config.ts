@@ -8,6 +8,7 @@ export default defineConfig({
   resolve: { alias: storageAliases },
   test: {
     ...ciTestReport(),
+    expect: { requireAssertions: true },
     setupFiles: [sqliteTimingSetup, isolatedEnvironmentSetup],
     include: ["tests/stress/**/*.test.ts"],
     testTimeout: 600_000,

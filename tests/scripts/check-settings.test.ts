@@ -23,6 +23,7 @@ interface TestOptions {
   setupFiles?: string[];
   globalSetup?: string[];
   reporters?: unknown[];
+  expect?: { requireAssertions?: boolean };
   coverage?: { reportOnFailure?: boolean };
 }
 
@@ -33,6 +34,7 @@ const load = async (path: string) =>
 const configs = globSync("{apps,packages}/*/vitest*.config.ts", { cwd: root }).map((path) =>
   path.replaceAll("\\", "/"),
 );
+const everyConfig = [...configs, "vitest.config.ts", "tests/scripts/vitest.config.ts", "tests/stress/vitest.config.ts"];
 const pairs = configs
   .filter((path) => path.endsWith("vitest.coverage.config.ts"))
   .map((coverage) => ({ coverage, plain: coverage.replace(".coverage.config.ts", ".config.ts") }))
@@ -85,6 +87,12 @@ describe("coverage configs", () => {
       ...(run.exclude ?? []),
       ...(RUN_APART[coverage] ?? []),
     ]);
+  });
+});
+
+describe("a test that asserts nothing", () => {
+  it.each(everyConfig)("is red under %s", async (path) => {
+    expect((await load(path)).expect?.requireAssertions).toBe(true);
   });
 });
 
@@ -171,8 +179,7 @@ describe("a red CI job", () => {
     const named = ciTestReport({ WI_TEST_REPORT_DIR: "out", npm_package_name: "@a/b", npm_lifecycle_event: "t:c" });
     expect(JSON.stringify(named.reporters)).toMatch(/"default",\["junit".*out.{1,2}a-b-t-c-\d+\.xml/);
     // Every config either spreads the helper itself or is built on one that does.
-    const all = [...configs, "vitest.config.ts", "tests/scripts/vitest.config.ts", "tests/stress/vitest.config.ts"];
-    const without = all.filter((path) => {
+    const without = everyConfig.filter((path) => {
       const source = readFileSync(join(root, path), "utf8");
       return !source.includes("...ciTestReport()") && !/mergeConfig\(\s*(?:base|coverage),/.test(source);
     });

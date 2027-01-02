@@ -906,6 +906,7 @@ describe.runIf(process.platform === "win32")("the real Windows reader (Windows o
     { timeout: DIAGNOSTIC_TIMEOUT_MS },
     async () => {
       const steps: string[] = [];
+      let read = "";
       const stopwatch = (label: string) => `$o+='${label}='+$sw.ElapsedMilliseconds;`;
       const breakdown =
         "$sw=[Diagnostics.Stopwatch]::StartNew();$o=@();" +
@@ -931,7 +932,7 @@ describe.runIf(process.platform === "win32")("the real Windows reader (Windows o
       try {
         await attempt("breakdown", async () => {
           const result = await powerShell(breakdown);
-          console.info(`ACL breakdown (ms): ${result.stdout.trim()}`);
+          read = result.stdout.trim();
           return result;
         });
         await attempt("tier2-policy-default", () => powerShell(tierTwo));
@@ -948,8 +949,10 @@ describe.runIf(process.platform === "win32")("the real Windows reader (Windows o
           ),
         );
       } finally {
-        console.info(`ACL diagnostic: ${steps.join(" ")}`);
+        console.info(`ACL breakdown (ms): ${read}\nACL diagnostic: ${steps.join(" ")}`);
       }
+      expect(read).toMatch(/get-acl-2=\d+ modules=Microsoft\.PowerShell\.Security$/);
+      expect(steps.filter((step) => step.includes("FAILED"))).toEqual([]);
     },
   );
 
@@ -988,28 +991,18 @@ describe.runIf(process.platform === "win32")("the real Windows reader (Windows o
     },
   );
 
-  it(
+  const ps7 = "C:\\Program Files\\PowerShell\\7";
+  it.runIf(existsSync(ps7))(
     "reproduces the bug: the old inherited-environment Get-Acl call fails when PowerShell 7 modules lead PSModulePath",
     { timeout: REAL_READER_TIMEOUT_MS },
-    async () => {
-      // Informative, not a gate: it only says something where PowerShell 7 is installed.
-      const ps7 = "C:\\Program Files\\PowerShell\\7";
+    () => {
       const exec = (): string =>
         execFileSync(
           windowsPowerShell(),
           ["-NoProfile", "-NonInteractive", "-Command", "(Get-Acl -LiteralPath $env:TEMP).Sddl"],
           { env: ps7Env, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"], timeout: 20_000 },
         );
-      if (!existsSync(ps7)) return;
-      let failure = "";
-      try {
-        exec();
-      } catch (error) {
-        failure = String((error as { stderr?: unknown }).stderr ?? error);
-      }
-      console.info(
-        failure === "" ? "old command still works on this runner" : `old command fails: ${failure.slice(0, 200)}`,
-      );
+      expect(exec).toThrow(/Microsoft\.PowerShell\.Security/);
     },
   );
 });

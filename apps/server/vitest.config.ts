@@ -87,6 +87,7 @@ export default defineConfig({
   resolve: { alias: serverAliases },
   test: {
     ...ciTestReport(),
+    expect: { requireAssertions: true },
     setupFiles: [
       sqliteTimingSetup,
       sqliteNoFlushSetup,

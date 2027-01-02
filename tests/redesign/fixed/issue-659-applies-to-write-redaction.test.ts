@@ -20,7 +20,7 @@ describe("#659 V2", () => {
       },
       "agent",
     );
-    if (recorded.outcome !== "knowledge_recorded") return;
+    expect(recorded.outcome).toBe("knowledge_recorded");
     const bundle = f.store.exportProjectData(oneProject(id));
     const destination = fixture();
     expect(() => destination.store.importProjectData({ bundle })).not.toThrow();

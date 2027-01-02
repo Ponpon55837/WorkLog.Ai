@@ -3,7 +3,9 @@ import { PROJECT_DATA_FIELDS } from "../../../packages/storage/src/project-data-
 import { importedForm } from "../../../packages/storage/src/project-data-stored-lists.js";
 import { VERSIONED_TABLES, type ProjectDataRow, type VersionedTable } from "../../../packages/core/src/index.js";
 import { undoMigrationsAfter } from "../../helpers/schema-migration-fixture.js";
+import { mulberry32 } from "../../helpers/graph-world.js";
 import { OLD_VALUES } from "../../helpers/old-values.js";
+import { idsFrom } from "../../helpers/seeded-ids.js";
 import { bring, DIAGRAM, fileOf, first, reopened, twin, type Pc } from "./world.js";
 import { union, within } from "./model.js";
 
@@ -302,6 +304,7 @@ export function play(
   { computers, steps, merges = true, ops = Object.keys(OPS), old = false }: Options,
 ): { found: Found[]; imports: number; edits: number } {
   const r = random(seed);
+  idsFrom(mulberry32(seed));
   const a = first("A");
   const s = pick<{ id: string }>(a, "SELECT session_id AS id FROM session_decisions LIMIT 1")!.id;
   if (ops.includes("refinalize")) OPS.refinalize!(a, r, 0);
@@ -414,7 +417,9 @@ export function play(
       if (was && theirs && was.says !== now.says && now.says === theirs.says && !within(mine, others))
         say("蓋掉本機", `${key} ${was.says} → ${now.says}（本機知道 ${[...mine]}，檔案知道 ${[...others]}）`);
       if (theirs && now.says !== theirs.says && !within(others, mine)) {
-        if (!listed.has(key))
+        // The Session of an item is told for it, so the history goes on.
+        const told = sessionListed(theirs.session) && key.startsWith("outstanding_items");
+        if (!listed.has(key) && !told)
           say(
             sessionListed(theirs.session) ? "只列出所屬工作" : "無聲丟掉檔案的修改",
             `${key} 檔案 ${theirs.says} 本機 ${now.says}${result.changed ? "" : "（changed=false）"}`,

@@ -4,7 +4,7 @@ import { DatabaseSync } from "node:sqlite";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, it, type ExpectStatic } from "vitest";
 import { createWorkIntelligenceMcpServer } from "../../apps/mcp/src/server.js";
 import type { FinalizeSessionInput } from "../../packages/core/src/index.js";
 import { LATEST_SCHEMA_VERSION, WorkIntelligenceStore } from "../../packages/storage/src/index.js";
@@ -95,7 +95,7 @@ describe.concurrent("a finalize sent to a running MCP process", () => {
     }
   };
 
-  const onceStored = async (input: FinalizeSessionInput) => {
+  const onceStored = async (input: FinalizeSessionInput, expect: ExpectStatic) => {
     const { store, start, end } = world();
     try {
       expect(await finalize(await start(), input)).toMatchObject({ answer: { duplicate: false } });
@@ -110,10 +110,10 @@ describe.concurrent("a finalize sent to a running MCP process", () => {
     { shape, process: "started again" },
   ]);
 
-  it.each(RETRIES)(
+  it.for(RETRIES)(
     "stores $shape once when the wait for the lock ran out and it is sent again to the process $process",
     { timeout: 120_000 },
-    async ({ shape, process }) => {
+    async ({ shape, process }, { expect }) => {
       const input = base.requests[shape];
       const { path, store, start, stop, end } = world();
       try {
@@ -128,17 +128,17 @@ describe.concurrent("a finalize sent to a running MCP process", () => {
         if (process === "started again") await stop();
         const again = process === "started again" ? await start() : client;
         expect(await finalize(again, input)).toMatchObject({ answer: { outcome: "finalized", duplicate: false } });
-        expect(factsWithoutIdsAndTimes(store)).toEqual(await onceStored(input));
+        expect(factsWithoutIdsAndTimes(store)).toEqual(await onceStored(input, expect));
       } finally {
         await end();
       }
     },
   );
 
-  it.each(RETRIES)(
+  it.for(RETRIES)(
     "keeps $shape as one record when the client gave up before its reply and sends it again to the process $process",
     { timeout: 120_000 },
-    async ({ shape, process }) => {
+    async ({ shape, process }, { expect }) => {
       const input = base.requests[shape];
       const { path, store, start, stop, end } = world();
       try {
@@ -156,7 +156,7 @@ describe.concurrent("a finalize sent to a running MCP process", () => {
         const reply = await finalize(again, input);
         expect(reply).toMatchObject({ answer: { outcome: "finalized", duplicate: true } });
         expect(factsOf(store)).toEqual(stored);
-        expect(factsWithoutIdsAndTimes(store)).toEqual(await onceStored(input));
+        expect(factsWithoutIdsAndTimes(store)).toEqual(await onceStored(input, expect));
       } finally {
         await end();
       }

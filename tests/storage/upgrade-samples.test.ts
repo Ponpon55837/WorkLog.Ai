@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { buildProjections } from "../helpers/build-projections.js";
-import { copyFileSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { DatabaseSync } from "node:sqlite";
@@ -576,11 +576,10 @@ describe("upgrading committed samples", () => {
     }
   });
 
-  it("opens a sample at the latest schema as-is, with no migration and no backup", () => {
-    const fixture = fixtures.find((candidate) => candidate.schemaVersion === LATEST_SCHEMA_VERSION);
-    if (!fixture) return;
-    const location = copyFixture(fixture);
-    mkdirSync(location.backupDirectory, { recursive: true });
+  it("opens an upgraded sample again as-is, with no migration and no backup", () => {
+    const location = copyFixture(fixtures.at(-1)!);
+    openStore(location).close();
+    const backups = backupFiles(location.backupDirectory);
     const before = migrationRows(location.databasePath);
     const store = openStore(location);
     try {
@@ -588,7 +587,7 @@ describe("upgrading committed samples", () => {
     } finally {
       store.close();
     }
-    expect(backupFiles(location.backupDirectory)).toEqual([]);
+    expect(backupFiles(location.backupDirectory)).toEqual(backups);
     expect(migrationRows(location.databasePath)).toEqual(before);
     expect(pragmaRows(location.databasePath, "integrity_check")).toEqual([{ integrity_check: "ok" }]);
   });

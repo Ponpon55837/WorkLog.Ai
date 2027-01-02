@@ -84,7 +84,6 @@ export const BUILT_FROM_NOTHING: Record<string, FromNothing> = {
       "tests/storage/rt-p4-core/findings.test.ts",
       "tests/storage/rt-p4-core/first-code-time.test.ts",
       "tests/storage/rt-p4-core/first-codes.test.ts",
-      "tests/storage/rt-p4-core/scale.test.ts",
       "tests/storage/rt-p4-core/short-histories.test.ts",
       "tests/storage/schema-33-upgrade.test.ts",
       "tests/storage/schema-migration-67.test.ts",

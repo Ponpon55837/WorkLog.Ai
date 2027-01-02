@@ -666,8 +666,8 @@ describe("an answer of the Sessions lists reads one snapshot of the database", (
   });
 
   // Nothing is named that need not be: every entry of the three lists is something an answer above reads or holds.
-  it("names no column, table or field that every answer varies", () => {
-    if (finished < ANSWERS.length) return; // an answer above is red: what it reads and holds was not all seen
+  it("names no column, table or field that every answer varies", (context) => {
+    context.skip(finished < ANSWERS.length, "an answer above is red: what it reads and holds was not all seen");
     expect(Object.keys(NOT_EACH).filter((column) => !inputsSeen.has(column))).toEqual([]);
     expect(
       Object.keys(UNVARIED).filter((table) => ![...inputsSeen].some((column) => column.startsWith(`${table}.`))),

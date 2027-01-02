@@ -8,6 +8,7 @@ export default defineConfig({
   resolve: { alias: { zod: fileURLToPath(new URL("./node_modules/zod", import.meta.url)) } },
   test: {
     ...ciTestReport(),
+    expect: { requireAssertions: true },
     setupFiles: [isolatedEnvironmentSetup],
     include: ["tests/schema/**/*.test.ts"],
   },

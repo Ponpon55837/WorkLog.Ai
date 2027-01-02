@@ -173,12 +173,6 @@ describe("ProjectPolicyGate", () => {
 
     try {
       symlinkSync(outside, join(root, "linked"), process.platform === "win32" ? "junction" : "dir");
-    } catch {
-      rmSync(parent, { recursive: true, force: true });
-      return;
-    }
-
-    try {
       expect(safeProjectPath(root, "linked/secret.txt")).toBeUndefined();
     } finally {
       rmSync(parent, { recursive: true, force: true });
@@ -232,12 +226,6 @@ describe("ProjectPolicyGate", () => {
 
     try {
       symlinkSync(outside, join(root, "linked"), process.platform === "win32" ? "junction" : "dir");
-    } catch {
-      rmSync(parent, { recursive: true, force: true });
-      return;
-    }
-
-    try {
       const resolver = createAsyncProjectPathResolver(root);
       await expect(resolver.safeExistingPath("linked/secret.txt")).resolves.toBeUndefined();
       await expect(resolver.safePath("linked/new.txt")).resolves.toBeUndefined();

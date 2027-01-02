@@ -13,6 +13,7 @@ export default defineConfig({
   resolve: { alias: agentSetupAliases },
   test: {
     ...ciTestReport(),
+    expect: { requireAssertions: true },
     setupFiles: [skipFsyncSetup, isolatedEnvironmentSetup],
     include: ["tests/agent-setup/**/*.test.ts"],
   },
