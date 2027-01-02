@@ -83,7 +83,7 @@ const OID: Leaf = { width: 66 };
  * can only be written when its line exists.
  */
 const NEXT_ACTIONS = {
-  complete_start_record: "finalize again, same key",
+  complete_start_record: "work_finalize_session again, same idempotencyKey",
   started_at_missing: "work_update_session_metadata { sessionId, startedAt }, only with evidence",
   verification_missing:
     "work_update_session_metadata { sessionId, verification } with the confirmed result, or not_run",
@@ -147,7 +147,8 @@ const GIT_OMITTED = {
   send: "git.commitSha",
   causes: {
     backfill: "not completed now",
-    multiple_worktrees: "other worktrees, yours unconfirmed; a followed worktree: finalize from its folder",
+    multiple_worktrees:
+      "other worktrees, yours unconfirmed; a followed worktree: work_finalize_session from its folder",
     unreadable: "checkout or HEAD not proven",
   },
 } as const satisfies { tool: string; send: string; causes: Record<GitOmittedCode, string> };
@@ -156,7 +157,7 @@ export const GIT_OMITTED_CODES = Object.keys(GIT_OMITTED.causes) as GitOmittedCo
 /** What to do about a key that does not say which record a finalize is for: nothing was written. */
 const KEY_QUESTION_ACTIONS = {
   which_record:
-    "`candidates` used this key (madeHere: on this computer; deleted: more, gone). One is this work: finalize with its idempotencyKey; none: a new key",
+    "`candidates` used this key (madeHere: on this computer; deleted: more, gone). One is this work: work_finalize_session with its idempotencyKey; none: a new key",
   record_not_here: "not on this computer: ask the user to import it; new work: your own key",
   record_deleted: "the user deleted it for good: never record it again; other work: a new key",
 } as const satisfies Record<FinalizeKeyQuestion, string>;
@@ -228,7 +229,7 @@ const KNOWLEDGE_ACTIONS = {
   already_corrected: NOTHING_TO_DO,
 } as const satisfies Record<BlockedCode<"appliedKnowledgeIds">, string>;
 const PAGE_ACTIONS = {
-  sections_unreadable: "tell the user, then save the whole page",
+  sections_unreadable: "tell the user, then work_save_knowledge_page with the whole page",
 } as const satisfies Record<BlockedCode<"maintainedKnowledgePages">, string>;
 
 /**
@@ -459,12 +460,12 @@ export const FINALIZE_RECEIPT_GUIDE = [
   ...NEXT_CODES.map((code) => `- ${code}: ${NEXT_ACTIONS[code]}`),
   "`counts`:",
   ...COUNT_KEYS.map((key) => `- ${key}: ${COUNT_MEANINGS[key]}`),
-  "`timestampWarnings` (fix as started_at_missing):",
+  "`timestampWarnings` (fix: work_update_session_metadata { sessionId, startedAt }, only with evidence):",
   ...actionLines(TIME_WARNINGS),
   `\`gitOmitted\` (no HEAD stored; send your checkout's full HEAD as ${GIT_OMITTED.send} via ${GIT_OMITTED.tool}):`,
   ...GIT_OMITTED_CODES.map((code) => `- ${code}: ${GIT_OMITTED.causes[code]}`),
   "`position`: the folder you named; `session.checkout`: the stored kind (unknown = your claim or older; name `linked:<n>`: work_get_session); `session.elsewhere`: they differ. `session.projectId`: stored here through a followed worktree.",
-  "`rejected` (fix, then resend, same key):",
+  "`rejected` (fix, then work_finalize_session again, same idempotencyKey):",
   ...actionLines(REJECTION_ACTIONS),
   "`idempotency_conflict` about the key:",
   ...actionLines(KEY_QUESTION_ACTIONS),

@@ -402,7 +402,9 @@ describe("the call an entry or the guide names for a code", () => {
     const entry = { list: "maintainedKnowledgePages", code: "sections_unreadable", index: 0 };
     expect((await finalize(input)).unresolved).toEqual({ items: [entry] });
     expect((await finalize(input)).unresolved).toEqual({ items: [entry] });
-    expect(FINALIZE_RECEIPT_GUIDE).toContain("sections_unreadable: tell the user, then save the whole page");
+    expect(FINALIZE_RECEIPT_GUIDE).toContain(
+      "sections_unreadable: tell the user, then work_save_knowledge_page with the whole page",
+    );
     expect(await save("whole")).toMatchObject({ outcome: "knowledge_page_saved" });
     expect((await finalize(input)).unresolved).toBeUndefined();
   });

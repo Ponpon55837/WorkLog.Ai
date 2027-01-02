@@ -32,7 +32,7 @@ The stored summary is `Rotated the key [REDACTED:private_block].`
 
 `outcome: "private_selection_rejected"` stores nothing, and the idempotencyKey is not used up. `reason` says why:
 
-- `stale_version`: the Session was written after you read it. Read it again (`currentVersion` is its version now, but read the text too: it may have changed), select again in the text you now send, and resend with the same idempotencyKey.
+- `stale_version`: the Session was written after you read it. Read it again with `work_get_session` (`currentVersion` is its version now, but read the text too: it may have changed), select again in the text you now send, and resend with the same idempotencyKey.
 - `version_required`: the write sends a field whole that would still hold a `<private>` tag as text, and names no revision (there is no `currentVersion`: you must read). Read the Session with `work_get_session`, build each field from the text you read, and resend with `privateSelection: { baseVersion: <its writeRevision>, blocks: [the blocks to hide, or none] }` and the same idempotencyKey. Sending it again without reading only writes back what you held.
 - `not_a_block`: a range is not one whole block of the text the field will hold, or two ranges overlap or are out of order. Recount on the stored form of the text (step 2).
 - `field_not_written`: a range names a field this call does not send. A field you do not send stays as it is; nothing in it can be selected.
