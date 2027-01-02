@@ -9,6 +9,7 @@ export default defineConfig({
     include: ["tests/core/**/*.test.ts"],
     coverage: {
       enabled: true,
+      reportOnFailure: true,
       provider: "v8",
       reporter: ["text", "json-summary"],
       include: ["packages/core/src/**/*.ts"],

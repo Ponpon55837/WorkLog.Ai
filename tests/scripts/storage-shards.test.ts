@@ -8,11 +8,9 @@ import { parse } from "yaml";
 import { spawnBounded } from "../helpers/bounded-process.js";
 import { commands } from "../helpers/process-limit.js";
 import { makeTemporaryDirectory } from "../helpers/temporary-directory.js";
+import { stepsThatRun, type WorkflowStep } from "../helpers/workflow-steps.js";
 
-interface Step {
-  name?: string;
-  run?: string;
-  uses?: string;
+interface Step extends WorkflowStep {
   with?: Record<string, unknown>;
 }
 interface Job {
@@ -140,6 +138,19 @@ describe("the coverage of the shards", () => {
     expect(steps.find(merges)!.run).toMatch(
       /^pnpm --filter @work-intelligence\/storage test:coverage --merge-reports=/,
     );
+  });
+
+  it.each([
+    ["Storage tests with coverage", true],
+    ["build", false],
+  ])("is sent from a shard whose red step is %s: %s", (red, sent) => {
+    const part = jobsOf(text)["storage-part-ubuntu-latest"]!.steps;
+    const ran = stepsThatRun(
+      part,
+      { matrix: { os: "ubuntu-latest" } },
+      part.find(({ id, name }) => red === (id ?? name)),
+    );
+    expect(ran.map(({ name }) => name).includes("Send the coverage of this shard")).toBe(sent);
   });
 
   it.each([

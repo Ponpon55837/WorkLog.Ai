@@ -273,7 +273,9 @@ jobs:
         if: steps.build.outcome == 'success' && !cancelled() && matrix.os == 'ubuntu-latest'
         run: pnpm --filter @work-intelligence/storage test:coverage:shard --shard=${{ matrix.shard }}/${{ strategy.job-total }}
 
-      - if: matrix.os == 'ubuntu-latest'
+      # A red test keeps no shard from being judged: what it measured goes along all the same.
+      - name: Send the coverage of this shard
+        if: steps.build.outcome == 'success' && !cancelled() && matrix.os == 'ubuntu-latest'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: storage-coverage-${{ matrix.shard }}

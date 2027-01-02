@@ -29,6 +29,7 @@ export default mergeConfig(
       env: { TZ: "UTC" },
       coverage: {
         enabled: true,
+        reportOnFailure: true,
         provider: "v8",
         reporter: ["text", "json-summary"],
         include: ["packages/desktop-core/src/**/*.ts"],

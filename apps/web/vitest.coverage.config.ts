@@ -18,6 +18,7 @@ export default mergeConfig(
       exclude: sweeps,
       coverage: {
         enabled: true,
+        reportOnFailure: true,
         provider: "v8",
         reporter: ["text", "json-summary"],
         include: ["apps/web/src/**/*.ts"],

@@ -23,6 +23,7 @@ interface TestOptions {
   setupFiles?: string[];
   globalSetup?: string[];
   reporters?: unknown[];
+  coverage?: { reportOnFailure?: boolean };
 }
 
 const load = async (path: string) =>
@@ -66,6 +67,10 @@ describe("coverage configs", () => {
         expect.arrayContaining([expect.stringContaining("/tests/helpers/named-index-guard.ts")]),
       );
     }
+  });
+
+  it.each(configs.filter((path) => path.includes("vitest.coverage")))("%s judges a red run too", async (path) => {
+    expect((await load(path)).coverage?.reportOnFailure).toBe(true);
   });
 
   it.each(pairs)("$coverage runs the files and setup of its plain run", async ({ coverage, plain }) => {

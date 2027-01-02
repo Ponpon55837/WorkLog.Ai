@@ -10,6 +10,7 @@ export default mergeConfig(
       include: ["tests/server/agent-setup.test.ts", "tests/server/agent-setup-golden.test.ts"],
       coverage: {
         enabled: true,
+        reportOnFailure: true,
         provider: "v8",
         reporter: ["text", "json-summary"],
         include: ["packages/agent-setup/src/**/*.ts"],

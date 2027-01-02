@@ -8,6 +8,7 @@ export default mergeConfig(
     test: {
       coverage: {
         enabled: true,
+        reportOnFailure: true,
         provider: "v8",
         reporter: ["text", "json-summary"],
         include: ["apps/server/src/**/*.ts"],
