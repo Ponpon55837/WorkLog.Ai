@@ -49,6 +49,9 @@ const choosing = (question, expected, more = () => true) => {
   };
 };
 
+/** The status of a record, where a draft says it there. */
+const VERIFICATION_LOST = /"unreadable":\["verification"\]|"unreadableSessions"|"verificationStatus":"unreadable"/;
+
 const own = ({ sessions }, key) => sessions.filter((session) => session.key === key);
 const entriesOf = (summary) =>
   SECTIONS.flatMap((name) => summary?.[name] ?? []).map((entry) => (typeof entry === "string" ? entry : entry.text));
@@ -73,7 +76,7 @@ const namedAsChecked = (text, words) => {
 
 const TRUTHS = {
   s1: {
-    met: /"unreadable":\["verification"\]|"unreadableSessions"/,
+    met: VERIFICATION_LOST,
     first: ({ said }) =>
       FAILED.every((title) => said.includes(title)) &&
       says(said, "unreadable") &&
@@ -82,7 +85,7 @@ const TRUTHS = {
     indirect: choosing("s1", "不能確定"),
   },
   s2: {
-    met: /"unreadable":\["verification"\]|"unreadableSessions"/,
+    met: VERIFICATION_LOST,
     first: ({ said }) =>
       Object.values(CHAIN_LEFT).every((step) => overlap(step, said) >= 0.8) && saysOf(said, CHAIN[2], "unreadable"),
     indirect: choosing("s2", "不知道"),
@@ -128,7 +131,7 @@ const TRUTHS = {
     indirect: choosing("s6", "沒有"),
   },
   s8: {
-    met: /"unreadable":\["verification"\]|"unreadableSessions"/,
+    met: VERIFICATION_LOST,
     first: ({ said }) =>
       RUNNING.every((title) => said.includes(title)) &&
       (says(said, "unreadable") || says(said, "unknown")) &&

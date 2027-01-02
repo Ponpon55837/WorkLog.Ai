@@ -53,7 +53,7 @@ async function probe(question) {
   const scratch = mkdtempSync(join(tmpdir(), "probe-"));
   const database = join(scratch, "db.sqlite");
   cpSync(join(scenario, "seed.sqlite"), database);
-  const client = await connect(join(trees, version), scratch, database);
+  const client = await connect(join(trees, version === "old" ? "old" : "new"), scratch, database);
   const said = [`== ${question}`];
   for (const [dispatcher, operation, args] of PROBES[question](
     world,

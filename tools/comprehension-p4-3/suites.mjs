@@ -22,7 +22,7 @@ const PROXY = join(import.meta.dirname, "../comprehension-p4/meanwhile-proxy.mjs
 /** Questions during which a person does something, and the module that says what where it is not the proxy itself. */
 const MEANWHILE = { "p4-q9": [], "p4-q10": [], "new-n17": [join(import.meta.dirname, "worlds.mjs")] };
 
-const DRAFT_PROXY = join(import.meta.dirname, "draft-proxy.mjs");
+const DRAFT_PROXY = ["draft-proxy.mjs", "drafts.mjs"].map((name) => join(import.meta.dirname, name));
 
 const named = (suite, questions, valueOf) =>
   Object.fromEntries(questions.map((question) => [`${suite}-${question}`, valueOf(question)]));
@@ -65,7 +65,7 @@ export function subjectOf({ trees, worlds, question: name, version }) {
     scenario,
     world,
     version,
-    server: DRAFTS[name]?.[version] ? [DRAFT_PROXY, name, version, ...present] : present,
+    server: DRAFTS[name]?.[version] ? [...DRAFT_PROXY, name, version, ...present] : present,
     prompt: prompt(world),
     followUp: followUp?.(world),
     ...(existsSync(desk) ? { folder: desk } : {}),
