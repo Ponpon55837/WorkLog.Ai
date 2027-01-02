@@ -35,6 +35,15 @@ export function sessionNotInProgressSql(row: string): string {
   return `${verificationStateSql(`${row}verification_json`)} <> 'in_progress'`;
 }
 
+/**
+ * `sessionNotInProgressSql` for a statement that has the row anyway: a status that is not that one tells it alone, and
+ * the whole state is asked of the few others.
+ */
+export function rowNotInProgressSql(row: string): string {
+  const json = `${row}verification_json`;
+  return `iif(json_valid(${json}) AND json_extract(${json}, '$.status') = 'in_progress', ${rowVerificationSql(json)} <> 'in_progress', 1)`;
+}
+
 /** `T`: the length from which a Session is in the long-Session index, one day. */
 export const LONG_SESSION_SECONDS = 86_400;
 

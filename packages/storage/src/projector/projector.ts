@@ -900,6 +900,22 @@ export function unreadableReason(
 }
 
 /**
+ * The owners of `type` whose stored rows may be wrong or not there: those queued above the checkpoint and those the
+ * projection passed over, whole or in part. What it stores of any other is what the facts say. Undefined where the rows
+ * cannot be read, or no snapshot holds them and their state together.
+ */
+export function unsettledIds(db: DatabaseSync, projection: ProjectionDefinition, type: string): string[] | undefined {
+  if (!db.isTransaction || unreadableReason(projectionStanding(db, { projection }), projection)) return undefined;
+  const rows = prepared(
+    db,
+    `SELECT entity_id AS id FROM record_changes
+       WHERE ${queuedAbove([type], "(SELECT last_revision FROM projection_state WHERE name = ?)")}
+       UNION SELECT entity_id FROM projection_skips WHERE name = ? AND entity_type = ?`,
+  ).all(projection.name, type, projection.name, type) as Array<{ id: string }>;
+  return rows.map(({ id }) => id);
+}
+
+/**
  * Whether the projection's rows are those of the facts, as far as the caller's snapshot shows: readable, no unfinished
  * walk, and no queue row of its types above its checkpoint.
  *

@@ -67,10 +67,9 @@ const levelOf = (d: string) => `CASE
   WHEN ${DISMISSED} THEN ${LEVEL.notNeeded}
   ELSE ${LEVEL.unknown} END`;
 
-/** Why a part at `LEVEL.unknown` is there. */
+/** Why a part at `LEVEL.unknown` is there. A cell nobody can read is one part of no value, and read whole for it alone. */
 const reasonOf = (d: string) => `CASE
-  WHEN ${isLeftUnreadableSql(d)} THEN 'unreadable'
-  WHEN part.value IS NULL THEN 'unsaid'
+  WHEN part.value IS NULL THEN iif(${isLeftUnreadableSql(d)}, 'unreadable', 'unsaid')
   WHEN i.id IS NULL THEN 'missing'
   WHEN ${CLOSER_GONE_SQL} THEN 'voided'
   WHEN e.actor_session_id <> ${d}.session_id THEN 'replaced'

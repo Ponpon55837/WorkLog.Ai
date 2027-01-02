@@ -45,6 +45,7 @@ import {
   type UnreadableReportSessions,
 } from "@work-intelligence/core";
 import { windowScan } from "./query/scan-window.js";
+import { rowVerificationSql } from "./query/session-index-sql.js";
 import { prepared } from "./prepared-statements.js";
 import {
   buildSourceReportEvidence,
@@ -69,7 +70,7 @@ import {
   type ReportTimelineRow,
 } from "./report-utils.js";
 import { OPEN_DECISION_SQL } from "./query/attention-index-sql.js";
-import { LIVE_DECISION_SQL, LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { LIVE_DECISION_SQL, LIVE_FEEDBACK_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
 import { perTrackedProject, PROJECT_NAME_SQL, GIVEN_PROJECT_TRACKED_SQL } from "./query/single-candidate.js";
 import {
@@ -650,7 +651,7 @@ export class ReportReadService {
                   (SELECT COUNT(*) FROM ${throughIndex("idx_events_session_occurred", "e")} WHERE e.session_id = s.id)
                     AS events,
                   ${FILES_SQL} AS files,
-                  ${read === "sessions" ? "s.id, " : ""}${read !== "totals" ? `${NO_HANDOFF_SQL} AS no_handoff,` : ""} ${SESSION_VERIFICATION_SQL("s")} AS status
+                  ${read === "sessions" ? "s.id, " : ""}${read !== "totals" ? `${NO_HANDOFF_SQL} AS no_handoff,` : ""} ${rowVerificationSql("s.verification_json")} AS status
            FROM ${sessions}
            WHERE ${sessionFilter} LIMIT -1
          ) period

@@ -33,12 +33,21 @@ const failureOf = (error: unknown) => {
   return plain(`${name}: ${message}`);
 };
 
+const isKeptInHistory = (rows: Rows, text: string): boolean =>
+  [...(rows.get("work_events")?.values() ?? [])].some(({ details_json: details }) =>
+    String(details).includes(JSON.stringify(text).slice(1, -1)),
+  );
+
 /** What else than the damaged column differs, and whether the bad text itself was replaced. */
 function lossOf(whole: Rows, after: Rows, column: Column, text: string, follows: readonly string[] = []): string {
   const [table, name] = parts(column);
   const own = `${table} ${name}`;
   const moved = changesBetween(whole, after).filter((change) => !follows.includes(change));
-  const others = moved.filter((change) => change !== own && !COUNTED.test(change));
+  // A file that has the value takes the bad text's place only where a history entry keeps that text.
+  const isRestored = !moved.includes(own) && isKeptInHistory(after, text);
+  const others = moved
+    .filter((change) => change !== own && !COUNTED.test(change))
+    .filter((change) => !(isRestored && change === "work_events +"));
   if (others.length > 0) return `differs in ${others.join(", ")}`;
   const isKept = [...(after.get(table)?.values() ?? [])].some((row) => row[name] === text);
   return moved.includes(own) && !isKept ? "replaced the bad text" : "";

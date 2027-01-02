@@ -37,6 +37,7 @@ import {
   PROJECT_NUMBER_SQL,
   TRACKED_PROJECT_IDS_SQL,
 } from "./query/single-candidate.js";
+import { rowVerificationSql } from "./query/session-index-sql.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { windowScan } from "./query/scan-window.js";
 import { byRowid, throughIndex } from "./database-schema.js";
@@ -539,7 +540,9 @@ export class HotspotRepository {
     const json = "s.changed_file_changes_json";
     const changes =
       groupBy === "file" ? `CASE WHEN octet_length(${json}) <= ${CHANGES_BYTES} THEN ${json} END` : "NULL";
-    const read = outcomes ? `, ${SESSION_VERIFICATION_SQL("s")} AS verification, ${changes} AS changes_json` : "";
+    const read = outcomes
+      ? `, ${rowVerificationSql("s.verification_json")} AS verification, ${changes} AS changes_json`
+      : "";
     const rows = this.db
       .prepare(
         `SELECT s.id, s.walk_seq, s.project_id, s.title, s.completed_at${read}

@@ -19,7 +19,11 @@ vi.mock("../../packages/storage/src/query/link-candidates.js", async (importOrig
   LINK_CANDIDATE_METER: 1,
 }));
 
-type Injection = { prepare?: (sql: string) => boolean; rowOf?: { sql: RegExp; at: number } };
+type Injection = {
+  prepare?: (sql: string) => boolean;
+  execute?: (sql: string) => boolean;
+  rowOf?: { sql: RegExp; at: number };
+};
 
 const RANGE = { from: "2031-03-01", to: "2031-03-31", timeZone: "UTC" } as const;
 const minute = (index: number) => new Date(Date.UTC(2031, 2, 2) + index * 60_000).toISOString();
@@ -57,6 +61,7 @@ function instrument(db: DatabaseSync): void {
       const original = statement[method].bind(statement) as (...values: never[]) => unknown;
       (statement as unknown as Record<string, unknown>)[method] = (...values: never[]) => {
         if (counted) anchorExecutions += 1;
+        if (injection.execute?.(sql)) throw new Error("injected execution failure");
         return original(...values);
       };
     }
@@ -296,7 +301,7 @@ describe("timeline read lifecycle: reads that throw", () => {
     ],
     ["the third row of an anchored read, pulled lazily", () => ({ rowOf: { sql: ANCHORED_READ, at: 3 } })],
     ["the first row of an anchored read", () => ({ rowOf: { sql: ANCHORED_READ, at: 1 } })],
-    ["the totals after the page", () => ({ prepare: (sql: string) => DAY_BUCKETS.test(sql) })],
+    ["the totals after the page", () => ({ execute: (sql: string) => DAY_BUCKETS.test(sql) })],
   ] as const)("rethrows a failure of %s and leaves nothing open", (_, failure: () => Injection) => {
     injection = failure();
     const { error } = settled(() => store.getTimeline({ ...RANGE, limit: 50 }), { limit: 50 });

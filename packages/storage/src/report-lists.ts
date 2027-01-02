@@ -40,6 +40,7 @@ import {
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import type { ReportDecisionReader } from "./report-decisions.js";
 import {
+  countUnreadable,
   periodSessions,
   sessionsRead,
   SHORT_PAGE,
@@ -219,7 +220,7 @@ export class ReportListReader {
     const evidenceOf = (sessions: readonly WorkSessionRecord[]) =>
       reportSources(this.db, sessions, undefined, filter).filter(({ evidence }) => evidence.length > 0);
     const whole = (after?: SessionKey) => this.walk(scope, after, STEP);
-    const sum = (sql: string) => sumOfSessions(this.db, scope, sql);
+    const unreadable = (sql: string) => countUnreadable(this.db, scope, sql);
     const kinds = evidenceKind ? [EVIDENCE_COUNT_SQL[evidenceKind]] : Object.values(EVIDENCE_COUNT_SQL);
     return {
       sessions: () => sessionsRead(this.db, scope, whole, (sessions) => [...sessions], "1"),
@@ -233,7 +234,7 @@ export class ReportListReader {
         ),
         // One whose verification nobody can read is listed, marked: nothing says it passed.
         unreadable: () => ({
-          changedFiles: sum(`(${SESSION_VERIFICATION_SQL("s")} <> 'passed' AND ${FILES_UNREADABLE_SQL})`),
+          changedFiles: unreadable(`(${SESSION_VERIFICATION_SQL("s")} <> 'passed' AND ${FILES_UNREADABLE_SQL})`),
           verification: 0,
         }),
       }),
@@ -243,8 +244,8 @@ export class ReportListReader {
         const read = {
           ...sessionsRead(this.db, scope, whole, evidenceOf, `(${kinds.join(" + ")})`),
           unreadable: () => ({
-            changedFiles: asks("changed-files") ? sum(FILES_UNREADABLE_SQL) : 0,
-            verification: asks("verification") ? sum(VERIFICATION_UNREADABLE_SQL) : 0,
+            changedFiles: asks("changed-files") ? unreadable(FILES_UNREADABLE_SQL) : 0,
+            verification: asks("verification") ? unreadable(VERIFICATION_UNREADABLE_SQL) : 0,
           }),
         };
         // The text is compared in Node.js (`filterReportEvidence`), so only reading the period tells how much holds it.

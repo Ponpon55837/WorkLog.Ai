@@ -46,7 +46,8 @@ import {
 } from "./query/link-candidates.js";
 import { PAGE_ANCHORS, withPageAnchors, type PageAnchors } from "./query/page-anchors.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
-import { SESSION_VERIFICATION_SQL, SOURCE_STATE_SQL } from "./query/validity.js";
+import { rowVerificationSql } from "./query/session-index-sql.js";
+import { SOURCE_STATE_SQL } from "./query/validity.js";
 import { tagsCountOf } from "./query/graph-files.js";
 import type { StoredVerificationState } from "./session-verification.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
@@ -204,7 +205,7 @@ const SESSION_AT_SQL = `SELECT s.id, s.project_id, s.completed_at, s.walk_seq
  * resume point; the Knowledge and Evidence after-keys are pairs, bound as parameters for every anchor, so a non-sentinel
  * key goes with one anchor only.
  */
-const SESSION_BODIES_SQL = `SELECT a.pos AS anchor, s.title, s.changed_files_json, ${SESSION_VERIFICATION_SQL("s")} AS verification
+const SESSION_BODIES_SQL = `SELECT a.pos AS anchor, s.title, s.changed_files_json, ${rowVerificationSql("s.verification_json")} AS verification
   FROM ${PAGE_ANCHORS} a CROSS JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = a.id ORDER BY a.pos`;
 const SESSION_KNOWLEDGE_SQL = `SELECT a.pos AS anchor, k.id, k.project_id, k.session_id, k.kind, k.title, k.status,
     k.tags_json, k.updated_at, k.walk_seq

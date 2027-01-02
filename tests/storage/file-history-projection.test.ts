@@ -12,6 +12,7 @@ import {
 } from "../../packages/core/src/index.js";
 import { resetProjection } from "../../packages/storage/src/projector/projector.js";
 import { SESSION_PATHS } from "../../packages/storage/src/projector/session-paths.js";
+import { SESSION_TEXT } from "../../packages/storage/src/projector/session-text.js";
 import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { runImmediateTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { WorkIntelligenceStore } from "../../packages/storage/src/store.js";
@@ -19,6 +20,7 @@ import { LATEST_SCHEMA_VERSION } from "../../packages/storage/src/schema-migrati
 import { buildProjections } from "../helpers/build-projections.js";
 import { world, type World } from "../helpers/file-history-world.js";
 import { all, run } from "../helpers/projector-toy.js";
+import { settle } from "../helpers/session-paths-world.js";
 import { everyProject } from "../helpers/every-project.js";
 
 const worlds: World[] = [];
@@ -413,6 +415,8 @@ describe("file history over the path tables: cost", () => {
       id,
     );
     t.w.settle();
+    // As the sweep leaves it: which Sessions the text index passed over tells whose work summary must be read whole.
+    settle(t.w.db, SESSION_TEXT, 5_000);
     return t;
   }
 

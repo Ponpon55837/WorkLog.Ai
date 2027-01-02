@@ -12,7 +12,7 @@ import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 import type { PageInfo } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
 import { PLACE_SEQ_BITS, SESSION_TEXT, textRowid } from "./projector/session-text.js";
-import { projectionStanding, queuedAbove, unreadableReason } from "./projector/projector.js";
+import { unsettledIds } from "./projector/projector.js";
 import type { SessionKeyRow } from "./query/keyset-specs.js";
 import { byIdList, idListJson } from "./query/single-candidate.js";
 import {
@@ -72,32 +72,10 @@ function lookUp(db: DatabaseSync, words: readonly string[]): { long: string[]; s
 const weekStart = (instant: string) => BigInt(textRowid(instant, 0));
 const weekEnd = (instant: string) => BigInt(textRowid(instant, SEQ_MASK));
 
-/** U, in the caller's snapshot. */
-function unsettledIds(db: DatabaseSync): string[] {
-  const rows = db
-    .prepare(
-      `SELECT entity_id AS id FROM record_changes
-       WHERE ${queuedAbove(SESSION_TEXT.entityTypes, "(SELECT last_revision FROM projection_state WHERE name = ?)")}
-       UNION SELECT entity_id FROM projection_skips WHERE name = ?`,
-    )
-    .all(SESSION_TEXT.name, ...SESSION_TEXT.entityTypes, SESSION_TEXT.name) as Array<{ id: string }>;
-  return rows.map(({ id }) => id);
-}
-
-/**
- * U where the index can be read, for the reads of one list: asked when one first needs it, and once. The index's state
- * and its rows are of one snapshot, or the state says nothing about the rows.
- */
+/** U where the index can be read, for the reads of one list: asked when one first needs it, and once. */
 export function textIndexState(db: DatabaseSync): TextIndexState {
-  let asked: { unsettled?: readonly string[] } | undefined;
-  return () => {
-    if (!asked) {
-      const isReadable =
-        db.isTransaction && !unreadableReason(projectionStanding(db, { projection: SESSION_TEXT }), SESSION_TEXT);
-      asked = isReadable ? { unsettled: unsettledIds(db) } : {};
-    }
-    return asked.unsettled;
-  };
+  let asked: { unsettled: readonly string[] | undefined } | undefined;
+  return () => (asked ??= { unsettled: unsettledIds(db, SESSION_TEXT, "session") }).unsettled;
 }
 
 /**

@@ -53,6 +53,8 @@ import {
   SESSION_BY_KEY,
   TRACKED_PROJECT_SQL,
 } from "./query/single-candidate.js";
+import { SESSION_PATHS } from "./projector/session-paths.js";
+import { unsettledIds } from "./projector/projector.js";
 import { distinctAgentClients } from "./query/loose-index-scan.js";
 import { OPEN_ITEMS_KEY_SQL, openItemsCondition } from "./query/open-items.js";
 import { SESSIONS_BY_COMPLETED, type SessionKeyRow } from "./query/keyset-specs.js";
@@ -67,7 +69,7 @@ import {
 } from "./query/session-order.js";
 import type { SpanningRead } from "./query/spanning-sessions.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
-import { sessionNotInProgressSql } from "./query/session-index-sql.js";
+import { rowNotInProgressSql, sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { storedCallerNames } from "./secret-redaction.js";
 import { readVerification, withoutWord } from "./stored-json.js";
 import type { StoredVerificationState } from "./session-verification.js";
@@ -349,12 +351,12 @@ interface SessionFilter extends SessionConditions {
   readonly names: Map<string, string | null>;
 }
 
-/** The conditions no index of the display order holds as a key. */
-function rowTestConditions(options: SessionListOptions) {
+/** The conditions no index of the display order holds as a key; `finished`: the Session is not in progress. */
+function rowTestConditions(options: SessionListOptions, finished: string) {
   const clauses: string[] = [];
   const parameters: Array<string | number | null> = [];
-  if (options.inProgress === "exclude") clauses.push(SESSION_NOT_IN_PROGRESS_SQL);
-  else if (options.inProgress === "only") clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
+  if (options.inProgress === "exclude") clauses.push(finished);
+  else if (options.inProgress === "only") clauses.push(`NOT (${finished})`);
   if (options.verification) {
     // One nobody can read is shown as not supplied, with a mark (`shownState`), and is in no other list.
     const states = options.verification === "not_supplied" ? "IN (?, 'unreadable')" : "= ?";
@@ -764,8 +766,24 @@ export class SessionRepository {
     if (placed) return 0;
     const unreadable: SessionListOptions = { ...options, verification: "unreadable", inProgress: undefined };
     // Nearly always none: the words are looked for only where there is one.
-    const any = this.count({ ...unreadable, query: undefined }, index).count;
+    const any = this.unreadableStates({ ...unreadable, query: undefined });
     return any > 0 && options.query ? this.count(unreadable, index).count : any;
+  }
+
+  /**
+   * How many `options`, a filter without words by a verification nobody can read, finds. The path index passes over each
+   * such Session, so no others are read than those it passed over or is behind on.
+   */
+  private unreadableStates(options: SessionListOptions): number {
+    const unsettled = options.commitSha ? undefined : unsettledIds(this.db, SESSION_PATHS, "session");
+    if (unsettled?.length === 0) return 0;
+    if (!unsettled) {
+      const { from, filter } = this.wholeFilter(options);
+      return this.countFiltered(from, filter);
+    }
+    const { clauses, parameters } = this.buildFilter(options);
+    const from = `${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`;
+    return this.countFiltered(from, { clauses, parameters: [idListJson(unsettled), ...parameters] });
   }
 
   private listPageRows(options: SessionListOptions, index: TextIndexState): SessionListResult {
@@ -805,7 +823,7 @@ export class SessionRepository {
   }
 
   /** The Sessions of a filter without words. */
-  private countFiltered(from: string, { clauses, parameters }: SessionFilter): number {
+  private countFiltered(from: string, { clauses, parameters }: SessionConditions): number {
     const row = prepared(this.db, `SELECT COUNT(*) AS count FROM ${from} ${whereOf(clauses)}`).get(...parameters);
     return (row as { count: number }).count;
   }
@@ -1260,7 +1278,7 @@ export class SessionRepository {
       open = false,
     }: { tracked?: TrackedCheck; names?: Map<string, string | null>; open?: boolean } = {},
   ): SessionFilter {
-    const rowTests = rowTestConditions(options);
+    const rowTests = rowTestConditions(options, SESSION_NOT_IN_PROGRESS_SQL);
     // A list of tracked projects reads its one project here, once: the check is a clause (`0` when the project is not
     // tracked), and the name is a constant of the list. Any other list reads no project here: a name is read by need,
     // when a row or a weight asks for it (`readProjectNames`), so a walk of ids or an empty page reads none.
@@ -1281,7 +1299,8 @@ export class SessionRepository {
       ],
       parameters: [...sourceParameters, ...keys.parameters, ...range.parameters, ...rowTests.parameters],
       sessions: sessionKeys(options, inScope),
-      rowTests,
+      // These statements have the row by then, and the list's own may read the index alone.
+      rowTests: rowTestConditions(options, rowNotInProgressSql("s.")),
       tests: Boolean(options.commitSha) || rowTests.clauses.length > 0,
       terms,
       warnings,

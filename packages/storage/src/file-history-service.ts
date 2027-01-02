@@ -40,10 +40,11 @@ import {
 import { skippedByRoot } from "./policy-helper.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import { PROJECT_NUMBER_SQL, byIdList, idListJson } from "./query/single-candidate.js";
-import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
+import { rowVerificationSql } from "./query/session-index-sql.js";
 import { joinMarks, readFields } from "./stored-fields.js";
 import { pathCandidates, pathMatch, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
-import type { ProjectionDefinition } from "./projector/projector.js";
+import { unsettledIds, type ProjectionDefinition } from "./projector/projector.js";
+import { SESSION_TEXT } from "./projector/session-text.js";
 import { forkMarks } from "./knowledge-forks.js";
 import { catchUpForRead, projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { CHANGED_PATHS, SESSION_PATHS, pathHash, type PathHash } from "./projector/session-paths.js";
@@ -54,6 +55,7 @@ import {
   NOT_SUPPLIED,
   STATUS_NAMES,
   pathRowBounds,
+  pathsOfSession,
   rowsOfSpelling,
   spellingTag,
 } from "./session-path-rows.js";
@@ -88,10 +90,26 @@ interface TotalsRow {
   first: number;
   last: number;
   decisions: number | null;
-  summaries_unreadable: number | null;
-  verification_unreadable: number;
   pending: number | null;
 }
+
+/** How many Sessions of a path hold what nobody can read, and how many of `summaries` `DECIDES_SQL` counted. */
+interface UnreadableRow {
+  summaries: number;
+  decided: number;
+  verification: number;
+}
+
+const NONE_UNREADABLE: UnreadableRow = { summaries: 0, decided: 0, verification: 0 };
+
+/** The work summary of Session `s` holds a decision, as far as its text is JSON. */
+const DECIDES_SQL = `CASE WHEN json_valid(s.work_summary_json)
+  THEN json_array_length(s.work_summary_json, '$.decisions') > 0 ELSE 0 END`;
+const SUMMARY_UNREADABLE_SQL = storedCaseSql("s.work_summary_json", CELLS.sessions.work_summary_json, {
+  value: "0",
+  absent: "0",
+  unreadable: "1",
+});
 
 /** The statement parts that select one path's member rows, of one project, by key or by spelling. */
 interface PathScope {
@@ -553,39 +571,32 @@ export class FileHistoryService {
    * Session, its own row and its pending items.
    */
   private totalsOf(projectId: string, path: PathScope | undefined): FileHistoryTotals {
-    const hasDecisions = storedCaseSql("s.work_summary_json", CELLS.sessions.work_summary_json, {
-      value: "IFNULL(json_array_length(s.work_summary_json, '$.decisions'), 0) > 0",
-      absent: "0",
-      unreadable: "NULL",
-    });
     const groups = path
       ? (this.db
           .prepare(
-            `SELECT status, COUNT(*) AS sessions, SUM(broad) AS broad, MIN(completed_at) AS first, MAX(completed_at) AS last,
-               SUM(decisions) AS decisions, SUM(decisions IS NULL AND id IS NOT NULL) AS summaries_unreadable,
-               SUM(verification_unreadable) AS verification_unreadable, SUM(pending) AS pending
-             FROM (
-               SELECT sp.status, sp.broad, sp.completed_at, s.id, ${hasDecisions} AS decisions,
-                 sp.status = ${NOT_SUPPLIED} AND s.id IS NOT NULL AND ${SESSION_VERIFICATION_SQL("s")} = 'unreadable'
-                   AS verification_unreadable,
-                 (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_project_status", "i")}
-                   WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id = s.id) AS pending
-               FROM ${throughIndex("idx_session_paths_key", "sp")}
-               LEFT JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = sp.session_walk_seq
-               WHERE ${path.where} LIMIT -1
-             ) GROUP BY status`,
+            `SELECT sp.status, COUNT(*) AS sessions,
+               SUM(sp.broad) AS broad,
+               MIN(sp.completed_at) AS first, MAX(sp.completed_at) AS last,
+               SUM(${DECIDES_SQL}) AS decisions,
+               SUM((SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_project_status", "i")}
+                 WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id = s.id)) AS pending
+             FROM ${throughIndex("idx_session_paths_key", "sp")}
+             LEFT JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = sp.session_walk_seq
+             WHERE ${path.where} GROUP BY sp.status`,
           )
           .all(projectId, ...path.parameters) as unknown as TotalsRow[])
       : [];
     const sum = (value: (row: TotalsRow) => number | null): number =>
       groups.reduce((total, row) => total + (value(row) ?? 0), 0);
-    const unreadable = Object.entries({
-      workSummary: sum((row) => row.summaries_unreadable),
-      verification: sum((row) => row.verification_unreadable),
+    const sessions = sum((row) => row.sessions);
+    const unreadable = path && sessions > 0 ? this.unreadableOf(path, sessions) : NONE_UNREADABLE;
+    const marked = Object.entries({
+      workSummary: unreadable.summaries,
+      verification: unreadable.verification,
     }).filter(([, count]) => count > 0);
     const instant = (milliseconds: number): string => new Date(milliseconds).toISOString();
     return {
-      sessions: sum((row) => row.sessions),
+      sessions,
       ...(groups.length > 0
         ? {
             firstAt: instant(Math.min(...groups.map((row) => row.first))),
@@ -594,15 +605,41 @@ export class FileHistoryService {
         : {}),
       verification: Object.fromEntries(
         groups.flatMap((row) => {
-          const readable = row.sessions - row.verification_unreadable;
+          const readable = row.sessions - (row.status === NOT_SUPPLIED ? unreadable.verification : 0);
           return readable > 0 ? [[STATUS_NAMES[row.status]!, readable]] : [];
         }),
       ),
-      withDecisions: sum((row) => row.decisions),
-      ...(unreadable.length > 0 ? { unreadableSessions: Object.fromEntries(unreadable) } : {}),
+      withDecisions: sum((row) => row.decisions) - unreadable.decided,
+      ...(marked.length > 0 ? { unreadableSessions: Object.fromEntries(marked) } : {}),
       pendingItems: sum((row) => row.pending),
       broadChanges: sum((row) => row.broad),
     };
+  }
+
+  /**
+   * Of the `sessions` of the path, those nobody can read the work summary or the verification of, as both indexes pass
+   * over each such Session: only those they passed over or are behind on are read, or the path's where these are fewer.
+   */
+  private unreadableOf(path: PathScope, sessions: number): UnreadableRow {
+    const lists = [SESSION_TEXT, this.projection].map((projection) => unsettledIds(this.db, projection, "session"));
+    const ids = lists.every((list) => list !== undefined) ? [...new Set(lists.flat())] : undefined;
+    if (ids?.length === 0) return NONE_UNREADABLE;
+    const byId = ids && ids.length < sessions ? idListJson(ids) : undefined;
+    const from = byId
+      ? `${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value
+         CROSS JOIN ${byRowid("session_paths", "sp")} ON ${pathsOfSession("s.walk_seq")}`
+      : `${throughIndex("idx_session_paths_key", "sp")}
+         CROSS JOIN ${throughIndex("ux_sessions_walk_seq", "s")} ON s.walk_seq = sp.session_walk_seq`;
+    return this.db
+      .prepare(
+        `SELECT TOTAL(summary) AS summaries, TOTAL(summary AND decides) AS decided, TOTAL(verification) AS verification
+         FROM (
+           SELECT ${SUMMARY_UNREADABLE_SQL} AS summary, ${DECIDES_SQL} AS decides,
+             sp.status = ${NOT_SUPPLIED} AND ${rowVerificationSql("s.verification_json")} = 'unreadable' AS verification
+           FROM ${from} WHERE ${path.where} LIMIT -1
+         )`,
+      )
+      .get(...(byId ? [byId] : []), ...path.parameters) as unknown as UnreadableRow;
   }
 
   /**
@@ -781,7 +818,7 @@ export class FileHistoryService {
     const texts = this.db
       .prepare(
         `SELECT s.id, s.completed_at, s.title, s.checkout, s.work_summary_json,
-           ${SESSION_VERIFICATION_SQL("s")} AS verification,
+           ${rowVerificationSql("s.verification_json")} AS verification,
            octet_length(s.changed_file_changes_json) > ${HINT_BYTES} AS changes_over,
            CASE WHEN octet_length(s.changed_file_changes_json) BETWEEN 3 AND ${HINT_BYTES}
              THEN s.changed_file_changes_json END AS changes

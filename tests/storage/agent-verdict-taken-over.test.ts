@@ -214,13 +214,15 @@ describe("an overturn does not take back a rule that is someone else's by now", 
     expect(c.overturn()).toMatchObject({ reason: "created_knowledge_kept" });
   });
 
-  it("takes a change whose fields cannot be read for a change of its text", () => {
+  it("keeps a rule whose later change cannot be read, and says so: it may have changed the text", () => {
     const c = given("supersede");
     const b = c.created();
     tick();
     c.w.update(b, { tags: ["build"] }, "user");
     c.w.db.exec("UPDATE knowledge_audit SET changed_fields_json = '{not json' WHERE action = 'updated'");
-    expect(c.overturn()).toMatchObject({ reason: "created_knowledge_kept" });
+    const before = stored(c.w);
+    expect(c.overturn()).toMatchObject({ outcome: "rejected", reason: "history_unreadable" });
+    expect(stored(c.w)).toEqual(before);
   });
 
   it("has nothing to read on a rule stored without audit rows, and archives it as before", () => {
