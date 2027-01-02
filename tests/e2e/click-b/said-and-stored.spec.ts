@@ -150,8 +150,9 @@ test("B13: choosing another end takes away the connection found for the last pai
   const steps = dialog.getByTestId("graph-path").getByRole("listitem");
   await expect(steps.filter({ hasText: "Work two" })).toHaveCount(1);
   await choose("threads.pathTo", "Work three");
-  test.fail(true, "B13: the two ends say Work three, the answer below is still about Work two");
   await expect(steps.filter({ hasText: "Work two" })).toHaveCount(0, { timeout: 3000 });
+  await dialog.getByRole("button", { name: tt("graph.findPath") }).click();
+  await expect(steps.filter({ hasText: "Work three" })).toHaveCount(1);
 });
 
 test("B14: pages that could not be read are not called absent", async ({ page }) => {

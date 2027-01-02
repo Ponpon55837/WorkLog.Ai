@@ -27,6 +27,7 @@ vi.mock("../../../apps/web/src/stores/graph", () => ({
       graph: ref({ nodes: [node], edges: [] }),
       selectedGraphNode: ref(node),
       graphPanelWidth: ref(420),
+      graphPathEnds: ref({ from: node.id, to: "" }),
       graphPath,
       graphPathLoading: ref(false),
       graphPathError: ref(""),

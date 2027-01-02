@@ -19,6 +19,7 @@ const {
   selectedGraphNode: node,
   graphPanelWidth,
   pathFinderOpen,
+  graphPathEnds,
   graphPath,
   graphPathLoading,
   graphPathError,
@@ -48,6 +49,10 @@ const sourceId = computed({
   get: () => node.value?.id ?? "",
   set: (id: string) => graphStore.selectGraphNode(graph.value?.nodes.find((item) => item.id === id) ?? null),
 });
+/** The path answers the two ends chosen now, not ones chosen before. */
+const pathAsked = computed(
+  () => graphPathEnds.value?.from === node.value?.id && graphPathEnds.value?.to === pathTarget.value,
+);
 
 function explainPath(): void {
   if (node.value && pathTarget.value) {
@@ -98,7 +103,7 @@ watch(
             size="sm"
             :icon="PhPath"
             :disabled="!node || !pathTarget"
-            :loading="graphPathLoading"
+            :loading="pathAsked && graphPathLoading"
             >{{ t("graph.findPath") }}</UiButton
           >
         </form>
@@ -111,8 +116,8 @@ watch(
           >{{ t("graph.loadMoreData") }}</UiButton
         >
         <UiFlash v-if="graphStore.graphError" tone="danger">{{ graphStore.graphError }}</UiFlash>
-        <UiFlash v-if="graphPathError" tone="danger">{{ graphPathError }}</UiFlash>
-        <template v-else-if="graphPath">
+        <UiFlash v-if="pathAsked && graphPathError" tone="danger">{{ graphPathError }}</UiFlash>
+        <template v-else-if="pathAsked && graphPath">
           <p v-if="!graphPath.found" class="node-panel__empty">{{ graphPath.reason }}</p>
           <ol v-else class="node-panel__steps" :aria-label="t('graph.connectionPath')">
             <li v-for="(step, index) in graphPath.steps" :key="step.edge.id">

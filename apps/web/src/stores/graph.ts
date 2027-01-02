@@ -209,6 +209,7 @@ export const useGraphStore = defineStore("graph", () => {
     selectedGraphNode,
     graphPanelWidth,
     pathFinderOpen,
+    graphPathEnds,
     graphPath,
     graphPathLoading,
     graphPathError,
