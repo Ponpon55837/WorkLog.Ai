@@ -103,7 +103,7 @@ export function specOfSize(sessions) {
 }
 
 /** A registered tier, a large size by its name, or a number of Sessions. */
-function specOfTier(tier) {
+export function specOfTier(tier) {
   return TIERS[tier] ?? specOfSize(LARGE_SIZES[tier] ?? Number(tier));
 }
 

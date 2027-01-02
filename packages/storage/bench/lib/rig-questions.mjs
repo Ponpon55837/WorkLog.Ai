@@ -1,5 +1,20 @@
 import { TARGET_PATH, TARGETS } from "./scale-targets.mjs";
 
+/** The questions by their id, in the order they are asked. */
+export const RIG_QUESTIONS = [
+  "rare-list",
+  "rare-recall",
+  "gaps-list",
+  "gaps-recall",
+  "fixed-list",
+  "fixed-file",
+  "growing-list",
+  "none-word",
+  "none-short",
+  "none-path",
+  "none-file",
+  "walk",
+];
 const PAGE = 20;
 const WALKED_PAGES = 40;
 const ABSENT_WORD = "zyxwolframite";
@@ -11,7 +26,7 @@ const GROWING_WORD = "billing";
  * What the rig asks of a file, each with the hits it has to find, counted here from the plain rows and not by the
  * store's own search. `grows`: whether the hits follow the size of the file; the others find the same rows at any size.
  * @param {{ store: import("../../src/index.js").WorkIntelligenceStore, project: { id: string, root: string } }} options
- * @returns {{ name: string, grows: boolean, expected: number, ask: () => number }[]}
+ * @returns {{ id: string, name: string, grows: boolean, expected: number, ask: () => number }[]}
  */
 export function rigQuestions({ store, project }) {
   const database = store.databaseHandle;
@@ -47,26 +62,28 @@ export function rigQuestions({ store, project }) {
     return found;
   };
   const { rareWord, gapsWord, fixedWord } = TARGETS;
-  const fixed = (name, expected, ask) => ({ name, grows: false, expected, ask });
+  const fixed = (id, name, expected, ask) => ({ id, name, grows: false, expected, ask });
   return [
-    fixed("rare word, list", rareWord.sessions, list(rareWord.word)),
-    fixed("rare word, recall", rareWord.sessions, recall({ q: rareWord.word })),
+    fixed("rare-list", "rare word, list", rareWord.sessions, list(rareWord.word)),
+    fixed("rare-recall", "rare word, recall", rareWord.sessions, recall({ q: rareWord.word })),
     // The list searches what it shows (packages/storage/src/session-text-predicate.ts), which the gaps are not part of.
-    fixed("word only in verification gaps, list", 0, list(gapsWord.word)),
-    fixed("word only in verification gaps, recall", gapsWord.sessions, recall({ q: gapsWord.word })),
-    fixed("fixed hits, list", fixedWord.sessions, list(fixedWord.word)),
-    fixed("fixed hits, file history", fixedWord.sessions, history(TARGET_PATH)),
+    fixed("gaps-list", "word only in verification gaps, list", 0, list(gapsWord.word)),
+    fixed("gaps-recall", "word only in verification gaps, recall", gapsWord.sessions, recall({ q: gapsWord.word })),
+    fixed("fixed-list", "fixed hits, list", fixedWord.sessions, list(fixedWord.word)),
+    fixed("fixed-file", "fixed hits, file history", fixedWord.sessions, history(TARGET_PATH)),
     {
+      id: "growing-list",
       name: "growing hits, list",
       grows: true,
       expected: rows("AND title LIKE ?", `%${GROWING_WORD}%`),
       ask: list(GROWING_WORD),
     },
-    fixed("no hit, word", 0, list(ABSENT_WORD)),
-    fixed("no hit, two characters", 0, list(SHORT_ABSENT_WORD)),
-    fixed("no hit, path, recall", 0, recall({ paths: ["src/absent/none.ts"] })),
-    fixed("no hit, path, file history", 0, history("src/absent/none.ts")),
+    fixed("none-word", "no hit, word", 0, list(ABSENT_WORD)),
+    fixed("none-short", "no hit, two characters", 0, list(SHORT_ABSENT_WORD)),
+    fixed("none-path", "no hit, path, recall", 0, recall({ paths: ["src/absent/none.ts"] })),
+    fixed("none-file", "no hit, path, file history", 0, history("src/absent/none.ts")),
     {
+      id: "walk",
       name: `pages 1 to ${WALKED_PAGES}, in total`,
       grows: rows("") < WALKED_PAGES * PAGE,
       expected: Math.min(WALKED_PAGES * PAGE, rows("")),

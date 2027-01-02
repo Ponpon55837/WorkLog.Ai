@@ -53,6 +53,10 @@ const MANUAL: Record<string, ManualBench> = {
     why: "compares two reports a person has; tests/storage/scale-compare.test.ts holds its rules in CI",
     when: "to compare the scale reports before and after a change",
   },
+  "packages/storage/bench/scale-rig.bench.mjs": {
+    why: "its sizes are past what a runner's disk and time hold, and it judges no speed; tests/storage/scale-rig-run.test.ts runs it small",
+    when: "a trial with a large amount of data, and after a change to the rig",
+  },
   "packages/storage/bench/session-paths.bench.mjs": {
     why: "reports this machine's times and holds no limit",
     when: "after a change to the path projection or the sweep's slices",

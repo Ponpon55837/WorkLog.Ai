@@ -15,6 +15,8 @@
     "bench/lib/work-result.mjs",
     "bench/lib/scale-gates.mjs",
     "bench/lib/open-load.mjs",
+    "bench/lib/resource-samples.mjs",
+    "bench/lib/rig-clock.mjs",
     "bench/lib/samples.mjs",
     "bench/scale-compare.mjs",
     "bench/equivalence/body.mjs",
