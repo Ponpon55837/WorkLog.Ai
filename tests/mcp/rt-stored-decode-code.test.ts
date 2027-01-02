@@ -287,3 +287,123 @@ it("M4: what a decision left is taken from the file that holds it whole", async 
   await carry(a, b);
   expect(row()).toEqual(whole);
 });
+
+describe("round 2: what nobody can read is taken for nothing left to do", () => {
+  const verification = (c: EntryComputer, text: string, id: string) =>
+    expect(write(c, "sessions.verification_json", text, `id = '${id}'`)).toBe(1);
+
+  it.fails("R2-H1: a Session whose status alone can be read leaves the report without a word", async () => {
+    const c = await entryComputer();
+    const one = await c.finalize("one", { changedFiles: [FILE] });
+    await c.finalize("two");
+    verification(c, '{"status":"in_progress","gaps":"none"}', one);
+    const report = await c.person("GET", `/reports?${MONTH}`);
+    expect([report.totals.sessions, report.unreadableSessions]).not.toEqual([1, undefined]);
+  });
+
+  it.fails("R2-H1: a Session whose status alone can be read is listed as passed", async () => {
+    const c = await entryComputer();
+    verification(c, '{"status":"passed","gaps":7}', await c.finalize("one"));
+    const { items } = await c.person("GET", "/sessions?verification=passed");
+    expect(items).toEqual([]);
+  });
+
+  it.fails.each(["BROKEN", "[1]"])("R2-H2: a page with basis %s misses a Session and then drops it", async (text) => {
+    const c = await entryComputer();
+    const page = { projectRoot: c.root, slug: "gates" };
+    const check = async (throughSessionId: string) => {
+      const { reviewToken } = await c.agent("work_get_knowledge_page_context", page);
+      await c.agent("work_mark_knowledge_page_checked", { ...page, throughSessionId, reviewToken });
+      tick();
+    };
+    const finalize = async (title: string, file: string) => {
+      const id = await c.finalize(title, { changedFiles: [file] });
+      tick();
+      return id;
+    };
+    const about = await finalize("about", FILE);
+    await c.agent("work_request_knowledge_page_update", { ...page, title: "Gates", question: "Which gates?" });
+    const { reviewToken } = await c.agent("work_get_knowledge_page_context", page);
+    const sections = [{ heading: "All", content: "Shut.", sourceSessionIds: [about] }];
+    await c.agent("work_save_knowledge_page", { ...page, idempotencyKey: "page", reviewToken, sections });
+    tick();
+    const other = await finalize("other", "docs/guide.md");
+    await check(await finalize("middle", FILE));
+    const link = { sessionId: other, relatedSessionId: about, relation: "related", linked: true };
+    await c.agent("work_link_sessions", link);
+    write(c, "knowledge_pages.review_basis_json", text === "BROKEN" ? BAD : text);
+    const { items } = await c.person("GET", "/knowledge-pages");
+    expect(items[0]).toMatchObject({ status: "has_new_data", lateSessionCount: 1 });
+  });
+
+  it.fails("R2-H3: a report takes a Session from outside its request", async () => {
+    const c = await entryComputer();
+    const old = await c.finalize("old", workSummary({ outcomes: ["Painted"] }));
+    tick(40 * 86_400_000);
+    await c.finalize("now", workSummary({ outcomes: ["Hung"] }));
+    const asked = { period: "month", projectId: await c.projectId(), idempotencyKey: "month" };
+    const { request } = await c.agent("work_request_report_synthesis", asked);
+    damage(c, "report_synthesis_requests.source_session_ids_json");
+    await c.agent("work_get_report_context", { requestId: request.id });
+    const saved = await c.agent("work_save_report_summary", {
+      requestId: request.id,
+      title: "Month",
+      executiveSummary: "Done.",
+      highlights: [{ title: "Gate", detail: "Painted.", sourceSessionIds: [old] }],
+      risks: [],
+      decisions: [],
+      nextSteps: [],
+      sourceSessionIds: [old],
+      generatedByAgent: "test",
+      promptVersion: "4",
+    });
+    expect(saved.outcome).not.toBe("report_summary_saved");
+  });
+
+  it.fails("R2-H3: a request for candidates takes a Session from outside it", async () => {
+    const c = await entryComputer();
+    await c.finalize("asked", workSummary({ outcomes: ["Painted"], decisions: ["Green"] }));
+    const { request } = await c.agent("work_request_knowledge_candidates", { projectRoot: c.root });
+    tick();
+    const sourceSessionId = await c.finalize("later", workSummary({ outcomes: ["Hung"] }));
+    damage(c, "knowledge_candidate_requests.source_session_ids_json");
+    const text = { title: "Gate", body: "The gate stays shut.", rationale: "Seen." };
+    const none = { tags: [], references: [], appliesTo: [] };
+    const candidates = [{ sourceSessionId, kind: "gotcha", ...text, ...none }];
+    await c.agent("work_submit_knowledge_candidates", { requestId: request.id, candidates });
+    expect(c.store.databaseHandle.prepare("SELECT 1 FROM knowledge_candidates").all()).toEqual([]);
+  });
+
+  it.fails.each([BAD, '{"status":"failed","gaps":7}'])("R2-H4: a thread owes nothing by %s", async (text) => {
+    const c = await entryComputer();
+    const first = await c.finalize("first");
+    tick();
+    const failed = { status: "failed", summary: "Red." };
+    const last = await c.finalize("last", { parentSessionId: first, verification: failed });
+    verification(c, text, last);
+    buildProjections(c.store);
+    const { total, items, completeness, ...more } = await c.person("GET", `/threads/${first}/owed`);
+    expect({ total, items, completeness, more: "unreadableSessions" in more }).not.toEqual({
+      total: 0,
+      items: [],
+      completeness: { state: "complete" },
+      more: false,
+    });
+  });
+
+  it.fails("R2-M1: contradictions a person has seen stay unread though the file has them", async () => {
+    const a = await entryComputer();
+    const text = { kind: "gotcha", title: "Gate rule", body: "The gate stays shut.", tags: ["gate"] };
+    await a.agent("work_record_knowledge", { projectRoot: a.root, idempotencyKey: "rule", ...text });
+    const [{ id }] = await a.knowledge("active");
+    tick();
+    const against = await a.finalize("against", { contradictedKnowledgeIds: [id] });
+    tick();
+    const seen = { projectRoot: a.root, confirm: true, seenContradictions: [against] };
+    await a.person("PATCH", `/knowledge/${id}`, seen);
+    const b = await second(a);
+    expect(write(b, "knowledge_feedback.seen_json", '{"zebracorn":1}', "seen_json <> '[]'")).toBe(1);
+    await carry(a, b);
+    expect(holders(b)).not.toContain("knowledge_feedback.seen_json");
+  });
+});
