@@ -13,8 +13,10 @@ export function useSelectedRecord(options: {
   chosenId: Ref<string>;
   /** Ids in the order the list shows them. */
   ids: () => string[];
-  /** Changing what is listed starts over from the first record. */
+  /** Changing what is listed starts over from the first record, unless the chosen one is listed still. */
   scope: WatchSource[];
+  /** Whether `ids` answers the scope as it is now, for a list whose rows stay until the next ones are read. */
+  settled?: () => boolean;
   /** The attribute that carries the id on the element holding a row's button. */
   rowAttribute: string;
   /** Falls back to the first record when the held one is no longer listed, for a list that holds every record. */
@@ -27,6 +29,8 @@ export function useSelectedRecord(options: {
   const list = ref<HTMLElement | null>(null);
   /** Why the named record is not shown. */
   const refusal = ref("");
+  /** The scope changed, and its rows have not been looked through for the record on show. */
+  const rescoped = ref(false);
 
   const shownId = computed(() => options.chosenId.value || (wide.value && !refusal.value ? heldId.value : ""));
   const index = computed(() => options.ids().indexOf(shownId.value));
@@ -92,7 +96,7 @@ export function useSelectedRecord(options: {
     options.scope,
     () => {
       refusal.value = "";
-      heldId.value = "";
+      rescoped.value = true;
       // Before the new list has answered, so a scroll made while waiting is kept.
       list.value?.closest(".workbench__body")?.scrollTo?.({ top: 0 });
     },
@@ -101,7 +105,20 @@ export function useSelectedRecord(options: {
   // A new name, from the address or the command palette, is tried afresh.
   watch(options.chosenId, (id) => {
     if (id) refusal.value = "";
+    // An address that changes the scope too names its record for the new one; `choose` holds what it chooses.
+    if (id && id !== heldId.value) rescoped.value = false;
   });
+  watch(
+    () => rescoped.value && (options.settled?.() ?? true),
+    (ready) => {
+      if (!ready) return;
+      rescoped.value = false;
+      if (options.ids().includes(options.chosenId.value)) return;
+      options.chosenId.value = "";
+      heldId.value = options.ids()[0] ?? "";
+    },
+    { flush: "post" },
+  );
   watch(
     () => {
       const ids = options.ids();

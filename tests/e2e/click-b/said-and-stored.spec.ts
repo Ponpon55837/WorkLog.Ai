@@ -86,8 +86,51 @@ test("B9: choosing Archived does not leave a rule in effect beside the list", as
   await page.getByRole("combobox", { name: tt("common.status"), exact: true }).selectOption("archived");
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("Old rule");
-  test.fail(true, "B9: the reader keeps a record the list no longer holds");
   await expect(reader).not.toContainText("Gate rule", { timeout: 3000 });
+});
+
+test("B9: a record opened by its address stays until a filter is changed, and a listed one stays after it", async ({
+  page,
+}) => {
+  addRule(site, "Gate rule");
+  addRule(site, "Hive rule");
+  const archived = addRule(site, "Old rule");
+  site.store.updateKnowledge({ projectRoot: site.root, knowledgeId: archived, status: "archived" }, "user");
+  await page.goto(`${site.server.url}/knowledge/list?project=${site.projectId}&knowledge=${archived}`);
+  const reader = page.getByTestId("knowledge-reader");
+  await expect(page.getByTestId("knowledge-row")).toHaveCount(2);
+  await expect(reader).toContainText("Old rule");
+
+  const status = page.getByRole("combobox", { name: tt("common.status"), exact: true });
+  await status.selectOption("archived");
+  await expect(page.getByTestId("knowledge-row")).toHaveCount(1);
+  await expect(reader).toContainText("Old rule");
+  await expect(page).toHaveURL(new RegExp(archived));
+
+  await status.selectOption("active");
+  await expect(page.getByTestId("knowledge-row")).toHaveCount(2);
+  await expect(reader).not.toContainText("Old rule");
+  await expect(reader).toContainText(/Gate rule|Hive rule/);
+  await expect(page).not.toHaveURL(new RegExp(archived));
+});
+
+test("B9: a Knowledge page that leaves the list with a filter leaves the reader too", async ({ page }) => {
+  const sourceSessionIds = [addSession(site, "Hives")];
+  const named = { projectRoot: site.root, slug: "architecture" };
+  site.store.requestKnowledgePageUpdate(named);
+  const read = site.store.getKnowledgePageContext(named);
+  if (read.outcome !== "knowledge_page_context") throw new Error(read.outcome);
+  const sections = [{ heading: "Where the hives stand", content: "Made up.", sourceSessionIds }];
+  const input = { ...named, idempotencyKey: "first", reviewToken: read.reviewToken, sections };
+  expect(site.store.saveKnowledgePage(input).outcome).toBe("knowledge_page_saved");
+  await page.goto(`${site.server.url}/knowledge/pages`);
+  const row = page.getByTestId("knowledge-page-row");
+  await row.first().getByRole("button").click();
+  const reader = page.getByTestId("knowledge-page-reader");
+  await expect(reader).toContainText("Where the hives stand");
+  await page.getByRole("combobox", { name: tt("common.status"), exact: true }).selectOption("missing");
+  await expect(row).toHaveCount(0);
+  await expect(reader).toHaveCount(0);
 });
 
 test("B13: choosing another end takes away the connection found for the last pair", async ({ page }) => {

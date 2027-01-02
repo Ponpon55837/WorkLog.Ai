@@ -63,6 +63,7 @@ const {
   chosenId,
   ids: () => ordered.value.map((row) => row.key),
   scope: [projectId, statusFilter],
+  settled: () => pagesLoaded.value,
   rowAttribute: "data-page-key",
   dropMissing: true,
 });

@@ -48,7 +48,12 @@ beforeEach(() => {
 
 afterEach(() => vi.unstubAllGlobals());
 
-function mount(initial: string[] = ["a", "b", "c"], chosen = "", dropMissing = false) {
+function mount(
+  initial: string[] = ["a", "b", "c"],
+  chosen = "",
+  dropMissing = false,
+  settled: (() => boolean) | undefined = undefined,
+) {
   const ids = ref(initial);
   const chosenId = ref(chosen);
   const page = ref(1);
@@ -61,6 +66,7 @@ function mount(initial: string[] = ["a", "b", "c"], chosen = "", dropMissing = f
         scope: [page],
         rowAttribute: "data-id",
         dropMissing,
+        settled,
       });
       return () => h("div");
     },
@@ -108,6 +114,56 @@ describe("useSelectedRecord", () => {
     await nextTick();
     await nextTick();
     expect(record.shownId.value).toBe("d");
+  });
+
+  it("keeps the chosen record while the new scope lists it, and reads the first one once it does not", async () => {
+    const { record, ids, chosenId, page } = mount();
+    record.choose("b");
+    page.value = 2;
+    ids.value = ["d", "b"];
+    await nextTick();
+    expect([chosenId.value, record.shownId.value]).toEqual(["b", "b"]);
+
+    page.value = 3;
+    ids.value = ["d", "e"];
+    await nextTick();
+    expect([chosenId.value, record.shownId.value]).toEqual(["", "d"]);
+
+    record.choose("e");
+    page.value = 4;
+    ids.value = [];
+    await nextTick();
+    expect([chosenId.value, record.shownId.value]).toEqual(["", ""]);
+  });
+
+  it("judges a record by the rows of the new scope, not by those left from the one before", async () => {
+    const settled = ref(true);
+    for (const pick of ["", "b"]) {
+      const { record, ids, page } = mount(["a", "b"], "", false, () => settled.value);
+      if (pick) record.choose(pick);
+      settled.value = false;
+      page.value = 2;
+      await nextTick();
+      expect(record.shownId.value).toBe(pick || "a");
+      // A press on a row that is about to go.
+      if (pick) record.choose("a");
+      ids.value = ["d"];
+      settled.value = true;
+      await nextTick();
+      expect(record.shownId.value).toBe("d");
+    }
+  });
+
+  it("keeps a record an address names outside the list until the scope changes again", async () => {
+    const { record, chosenId, page } = mount();
+    record.choose("b");
+    page.value = 2;
+    chosenId.value = "unlisted";
+    await nextTick();
+    expect(record.shownId.value).toBe("unlisted");
+    page.value = 3;
+    await nextTick();
+    expect(record.shownId.value).toBe("a");
   });
 
   it("shows nothing on a narrow screen until a record is chosen, and returns to the list", async () => {

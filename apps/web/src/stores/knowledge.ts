@@ -266,6 +266,10 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   });
   const knowledgeLoading = list.loading;
   const knowledgeLoaded = computed(() => list.data.value !== undefined);
+  /** The rows answer the filters and the search as they are now. */
+  const knowledgeSettled = computed(
+    () => list.settled.value && appliedKnowledgeQuery.value === knowledgeQuery.value.trim(),
+  );
   const knowledgePending = computed<PendingReason | undefined>(() => {
     const data = list.data.value;
     return data?.outcome === "knowledge" ? data.completeness?.reason : undefined;
@@ -525,6 +529,7 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
     knowledgeTotals,
     knowledgeLoading,
     knowledgeLoaded,
+    knowledgeSettled,
     knowledgePending,
     knowledgeError,
     setKnowledgeListActive,
