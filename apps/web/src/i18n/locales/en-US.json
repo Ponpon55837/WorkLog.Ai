@@ -2007,6 +2007,7 @@
     "viewPartiallyVerified": "View the {count} partially verified Session|View the {count} partially verified Sessions",
     "daySummaryAllPassed": "{total} Session · passed|{total} Sessions · all passed",
     "daySummaryFailed": "{total} Session · {passed} passed, {failed} failed verification|{total} Sessions · {passed} passed, {failed} failed verification",
+    "daySummaryOther": "{summary}, {other} other",
     "daySummaryPassed": "{total} {total:Session|Sessions} · {passed} passed",
     "daySummaryTotal": "{total} Session|{total} Sessions",
     "couldNotLoadWorkHistory": "Could not load the work history.",

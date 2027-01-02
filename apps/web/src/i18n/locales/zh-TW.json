@@ -2006,6 +2006,7 @@
     "result": "結果",
     "daySummaryAllPassed": "{total} 筆，全部通過",
     "daySummaryFailed": "{total} 筆，通過 {passed}，失敗 {failed}",
+    "daySummaryOther": "{summary}，其他 {other}",
     "daySummaryPassed": "{total} 筆，通過 {passed}",
     "daySummaryTotal": "{total} 筆",
     "couldNotLoadWorkHistory": "無法載入工作歷程。",

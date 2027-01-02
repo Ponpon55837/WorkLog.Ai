@@ -1,6 +1,11 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { TimelineResult } from "@work-intelligence/core";
-import { buildSessionDayInsights, sessionDayRange } from "../../../apps/web/src/utils/session-day-insights.js";
+import { loadCatalog, locale } from "../../../apps/web/src/i18n/index.js";
+import {
+  buildSessionDayInsights,
+  daySummaryText,
+  sessionDayRange,
+} from "../../../apps/web/src/utils/session-day-insights.js";
 
 const at = (month: number, day: number, hour: number) => new Date(2030, month - 1, day, hour).toISOString();
 
@@ -59,5 +64,34 @@ describe("session day insights", () => {
     expect(
       buildSessionDayInsights({ outcome: "skipped", projectRoot: "x", projectStatus: "ignored", reason: "r" } as never),
     ).toBeNull();
+  });
+});
+
+describe("the line beside a day", () => {
+  const before = locale.value;
+  beforeAll(() => loadCatalog("en-US"));
+  afterEach(() => {
+    locale.value = before;
+  });
+
+  it.each([
+    [{ total: 3, passed: 3, failed: 0, partial: 0 }, "3 筆，全部通過", "3 Sessions · all passed"],
+    [
+      { total: 3, passed: 2, failed: 1, partial: 0 },
+      "3 筆，通過 2，失敗 1",
+      "3 Sessions · 2 passed, 1 failed verification",
+    ],
+    [
+      { total: 5, passed: 3, failed: 1, partial: 1 },
+      "5 筆，通過 2，失敗 1，其他 2",
+      "5 Sessions · 2 passed, 1 failed verification, 2 other",
+    ],
+    [{ total: 4, passed: 1, failed: 0, partial: 0 }, "4 筆，通過 1，其他 3", "4 Sessions · 1 passed, 3 other"],
+    [{ total: 2, passed: 1, failed: 0, partial: 1 }, "2 筆", "2 Sessions"],
+  ])("adds up to the day's total: %j", (summary, chinese, english) => {
+    locale.value = "zh-TW";
+    expect(daySummaryText(summary)).toBe(chinese);
+    locale.value = "en-US";
+    expect(daySummaryText(summary)).toBe(english);
   });
 });

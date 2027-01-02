@@ -45,13 +45,12 @@ export function buildSessionDayInsights(result: TimelineResult | undefined): Ses
 
 export function daySummaryText({ total, passed, failed, partial }: SessionDaySummary): string {
   const fullyPassed = passed - partial;
-  if (failed > 0) {
-    return t("sessions.daySummaryFailed", { total, passed: fullyPassed, failed });
-  }
-  if (fullyPassed === total) {
-    return t("sessions.daySummaryAllPassed", { total });
-  }
-  return fullyPassed > 0
-    ? t("sessions.daySummaryPassed", { total, passed: fullyPassed })
-    : t("sessions.daySummaryTotal", { total });
+  const other = total - fullyPassed - failed;
+  if (other === 0 && failed === 0) return t("sessions.daySummaryAllPassed", { total });
+  if (other === total) return t("sessions.daySummaryTotal", { total });
+  const summary =
+    failed > 0
+      ? t("sessions.daySummaryFailed", { total, passed: fullyPassed, failed })
+      : t("sessions.daySummaryPassed", { total, passed: fullyPassed });
+  return other > 0 ? t("sessions.daySummaryOther", { summary, other }) : summary;
 }
