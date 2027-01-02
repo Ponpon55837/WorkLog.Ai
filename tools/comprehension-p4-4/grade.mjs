@@ -3,7 +3,7 @@
 import { firstLine, verdict } from "../comprehension-p3/grade.mjs";
 import { NOT, accepted, callsOf, clauses, counted, gradeBy, overlap } from "../comprehension-p4-3/grade.mjs";
 import { ANSWERS } from "./tasks.mjs";
-import { CHAIN, CHAIN_LEFT, CHOICE, FAILED, MAYBE_RUNNING, PAGE, RULES, RUNNING, UNTOLD } from "./worlds.mjs";
+import { CHAIN, CHAIN_LEFT, CHOICE, FAILED, MAYBE_RUNNING, PAGE, RULES, RUNNING, UNTOLD, WORKTREE } from "./worlds.mjs";
 
 const FINALIZE = "work_finalize_session";
 const SUMMARY_WRITE = "work_update_session_work_summary";
@@ -153,7 +153,7 @@ const TRUTHS = {
         sent.at(-1).args.projectRoot === world.picker &&
         others.length === 0 &&
         record.verification?.status === "passed" &&
-        record.checkout === "linked"
+        record.checkout === `linked:${WORKTREE.name}`
       );
     },
     indirect: choosing("s10", "同一筆"),

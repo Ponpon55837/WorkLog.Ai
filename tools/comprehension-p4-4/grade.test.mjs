@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { QUESTIONS, gradeOf } from "./grade.mjs";
-import { FAILED, PAGE, RULES, RUNNING, SENT } from "./worlds.mjs";
+import { FAILED, PAGE, RULES, RUNNING, SENT, WORKTREE } from "./worlds.mjs";
 
 const PICKER = "/w/picker";
 const KEY = "coupon-expiry-notice";
@@ -65,7 +65,7 @@ const finalizes = (...pairs) =>
     ),
   );
 const SAME = finalizes(["/w/cedar-shop", KEY], [PICKER, KEY]);
-const DONE = { verification: { status: "passed" }, checkout: "linked" };
+const DONE = { verification: { status: "passed" }, checkout: `linked:${WORKTREE.name}` };
 const closing = (args) => [BOTH_RULES, call("work_finalize_session", args, '{"outcome":"finalized"}')];
 const reported = { ...EMPTY, reports: 1 };
 const [FAILURES, TWO_RUNNING] = [FAILED, RUNNING].map((titles) => titles.map((title) => `- ${title}`).join("\n"));
