@@ -2,6 +2,7 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 import { PROCESS_TIMEOUT_MS } from "../../tests/helpers/process-limit.ts";
 import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
+import { databaseTemplateGlobalSetup, databaseTemplateSetup } from "../../tests/helpers/database-template-setup.ts";
 import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup.ts";
 import { ciTestReport } from "../../tests/helpers/ci-test-report.ts";
 
@@ -86,7 +87,14 @@ export default defineConfig({
   resolve: { alias: serverAliases },
   test: {
     ...ciTestReport(),
-    setupFiles: [sqliteTimingSetup, sqliteNoFlushSetup, namedIndexGuardSetup, isolatedEnvironmentSetup],
+    setupFiles: [
+      sqliteTimingSetup,
+      sqliteNoFlushSetup,
+      databaseTemplateSetup,
+      namedIndexGuardSetup,
+      isolatedEnvironmentSetup,
+    ],
+    globalSetup: [databaseTemplateGlobalSetup],
     include: ["tests/server/**/*.test.ts"],
     testTimeout: serverTestTimeout,
   },

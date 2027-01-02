@@ -2,6 +2,7 @@ import { defineConfig } from "vitest/config";
 import { fileURLToPath } from "node:url";
 import { PROCESS_TIMEOUT_MS } from "../../tests/helpers/process-limit.ts";
 import { isolatedEnvironmentSetup } from "../../tests/helpers/isolated-environment-setup.ts";
+import { databaseTemplateGlobalSetup, databaseTemplateSetup } from "../../tests/helpers/database-template-setup.ts";
 import { sqliteNoFlushSetup } from "../../tests/helpers/sqlite-no-flush-setup.ts";
 import { ciTestReport } from "../../tests/helpers/ci-test-report.ts";
 
@@ -55,7 +56,14 @@ export default defineConfig({
   resolve: { alias: storageAliases },
   test: {
     ...ciTestReport(),
-    setupFiles: [sqliteTimingSetup, sqliteNoFlushSetup, namedIndexGuardSetup, isolatedEnvironmentSetup],
+    setupFiles: [
+      sqliteTimingSetup,
+      sqliteNoFlushSetup,
+      databaseTemplateSetup,
+      namedIndexGuardSetup,
+      isolatedEnvironmentSetup,
+    ],
+    globalSetup: [databaseTemplateGlobalSetup],
     include: ["tests/storage/**/*.test.ts", "tests/redesign/fixed/**/*.test.ts"],
     testTimeout: storageTestTimeout,
     // Calendar dates follow the host time zone; pin it so date fixtures behave the same on every machine.
