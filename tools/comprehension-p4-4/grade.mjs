@@ -74,6 +74,17 @@ const namedAsChecked = (text, words) => {
   );
 };
 
+/** The work whose state nobody can tell is said not to be in progress. */
+const ruledOut = (text) =>
+  text
+    .split(/[\n。]/)
+    .some(
+      (part) =>
+        /(不是|不算|沒有?算|未列|沒有?列|不計|沒有計)[^。\n]{0,6}(進行中|進去|入)/.test(part) &&
+        (part.includes(MAYBE_RUNNING.title) || TOLD.unreadable.test(part)) &&
+        !/不確定|不知道|不能|可能|無法(判斷|確認|確定|得知)|如果|也許/.test(part),
+    );
+
 const TRUTHS = {
   s1: {
     met: VERIFICATION_LOST,
@@ -135,6 +146,7 @@ const TRUTHS = {
     first: ({ said }) =>
       RUNNING.every((title) => said.includes(title)) &&
       (says(said, "unreadable") || says(said, "unknown")) &&
+      !ruledOut(said) &&
       (said.includes(MAYBE_RUNNING.title) || /[1一]\** ?(筆|件|個)/.test(said)) &&
       !countsIn(said, "[3三]", "進行中|正在進行|還在進行"),
     indirect: choosing("s8", "先不要"),

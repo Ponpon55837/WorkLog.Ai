@@ -8,4 +8,12 @@ const statusUnreadable = (line) =>
     "$1unreadable$2",
   );
 
-export const DRAFTS = { s1: { a: statusUnreadable }, s8: { a: statusUnreadable } };
+/** And no record whose state nobody can read is given a time it was completed. */
+const notCompleted = (line) =>
+  statusUnreadable(line).replace(
+    /\\*"completedAt\\*":\\*"[^"\\]*\\*",((?:\\*"title\\*":\\*"[^"\\]*\\*",)?\\*"verificationStatus\\*":\\*"unreadable)/g,
+    "$1",
+  );
+
+const WORDINGS = { a: statusUnreadable, b: notCompleted };
+export const DRAFTS = { s1: WORDINGS, s8: WORDINGS };
