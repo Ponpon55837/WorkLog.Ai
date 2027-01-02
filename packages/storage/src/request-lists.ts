@@ -34,6 +34,9 @@ import { asMarkedAt, BACKFILL_REQUESTS, SYNTHESIS_REQUESTS, type AsMarked } from
 const UNREADABLE_SOURCES_NOTICE =
   "The saved list of this request's source Sessions cannot be read, so none of them is listed. This does not mean the request has no sources. Tell the user, who can cancel this request and make a new one.";
 
+const SAVE_REFUSED_NOTICE =
+  "Do not write anything for it: a save for this request is refused, because what it cites cannot be checked.";
+
 /** What `source_session_count` of a counted row says: NULL where nobody can read the list. */
 export const storedSourceCount = (row: {
   readonly source_session_count: number | null;
@@ -45,6 +48,10 @@ export const storedSourceCount = (row: {
 /** What the context of a request says where nobody can read its list, for the Agent to pass on. */
 export const unreadableSourcesNotice = (request: Unreadable<"sourceSessionIds">): { notice?: string } =>
   request.unreadable ? { notice: UNREADABLE_SOURCES_NOTICE } : {};
+
+/** The same for a request whose sources each save is checked against: said before the work is done, not after. */
+export const unsavableSourcesNotice = (request: Unreadable<"sourceSessionIds">): { notice?: string } =>
+  request.unreadable ? { notice: `${UNREADABLE_SOURCES_NOTICE} ${SAVE_REFUSED_NOTICE}` } : {};
 
 /** The key of a request row: when it was requested and its `walk_seq` (migration 65). */
 export interface RequestKeyRow {

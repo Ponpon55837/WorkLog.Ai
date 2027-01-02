@@ -824,6 +824,12 @@ export interface ProjectionStanding {
 /** The projects an answer is about: these, or every tracked one, found from the skips so that no list of them is read. */
 export type ProjectsAsked = readonly string[] | "tracked";
 
+/** True for a skip `k` of one of these projects; a list of them is one `?`. */
+const askedSql = (projects: ProjectsAsked): string =>
+  projects === "tracked"
+    ? `${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'`
+    : "k.project_id IN (SELECT value FROM json_each(?))";
+
 /**
  * How the stored rows stand for one reader (`ProjectionRead`): it is behind only by what can change the rows it reads.
  *
@@ -837,16 +843,12 @@ export function projectionStanding(
   { projection, types = projection.entityTypes }: ProjectionRead,
   projects?: ProjectsAsked,
 ): ProjectionStanding | undefined {
-  const asked =
-    projects === "tracked"
-      ? `${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'`
-      : "k.project_id IN (SELECT value FROM json_each(?))";
   const ofTypes = types === projection.entityTypes ? undefined : types;
   const among = (alias: string) =>
     ofTypes ? ` AND ${alias}.entity_type IN (${ofTypes.map(() => "?").join(", ")})` : "";
   const skipped = projects
     ? `EXISTS (SELECT 1 FROM projection_skips AS k
-         WHERE k.name = s.name${among("k")} AND (k.project_id IS NULL OR ${asked}))`
+         WHERE k.name = s.name${among("k")} AND (k.project_id IS NULL OR ${askedSql(projects)}))`
     : "0";
   const skipParameters = [
     ...(projects && ofTypes ? ofTypes : []),
@@ -870,6 +872,17 @@ export function projectionStanding(
       skipped: row.skipped === 1,
     }
   );
+}
+
+/** How many records of these projects a projection passed over, whole or a part of them. O(the projection's skips). */
+export function skippedRecordCount(db: DatabaseSync, { name }: ProjectionDefinition, projects: ProjectsAsked): number {
+  const row = prepared(
+    db,
+    `SELECT COUNT(*) AS records FROM (
+       SELECT DISTINCT k.entity_type, k.entity_id FROM projection_skips AS k
+       WHERE k.name = ? AND (k.project_id IS NULL OR ${askedSql(projects)}))`,
+  ).get(name, ...(projects === "tracked" ? [] : [JSON.stringify(projects)])) as { records: number };
+  return row.records;
 }
 
 /**

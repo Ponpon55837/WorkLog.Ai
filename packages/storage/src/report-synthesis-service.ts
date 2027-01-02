@@ -96,7 +96,7 @@ import {
   readRequestPage,
   type RequestListScope,
   storedSourceCount,
-  unreadableSourcesNotice,
+  unsavableSourcesNotice,
 } from "./request-lists.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import { firstPageTotal, keysetFilterOf, runKeysetRows, type KeysetSpec } from "./query/keyset.js";
@@ -121,6 +121,7 @@ import {
   type WriteScope,
 } from "./observation-stamp.js";
 import { readFields } from "./stored-fields.js";
+import { requestSourcesUnreadable } from "./unreadable-cells.js";
 
 type ReportReaderOptions = {
   period: ReportPeriod;
@@ -1179,6 +1180,7 @@ export class ReportSynthesisService {
         return this.publishedAnswer(row, masked.redactions);
       }
       const request = toReportSynthesisRequest(row);
+      if (request.unreadable) return requestSourcesUnreadable();
       const refused = this.refusedSummary(input, masked.value, request);
       if (refused) return refused;
       const version = versionToStore(request.id, masked.value, [...new Set(input.sourceSessionIds)]);
@@ -1285,21 +1287,15 @@ export class ReportSynthesisService {
     cited: ReadonlySet<string>,
     request: ReportSynthesisRequest,
   ): ReportSummaryBlocksInvalidResult["invalidSources"] {
-    // Where nobody can read the list, each Session of the request's scope may be on it.
-    const requested = request.unreadable ? cited : new Set(request.sourceSessionIds);
+    const requested = new Set(request.sourceSessionIds);
     const rows = this.db
       .prepare(
-        `SELECT ids.value AS id, s.id IS NOT NULL AND ${TRACKED_PROJECT_SQL("s")}
-             AND (?3 IS NULL OR s.project_id = ?3) AS available,
+        `SELECT ids.value AS id, s.id IS NOT NULL AND ${TRACKED_PROJECT_SQL("s")} AS available,
            s.voided_at IS NOT NULL AS voided, ${SESSION_NOT_IN_PROGRESS_SQL} AS finished,
            s.completed_at <= ?2 OR s.updated_at <= ?2 AS before
          FROM json_each(?1) ids LEFT JOIN ${throughIndex("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
       )
-      .all(
-        idListJson([...cited].filter((id) => requested.has(id))),
-        request.requestedAt,
-        request.unreadable ? (request.projectId ?? null) : null,
-      ) as Array<{
+      .all(idListJson([...cited].filter((id) => requested.has(id))), request.requestedAt) as Array<{
       id: string;
       available: number | null;
       voided: number;
@@ -1419,7 +1415,7 @@ export class ReportSynthesisService {
 
     const scope = { projectId: request.projectId, requestedAt: request.requestedAt };
     if (options.cursor !== undefined)
-      return this.sourcePage({ request, ...unreadableSourcesNotice(request) }, scope, options);
+      return this.sourcePage({ request, ...unsavableSourcesNotice(request) }, scope, options);
     const first = this.firstPageFrame(request, calendar, scope);
     return "outcome" in first ? first : this.sourcePage(first.frame, scope, options, first.evidenceRows);
   }
@@ -1501,7 +1497,7 @@ export class ReportSynthesisService {
     } = reportResult;
     const frame = {
       request,
-      ...unreadableSourcesNotice(request),
+      ...unsavableSourcesNotice(request),
       report,
       coverage: {
         requestSnapshotAt: request.requestedAt,

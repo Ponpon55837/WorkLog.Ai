@@ -40,7 +40,7 @@ import {
 import { refusal } from "./policy-helper.js";
 import type { SessionTextMatches, SessionTextQuery } from "./session-text-matches.js";
 import { withWords, type SearchedText, type SessionConditions } from "./session-text-predicate.js";
-import { indexedTextMatches, sessionTextMatches } from "./session-text-search.js";
+import { indexedTextMatches, sessionTextMatches, unreadableTextCount } from "./session-text-search.js";
 import { readFinalizeCell, type StoredCall } from "./finalize-log-entry.js";
 import { sessionRevision } from "./session-text-writes.js";
 import {
@@ -67,8 +67,6 @@ import {
 } from "./query/session-order.js";
 import type { SpanningRead } from "./query/spanning-sessions.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
-import { storedCaseSql } from "./stored-cell-sql.js";
-import { CELLS } from "./stored-cells.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { storedCallerNames } from "./secret-redaction.js";
 import { readVerification, withoutWord } from "./stored-json.js";
@@ -357,18 +355,10 @@ function rowTestConditions(options: SessionListOptions) {
   const parameters: Array<string | number | null> = [];
   if (options.inProgress === "exclude") clauses.push(SESSION_NOT_IN_PROGRESS_SQL);
   else if (options.inProgress === "only") clauses.push(`NOT (${SESSION_NOT_IN_PROGRESS_SQL})`);
-  if (options.verification === "unreadable") {
-    // The index holds such a row as one without any, so only those rows are read.
-    clauses.push(
-      `${SESSION_VERIFICATION_SQL("s")} = 'not_supplied'`,
-      storedCaseSql("s.verification_json", CELLS.sessions.verification_json, {
-        value: "0",
-        absent: "0",
-        unreadable: "1",
-      }),
-    );
-  } else if (options.verification) {
-    clauses.push(`${SESSION_VERIFICATION_SQL("s")} = ?`);
+  if (options.verification) {
+    // One nobody can read is shown as not supplied, with a mark (`shownState`), and is in no other list.
+    const states = options.verification === "not_supplied" ? "IN (?, 'unreadable')" : "= ?";
+    clauses.push(`${SESSION_VERIFICATION_SQL("s")} ${states}`);
     parameters.push(options.verification);
   }
   // The order of the open next steps does not hold the Agent, so there it is a test.
@@ -746,21 +736,39 @@ export class SessionRepository {
     return { ...this.listPageRows(options), ...zoneEcho(options), ...this.unreadableLeftOut(options) };
   }
 
-  /** The Sessions a filter by verification cannot place. One that asks for those without any lists them, marked. */
+  /** The Sessions a list may miss because nobody can read what its filter, or its search, asks of them. */
   private unreadableLeftOut(options: SessionListOptions): Pick<SessionListResult, "unreadableSessions"> {
-    if (!options.verification || options.verification === "not_supplied") return {};
-    const unreadable: SessionListOptions = { ...options, verification: "unreadable" };
+    const verification = this.unplacedCount(options);
+    const searchedText = options.query ? this.unsearchedCount(options) : 0;
+    return verification + searchedText === 0
+      ? {}
+      : {
+          unreadableSessions: { ...(verification ? { verification } : {}), ...(searchedText ? { searchedText } : {}) },
+        };
+  }
+
+  private unsearchedCount(options: SessionListOptions): number {
+    const { filter } = this.wholeFilter(options);
+    return filter.terms.length > 0 ? unreadableTextCount(this.db, this.textQuery(options, filter)) : 0;
+  }
+
+  /** Those a filter by verification, or for the ones in progress, cannot place. One that asks for those without any lists them, marked. */
+  private unplacedCount(options: SessionListOptions): number {
+    const placed =
+      options.verification === undefined ? options.inProgress !== "only" : options.verification === "not_supplied";
+    if (placed) return 0;
+    const unreadable: SessionListOptions = { ...options, verification: "unreadable", inProgress: undefined };
     // Nearly always none: the words are looked for only where there is one.
     const any = this.count({ ...unreadable, query: undefined }).count;
-    const count = any > 0 && options.query ? this.count(unreadable).count : any;
-    return count > 0 ? { unreadableSessions: { verification: count } } : {};
+    return any > 0 && options.query ? this.count(unreadable).count : any;
   }
 
   private listPageRows(options: SessionListOptions): SessionListResult {
     // One parse serves the total and the page: they differ only in what drives them.
     const { from, filter } = this.wholeFilter(options);
     const { warnings, names } = filter;
-    // The completion index holds the verification state, so a filter by it is counted and paged without its rows.
+    // The completion index holds the verification state, so a filter by it is counted and paged without the rows, but for
+    // those whose state only the row can tell.
     const countedInIndex = !filter.tests || usesOnly(options, COMPLETION_INDEX_FILTERS);
     // Any other total reads every row of the scope, so the same pass gives the page.
     if (!countedInIndex || filter.terms.length > 0) {
@@ -770,7 +778,7 @@ export class SessionRepository {
     // The page's place is counted in keys: no row before it is read.
     const place = { limit: pageInfo.pageSize, offset: (pageInfo.page - 1) * pageInfo.pageSize };
     const page = filter.tests ? this.indexPage(from, filter, place) : this.display(options, filter, place);
-    const rows = this.db.prepare(`SELECT ${sessionColumns("s")} ${page.sql}`).all(...page.parameters) as SessionRow[];
+    const rows = prepared(this.db, `SELECT ${sessionColumns("s")} ${page.sql}`).all(...page.parameters) as SessionRow[];
     return {
       outcome: "sessions",
       items: this.withProjectNames(rows, names).map(this.mapSession),
@@ -793,7 +801,7 @@ export class SessionRepository {
 
   /** The Sessions of a filter without words. */
   private countFiltered(from: string, { clauses, parameters }: SessionFilter): number {
-    const row = this.db.prepare(`SELECT COUNT(*) AS count FROM ${from} ${whereOf(clauses)}`).get(...parameters);
+    const row = prepared(this.db, `SELECT COUNT(*) AS count FROM ${from} ${whereOf(clauses)}`).get(...parameters);
     return (row as { count: number }).count;
   }
 

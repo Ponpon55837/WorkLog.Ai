@@ -23,7 +23,7 @@ import {
   type SessionTextMatches,
   type SessionTextQuery,
 } from "./session-text-matches.js";
-import { withWords, type SessionConditions } from "./session-text-predicate.js";
+import { SESSION_TEXT_UNREADABLE_SQL, withWords, type SessionConditions } from "./session-text-predicate.js";
 import { compareSqlText } from "./sql-text-order.js";
 
 /** What the index holds as another character: NUL, the separator (with all controls), and what the tokenizer replaces. */
@@ -83,6 +83,27 @@ function unsettledIds(db: DatabaseSync): string[] {
   return rows.map(({ id }) => id);
 }
 
+/** The index's state and its rows are of one snapshot, or the state says nothing about the rows. */
+const isIndexReadable = (db: DatabaseSync): boolean =>
+  db.isTransaction && !unreadableReason(projectionStanding(db, { projection: SESSION_TEXT }), SESSION_TEXT);
+
+/**
+ * How many Sessions of the filter the words were not found in and have a searched text nobody can read. Each is in U, so
+ * no other Session is read, unless the search itself has to read every one.
+ */
+export function unreadableTextCount(db: DatabaseSync, query: SessionTextQuery): number {
+  const inIndex = !query.sourceIsNarrow && isIndexReadable(db);
+  const unsettled = inIndex ? unsettledIds(db) : [];
+  if (inIndex && unsettled.length === 0) return 0;
+  const words = withWords({ clauses: [], parameters: [] }, query.words);
+  const clauses = [...query.filter.clauses, SESSION_TEXT_UNREADABLE_SQL, `NOT (${words.clauses.join(" AND ")})`];
+  const source = inIndex ? `${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value` : query.source;
+  const row = db
+    .prepare(`SELECT COUNT(*) AS count FROM ${source} WHERE ${clauses.join(" AND ")}`)
+    .get(...(inIndex ? [idListJson(unsettled)] : []), ...query.filter.parameters, ...words.parameters);
+  return (row as { count: number }).count;
+}
+
 class IndexedTextMatches implements SessionTextMatches {
   /** The rowids come from the full-text index in their order; otherwise from a short word's places, in none. */
   private readonly ordered: boolean;
@@ -132,9 +153,7 @@ class IndexedTextMatches implements SessionTextMatches {
    */
   public static open(db: DatabaseSync, query: SessionTextQuery): IndexedTextMatches | undefined {
     if (query.words.length === 0 || query.sourceIsNarrow) return undefined;
-    // The index's state and its rows are of one snapshot, or the state says nothing about the rows.
-    if (!db.isTransaction || unreadableReason(projectionStanding(db, { projection: SESSION_TEXT }), SESSION_TEXT))
-      return undefined;
+    if (!isIndexReadable(db)) return undefined;
     const words = lookUp(db, query.words);
     if (words.long.length + words.short.length === 0) return undefined;
     return new IndexedTextMatches(db, query, words, unsettledIds(db));

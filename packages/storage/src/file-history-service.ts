@@ -40,7 +40,7 @@ import {
 import { skippedByRoot } from "./policy-helper.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import { PROJECT_NUMBER_SQL, byIdList, idListJson } from "./query/single-candidate.js";
-import { STORED_VERIFICATION_SQL } from "./query/validity.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { joinMarks, readFields } from "./stored-fields.js";
 import { pathCandidates, pathMatch, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import type { ProjectionDefinition } from "./projector/projector.js";
@@ -566,7 +566,7 @@ export class FileHistoryService {
                SUM(verification_unreadable) AS verification_unreadable, SUM(pending) AS pending
              FROM (
                SELECT sp.status, sp.broad, sp.completed_at, s.id, ${hasDecisions} AS decisions,
-                 sp.status = ${NOT_SUPPLIED} AND s.id IS NOT NULL AND ${STORED_VERIFICATION_SQL("s")} = 'unreadable'
+                 sp.status = ${NOT_SUPPLIED} AND s.id IS NOT NULL AND ${SESSION_VERIFICATION_SQL("s")} = 'unreadable'
                    AS verification_unreadable,
                  (SELECT COUNT(*) FROM ${throughIndex("idx_outstanding_items_project_status", "i")}
                    WHERE i.project_id = ? AND i.status = 'pending' AND i.source_session_id = s.id) AS pending
@@ -781,7 +781,7 @@ export class FileHistoryService {
     const texts = this.db
       .prepare(
         `SELECT s.id, s.completed_at, s.title, s.checkout, s.work_summary_json,
-           ${STORED_VERIFICATION_SQL("s")} AS verification,
+           ${SESSION_VERIFICATION_SQL("s")} AS verification,
            octet_length(s.changed_file_changes_json) > ${HINT_BYTES} AS changes_over,
            CASE WHEN octet_length(s.changed_file_changes_json) BETWEEN 3 AND ${HINT_BYTES}
              THEN s.changed_file_changes_json END AS changes

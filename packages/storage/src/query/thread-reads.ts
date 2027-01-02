@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
-import { gapTexts, LIVE_DECISION_SQL, SESSION_GAPS_SQL, STORED_VERIFICATION_SQL } from "./validity.js";
+import { LIVE_DECISION_SQL } from "./validity.js";
 import { byIdList, PROJECT_COLUMN_SQL, idListJson } from "./single-candidate.js";
-import type { StoredVerificationState } from "../session-verification.js";
+import { shownGaps, verificationState, type StoredVerificationState } from "../session-verification.js";
+import { readVerification } from "../stored-json.js";
 
 /** A Session as a thread's walk holds it, with its project as it is now. */
 export interface ThreadSessionRow {
@@ -60,18 +61,14 @@ export function readThreadMemberFacts(
   latestId: string | undefined,
 ): ThreadMemberFacts {
   const list = idListJson(sessionIds);
-  const gaps = latestId === undefined ? "" : `, CASE WHEN s.id = ? THEN ${SESSION_GAPS_SQL("s")} END AS gaps`;
   const sessions = db
     .prepare(
-      `SELECT s.id, ${STORED_VERIFICATION_SQL("s")} AS status, s.checkout${gaps}
+      `SELECT s.id, s.verification_json, s.checkout
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
     )
-    .all(...(latestId === undefined ? [] : [latestId]), list) as Array<{
-    id: string;
-    status: StoredVerificationState;
-    checkout: string | null;
-    gaps?: string | null;
-  }>;
+    .all(list) as Array<{ id: string; verification_json: string | null; checkout: string | null }>;
+  const verification = new Map(sessions.map((row) => [row.id, readVerification(row.verification_json)]));
+  const latest = latestId === undefined ? undefined : verification.get(latestId);
   const items = db
     .prepare(
       `SELECT i.source_session_id AS session_id, i.position, i.text
@@ -104,8 +101,8 @@ export function readThreadMemberFacts(
     if (row.review_status === "rejected") rejected.set(row.session_id, (rejected.get(row.session_id) ?? 0) + 1);
   }
   return {
-    verification: new Map(sessions.map((row) => [row.id, row.status])),
-    latestGaps: sessions.flatMap((row) => gapTexts(row.gaps)),
+    verification: new Map([...verification].map(([id, read]) => [id, verificationState(read)])),
+    latestGaps: latest?.kind === "value" ? shownGaps(latest.value) : [],
     checkout: new Map(sessions.flatMap((row) => (row.checkout === null ? [] : [[row.id, row.checkout]]))),
     openItems: grouped(items),
     pendingDecisions: grouped(

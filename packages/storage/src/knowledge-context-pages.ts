@@ -6,7 +6,7 @@ import { isKept, keptCounts } from "./knowledge-page-counts.js";
 import { digestKnowledgePages, type KnowledgePageDigests, type LeftOutKnowledgePage } from "./knowledge-page-digest.js";
 import {
   citingSections,
-  hasUnreadableSections,
+  unreadablePageFields,
   PAGE_BODY_COLUMNS,
   PAGE_COLUMNS,
   pageColumnsSql,
@@ -39,6 +39,7 @@ const TEXT_COLUMNS = [
   "updated_at",
   "sourced_through",
   "source_marks_json",
+  "review_basis_json",
 ] as const satisfies ReadonlyArray<keyof PageRow>;
 
 const PAGE_BODY_COLUMNS_SQL = pageColumnsSql(PAGE_BODY_COLUMNS);
@@ -60,7 +61,10 @@ export interface KnowledgePageText {
 
 type PageKey = Pick<PageRow, "id" | "project_id">;
 /** What tells whether a source of a page changed while the kept state is behind. */
-type PageSourceRow = Pick<PageRow, "id" | "project_id" | "sections_json" | "sourced_through" | "source_marks_json">;
+type PageSourceRow = Pick<
+  PageRow,
+  "id" | "project_id" | "sections_json" | "sourced_through" | "source_marks_json" | "review_basis_json"
+>;
 
 /** The pages of `projectIds`: by project, the default pages in their order, then the others by their creation. */
 export function readPagesInOrder<Column extends keyof PageRow>(
@@ -89,7 +93,7 @@ export function readPagesById(db: DatabaseSync, ids: readonly string[]): PageRow
 
 /**
  * Which of `rows` have a source to check: from the kept state, or from the sources while it is behind, which `sourcesOf`
- * gives. So has one whose sections nobody can read. `isCurrent` is `isKept` of their projects, from a caller that has read it.
+ * gives. So has one with a text nobody can read. `isCurrent` is `isKept` of their projects, from a caller that has read it.
  */
 export function pagesToReview<Row extends PageKey>(
   db: DatabaseSync,
@@ -106,7 +110,7 @@ export function pagesToReview<Row extends PageKey>(
     sources
       .filter(
         (row) =>
-          hasUnreadableSections(row.sections_json) || reviewSectionsOf(row, sections.get(row.id)!, cited).length > 0,
+          unreadablePageFields(row).needsReview || reviewSectionsOf(row, sections.get(row.id)!, cited).length > 0,
       )
       .map(({ id }) => id),
   );
@@ -184,15 +188,11 @@ export class KnowledgeContextPages {
       );
     const needsReview = pagesToReview(this.db, rows, readSources, kept);
     // One nobody can read always waits for a check, so no other page's text is read for the mark.
-    const unreadable = new Set(
-      readSources(rows.filter(needsReview))
-        .filter((page) => hasUnreadableSections(page.sections_json))
-        .map(({ id }) => id),
-    );
+    const marks = new Map(readSources(rows.filter(needsReview)).map((page) => [page.id, unreadablePageFields(page)]));
     return rows.map((row) => ({
       slug: row.slug,
       needsReview: needsReview(row),
-      ...(unreadable.has(row.id) ? { unreadable: ["sections" as const] } : {}),
+      ...marks.get(row.id),
     }));
   }
 

@@ -10,6 +10,8 @@ export interface DashboardInsights {
   notSupplied: number;
   notRun: number;
   passedWithGaps: number;
+  /** Those whose verification nobody can read: they are in none of the counts above. */
+  unreadable: number;
 }
 
 /** Uses full-period SQL aggregates, never the bounded source list or daily trends. */
@@ -46,5 +48,6 @@ export function dashboardInsights(
     notSupplied: v.not_supplied,
     notRun: v.not_run,
     passedWithGaps: report.totals.passedWithGaps,
+    unreadable: report.totals.unreadableSessions?.verification ?? 0,
   };
 }

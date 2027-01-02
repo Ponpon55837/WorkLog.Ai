@@ -2951,13 +2951,9 @@ export class AgentStore {
         origin: normalizedDecisionInputs[position]?.origin ?? "unspecified",
         ...(asSent ? { asSent: asSent.decisions[position] ?? text } : {}),
       }));
-      const { retired } = replaceSessionDecisions(
-        this.db,
-        sessionId,
-        project.id,
-        persistedDecisions,
-        keepsLeftOut(effects, listUnread),
-      );
+      const { retired } = replaceSessionDecisions(this.db, sessionId, project.id, persistedDecisions, {
+        keepsLeftOut: keepsLeftOut(effects, listUnread),
+      });
       const sanitizedNextSteps = normalizedWorkSummary
         ? (sanitizedWorkSummary.value as typeof normalizedWorkSummary).nextSteps
         : [];

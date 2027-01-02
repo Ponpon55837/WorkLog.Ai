@@ -1303,6 +1303,10 @@
         "count": 1,
         "reason": "guarded verification state of a Session for its index"
       },
+      "verificationNeedsRowSql": {
+        "count": 1,
+        "reason": "whether only its row tells the verification state of a Session, for its index"
+      },
       "verificationStateSql": {
         "count": 2,
         "reason": "guarded verification state of a Session for its index"
@@ -1446,12 +1450,6 @@
         "reason": "the changed files of a receipt"
       }
     },
-    "packages/storage/src/session-repository.ts": {
-      "rowTestConditions": {
-        "count": 1,
-        "reason": "guarded: the verification filter of the Session list"
-      }
-    },
     "packages/storage/src/session-text-predicate.ts": {
       "CHANGED_FILES_SQL": {
         "count": 2,
@@ -1471,16 +1469,28 @@
         "count": 1,
         "reason": "the one expression that reads a stored cell in SQL, made from its shape"
       },
+      "caseSql": {
+        "count": 3,
+        "reason": "the one expression that reads a stored cell in SQL, made from its shape"
+      },
       "citesSessionsSql": {
         "count": 2,
         "reason": "the one expression that reads a stored cell in SQL, made from its shape"
       },
+      "firstEntriesSql": {
+        "count": 2,
+        "reason": "the one expression that reads a stored cell in SQL, made from its shape"
+      },
       "insideSql": {
-        "count": 3,
+        "count": 4,
+        "reason": "the one expression that reads a stored cell in SQL, made from its shape"
+      },
+      "needsRowSql": {
+        "count": 1,
         "reason": "the one expression that reads a stored cell in SQL, made from its shape"
       },
       "storedCaseSql": {
-        "count": 4,
+        "count": 1,
         "reason": "the one expression that reads a stored cell in SQL, made from its shape"
       },
       "storedCountSql": {

@@ -20,7 +20,7 @@ import {
 } from "./report-works-repository.js";
 import { readReportWorkEdges } from "./query/link-candidates.js";
 import { reportSessionFilter } from "./report-service.js";
-import { shownVerification, type StoredVerificationState } from "./session-verification.js";
+import { shownVerification, STATE_MEANINGS, type StoredVerificationState } from "./session-verification.js";
 
 /**
  * The links one report follows past its own sources before it stops and says so. Each source may carry one link to
@@ -33,8 +33,6 @@ const UNHANDLED_ITEM_LINES = 50;
 const WORK_ITEM_LINES = 50;
 const WORK_CLUE_LINES = 3;
 const RUNNING_TITLES = 10;
-
-const UNFINISHED: ReadonlySet<StoredVerificationState> = new Set(["failed", "in_progress"]);
 
 const isUnfinished = (state: ReportWorkState) => state !== "done" && state !== "unknown";
 
@@ -162,7 +160,9 @@ export function readReportWorks(
     const all = live.filter((row) => walked.has(row.id));
     const last = all[0];
     const open = itemsOf(all);
-    const leftCount = all.filter((row) => row !== last && UNFINISHED.has(row.verification) && !nextOf(row.id)).length;
+    const leftCount = all.filter(
+      (row) => row !== last && STATE_MEANINGS[row.verification].unfinished && !nextOf(row.id),
+    ).length;
     // A record of the block this computer cannot show, a continuation this report may not, or one whose verification nobody
     // can read may be the one that failed.
     const seen =

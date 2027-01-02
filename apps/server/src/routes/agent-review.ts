@@ -28,6 +28,7 @@ const CONFLICT_REASONS = new Set([
   "decision_changed",
   "knowledge_changed",
   "created_knowledge_kept",
+  "history_unreadable",
 ]);
 const QUIET_OUTCOMES = new Set(["skipped", "agent_review_not_needed", "agent_review_unchecked", "not_found"]);
 

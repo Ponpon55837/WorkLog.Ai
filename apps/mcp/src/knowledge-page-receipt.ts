@@ -98,7 +98,7 @@ const READ_AGAIN = oneOf("work_get_knowledge_page_context");
 /** The longest slug the input takes: 40 characters of `a-z0-9-`. */
 const SLUG: Leaf = { width: 42 };
 const PAGE = {
-  unreadable: subsetOf("sections"),
+  unreadable: subsetOf("sections", "reviewBasis"),
   slug: SLUG,
   version: COUNT,
   status: oneOf(...everyCode<KnowledgePageStatus>({ empty: true, fresh: true, has_new_data: true })),

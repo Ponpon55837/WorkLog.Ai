@@ -11,6 +11,7 @@ import {
   type CopiedListField,
   type KeptUnlisted,
   type PartlyWrittenField,
+  type RequestListField,
   type StoredValueUnreadableResult,
   type Unreadable,
   type UnreadableMark,
@@ -93,6 +94,13 @@ export const storedValueUnreadable = (field: PartlyWrittenField): StoredValueUnr
   reason: REASONS[field],
 });
 
+/** The answer to what is written for a request whose sources nobody can read: what it cites cannot be checked. */
+export const requestSourcesUnreadable = (): StoredValueUnreadableResult<RequestListField> => ({
+  outcome: "stored_value_unreadable",
+  field: "sourceSessionIds",
+  reason: REASON_ZH.requestSourcesUnreadable,
+});
+
 const COPIED_LISTS = ["tags", "references", "appliesTo"] as const satisfies readonly CopiedListField[];
 
 /**
@@ -115,17 +123,25 @@ export function copiedLists(
 export const unreadableMark = (text: string): UnreadableMark => ({ unreadable: redactJsonText(text).value });
 
 const REPLACED_TEXT = {
-  "zh-TW": (name: string) => `原有的${name}讀不懂，已由後來的寫入取代；原文保留在此事件。`,
-  "en-US": (name: string) =>
-    `The stored ${name} could not be read, and a later write replaced it; this event keeps its text.`,
+  "zh-TW": (name: string, kept: string) => `原有的${name}讀不懂，已由後來的寫入取代；${kept}。`,
+  "en-US": (name: string, kept: string) =>
+    `The stored ${name} could not be read, and a later write replaced it; ${kept}.`,
+};
+const KEPT_WHOLE: LanguageText = { "zh-TW": "原文保留在此事件", "en-US": "this event keeps its text" };
+const KEPT_START: LanguageText = {
+  "zh-TW": "原文太長，此事件只保留開頭",
+  "en-US": "its text was too long, so this event keeps only the start of it",
 };
 
-const keptText = (name: LanguageText, kept: KeptText): ServerFact =>
-  serverFact({
+function keptText(name: LanguageText, kept: KeptText): ServerFact {
+  const details = keptCopy(kept);
+  const said = details === kept ? KEPT_WHOLE : KEPT_START;
+  return serverFact({
     type: "note",
-    summary: `${REPLACED_TEXT["zh-TW"](name["zh-TW"])} ${REPLACED_TEXT["en-US"](name["en-US"])}`,
-    details: keptCopy({ ...kept }),
+    summary: `${REPLACED_TEXT["zh-TW"](name["zh-TW"], said["zh-TW"])} ${REPLACED_TEXT["en-US"](name["en-US"], said["en-US"])}`,
+    details: { ...details },
   });
+}
 
 /** The event that keeps the text of a cell an import replaces; undefined for one of a row that outlives its Session. */
 export function importedOver(table: string, column: string, text: string): ServerFact | undefined {

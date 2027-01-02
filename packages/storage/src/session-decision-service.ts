@@ -16,7 +16,7 @@ import type {
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
-import { joinedLeft } from "./decision-left.js";
+import { isUnreadableLeft, joinedLeft } from "./decision-left.js";
 import { prepared } from "./prepared-statements.js";
 import { followUpSql, readFollowUp } from "./query/decision-follow-up.js";
 import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
@@ -25,8 +25,10 @@ import { rowsBy } from "./project-data-file-versions.js";
 import { UNDER_LOCK, writeFor } from "./observation-stamp.js";
 import { moveAside, readAsStored } from "./outstanding-item-membership.js";
 import { openStatusSql } from "./request-statuses.js";
+import type { TextSource } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { selectList } from "./session-record-codecs.js";
+import { keepUnreadableLeft } from "./unreadable-cells.js";
 import type { RecordOrigin } from "./knowledge-service.js";
 
 export interface SessionDecisionDraft {
@@ -277,8 +279,14 @@ export function replaceSessionDecisions(
   sessionId: string,
   projectId: string,
   decisions: SessionDecisionDraft[],
-  /** Whether a decision the list leaves out may be a person's: its row then stays, retired (`replaced-text.ts`). */
-  keepsLeftOut = false,
+  {
+    keepsLeftOut = false,
+    source = "agent",
+  }: {
+    /** Whether a decision the list leaves out may be a person's: its row then stays, retired (`replaced-text.ts`). */
+    keepsLeftOut?: boolean;
+    source?: TextSource;
+  } = {},
 ): { retired: number } {
   const now = nowIso();
   const existing = readDecisionRows(db, sessionId);
@@ -298,9 +306,12 @@ export function replaceSessionDecisions(
   const away = new Set(stored.filter((row) => row.retired_at !== null).map(wordsOf));
   const ofAway = new Set(stored.filter((row) => away.has(wordsOf(row))).map((row) => row.id));
   const stays = (row: DecisionRow) => Boolean(row.verdict) || ofAway.has(row.id) || keepsLeftOut;
-  const dropped = unmatched.filter((row) => !stays(row)).map((row) => row.id);
+  const gone = unmatched.filter((row) => !stays(row));
+  const dropped = gone.map((row) => row.id);
   const retired = unmatched.filter(stays);
 
+  for (const { left_json: left } of gone)
+    if (isUnreadableLeft(left)) keepUnreadableLeft(db, sessionId, String(left), source, now);
   if (dropped.length > 0) {
     db.prepare("DELETE FROM session_decisions WHERE id IN (SELECT value FROM json_each(?))").run(
       JSON.stringify(dropped),

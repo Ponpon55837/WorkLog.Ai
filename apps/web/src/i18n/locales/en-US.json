@@ -380,6 +380,7 @@
     "sourceSessionVoided": "The source work of this Knowledge is voided ({value}) and nothing else confirms it. Update the content or choose “Still valid”.",
     "sourceIsVoided": "Its source work is voided",
     "sourceVerificationFailed": "The verification of its source work failed",
+    "sourceVerificationUnreadable": "The verification of its source work cannot be read, so whether it passed is unknown",
     "broadAppliesToWeakSignal": "Broad scope: {percent}% of the project's newest {sessions} small {sessions:Session|Sessions} touched these paths, so this signal is weak",
     "directSessions": "Mention this path: {count} later Session|Mention this path: {count} later Sessions",
     "areaSessions": "Same-area changes: {count} later Session|Same-area changes: {count} later Sessions",
@@ -567,6 +568,7 @@
     "reviewMarker": "Review marker",
     "saveNewVersion": "Save new version",
     "savedAsVersion": "Saved as version {version}.",
+    "reviewBasisUnreadable": "The record of what this page was last compared with is damaged and cannot be read. Every session it may have missed is listed again, so check the page once more.",
     "sectionsUnreadable": "The sections stored for this page are damaged and cannot be read. That does not mean the page is empty.",
     "sectionsUnreadableEdit": "The sections stored for this page are damaged and cannot be read, so the form below is empty. Saving replaces the whole page with the sections you write. Older versions that can still be read are in the version history.",
     "savingCreatesANewVersion": "Saving creates a new version; older versions stay viewable in the version history.",
@@ -668,6 +670,7 @@
     "overturnedKnowledgeUnchanged": "Overturned. The item is back in your pending list. The Knowledge the Agent created is no longer active and was left as it is.",
     "overturnedKnowledgeMissing": "Overturned. The item is back in your pending list. The Knowledge the Agent created no longer exists.",
     "overturnCreatedKept": "The rule this verdict created was changed, confirmed or made a convention since, so nothing was overturned. To bring the old rule back, archive the new one first.",
+    "overturnHistoryUnreadable": "The history of this Knowledge cannot be read, so it cannot be told whether this verdict put it in its present state. Nothing was overturned, and it stays in this list. You can restore or archive it yourself on the Knowledge page.",
     "overturnNotFound": "This item was not found.",
     "overturnedEarlierVerdictStands": "Overturned. The Agent's earlier verdict on this Knowledge stands again and is listed in its place; you can overturn it too.",
     "overturnRecordChanged": "This item changed after the list was loaded, so nothing was overturned. The list now shows its current state.",
@@ -703,6 +706,7 @@
     "overturnedConventionLimit": "{message} It is not a project convention again, because this project already has {limit}; remove one, then mark it again.",
     "overturnedConventionNeedsReview": "{message} It is not a project convention again, because it needs review; confirm it, then mark it again.",
     "overturnedConventionChanged": "{message} It is not a project convention again, because it changed after it was marked; you can mark it again.",
+    "overturnedConventionUnreadable": "{message} Its convention mark cannot be read, so it could not be put back; check it again and mark it as a project convention if it still is one.",
     "convention": "Project convention",
     "conventionSet": "Mark as project convention",
     "conventionUnset": "Remove project convention",
@@ -2662,6 +2666,7 @@
     "incomplete": "Verification has {notSupplied} not supplied and {notRun} not run.",
     "passed": "{count} verification {count:result|results} passed this week.",
     "passedWithGaps": "{count} verification {count:result|results} passed this week, {partial} of them partially verified.",
+    "unreadable": "{count} verification {count:result|results} cannot be read, so whether {count:it|they} passed is unknown.",
     "failedToLoad": "Could not load weekly insights.",
     "loading": "Loading weekly insights",
     "empty": "No completed work records this week",
@@ -3023,6 +3028,8 @@
     "ruleNote": "Applies to all later work and is never finished",
     "basisFailed": "The work it rests on failed verification",
     "basisFailedThen": "The work it rests on failed verification. {note}",
+    "basisUnreadable": "The verification of the work it rests on cannot be read, so whether it passed is unknown",
+    "basisUnreadableThen": "The verification of the work it rests on cannot be read, so whether it passed is unknown. {note}",
     "why": {
       "unsaid": "Nothing was said when the work was saved",
       "missing": "The open item it left cannot be found",
@@ -3080,6 +3087,7 @@
     "verification": "Verification cannot be read",
     "pages": "{count} more page is damaged and cannot be read, so it was not searched|{count} more pages are damaged and cannot be read, so they were not searched",
     "sessionsLeftOut": "The verification of {count} more Session is damaged and cannot be read, so it may or may not fit this filter|The verification of {count} more Sessions is damaged and cannot be read, so they may or may not fit this filter",
+    "sessionsNotSearched": "The work summary or file list of {count} more Session is damaged and cannot be read, so the search did not cover it and it may match|The work summary or file list of {count} more Sessions is damaged and cannot be read, so the search did not cover them and they may match",
     "reviewPages": "The page list stored when this finished is damaged and cannot be read; the pages here are worked out from what is stored now."
   }
 }

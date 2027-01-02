@@ -7,6 +7,7 @@ import {
   type Read,
   type Unreadable,
 } from "@work-intelligence/core";
+import { hasUnreadableBasis } from "./knowledge-page-progress.js";
 import { NEWEST_REQUEST_SQL, PENDING_REQUESTS_SQL, REQUEST_COUNT_SQL } from "./knowledge-page-requests.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { CELLS } from "./stored-cells.js";
@@ -48,6 +49,7 @@ export const PAGE_BODY_COLUMNS = [
   "sections_json",
   "version",
   "sourced_through",
+  "review_basis_json",
   "update_requested_at",
   "pending_requests_json",
   "pending_requests",
@@ -64,7 +66,6 @@ export const PAGE_COLUMNS = [
   "covered_through_completed_at",
   "covered_through_session_id",
   "reviewed_through_revision",
-  "review_basis_json",
 ] as const satisfies ReadonlyArray<keyof PageRow>;
 
 const DERIVED_COLUMNS: Partial<Record<keyof PageRow, string>> = {
@@ -141,11 +142,19 @@ export function shownSections(json: string): { sections: StoredKnowledgePageSect
   return read.kind === "value" ? { sections: read.value } : { sections: [], unreadable: ["sections"] };
 }
 
-/** What a page says where nobody can read its sections: whether a source of theirs needs a check is then not known. */
-export const unreadablePageFields = (
-  row: Pick<PageRow, "sections_json">,
-): Pick<KnowledgePageRecord, "unreadable" | "needsReview"> =>
-  hasUnreadableSections(row.sections_json) ? { unreadable: ["sections"], needsReview: true } : {};
+/**
+ * What a page says where nobody can read its sections, or what it was compared with: whether a source of theirs needs a
+ * check is then not known.
+ */
+export function unreadablePageFields(
+  row: Pick<PageRow, "sections_json" | "review_basis_json">,
+): Pick<KnowledgePageRecord, "unreadable" | "needsReview"> {
+  const unreadable: NonNullable<KnowledgePageRecord["unreadable"]> = [
+    ...(hasUnreadableSections(row.sections_json) ? (["sections"] as const) : []),
+    ...(hasUnreadableBasis(row.review_basis_json) ? (["reviewBasis"] as const) : []),
+  ];
+  return unreadable.length > 0 ? { unreadable, needsReview: true } : {};
+}
 
 /** Equal for two stored texts exactly when their readers see the same sections, or neither can be read and both say the same. */
 export function sectionsText(json: string): string {

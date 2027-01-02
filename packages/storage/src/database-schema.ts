@@ -1,10 +1,9 @@
 import { ATTENTION_INDEXES } from "./query/attention-index-sql.js";
 import { CONFIRMED_CONVENTION_SQL } from "./query/knowledge-index-sql.js";
 import {
+  indexedVerificationSql,
   LENGTH_CLASS_SQL,
   LONG_SESSION_SQL,
-  sessionNotInProgressSql,
-  verificationStateSql,
   UPDATED_LATER_SQL,
 } from "./query/session-index-sql.js";
 
@@ -317,8 +316,8 @@ export const NAMED_READ_INDEXES = {
   },
   idx_sessions_project_voided_completed: {
     table: "sessions",
-    // The last column is the verification state, so a count per state reads no Session row.
-    sql: `CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC, ${verificationStateSql("verification_json")})`,
+    // The last column is the verification state, so a count per state reads only the rows it does not tell.
+    sql: `CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC, ${indexedVerificationSql("verification_json")})`,
   },
   idx_sessions_long_completed: {
     table: "sessions",
@@ -326,11 +325,11 @@ export const NAMED_READ_INDEXES = {
     sql: `CREATE INDEX idx_sessions_long_completed ON sessions(project_id, ${LENGTH_CLASS_SQL("")}, completed_at DESC, walk_seq DESC, started_at)
         WHERE ${LONG_SESSION_SQL("")}`,
   },
-  // Partial: a statement that names it states `voided_at IS NULL` and `sessionNotInProgressSql` as written.
+  // Partial: a statement that names it states `voided_at IS NULL`. The last column tells which are in progress.
   idx_sessions_readable: {
     table: "sessions",
-    sql: `CREATE INDEX idx_sessions_readable ON sessions(project_id, completed_at, id, receipt_revision)
-        WHERE voided_at IS NULL AND ${sessionNotInProgressSql("")}`,
+    sql: `CREATE INDEX idx_sessions_readable ON sessions(project_id, completed_at, id, receipt_revision, ${indexedVerificationSql("verification_json")})
+        WHERE voided_at IS NULL`,
   },
   // Partial: a statement that names it states `UPDATED_LATER_SQL`.
   idx_sessions_updated_later: {

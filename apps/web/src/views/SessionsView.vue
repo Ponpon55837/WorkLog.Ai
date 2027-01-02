@@ -213,6 +213,13 @@ const moreShown = computed(
     Boolean(searchTerm.value || dateFrom.value || dateTo.value) ||
     voidedFilter.value !== "exclude",
 );
+const leftOutNotes = computed(() => {
+  const { verification = 0, searchedText = 0 } = sessionsUnreadable.value ?? {};
+  return [
+    ...(verification > 0 ? [t("unreadable.sessionsLeftOut", { count: verification })] : []),
+    ...(searchedText > 0 ? [t("unreadable.sessionsNotSearched", { count: searchedText })] : []),
+  ];
+});
 const selectedDay = computed(() => (dateFrom.value && dateFrom.value === dateTo.value ? dateFrom.value : ""));
 const dateRange = computed({
   get: () => ({ from: dateFrom.value, to: dateTo.value }),
@@ -452,9 +459,9 @@ onBeforeUnmount(() => {
           ><UiButton size="sm" @click="retrySessions">{{ t("common.retry") }}</UiButton></template
         >
       </UiFlash>
-      <UiFlash v-else-if="sessionsUnreadable > 0" tone="attention" data-testid="sessions-unreadable">{{
-        t("unreadable.sessionsLeftOut", { count: sessionsUnreadable })
-      }}</UiFlash>
+      <UiFlash v-else-if="leftOutNotes.length > 0" tone="attention" data-testid="sessions-unreadable">
+        <p v-for="note in leftOutNotes" :key="note">{{ note }}</p>
+      </UiFlash>
     </template>
 
     <section id="sessions-panel-sessions" ref="listTop" role="tabpanel" aria-labelledby="sessions-tab-sessions">

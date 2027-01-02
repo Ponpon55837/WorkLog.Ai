@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import type { ClosedCalendarRange, UnreadableReportSessions } from "@work-intelligence/core";
 import { reportSessionFilter } from "./report-service.js";
+import { prepared } from "./prepared-statements.js";
 import type { SessionKey, SessionStep, WalkReads } from "./session-repository.js";
 
 /** The finished Sessions of a period: what every list of a report is made of. */
@@ -69,8 +70,8 @@ export function sumOfSessions(
   state?: "in_progress",
 ): number {
   const filter = reportSessionFilter(range, projectId, state);
-  const row = db
-    .prepare(`SELECT COALESCE(SUM(${sql}), 0) AS total FROM ${filter.from} WHERE ${filter.sql}`)
-    .get(...filter.parameters) as { total: number };
+  const row = prepared(db, `SELECT COALESCE(SUM(${sql}), 0) AS total FROM ${filter.from} WHERE ${filter.sql}`).get(
+    ...filter.parameters,
+  ) as { total: number };
   return row.total;
 }

@@ -12,6 +12,7 @@ import type {
 } from "@work-intelligence/core";
 import { COMPLETE, KEYSET_CURSOR_SHAPES, calendarRangeDays } from "@work-intelligence/core";
 import { throughIndex } from "./database-schema.js";
+import { prepared, rowsOf } from "./prepared-statements.js";
 import type { CursorValue } from "./query/cursor-codec.js";
 import { dayBucketSql, dayBucketsJson } from "./query/calendar-range.js";
 import {
@@ -37,8 +38,10 @@ import {
   type ReadMeter,
 } from "./query/link-candidates.js";
 import { LIVE_BY_COMPLETION, overlapWalks } from "./query/overlap-walks.js";
-import { LIVE_FEEDBACK_SQL, STORED_VERIFICATION_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
-import { recordedState, shownState, type StoredVerificationState } from "./session-verification.js";
+import { indexedVerificationSql, rowVerificationSql } from "./query/session-index-sql.js";
+import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
+import { recordedState, shownState, statesSql, verificationState } from "./session-verification.js";
+import { readVerification } from "./stored-json.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
 export interface TimelineOptions {
@@ -88,7 +91,7 @@ type StreamRow = {
   title: string;
   // Sessions.
   started_at?: string | null;
-  verification?: StoredVerificationState;
+  verification_json?: string | null;
   // Knowledge events.
   knowledge_id?: string;
   kind?: TimelineKnowledgeEventKind;
@@ -149,7 +152,7 @@ function sourceKey(source: Source): [KeyColumnSql, ...KeyColumnSql[]] {
 }
 
 const SESSION_ROW_SQL = `SELECT 's' AS source, ${SOURCE_RANK.s} AS source_rank, s.completed_at AS at, s.id AS key, s.walk_seq, s.project_id, s.title, s.started_at,
-                ${STORED_VERIFICATION_SQL("s")} AS verification`;
+                s.verification_json`;
 
 /**
  * One project's Sessions of the range, in key order: each walk is in key order through its index, so SQLite merges them
@@ -218,7 +221,7 @@ function compareStream(a: StreamRow, b: StreamRow): number {
 }
 
 function toSession(row: StreamRow): TimelineSession {
-  const { verification, marks } = shownState(row.verification!);
+  const { verification, marks } = shownState(verificationState(readVerification(row.verification_json)));
   return {
     id: row.key,
     projectId: row.project_id,
@@ -254,7 +257,7 @@ const COMPLETED_AT: KeyColumnSql = { sql: "s.completed_at", direction: "asc", ki
  * Counts over rows of one Session's `verification` each: worked out once per Session, in a subquery `LIMIT -1` keeps
  * whole, and filtered on, which steps less than adding up a comparison per count.
  */
-const COUNTS_SQL = `COUNT(*) AS sessions, COUNT(*) FILTER (WHERE verification IN ('passed', 'partial')) AS passed,
+const COUNTS_SQL = `COUNT(*) AS sessions, COUNT(*) FILTER (WHERE verification IN ${statesSql("passes")}) AS passed,
   COUNT(*) FILTER (WHERE verification = 'failed') AS failed, COUNT(*) FILTER (WHERE verification = 'partial') AS partial,
   COUNT(*) FILTER (WHERE verification = 'in_progress') AS inProgress,
   COUNT(*) FILTER (WHERE verification = 'unreadable') AS unreadable`;
@@ -331,9 +334,7 @@ export class TimelineRepository {
     const streamFrom = from?.slice(0, 3);
     const fetch = limit - rows.length + 1;
     const read = (sql: string, parameters: (projectId: string) => SQLInputValue[]) =>
-      options.projectIds.map(
-        (projectId) => this.db.prepare(sql).iterate(...parameters(projectId), fetch) as Iterator<StreamRow>,
-      );
+      options.projectIds.map((projectId) => rowsOf<StreamRow>(this.db, sql, [...parameters(projectId), fetch]));
     const sessions = sessionsRead(options.range, streamFrom);
     const partitions = [
       ...read(sessions.sql, sessions.parameters),
@@ -481,33 +482,35 @@ export class TimelineRepository {
     // holds the start too (a Session starts no later than it completes); one completed from the end on counts when it
     // started before it.
     const sessionsOfScope = `CROSS JOIN ${SESSIONS_BY_COMPLETION} ON s.project_id = scope_project.value AND s.voided_at IS NULL`;
-    const days = this.db
-      .prepare(
-        `SELECT date, ${COUNTS_SQL}
-           FROM (SELECT day.key AS place, day.value ->> 0 AS date, ${STORED_VERIFICATION_SQL("s")} AS verification
+    const days = prepared(
+      this.db,
+      `SELECT date, ${COUNTS_SQL}
+           FROM (SELECT day.key AS place, day.value ->> 0 AS date, ${SESSION_VERIFICATION_SQL("s")} AS verification
              FROM json_each(?) day CROSS JOIN json_each(?) scope_project ${sessionsOfScope} AND ${dayBucketSql("s.completed_at", "day")}
              LIMIT -1)
            GROUP BY place ORDER BY place`,
-      )
-      .all(dayBucketsJson(calendarRangeDays(range)), projects) as unknown as Array<
+    ).all(dayBucketsJson(calendarRangeDays(range)), projects) as unknown as Array<
       TimelineSessionCounts & { date: string }
     >;
-    // Completed from the end on and started before it: the stream's walks (`overlapWalks`) from the end on.
+    // Completed from the end on and started before it: the stream's walks (`overlapWalks`) from the end on. The first
+    // tells the state through its index; for the rest it is asked once, outside them, as the stream does.
     const walks = overlapWalks([COMPLETED_AT], { start: end, end }, undefined);
-    const completedAfterRange = this.db
-      .prepare(
-        `SELECT ${COUNTS_SQL}
-           FROM (${walks
-             .map(
-               (walk) => `SELECT ${STORED_VERIFICATION_SQL("s")} AS verification
+    const completedAfterRange = prepared(
+      this.db,
+      `SELECT ${COUNTS_SQL}
+           FROM (SELECT COALESCE(known, (SELECT ${rowVerificationSql("verification_json")} FROM sessions WHERE rowid = place)) AS verification
+             FROM (${walks
+               .map(
+                 (
+                   walk,
+                 ) => `SELECT ${walk.index === LIVE_BY_COMPLETION ? indexedVerificationSql("s.verification_json") : "NULL"} AS known, s.rowid AS place
              FROM json_each(?) scope_project CROSS JOIN ${throughIndex(walk.index, "s")} ON s.project_id = scope_project.value
              WHERE ${walk.where} AND ${STARTED_BEFORE_SQL("s")} ${walk.bounds.sql}`,
-             )
-             .join(" UNION ALL ")} LIMIT -1)`,
-      )
-      .get(
-        ...walks.flatMap((walk) => [projects, end, end, ...walk.bounds.parameters]),
-      ) as unknown as TimelineSessionCounts;
+               )
+               .join(" UNION ALL ")}) LIMIT -1)`,
+    ).get(
+      ...walks.flatMap((walk) => [projects, end, end, ...walk.bounds.parameters]),
+    ) as unknown as TimelineSessionCounts;
     const count = (sql: string) => (this.db.prepare(sql).get(projects, start, end) as { total: number }).total;
     const feedback = this.db
       .prepare(

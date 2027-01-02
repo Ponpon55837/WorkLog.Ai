@@ -1,9 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { byIdList, idListJson, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
-import { STORED_VERIFICATION_SQL } from "./query/validity.js";
-import type { StoredVerificationState } from "./session-verification.js";
-import { CELLS } from "./stored-cells.js";
-import { storedCaseSql } from "./stored-cell-sql.js";
+import { listsGaps, verificationState, type StoredVerificationState } from "./session-verification.js";
+import { readVerification } from "./stored-json.js";
 
 export interface ReportWorkRow {
   id: string;
@@ -14,8 +12,8 @@ export interface ReportWorkRow {
   content_seq: number;
   completed_at: string;
   verification: StoredVerificationState;
-  /** Its verification names something that was not checked: the row whose details a work's gaps are read from. */
-  gaps: number;
+  /** Its verification, where one can be read, names something that was not checked: the row whose details a work's gaps are read from. */
+  gaps: boolean;
 }
 
 export interface ReportWorkDetail {
@@ -30,22 +28,24 @@ export interface ReportWorkItem {
   text: string;
 }
 
-/** Whether the verification names gaps; of one nobody can read, `verification` says so. */
-const GAPS_SQL = storedCaseSql("s.verification_json", CELLS.sessions.verification_json, {
-  value: "IFNULL(json_array_length(s.verification_json, '$.gaps'), 0) > 0",
-  absent: "0",
-  unreadable: "0",
-});
-
 export function readReportWorkRows(db: DatabaseSync, ids: Iterable<string>): ReportWorkRow[] {
-  return db
+  const rows = db
     .prepare(
       `SELECT s.id, s.project_id, ${TRACKED_PROJECT_SQL("s")} AS tracked, s.voided_at IS NOT NULL AS voided,
-         s.walk_seq, s.content_seq, s.completed_at, ${STORED_VERIFICATION_SQL("s")} AS verification,
-         ${GAPS_SQL} AS gaps
+         s.walk_seq, s.content_seq, s.completed_at, s.verification_json
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
     )
-    .all(idListJson(ids)) as unknown as ReportWorkRow[];
+    .all(idListJson(ids)) as unknown as Array<
+    Omit<ReportWorkRow, "verification" | "gaps"> & { verification_json: string | null }
+  >;
+  return rows.map(({ verification_json, ...row }) => {
+    const read = readVerification(verification_json);
+    return {
+      ...row,
+      verification: verificationState(read),
+      gaps: read.kind === "value" && listsGaps(read.value),
+    };
+  });
 }
 
 export function readReportWorkTitles(db: DatabaseSync, ids: Iterable<string>): Map<string, string> {

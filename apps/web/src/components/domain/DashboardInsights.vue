@@ -50,6 +50,10 @@ const verificationText = computed(() => {
   if (i.passedWithGaps > 0) return t("insights.passedWithGaps", { count: i.count, partial: i.passedWithGaps });
   return t("insights.passed", { count: i.count });
 });
+const unreadableText = computed(() => {
+  const count = insight.value?.unreadable ?? 0;
+  return count > 0 ? t("insights.unreadable", { count }) : "";
+});
 </script>
 <template>
   <UiBox data-testid="dashboard-insights">
@@ -90,8 +94,8 @@ const verificationText = computed(() => {
           t("insights.projectReport")
         }}</UiButton>
       </p>
-      <p :class="{ 'dashboard-insights__attention': insight.verification !== 'passed' }">
-        {{ verificationText }}
+      <p :class="{ 'dashboard-insights__attention': insight.verification !== 'passed' || unreadableText }">
+        {{ verificationText }} {{ unreadableText }}
         <UiButton size="sm" variant="invisible" :to="reportLink">{{ t("insights.verificationReport") }}</UiButton>
       </p>
     </div>

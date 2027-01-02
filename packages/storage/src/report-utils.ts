@@ -11,6 +11,7 @@ import type {
   WorkEventType,
   WorkReportPeriod,
 } from "@work-intelligence/core";
+import { STATE_MEANINGS } from "./session-verification.js";
 
 export interface ReportTimelineRow {
   completedAt: string;
@@ -147,7 +148,7 @@ export function buildReportDays(
     const { date } = days[lastStartAtOrBefore(starts, Date.parse(completedAt))]!;
     const day = totals.get(date) ?? { date, sessions: 0, passed: 0, failed: 0, partial: 0 };
     day.sessions += 1;
-    if (status === "passed" || status === "partial") day.passed += 1;
+    if (STATE_MEANINGS[status].passes) day.passed += 1;
     if (status === "partial") day.partial += 1;
     if (status === "failed") day.failed += 1;
     if (status === "unreadable") day.unreadable = (day.unreadable ?? 0) + 1;

@@ -7,6 +7,7 @@ import {
   type ExecutionStatus,
   type KnowledgeCandidateBacklogCounts,
   type PartlyWrittenField,
+  type RequestListField,
   type PolicyStatus,
   type RedactionSummary,
   type RefusalCause,
@@ -293,6 +294,28 @@ export function valueUnreadableReceipt(
   receipt.put("outcome", outcome);
   receipt.put("field", field);
   receipt.put("say", SEND_WHOLE[field]);
+  putServer(receipt, around.server);
+  return receipt.value;
+}
+
+const SOURCES_NOT_READABLE =
+  "The saved list of this request's source Sessions cannot be read, so what you cite cannot be checked. Nothing was written and the request is as it was. Do not send it again. Tell the user, who can cancel this request and make a new one.";
+/** A save for a request whose sources nobody can read. */
+export const SOURCES_UNREADABLE = {
+  outcome: oneOf("stored_value_unreadable"),
+  field: oneOf("sourceSessionIds"),
+  say: oneOf(SOURCES_NOT_READABLE),
+  server: SERVER,
+} as const satisfies Shape;
+
+export function sourcesUnreadableReceipt(
+  { outcome, field }: StoredValueUnreadableResult<RequestListField>,
+  around: ReceiptSurroundings,
+): Record<string, unknown> {
+  const receipt = new Receipt(SOURCES_UNREADABLE);
+  receipt.put("outcome", outcome);
+  receipt.put("field", field);
+  receipt.put("say", SOURCES_NOT_READABLE);
   putServer(receipt, around.server);
   return receipt.value;
 }

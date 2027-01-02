@@ -117,8 +117,11 @@ const notes = computed(() => {
   const page = openPage.value;
   if (!page) return [];
   return [
-    ...(page.unreadable
+    ...(page.unreadable?.includes("sections")
       ? [{ text: t("knowledge.sectionsUnreadable"), hint: undefined, testid: "knowledge-page-unreadable" }]
+      : []),
+    ...(page.unreadable?.includes("reviewBasis")
+      ? [{ text: t("knowledge.reviewBasisUnreadable"), hint: undefined, testid: "knowledge-page-basis-unreadable" }]
       : []),
     ...(page.updateRequestedAt
       ? [{ text: t("knowledge.pageRequestedReason"), hint: undefined, testid: "knowledge-page-requested" }]

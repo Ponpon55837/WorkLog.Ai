@@ -99,9 +99,9 @@ import {
   type OneProject,
 } from "./observation-stamp.js";
 import { selectList } from "./session-record-codecs.js";
-import { copiedLists } from "./unreadable-cells.js";
+import { copiedLists, requestSourcesUnreadable } from "./unreadable-cells.js";
 import { readFields } from "./stored-fields.js";
-import { unreadableSourcesNotice } from "./request-lists.js";
+import { unsavableSourcesNotice } from "./request-lists.js";
 
 const MAX_SOURCE_SESSIONS = 10;
 const EXISTING_KNOWLEDGE_LIMITS = { active: 300, archived: 100, rejected: 50, proposed: 30 } as const;
@@ -734,7 +734,7 @@ export class KnowledgeCandidateService {
       sessions: listed,
       ...(unlisted > 0 ? { unlistedSessionCount: unlisted } : {}),
       ...(unavailable > 0 ? { unavailableSessionCount: unavailable } : {}),
-      ...unreadableSourcesNotice(claimed.request),
+      ...unsavableSourcesNotice(claimed.request),
       omittedWorkSummarySections: ["scope", "verification"],
       sessionReadWith: "work_get_session",
       ...titles,
@@ -766,10 +766,8 @@ export class KnowledgeCandidateService {
     }
     if (!isWorkableStatus("knowledge_candidate_requests", request.status))
       return this.closedAnswer(request, input.candidates);
-    const sources = this.sourcesAmong(
-      request,
-      input.candidates.map(({ sourceSessionId }) => sourceSessionId),
-    );
+    if (request.unreadable) return requestSourcesUnreadable();
+    const sources: ReadonlySet<string> = new Set(request.sourceSessionIds);
     const outside = input.candidates.flatMap(({ sourceSessionId }, index) =>
       sources.has(sourceSessionId) ? [] : [{ sourceSessionId, index }],
     );
@@ -1013,15 +1011,6 @@ export class KnowledgeCandidateService {
     };
   }
 
-  /** The sources of a request among `ids`: where nobody can read its list, every Session of its project may be one. */
-  private sourcesAmong(request: KnowledgeCandidateRequest, ids: readonly string[]): ReadonlySet<string> {
-    if (!request.unreadable) return new Set(request.sourceSessionIds);
-    const ofProject = this.db.prepare(
-      `SELECT 1 FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ? AND s.project_id = ?`,
-    );
-    return new Set(ids.filter((id) => ofProject.get(id, request.projectId)));
-  }
-
   /** What a submission to a closed request gets: the first answer when it is the same submission, else a refusal. */
   private closedAnswer(
     request: KnowledgeCandidateRequest,
@@ -1059,7 +1048,9 @@ export class KnowledgeCandidateService {
       at += 1;
     }
     const left = sanitized.flatMap(({ value }, index) => (keptAt.has(index) ? [] : [value.sourceSessionId]));
-    const sources = this.sourcesAmong(request, left);
+    // Whether one left out was a source cannot be told.
+    if (request.unreadable && left.length > 0) return requestSourcesUnreadable();
+    const sources = new Set(request.sourceSessionIds);
     const live = liveSourceIds(this.db, request.projectId, left);
     if (left.some((id) => !sources.has(id) || live.has(id))) return undefined;
     const legacy = rows.filter((row) => row.overlaps_json === null).map(toCandidate);

@@ -90,7 +90,10 @@ const STATEMENTS = {
   },
   "the expression itself": {
     "stored-cell-sql.ts at": 1,
-    "stored-cell-sql.ts insideSql": 3,
+    "stored-cell-sql.ts caseSql": 3,
+    "stored-cell-sql.ts firstEntriesSql": 2,
+    "stored-cell-sql.ts insideSql": 4,
+    "stored-cell-sql.ts needsRowSql": 1,
   },
   "an index holds the expression, so it names no cell: it gives no state where the text cannot be read, and readers ask `storedCaseSql` beside it":
     {

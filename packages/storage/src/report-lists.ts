@@ -37,7 +37,7 @@ import {
   updatedInPeriodSql,
   type SpanningRead,
 } from "./query/spanning-sessions.js";
-import { STORED_VERIFICATION_SQL } from "./query/validity.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import type { ReportDecisionReader } from "./report-decisions.js";
 import {
   periodSessions,
@@ -59,6 +59,7 @@ import {
 import { reportSources } from "./report-source-evidence.js";
 import type { ReportRiskFact } from "./report-wording.js";
 import { currentDataRevision } from "./session-receipt.js";
+import { statesSql } from "./session-verification.js";
 import type { SessionKey, SessionRepository, SessionStep } from "./session-repository.js";
 
 export interface ReportListFilter {
@@ -85,7 +86,7 @@ const REPORT_LIST: KeysetSpec<ListPlace> = {
 /** How many pieces of evidence of each kind a Session `s` has without a text query (`filterReportEvidence`). */
 const EVIDENCE_COUNT_SQL: Record<ReportEvidenceKind, string> = {
   handoff: `(NOT ${NO_HANDOFF_SQL})`,
-  verification: `(${STORED_VERIFICATION_SQL("s")} NOT IN ('not_supplied', 'unreadable'))`,
+  verification: `(${SESSION_VERIFICATION_SQL("s")} IN ${statesSql("reported")})`,
   "changed-files": HAS_FILES_SQL,
   event: `EXISTS (SELECT 1 FROM ${throughIndex("idx_events_session_occurred", "e")}
     WHERE e.session_id = s.id AND e.type IN ('verification', 'note', 'closing'))`,
@@ -93,7 +94,7 @@ const EVIDENCE_COUNT_SQL: Record<ReportEvidenceKind, string> = {
     WHERE e.session_id = s.id AND e.voided_at IS NULL)`,
 };
 
-const VERIFICATION_UNREADABLE_SQL = `(${STORED_VERIFICATION_SQL("s")} = 'unreadable')`;
+const VERIFICATION_UNREADABLE_SQL = `(${SESSION_VERIFICATION_SQL("s")} = 'unreadable')`;
 
 /** The Session changed files and did not verify all of it: `unverified` in SQL is the total of what this keeps. */
 function isUnverified({ changedFiles, verification }: WorkSessionRecord): boolean {
@@ -228,11 +229,11 @@ export class ReportListReader {
           scope,
           whole,
           (sessions) => sessions.filter(isUnverified),
-          `(${STORED_VERIFICATION_SQL("s")} <> 'passed' AND ${HAS_FILES_SQL})`,
+          `(${SESSION_VERIFICATION_SQL("s")} <> 'passed' AND ${HAS_FILES_SQL})`,
         ),
         // One whose verification nobody can read is listed, marked: nothing says it passed.
         unreadable: () => ({
-          changedFiles: sum(`(${STORED_VERIFICATION_SQL("s")} <> 'passed' AND ${FILES_UNREADABLE_SQL})`),
+          changedFiles: sum(`(${SESSION_VERIFICATION_SQL("s")} <> 'passed' AND ${FILES_UNREADABLE_SQL})`),
           verification: 0,
         }),
       }),

@@ -31,12 +31,14 @@ import {
   REDACTIONS,
   SERVER,
   SKIPPED,
+  SOURCES_UNREADABLE,
   answerBounds,
   notFoundReceipt,
   putBacklog,
   putRedactions,
   putServer,
   skippedReceipt,
+  sourcesUnreadableReceipt,
   storedInstant,
   type ReceiptSurroundings,
   codeOnly,
@@ -377,6 +379,7 @@ const REPORT_SAVE_SHAPES = {
     server: SERVER,
   },
   report_summary_request_not_ready: refusedByStatus("report_summary_request_not_ready", REPORT_SYNTHESIS_STATUSES),
+  stored_value_unreadable: SOURCES_UNREADABLE,
   not_found: NOT_FOUND,
   skipped: SKIPPED,
 } as const satisfies Record<ReportSaveResult["outcome"], Shape>;
@@ -399,6 +402,7 @@ function incompleteGroups(blocks: ReportSummaryIncompleteSource[]) {
 export function toReportSaveReceipt(result: ReportSaveResult, around: ReceiptSurroundings): Record<string, unknown> {
   if (result.outcome === "not_found") return notFoundReceipt(around);
   if (result.outcome === "skipped") return skippedReceipt(result, around);
+  if (result.outcome === "stored_value_unreadable") return sourcesUnreadableReceipt(result, around);
   if (result.outcome === "report_summary_request_not_ready") {
     return statusReceipt(REPORT_SAVE_SHAPES.report_summary_request_not_ready, result, around);
   }

@@ -4,7 +4,7 @@ import { pathsReferToSameFile } from "@work-intelligence/shared/file-identity";
 import { RestoreDatabaseError } from "./backup.js";
 import { openDatabaseConnection } from "./database-connection.js";
 import { readDatabaseLineageId } from "./database-lineage.js";
-import { STORED_VERIFICATION_SQL } from "./query/validity.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { currentKeyOf, sourceKey, type RestoreExpectation } from "./restore-keys.js";
 import { getAppliedSchemaVersions, LATEST_SCHEMA_VERSION } from "./schema-migrations.js";
 
@@ -22,7 +22,7 @@ export type BackupComparison = { readonly expected: RestoreExpectation } & (
 );
 
 // The states the lists filter by. A second void keeps the first one's state.
-const STATES_SQL = `SELECT s.id, ${STORED_VERIFICATION_SQL("s")} AS verification, s.voided_at IS NOT NULL AS voided
+const STATES_SQL = `SELECT s.id, ${SESSION_VERIFICATION_SQL("s")} AS verification, s.voided_at IS NOT NULL AS voided
   FROM sessions s`;
 
 interface StateRow {

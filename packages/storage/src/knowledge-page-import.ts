@@ -289,7 +289,9 @@ export class PageImport {
         // What this machine already knew stays known, so only a later change can lower the file's claim.
         const known = knownRevision(page.reviewed_through_revision, before);
         const w = Math.max(known, knownUpTo(known));
-        raise.run(revision, serializeBasis({ ...basis, h: before?.h, w }), transfer.pageId);
+        // The file tells what its writer passed, not under what this page was: that stays unknown.
+        const passedUnder = before?.unknown ? page.review_basis_json : serializeBasis({ ...basis, h: before?.h, w });
+        raise.run(revision, passedUnder, transfer.pageId);
         continue;
       }
       const progress = adoptedProgress(after, basis, transfer.through, page.reviewed_through_revision, vouched);

@@ -133,7 +133,7 @@ const largestOf = <Value extends string>(values: readonly (Value | null)[]): Val
 /** A closer that does not stand has made the part unknown already, and what is open rests on nobody. */
 function markOf(level: number, state: StoredState): Pick<DecisionFollowUpPart, "sourceState"> {
   const answered = level !== LEVEL.unknown && level !== LEVEL.open;
-  return answered && state === "verification_failed" ? { sourceState: state } : {};
+  return answered && state !== null && state !== "voided" ? { sourceState: state } : {};
 }
 
 /** One part, whichever of its events comes first: the least sure of them answers, and a closer is one they all name. */

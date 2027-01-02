@@ -25,7 +25,7 @@ import { useThreadsStore } from "../../stores/threads";
 import { formatShortDay, formatShortDayTime } from "../../utils/format";
 import type { GraphTab } from "../../utils/graph-tabs";
 import { listPosition } from "../../utils/list-position";
-import { rowVerificationVisual } from "../../utils/status";
+import { rowVerificationVisual, unreadableStatus } from "../../utils/status";
 import { t } from "../../i18n";
 
 const tab = defineModel<GraphTab>("tab", { required: true });
@@ -154,6 +154,7 @@ function owedLabel(item: ThreadOwedThing): string {
   if (item.kind === "decision") return t("threads.toConfirm");
   if (item.kind === "outstanding") return t("threads.notDone");
   if (item.kind === "gap") return t("threads.notVerified");
+  if (item.text === "unreadable") return unreadableStatus.label;
   return item.text === "failed" ? t("common.failed") : t("threads.notVerified");
 }
 

@@ -85,16 +85,19 @@ const OID: Leaf = { width: 66 };
 const NEXT_ACTIONS = {
   complete_start_record: "finalize again, same key",
   started_at_missing: "work_update_session_metadata { sessionId, startedAt }, only with evidence",
-  verification_missing: "the same tool { sessionId, verification } with the confirmed result, or not_run",
+  verification_missing:
+    "work_update_session_metadata { sessionId, verification } with the confirmed result, or not_run",
   changed_files_unconfirmed:
     "check the diff, then work_update_session_metadata { sessionId, changedFiles } ([] only if none changed)",
-  change_status_missing: 'the same tool { sessionId, changedFilesMode: "merge", changedFileChanges } from the diff',
+  change_status_missing:
+    'work_update_session_metadata { sessionId, changedFilesMode: "merge", changedFileChanges } from the diff',
   summary_sections_missing: "work_update_session_work_summary { sessionId, mode: replace }, all five sections",
-  summary_sections_unreadable: "the same call: stored text damaged",
-  decisions_unsaid: "the same tool { sessionId, mode: patch, decisions with places, nextSteps }",
-  gaps_without_next_steps: "the same tool { sessionId, mode: patch, nextSteps }",
+  summary_sections_unreadable:
+    "stored text damaged: work_update_session_work_summary { sessionId, mode: replace }, all five sections",
+  decisions_unsaid: "work_update_session_work_summary { sessionId, mode: patch, decisions with places, nextSteps }",
   verification_gaps_missing:
     "unverified scope named: resend verification whole with gaps via work_update_session_metadata",
+  gaps_without_next_steps: "work_update_session_work_summary { sessionId, mode: patch, nextSteps }",
   knowledge_page_maintenance:
     "work_get_knowledge_page_context with reviewOnly: true (slugs: work_get_context pendingRequests.knowledgePages)",
 } as const;

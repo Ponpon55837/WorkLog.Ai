@@ -11,6 +11,12 @@ export interface DecisionStanding {
 
 type Decision = Pick<SessionDecisionRecord, "origin" | "sessionId" | "followUp">;
 
+/** What is said about the work a decision rests on: alone, and before a note. */
+const BASIS_KEYS = {
+  verification_failed: ["followUp.basisFailed", "followUp.basisFailedThen"],
+  unreadable: ["followUp.basisUnreadable", "followUp.basisUnreadableThen"],
+} as const satisfies Record<NonNullable<DecisionFollowUp["sourceState"]>, readonly [string, string]>;
+
 /** Why a part cannot be told; a voided or deleted Session may have no name left to give. */
 function unknownNote(part: DecisionFollowUpPart | undefined): string {
   const title = part?.closedBySession?.title;
@@ -67,7 +73,8 @@ export function decisionStanding({ origin, sessionId, followUp }: Decision): Dec
   }
   const visual = followUp.selfReported ? decisionSaidDoneVisual : decisionFollowUpVisual[followUp.state];
   const note = noteOf(followUp, sessionId);
-  if (followUp.sourceState !== "verification_failed") return { visual, note };
+  if (!followUp.sourceState) return { visual, note };
+  const [alone, withNote] = BASIS_KEYS[followUp.sourceState];
   // First, because a list cuts the end of its one line, and the names in a note can be of any length.
-  return { visual, note: note ? t("followUp.basisFailedThen", { note }) : t("followUp.basisFailed") };
+  return { visual, note: note ? t(withNote, { note }) : t(alone) };
 }

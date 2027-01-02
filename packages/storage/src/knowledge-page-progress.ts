@@ -19,7 +19,7 @@ import { byIdList, idListJson } from "./query/single-candidate.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { LINKED_TO_LISTED_SQL, linkedSessionRows } from "./query/link-candidates.js";
 import { sessionNotInProgressSql } from "./query/session-index-sql.js";
-import { readChangedFiles, withoutWord } from "./stored-json.js";
+import { readChangedFiles } from "./stored-json.js";
 import { CELLS } from "./stored-cells.js";
 import { storedEntriesSql } from "./stored-cell-sql.js";
 
@@ -46,6 +46,8 @@ export interface ReviewBasis {
   files: string[];
   /** Sessions with a live link to a cited one, the cited ones excluded. */
   linked: string[];
+  /** In W only: nobody can read what the page was passed under, so of the passed Sessions only `linked` are known to be. */
+  unknown?: true;
   /** In W only: the revision the page was reviewed through when it was first written. */
   h?: number;
   /** In W only: the revision a whole read last checked this content to. Without it the reviewed revision stands in. */
@@ -166,12 +168,13 @@ export function readPageBasis(
   return pageBasisReader(db, projectId)(sections);
 }
 
-export function serializeBasis({ lack, cited, files, linked, h, w }: ReviewBasis): string {
+export function serializeBasis({ lack, cited, files, linked, unknown, h, w }: ReviewBasis): string {
   return JSON.stringify({
     lack,
     cited,
     files,
     linked,
+    ...(unknown ? { unknown } : {}),
     ...(h === undefined ? {} : { h }),
     ...(w === undefined ? {} : { w }),
   });
@@ -206,17 +209,27 @@ export function movedBasis(
   });
 }
 
+/** The text of a basis that nobody can read, where the one that was there named what has to go. */
+const LOST_BASIS = "{}";
+
+export const hasUnreadableBasis = (json: string | null): boolean =>
+  decode(CELLS.knowledge_pages.review_basis_json, json).kind === "unreadable";
+
+/**
+ * The stored basis, undefined for a page that has none. What nobody can read is not none: it shows of no passed Session
+ * that the page was compared with it, and of no source that its content knew it (`w` 0), so all that can matter return.
+ */
 export function parseBasis(json: string | null): ReviewBasis | undefined {
-  const value: (Pick<ReviewBasis, "cited" | "files" | "linked"> & Record<string, unknown>) | undefined = withoutWord(
-    decode(CELLS.knowledge_pages.review_basis_json, json),
-    "again",
-  );
-  if (!value) return undefined;
+  const read = decode(CELLS.knowledge_pages.review_basis_json, json);
+  if (read.kind === "absent") return undefined;
+  if (read.kind === "unreadable") return { lack: false, cited: [], files: [], linked: [], unknown: true, w: 0 };
+  const value: Pick<ReviewBasis, "cited" | "files" | "linked"> & Record<string, unknown> = read.value;
   return {
     lack: value.lack === true,
     cited: value.cited,
     files: value.files,
     linked: value.linked,
+    ...(value.unknown === true ? { unknown: true } : {}),
     ...(typeof value.h === "number" ? { h: value.h } : {}),
     ...(typeof value.w === "number" ? { w: value.w } : {}),
   };
@@ -250,6 +263,7 @@ export function basisDigest(
 export function candidateUnder(basis: ReviewBasis): (id: string, files: ReadonlySet<string> | undefined) => boolean {
   const cited = new Set(basis.cited);
   const linked = new Set(basis.linked);
+  if (basis.unknown) return (id) => linked.has(id);
   const paths = new Set(basis.files);
   return (id, files) =>
     !cited.has(id) && (basis.lack || !files || linked.has(id) || [...files].some((file) => paths.has(file)));
@@ -273,7 +287,7 @@ export function arrivalWaits(
 /**
  * Whether some Session can be a candidate now that was none before:
  * `W.cited ⊄ N.cited ∨ (¬W.lack ∧ (N.lack ∨ N.files ⊄ W.files ∨ N.linked ⊄ W.linked))`. With `W.lack` every Session
- * that was not cited was a candidate already, so only a dropped citation can bring one back.
+ * that was not cited was a candidate already, so only a dropped citation can bring one back. An unknown `W` shows none.
  */
 export function mayReturn(now: ReviewBasis, before: ReviewBasis): boolean {
   const within = (part: readonly string[], whole: readonly string[]) => {
@@ -281,6 +295,7 @@ export function mayReturn(now: ReviewBasis, before: ReviewBasis): boolean {
     return part.every((value) => set.has(value));
   };
   return (
+    before.unknown === true ||
     !within(before.cited, now.cited) ||
     (!before.lack && (now.lack || !within(now.files, before.files) || !within(now.linked, before.linked)))
   );
@@ -319,8 +334,8 @@ export const idsOf = (sessions: readonly { id: string }[]): string[] => sessions
 
 /**
  * Before a Session row goes, takes its id and the paths only it gave out of every stored basis of the project: `files`
- * becomes its part that the other sources in W still name. A smaller basis can only return more, never less. One that
- * nobody can read and that holds any of them goes as a whole: a reader knows as little of it as of none.
+ * becomes its part that the other sources in W still name. A smaller basis can only return more, never less. The text
+ * of one that nobody can read goes as a whole where it holds any of them, and stays a basis nobody can read.
  */
 export function shrinkReviewBases(db: DatabaseSync, projectId: string, sessionId: string): void {
   const doomed = citedFileColumns(db, projectId, [sessionId])[0];
@@ -331,11 +346,11 @@ export function shrinkReviewBases(db: DatabaseSync, projectId: string, sessionId
   for (const page of db
     .prepare("SELECT id, review_basis_json FROM knowledge_pages WHERE project_id = ? AND review_basis_json IS NOT NULL")
     .all(projectId) as Array<{ id: string; review_basis_json: string }>) {
-    const basis = parseBasis(page.review_basis_json);
-    if (!basis) {
-      if (named.some((name) => page.review_basis_json.includes(name))) update.run(null, page.id);
+    if (hasUnreadableBasis(page.review_basis_json)) {
+      if (named.some((name) => page.review_basis_json.includes(name))) update.run(LOST_BASIS, page.id);
       continue;
     }
+    const basis = parseBasis(page.review_basis_json)!;
     const paths = new Set(basis.files);
     const mentions = basis.cited.includes(sessionId) || basis.linked.includes(sessionId);
     if (!mentions && !doomedFiles.some((file) => paths.has(file))) continue;

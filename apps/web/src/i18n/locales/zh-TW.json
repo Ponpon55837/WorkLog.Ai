@@ -380,6 +380,7 @@
     "sourceSessionVoided": "這條知識的來源工作已作廢（{value}），也沒有其他確認。請更新內容，或選「確認仍有效」。",
     "sourceIsVoided": "來源工作已作廢",
     "sourceVerificationFailed": "來源工作的驗證沒有通過",
+    "sourceVerificationUnreadable": "來源工作的驗證結果讀不懂，無法確認是否通過",
     "broadAppliesToWeakSignal": "範圍較寬：專案最近 {sessions} 個小範圍工作中有 {percent}% 碰到這些路徑，這個訊號較弱",
     "directSessions": "直接提到此路徑：{count} 筆之後的 Session",
     "areaSessions": "同區域變更：{count} 筆之後的 Session",
@@ -567,6 +568,7 @@
     "reviewMarker": "檢視標記",
     "saveNewVersion": "儲存新版本",
     "savedAsVersion": "已儲存為第 {version} 版。",
+    "reviewBasisUnreadable": "這頁上次和哪些工作對照過的紀錄已經損壞，讀不出來。可能漏看的工作都重新列出來了，請再檢查一次這頁。",
     "sectionsUnreadable": "這頁存著的章節已經損壞，讀不出來。這不代表這頁沒有內容。",
     "sectionsUnreadableEdit": "這頁存著的章節已經損壞，讀不出來，所以下面是空白的。儲存時會用你寫的章節取代整頁；版本歷史裡讀得出來的舊版可以拿來參考。",
     "savingCreatesANewVersion": "儲存後會成為新版本，舊版本仍可在版本紀錄中檢視。",
@@ -668,6 +670,7 @@
     "overturnedKnowledgeUnchanged": "已撤銷，項目回到待確認清單。Agent 建立的 Knowledge 已不是使用中，維持原狀。",
     "overturnedKnowledgeMissing": "已撤銷，項目回到待確認清單。Agent 建立的 Knowledge 已不存在。",
     "overturnCreatedKept": "這筆裁決建立的規則之後被改過、確認過或設為慣例，所以沒有撤銷。要還原舊規則，請先封存新規則。",
+    "overturnHistoryUnreadable": "這筆知識的變更記錄讀不懂，無法確認現在的狀態是不是這筆裁決造成的，所以沒有撤銷，項目仍在清單。你可以到 Knowledge 頁自行還原或封存。",
     "overturnNotFound": "找不到這個項目。",
     "overturnedEarlierVerdictStands": "已撤銷。Agent 先前對這筆 Knowledge 的判斷恢復生效，並列在原處；也可以再撤銷它。",
     "overturnRecordChanged": "清單載入後這個項目已經變更，所以沒有撤銷任何判斷。清單已更新為目前狀態。",
@@ -703,6 +706,7 @@
     "overturnedConventionLimit": "{message}這個專案已有 {limit} 筆專案慣例，所以它沒有恢復為專案慣例；取消其中一筆後可以重新設定。",
     "overturnedConventionNeedsReview": "{message}它需要複查，所以沒有恢復為專案慣例；確認內容後可以重新設定。",
     "overturnedConventionChanged": "{message}它在設為專案慣例之後有變動，所以沒有恢復為專案慣例；需要時可以重新設定。",
+    "overturnedConventionUnreadable": "{message}它原本的慣例標記讀不懂，無法確認；請再確認一次，需要時重新設為專案慣例。",
     "convention": "專案慣例",
     "conventionSet": "設為專案慣例",
     "conventionUnset": "取消專案慣例",
@@ -2662,6 +2666,7 @@
     "incomplete": "verification 有 {notSupplied} 筆未回報、{notRun} 筆未執行。",
     "passed": "本週 {count} 筆 verification 通過。",
     "passedWithGaps": "本週 {count} 筆 verification 通過，其中 {partial} 筆為部分驗證。",
+    "unreadable": "另有 {count} 筆 verification 讀不懂，無法確認是否通過。",
     "failedToLoad": "無法載入本週洞察。",
     "loading": "載入本週洞察",
     "empty": "本週尚無完成的工作記錄",
@@ -3023,6 +3028,8 @@
     "ruleNote": "以後的工作都要照做，沒有做完的時候",
     "basisFailed": "依據的工作驗證失敗",
     "basisFailedThen": "依據的工作驗證失敗；{note}",
+    "basisUnreadable": "依據的工作驗證結果讀不懂，無法確認是否通過",
+    "basisUnreadableThen": "依據的工作驗證結果讀不懂，無法確認是否通過；{note}",
     "why": {
       "unsaid": "存檔時沒交代",
       "missing": "找不到它留下的未結項",
@@ -3080,6 +3087,7 @@
     "verification": "驗證紀錄讀不出來",
     "pages": "另有 {count} 頁存著的內容已經損壞，讀不出來，沒有找過",
     "sessionsLeftOut": "另有 {count} 個 Session 的驗證紀錄已經損壞，讀不出來，不知道合不合這個篩選",
+    "sessionsNotSearched": "另有 {count} 個 Session 的工作摘要或檔案清單已經損壞，讀不出來，沒有搜尋到那些內容，不知道符不符合",
     "reviewPages": "完成時存下的知識頁清單已經損壞，讀不出來；這裡列的是用現在的資料算出來的。"
   }
 }

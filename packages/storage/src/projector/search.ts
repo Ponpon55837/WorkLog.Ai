@@ -7,7 +7,8 @@
  *
  * A chunk's id is walk_seq(document) * 2^12 + its position, so the id alone decides its owner and the full-text table
  * needs no numbering of its own. A document with more than 2^12 chunks keeps the first
- * 2^12 and takes an `oversized` skip. Changing how words are cut, which columns are read or their weights means another
+ * 2^12 and takes an `oversized` skip; one with a column nobody can read keeps the rest and takes an `invalid_json` skip.
+ * Changing how words are cut, which columns are read or their weights means another
  * `version`.
  */
 import { createHash } from "node:crypto";
@@ -95,12 +96,14 @@ function derive(db: DatabaseSync, owner: EntityRef): Derived {
   if (walkSeq === null || project === null) throw new Error(`The ${owner.type} or its project has no walk_seq.`);
   const chunks = document.chunks.map((chunk) => ({ ...chunk, tokens: tokenize(chunk.content).join(" ") }));
   const oversized = { reason: "oversized" as const, projectId };
-  if (walkSeq >= WALK_SEQ_LIMIT) return { rows: NO_ROWS, skips: [oversized] };
-  if (chunks.length === 0 && document.paths.length === 0) return { rows: NO_ROWS };
+  // What can be read of it is found; the skip says that a word of the rest is not.
+  const unreadable = document.isUnreadable ? [{ reason: "invalid_json" as const, projectId }] : [];
+  if (walkSeq >= WALK_SEQ_LIMIT) return { rows: NO_ROWS, skips: [oversized, ...unreadable] };
+  if (chunks.length === 0 && document.paths.length === 0) return { rows: NO_ROWS, skips: unreadable };
   const row = documentRow(owner, document, { walkSeq, project }, chunks.slice(0, CHUNKS_PER_DOCUMENT));
   return {
     rows: { search_documents: [row] },
-    ...(chunks.length > CHUNKS_PER_DOCUMENT ? { skips: [oversized] } : {}),
+    skips: [...(chunks.length > CHUNKS_PER_DOCUMENT ? [oversized] : []), ...unreadable],
   };
 }
 
@@ -209,7 +212,7 @@ function forgetProject(db: DatabaseSync, project: number): void {
 
 export const SEARCH: ProjectionDefinition = {
   name: "search",
-  version: 3,
+  version: 4,
   entityTypes: ["session", "knowledge", "project_path_inputs"],
   tables: ["search_documents"],
   aggregates: ["search_raw_chunks", "search_fts", "search_paths", "search_path_refs"],

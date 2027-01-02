@@ -414,8 +414,8 @@ export interface DecisionFollowUpPart {
   text?: string;
   /** The Session whose write gave the item its status; none where a person or a cleanup review did. */
   closedBySession?: { id: string; title: string };
-  /** The verification of a Session it was closed on failed. That only marks it; its state is as it would be. */
-  sourceState?: "verification_failed";
+  /** The verification of a Session it was closed on failed, or nobody can read it. That only marks it; its state is as it would be. */
+  sourceState?: Exclude<KnowledgeSourceState, "voided">;
 }
 
 export interface DecisionFollowUp {
@@ -423,7 +423,7 @@ export interface DecisionFollowUp {
   /** `done` on the word of the Agent that saved the decision alone: no later work confirms it. */
   selfReported?: true;
   /** As on a part, for an answer with nothing open or unknown: of a part it left, or with none of its own Session. */
-  sourceState?: "verification_failed";
+  sourceState?: Exclude<KnowledgeSourceState, "voided">;
   parts: DecisionFollowUpPart[];
 }
 
@@ -1136,7 +1136,7 @@ export interface ThreadFold {
   beforeSessionId: string;
   count: number;
   owedCount: number;
-  /** Members whose verification failed or that hold an overturned decision. */
+  /** Members whose verification failed or that hold an overturned decision; an unreadable one is in `owedCount` only. */
   setbackCount: number;
   lastAt: string;
   allSmooth: boolean;
@@ -1148,7 +1148,7 @@ export interface ThreadOwedThing extends ThreadSessionRef {
   completedAt: string;
   /** `gap`: one thing the thread's latest Session said it left unverified. */
   kind: "verification" | "gap" | "decision" | "outstanding";
-  /** The verification status, or the gap's, the decision's or the item's text. */
+  /** The verification status (`unreadable` where nobody can read it), or the gap's, the decision's or the item's text. */
   text: string;
 }
 
@@ -1483,8 +1483,8 @@ export interface KnowledgeFeedbackRecord {
   reversedAt?: string;
 }
 
-/** What is wrong with the Session an item came from; `voided` when both hold. */
-export type KnowledgeSourceState = "voided" | "verification_failed";
+/** What is wrong with the Session an item came from, the first that holds. `unreadable`: its verification may have failed. */
+export type KnowledgeSourceState = "voided" | "verification_failed" | "unreadable";
 
 /**
  * `contradicted`: the Session named reported that the item does not hold. `source_voided`: the Session named is the
@@ -1598,11 +1598,12 @@ export const KNOWLEDGE_AUDIT_ACTIONS = ["created", "updated", "archived", "resto
 export type KnowledgeAuditAction = (typeof KNOWLEDGE_AUDIT_ACTIONS)[number];
 
 /**
- * What became of the convention mark a restored item had lost with its archive: back, or why not. `text_changed`: the
- * text is not, or cannot be shown to be, the one that was marked.
+ * What became of the convention mark a restored item had lost with its archive: back, or why not. `unreadable`:
+ * nobody can read what was marked, or who took the mark; `text_changed`: the text is not the one that was marked.
  */
 export const KNOWLEDGE_CONVENTION_PUT_BACKS = [
   "restored",
+  "unreadable",
   "text_changed",
   "not_active",
   "needs_review",
@@ -1780,7 +1781,10 @@ export interface UpdatedKnowledgeResult {
 }
 
 /** Why a record cannot be marked as a project convention now. */
-export type KnowledgeConventionRefusal = Exclude<KnowledgeConventionPutBack, "restored" | "text_changed">;
+export type KnowledgeConventionRefusal = Exclude<
+  KnowledgeConventionPutBack,
+  "restored" | "unreadable" | "text_changed"
+>;
 
 export interface SetKnowledgeConventionInput extends KnowledgePersonWrite {
   projectRoot: string;
@@ -1962,8 +1966,11 @@ export interface SessionListResult {
   /** The zone of the calendar-date filters, when the list had one. */
   timeZone?: string;
   warnings?: string[];
-  /** Sessions the filter by verification leaves out because nobody can read theirs; absent for none. */
-  unreadableSessions?: { verification: number };
+  /**
+   * Sessions the list may miss because nobody can read a part of them, by what left them out: the filter by verification,
+   * or the searched words, which can be in the unreadable part. Absent for none.
+   */
+  unreadableSessions?: { verification?: number; searchedText?: number };
 }
 
 /**
@@ -3042,6 +3049,7 @@ export type SaveReportSummaryResult =
   | ReportSummaryRequestNotReadyResult
   | ReportSummarySourcesIncompleteResult
   | ReportSummaryBlocksInvalidResult
+  | StoredValueUnreadableResult<RequestListField>
   | SkippedReportResult;
 
 export interface ReportSummaryQuery extends ReportSynthesisRequestQuery {
@@ -3950,10 +3958,13 @@ export type PartlyWrittenField =
 /** The lists of Knowledge that accepting a candidate or replacing an item copies where the call names none. */
 export type CopiedListField = "tags" | "references" | "appliesTo";
 
+/** The list of a request that says which Sessions may be a source of what is written for it. */
+export type RequestListField = "sourceSessionIds";
+
 /** A write that needs what a stored value nobody can read says. Nothing was written: it would have been lost. */
 export interface StoredValueUnreadableResult<Field extends string = PartlyWrittenField> {
   outcome: "stored_value_unreadable";
-  /** The value to send whole. */
+  /** The value to send whole; one of a request cannot be sent: the user makes a new request. */
   field: Field;
   reason: string;
 }
@@ -4335,6 +4346,7 @@ export type SubmitKnowledgeCandidatesResult =
       /** The 0-based index in `candidates` of every one refused, not only the one `reason` names. */
       candidateIndexes: number[];
     }
+  | StoredValueUnreadableResult<RequestListField>
   | KnowledgeCandidateSkippedResult;
 
 export const KNOWLEDGE_PAGE_DEFAULTS = [
@@ -4397,7 +4409,10 @@ export interface KnowledgePageReviewSection {
   reasons?: KnowledgePageReviewReason[];
 }
 
-export interface KnowledgePageRecord extends Unreadable<"sections"> {
+/** What of a page nobody can read: its text, or what it was compared with, without which all that can matter waits again. */
+export type KnowledgePageUnreadable = "sections" | "reviewBasis";
+
+export interface KnowledgePageRecord extends Unreadable<KnowledgePageUnreadable> {
   id: string;
   projectId: string;
   slug: string;
@@ -4711,7 +4726,7 @@ export type KnowledgePageListResult =
   { outcome: "knowledge_pages"; items: KnowledgePageRecord[] } | KnowledgePageSkippedResult;
 
 /** What a list says of one page, without its text. The counts are absent unless they are those of the records now. */
-export interface KnowledgePageSummary extends Unreadable<"sections"> {
+export interface KnowledgePageSummary extends Unreadable<KnowledgePageUnreadable> {
   id: string;
   projectId: string;
   slug: string;
@@ -4937,7 +4952,7 @@ export type DeleteKnowledgePageResult =
     }
   | KnowledgePageSkippedResult;
 
-export interface KnowledgePageDigest extends Unreadable<"sections"> {
+export interface KnowledgePageDigest extends Unreadable<KnowledgePageUnreadable> {
   slug: string;
   title: string;
   status: KnowledgePageStatus;
@@ -5055,7 +5070,7 @@ export interface ContextResult {
       newSessionCount?: number;
       updateRequested: boolean;
       needsReview?: boolean;
-      unreadable?: ["sections"];
+      unreadable?: KnowledgePageUnreadable[];
     }>;
     /** How many more pages need an update than are listed; absent when none, and while it is not known. */
     morePagesWaiting?: number;
@@ -5112,8 +5127,8 @@ export interface ContextOmission {
     staleReason?: "broad_applies_to";
     forked?: true;
     needsReview?: true;
-    /** Knowledge pages only: nobody can read its sections, so whether it is relevant is not known. */
-    unreadable?: Array<"sections">;
+    /** Knowledge pages only. With `sections`, whether the page is relevant is not known. */
+    unreadable?: KnowledgePageUnreadable[];
     sourceState?: KnowledgeSourceState;
   }>;
   readWith: string;
@@ -5705,7 +5720,9 @@ export type AgentReviewRejectedReason =
    * The rule the verdict created (`knowledgeId`) was changed, confirmed or made a convention since, so overturning would
    * take that back too. Nothing was written.
    */
-  | "created_knowledge_kept";
+  | "created_knowledge_kept"
+  /** Nobody can read the history that says what the verdict did, or whether someone changed it since. */
+  | "history_unreadable";
 
 /** Why a request for an Agent review is refused. */
 export type AgentReviewCreateRejectedReason = Extract<AgentReviewRejectedReason, "idempotency_conflict">;

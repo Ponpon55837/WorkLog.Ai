@@ -49,7 +49,7 @@ export type KnowledgeDoubtRow = {
 /** `source_state`: NULL while the source is in order. `unsupported` is 1 ⟺ unsupported(k), which only a voided source causes. */
 type StoredSourceState =
   | { state: "voided"; unsupported: 0 | 1; sessionId: string; at: string; replaced: KnowledgeReview["replaced"] | null }
-  | { state: "verification_failed"; unsupported: 0; sessionId: string; at: null; replaced: null };
+  | { state: "verification_failed" | "unreadable"; unsupported: 0; sessionId: string; at: null; replaced: null };
 
 /** The answers as a read returns them: `last_confirmation` and the doubt, or before migration 81 the columns. */
 export type KnowledgeAnswerRow = KnowledgeDoubtRow & {
@@ -525,19 +525,19 @@ export function reportedKnowledgeIds(db: DatabaseSync, sessionIds: readonly stri
 }
 
 const SEEN = CELLS.knowledge_feedback.seen_json;
-/** What a confirmation saw, where nobody can read it: of no contradiction it proves that a person saw it. */
-const SAW_NOTHING = "[]";
+/** What a confirmation saw, where the text nobody could read had to go: still nothing anybody can read. */
+const SAW_UNKNOWN = "{}";
 
 /**
  * A permanently deleted Session leaves no mark behind in what a confirmation saw. A list that nobody can read and that
- * holds its id says from then on what it said before, that nothing was seen.
+ * holds its id loses its text, and stays one nobody can read.
  */
 export function forgetSeenSession(db: DatabaseSync, projectId: string, sessionId: string): void {
   db.prepare(
     `UPDATE knowledge_feedback SET seen_json = ${storedCaseSql("seen_json", SEEN, {
       value: "(SELECT json_group_array(value) FROM json_each(knowledge_feedback.seen_json) WHERE value <> @sessionId)",
       absent: "seen_json",
-      unreadable: `'${SAW_NOTHING}'`,
+      unreadable: `'${SAW_UNKNOWN}'`,
     })}
      WHERE id IN (SELECT f.id FROM ${throughIndex("idx_knowledge_feedback_project_occurred_walk", "f")}
                   WHERE f.project_id = @projectId AND instr(f.seen_json, @sessionId) > 0
@@ -556,12 +556,13 @@ const earliest = (left: ProjectDataValue | undefined, right: ProjectDataValue | 
   return times[0] ?? null;
 };
 
-/** What either copy saw. One nobody can read joins with nothing: the text here stays as it is. */
+/** What either copy saw. Beside one nobody can read, the copy that can be read is what is known. */
 const joinedSeen = (here: ProjectDataValue | undefined, file: ProjectDataValue | undefined): string | null => {
   const [ours, theirs] = [seenIn(here), seenIn(file)];
   if (ours.kind === "value" && theirs.kind === "value")
     return JSON.stringify([...new Set([...ours.value, ...theirs.value])].sort());
-  const kept = ours.kind === "absent" ? file : here;
+  const isTheirs = ours.kind !== "value" && (theirs.kind === "value" || ours.kind === "absent");
+  const kept = isTheirs ? file : here;
   return typeof kept === "string" ? kept : null;
 };
 
@@ -614,7 +615,7 @@ export function dropDeletedSeen(db: DatabaseSync, reports: readonly ProjectDataR
   const inText = db.prepare("SELECT 1 FROM session_deletion_audit WHERE instr(?, session_id) > 0 LIMIT 1");
   for (const row of reports) {
     const saw = seenIn(row.seen_json);
-    if (saw.kind === "unreadable" && inText.get(saw.text)) row.seen_json = SAW_NOTHING;
+    if (saw.kind === "unreadable" && inText.get(saw.text)) row.seen_json = SAW_UNKNOWN;
     if (saw.kind !== "value") continue;
     const gone = new Set((deleted.all(String(row.seen_json)) as Array<{ value: string }>).map(({ value }) => value));
     if (gone.size === 0) continue;

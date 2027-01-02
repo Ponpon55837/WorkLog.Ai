@@ -22,7 +22,11 @@ import { parseInstant } from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
 import { listSearchRowCap, SESSION_SEARCH_ROW_BYTES } from "../list-search-scan.js";
 import { rebound } from "../prepared-statements.js";
-import { SESSION_TEXT_BYTES_SQL, SESSION_TEXT_VALUES_SQL } from "../session-text-predicate.js";
+import {
+  SESSION_TEXT_BYTES_SQL,
+  SESSION_TEXT_UNREADABLE_SQL,
+  SESSION_TEXT_VALUES_SQL,
+} from "../session-text-predicate.js";
 import { runFtsWrite, withFtsWrites } from "../sqlite-fts.js";
 import {
   deletedIds,
@@ -48,11 +52,14 @@ export function textRowid(completedAt: string, walkSeq: number): number {
 function derive(db: DatabaseSync, { id }: EntityRef): Derived {
   const row = db
     .prepare(
-      `SELECT s.project_id, s.completed_at, s.walk_seq, ${SESSION_TEXT_BYTES_SQL} AS bytes
+      `SELECT s.project_id, s.completed_at, s.walk_seq, ${SESSION_TEXT_BYTES_SQL} AS bytes,
+         ${SESSION_TEXT_UNREADABLE_SQL} AS unreadable
        FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ?`,
     )
-    .get(id) as { project_id: string; completed_at: string; walk_seq: number; bytes: number } | undefined;
+    .get(id) as
+    { project_id: string; completed_at: string; walk_seq: number; bytes: number; unreadable: number } | undefined;
   if (!row) return { rows: { session_texts: [] } };
+  const unreadable = row.unreadable === 1 ? [{ reason: "invalid_json" as const, projectId: row.project_id }] : [];
   const skipped = (reason: "oversized" | "invalid_instant"): Derived => ({
     rows: { session_texts: [] },
     skips: [{ reason, projectId: row.project_id }],
@@ -69,7 +76,7 @@ function derive(db: DatabaseSync, { id }: EntityRef): Derived {
     text_hash: createHash("sha256").update(text, "utf8").digest().subarray(0, TEXT_HASH_BYTES),
   };
   // Not a column of the table, so it is not stored: `indexTexts` reads it.
-  return { rows: { session_texts: [{ ...stored, text }] } };
+  return { rows: { session_texts: [{ ...stored, text }] }, skips: unreadable };
 }
 
 /**
@@ -132,7 +139,7 @@ function forgetProject(db: DatabaseSync): void {
 
 export const SESSION_TEXT: ProjectionDefinition = {
   name: "session_text",
-  version: 3,
+  version: 4,
   entityTypes: ["session"],
   tables: ["session_texts"],
   aggregates: ["session_text_fts"],

@@ -43,7 +43,7 @@ import { scoredChunks, type ScoredChunk } from "./search-scored-chunks.js";
 import { readTermHits } from "./search-term-hits.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { catchUpForRead, projectionReadState, type BesideRead } from "./projector/read-gate.js";
-import type { ProjectionRead } from "./projector/projector.js";
+import { skippedRecordCount, type ProjectionRead } from "./projector/projector.js";
 import { APPLIES_TO_PATHS } from "./projector/session-paths.js";
 import { SEARCH } from "./projector/search.js";
 import { CONTRADICTED_SQL, COUNTED_FEEDBACK_SQL } from "./knowledge-feedback.js";
@@ -407,12 +407,12 @@ export class SearchRepository {
   ): T {
     this.catchUp(beside);
     return runReadTransaction(this.db, () => {
-      const state = projectionReadState(
-        this.db,
-        [{ projection: SEARCH }],
-        projectId === undefined ? "tracked" : [projectId],
-      );
-      const { completeness } = state;
+      const projects = projectId === undefined ? "tracked" : [projectId];
+      const state = projectionReadState(this.db, [{ projection: SEARCH }], projects);
+      const completeness =
+        state.completeness.state === "pending" && state.completeness.reason === "skipped"
+          ? { ...state.completeness, skippedRecords: skippedRecordCount(this.db, SEARCH, projects) }
+          : state.completeness;
       if (!state.readable) return unreadable(completeness as PendingCompleteness);
       return read(completeness, completeness.state === "pending" && completeness.reason === "behind");
     });

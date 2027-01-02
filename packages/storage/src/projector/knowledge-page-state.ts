@@ -27,7 +27,7 @@ import { NEWEST_REQUEST_SQL } from "../knowledge-page-requests.js";
 import { baselineOf, parseMarks, sourceNeedsCheck } from "../knowledge-page-source-marks.js";
 import { prepared, rebound, type PrepareOnce } from "../prepared-statements.js";
 import { byIdList, idListJson, PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
-import { citingSections, hasUnreadableSections, type StoredKnowledgePageSection } from "../knowledge-page-row.js";
+import { citingSections, unreadablePageFields, type StoredKnowledgePageSection } from "../knowledge-page-row.js";
 import { ReadableSessions, type ReadableSession, type SessionFiles } from "./readable-sessions.js";
 import {
   projectionStanding,
@@ -193,10 +193,10 @@ function followedSources(db: DatabaseSync, cited: readonly string[], present: Re
 
 /**
  * Whether some section cites a Session that is not there, has no known baseline, or changed since the section knew it.
- * Sections nobody can read cannot say that none does.
+ * Sections or a basis that nobody can read cannot say that none does.
  */
 function needsSourceCheck(page: PageFacts, sections: Sections, present: ReadonlyMap<string, number>): boolean {
-  if (hasUnreadableSections(page.sections_json)) return true;
+  if (unreadablePageFields(page).needsReview) return true;
   const marks = parseMarks(page.source_marks_json);
   return sections.some((section, index) =>
     section.sourceSessionIds.some((id) => {

@@ -17,7 +17,7 @@ import { coChangedEdge, DEFAULT_CO_CHANGE_SESSIONS, stepReason } from "./graph-d
 import { projectionReadState, type ProjectionReadState } from "./projector/read-gate.js";
 import { preparedOnce, type PrepareOnce } from "./prepared-statements.js";
 import { CHANGED_PATHS } from "./projector/session-paths.js";
-import { STORED_VERIFICATION_SQL } from "./query/validity.js";
+import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { tagsCountOf } from "./query/graph-files.js";
 import {
   changedFileEdge,
@@ -517,7 +517,7 @@ export class GraphPathSearch {
     const row = this.db
       .prepare(
         `SELECT s.id, s.project_id, s.title, s.completed_at, s.changed_files_json,
-           ${STORED_VERIFICATION_SQL("s")} AS verification
+           ${SESSION_VERIFICATION_SQL("s")} AS verification
          FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = ? AND s.voided_at IS NULL`,
       )
       .get(id) as SessionNodeRow | undefined;

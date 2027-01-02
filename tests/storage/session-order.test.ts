@@ -406,13 +406,12 @@ describe("the Sessions list in display order", () => {
         label,
       ).toEqual(truth.slice(5, 10));
       const listed = reads.filter(({ sql }) => sql.includes("idx_sessions_project_voided_completed"));
-      // The third counts the Sessions whose verification nobody can read: the index holds those as ones without any, so
-      // it reads no row here, where every Session has one.
-      const [total, chosen, unreadable] = listed;
-      expect(listed, label).toHaveLength("verification" in filter ? 3 : 2);
-      for (const { plan } of [total!, chosen!])
-        expect(plan, label).toContain("USING COVERING INDEX idx_sessions_project_voided_completed");
-      if (unreadable) expect(unreadable.sql, label).toMatch(/= 'not_supplied' AND \(CASE WHEN json_valid\(/);
+      // A filter by verification may go to the rows the index cannot tell, and counts those nobody can read besides;
+      // timeline-page-bounds.test.ts holds that it reads no others.
+      const byState = "verification" in filter;
+      expect(listed, label).toHaveLength(byState ? 3 : 2);
+      for (const { plan } of listed)
+        expect(plan, label).toContain(`USING ${byState ? "" : "COVERING "}INDEX idx_sessions_project_voided_completed`);
       expect(listed[1]!.rows, label).toBe(truth.slice(5, 10).length);
     }
     db.exec("ROLLBACK");

@@ -57,12 +57,12 @@ export function withUnsaidPart<Value>(json: Value): Value | string {
 }
 
 /**
- * What is left of one decision two rows tell of: all that either left. A row nobody spoke for left what nobody knows,
- * and a value of `one` that nobody can read stays as it is.
+ * What is left of one decision two rows tell of: all that either left. A row nobody spoke for, or nobody can read, left
+ * what nobody knows. A text nobody can read stays only where the other row says nothing either.
  */
 export function joinedLeft(one: LeftJson, other: LeftJson): LeftJson {
   const both = [storedLeft(one), storedLeft(other)];
-  if (both.every((left) => !left) || isUnreadableLeft(one)) return one;
+  if (both.every((left) => !left)) return isUnreadableLeft(other) && !isUnreadableLeft(one) ? other : one;
   return JSON.stringify({
     items: [...new Set(both.flatMap((left) => left?.items ?? [null]))],
     ...(both.some((left) => left?.rule) ? { rule: true } : {}),

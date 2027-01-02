@@ -111,7 +111,9 @@ function pageReminderFacts(
     own: [
       page.title,
       page.question,
-      page.unreadable ?? page.sections.map(({ heading, content }) => [heading, content]),
+      page.unreadable?.includes("sections")
+        ? "unreadable"
+        : page.sections.map(({ heading, content }) => [heading, content]),
     ],
     related: [
       ...requests.map((id) => `requested:${id}`),

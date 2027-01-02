@@ -303,7 +303,7 @@ describe("a part of a block is no copy of it (red team, design round 1, M-1)", (
     const w = world();
     const s = w.complete("k", {
       workSummary: { nextSteps: ["<private>", "HIDEME-1", "</private>"] },
-      verification: { status: "partial", summary: "v", gaps: ["<private>", "KEEPOLD-3", "</private>"] },
+      verification: { status: "passed", summary: "v", gaps: ["<private>", "KEEPOLD-3", "</private>"] },
     });
     // The verification changes without a selection: the gaps it held go into the verification history.
     const changed = w.store.saveSessionEdits(

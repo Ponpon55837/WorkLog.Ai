@@ -31,7 +31,7 @@ import { byRowid, throughIndex } from "../database-schema.js";
 import { knowledgeOfSession } from "../knowledge-feedback.js";
 import { prepared, rebound, type PrepareOnce } from "../prepared-statements.js";
 import { PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
-import { STORED_VERIFICATION_SQL } from "../query/validity.js";
+import { SESSION_VERIFICATION_SQL } from "../query/validity.js";
 import { FAILED, NOT_RUN, pathRowId, STATUS_NAMES, pathsOfSession, spellingTag } from "../session-path-rows.js";
 import { compareSqlText } from "../sql-text-order.js";
 import { maintainGraphFiles, storedAs } from "./graph-file-counts.js";
@@ -194,7 +194,7 @@ function derive(db: DatabaseSync, hash: PathHash, { id }: EntityRef): Derived {
            OR COALESCE(octet_length(verification_json), 0) > $verification AS oversized,
          CASE WHEN octet_length(changed_files_json) <= $files THEN changed_files_json END AS files,
          CASE WHEN octet_length(changed_file_changes_json) <= $changes THEN changed_file_changes_json END AS changes,
-         CASE WHEN octet_length(verification_json) <= $verification THEN ${STORED_VERIFICATION_SQL("s")} END AS verification
+         CASE WHEN octet_length(verification_json) <= $verification THEN ${SESSION_VERIFICATION_SQL("s")} END AS verification
        FROM ${throughIndex("sqlite_autoindex_sessions_1", "s")} WHERE s.id = $id`,
   ).get({ $id: id, $files: FILES_BYTES, $changes: CHANGES_BYTES, $verification: VERIFICATION_BYTES }) as
     SessionRow | undefined;
