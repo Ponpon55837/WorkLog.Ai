@@ -550,6 +550,11 @@ describe("work_update_session_work_summary", () => {
       placesAllChanged: { question: expect.stringContaining("Every place you listed"), items: ASKED },
       ...WIDEST_UPDATE_RECEIPT,
     });
+    const unread = { ...result, session: { ...WIDEST_SESSION, workSummary: undefined } } as any;
+    expect(made("work_update_session_work_summary", toSessionWorkSummaryReceipt(input, unread, AROUND))).toMatchObject({
+      originUnsaid: { omitted: RANK.length },
+      placesAllChanged: { omitted: RANK.length },
+    });
     const started = toSessionWorkSummaryReceipt(input, { ...result, session: STARTED } as any, AROUND);
     expect(made("work_update_session_work_summary", started).hint).toBe(HINT);
   });

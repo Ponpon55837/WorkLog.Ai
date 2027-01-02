@@ -326,6 +326,7 @@ const NEXT_STEPS_WARNINGS = groupsOf([...NEXT_STEP_CATEGORIES, UNKNOWN_CODE], PO
 const askedOf = (question: string) => ({
   question: oneOf(question),
   items: listOf(ASKED_DECISION, MAX_SECTION_ITEMS),
+  omitted: COUNT,
 });
 
 const WORK_SUMMARY_SHAPES = {
@@ -386,9 +387,12 @@ export function toSessionWorkSummaryReceipt(
   receipt.put("nextStepsWarnings", groupBy(NEXT_STEPS_WARNINGS, flagged));
   receipt.put("decisionsUnsaid", result.decisionsUnsaid);
   for (const key of DECISION_QUESTION_KEYS) {
-    if (!result[key]) continue;
-    receipt.put(`${key}.question`, DECISION_QUESTIONS[key]);
-    receipt.put(`${key}.items`, askedDecisions(result, key));
+    const { candidates, uncounted } = askedDecisions(result, key);
+    if (candidates.length > 0) {
+      receipt.put(`${key}.question`, DECISION_QUESTIONS[key]);
+      receipt.put(`${key}.items`, candidates);
+    }
+    if (uncounted > 0) receipt.put(`${key}.omitted`, uncounted);
   }
   putUpdated(receipt, result, { ...result.leftOpen, keptUnlisted: result.keptUnlisted });
   putServer(receipt, around.server);

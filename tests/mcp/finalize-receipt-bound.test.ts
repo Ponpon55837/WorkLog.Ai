@@ -397,6 +397,9 @@ describe("the finalize receipt is within its limit for every value (max(T, S) â‰
       }
     }
     expect(asked(10).placesAllChanged).toEqual({ omitted: 10 });
+    // Nobody can read the work summary of this copy: the question stands and no decision can be shown by its words.
+    const unreadable = asked(2, { session: session({ verification: { status: "passed" }, workSummary: undefined }) });
+    for (const key of ["originUnsaid", "placesAllChanged"]) expect(unreadable[key]).toEqual({ omitted: 2 });
     expect(asked(10).originUnsaid!.items!.length).toBeGreaterThan(1);
   });
 

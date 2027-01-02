@@ -731,7 +731,7 @@ function finalizedReceipt(
     ...DECISION_QUESTION_KEYS.map((key) => ({
       key,
       question: DECISION_QUESTIONS[key],
-      candidates: askedDecisions(result, key),
+      ...askedDecisions(result, key),
     })),
     { key: "continued", ...pointers(result.continuedOutstandingItems) },
     { key: "related", ...pointers(result.relatedOutstandingItems) },

@@ -14,13 +14,15 @@ export const DECISION_QUESTION_KEYS = Object.keys(DECISION_QUESTIONS) as Decisio
 /** A decision asked about: its place and its first words, as stored, to know it by. */
 export const ASKED_DECISION = { index: POSITION, text: { width: 72 } } as const satisfies Record<string, Leaf>;
 
-/** The decisions under one question. */
+/** The decisions under one question, and how many of them have no words to know them by. */
 export function askedDecisions(
   result: DecisionQuestions & { session: Pick<WorkSessionRecord, "workSummary"> },
   key: DecisionQuestionKey,
-): Array<{ index: number; text: string }> {
-  return (result[key] ?? []).map((index) => ({
-    index,
-    text: clipToJsonWidth(result.session.workSummary?.decisions[index] ?? "", ASKED_DECISION.text.width).text,
-  }));
+) {
+  const asked = result[key] ?? [];
+  const candidates = asked.flatMap((index) => {
+    const text = result.session.workSummary?.decisions[index];
+    return text ? [{ index, text: clipToJsonWidth(text, ASKED_DECISION.text.width).text }] : [];
+  });
+  return { candidates, uncounted: asked.length - candidates.length };
 }
