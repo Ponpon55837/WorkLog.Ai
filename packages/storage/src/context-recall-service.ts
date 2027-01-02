@@ -160,7 +160,7 @@ const CONTEXT_REVIEW_SOURCE_LIMIT = 8;
 const CONTEXT_SOURCE_SESSION_LIMIT = 8;
 const PAGE_BUDGET_REASON = "預算限制：較低優先頁面";
 /** Whether its words match is not known, so it is never said not to be relevant. */
-const PAGE_UNREADABLE_REASON = "章節讀不懂，無法判斷是否相關；用 readWith 讀取";
+const PAGE_UNREADABLE_REASON = "章節讀不出來，無法判斷是否相關；用 readWith 讀取";
 const CONTEXT_OUTSTANDING_ITEM_TEXT_LENGTH = 500;
 const CONTEXT_PAGE_SECTION_CHARS = 500;
 const CONTEXT_EXCERPT_CHARS = 240;

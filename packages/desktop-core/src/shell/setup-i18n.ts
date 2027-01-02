@@ -399,7 +399,7 @@ const zhTW: SetupMessages = {
   copyDone: "已改用本機磁碟上的副本。原本的檔案沒有被改動。已經開著的 Agent 仍會寫入原本的檔案，請關閉後重新開啟。",
   copyLeftBehind: "{copy} 可能還留在本機。App 沒有刪除它，確認不需要後可以自行刪除。",
   copyKeptForRepair:
-    "這份資料庫含有目前版本讀不懂的時間，要先修正才能更新。設定維持原樣，原本的檔案沒有被改動；App 已把它原樣複製到本機的「{copy}」，沒有更新。修正需要開發者工具：把環境變數 WORK_INTELLIGENCE_DB 設成這份副本，用 repair-instants 填入那些時間代表的正確時間，完成時會一併更新這份副本，再到 App 選擇它作為資料庫。步驟見說明文件「疑難排解」的「升級停在「The database upgrade stopped …」」一節。",
+    "這份資料庫含有目前版本讀不出來的時間，要先修正才能更新。設定維持原樣，原本的檔案沒有被改動；App 已把它原樣複製到本機的「{copy}」，沒有更新。修正需要開發者工具：把環境變數 WORK_INTELLIGENCE_DB 設成這份副本，用 repair-instants 填入那些時間代表的正確時間，完成時會一併更新這份副本，再到 App 選擇它作為資料庫。步驟見說明文件「疑難排解」的「升級停在「The database upgrade stopped …」」一節。",
   copyErrors: {
     "no-space": "本機磁碟的可用空間不夠，沒有複製。請清出空間後再試。",
     "target-exists": "複製的目標檔名已經存在，沒有覆蓋任何檔案。請再試一次。",

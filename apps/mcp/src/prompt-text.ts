@@ -28,13 +28,13 @@ export const PROMPT_TEXT: { [K in keyof Params]: Record<DisplayLanguage, (params
   },
   customReport: {
     "zh-TW": ({ from, to }) =>
-      `請整理 Work Intelligence 的自訂期間報告（${from ?? "起日未提供"} 至 ${to ?? "迄日未提供"}）：建立或取得完全相同區間的報告提煉請求，再讀取 context、依涵蓋長度與工作性質歸納繁體中文摘要，並附上來源 Session 後存回。`,
+      `請整理 Work Intelligence 的自訂期間報告（${from ?? "起日未提供"} 至 ${to ?? "迄日未提供"}）：建立或取得完全相同區間的報告提煉請求，再讀取 context、依涵蓋長度與工作性質歸納繁體中文摘要，並附上來源工作後存回。`,
     "en-US": ({ from, to }) =>
       `Please organize the Work Intelligence custom period report (${from ?? "start date not provided"} to ${to ?? "end date not provided"}): create or get a report synthesis request for exactly the same range, then read the context, group it by the length covered and the nature of the work into a summary in the existing report's language, else mine, else English, attach the source Sessions and save it back.`,
   },
   periodReport: {
     "zh-TW": ({ period }) =>
-      `請整理 Work Intelligence 的${period ? ZH_PERIOD[period] : "週"}報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源 Session 的摘要並存回。`,
+      `請整理 Work Intelligence 的${period ? ZH_PERIOD[period] : "週"}報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源工作的摘要並存回。`,
     "en-US": ({ period }) =>
       `Please organize the Work Intelligence ${period ? EN_PERIOD[period] : "weekly"} report: use the latest pending report synthesis request, or create one if there is none, get the context, then write a summary with source Sessions and save it back.`,
   },

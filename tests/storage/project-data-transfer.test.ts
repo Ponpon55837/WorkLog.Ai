@@ -1183,7 +1183,7 @@ describe("portable project data transfer", () => {
     expect(wrongSourcePreview.conflictDetails).toContainEqual({
       table: "outstanding_cleanup_request_items",
       id: wrongSourceItem.id,
-      reason: "清理快照項目的來源 Session 必須與待結項來源一致。",
+      reason: "清理快照項目的來源工作必須與待結項來源一致。",
       category: "dependency",
     });
 

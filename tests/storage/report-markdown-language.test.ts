@@ -128,12 +128,12 @@ describe("the basic report's Markdown follows the language", () => {
 
       ## 風險與待確認事項
 
-      - **Verification 尚未回報** — 1 個 Session 沒有結構化 verification；不能只根據文件內容推測結果。（來源 Session：1）
-      - **Verification 明確標示未執行** — 1 個 Session 由 Agent 明確回報 verification 尚未執行；Agent 應再確認是否能補回 passed 或 failed。（來源 Session：1）
-      - **Verification 失敗** — 1 個 Session 回報 failed，請回到來源工作檢查驗證事件。（來源 Session：1）
-      - **Verification 部分驗證** — 1 個 Session 回報 passed，但列出未驗證的範圍（verification.gaps）；這是當時的涵蓋範圍，之後可能已由其他 Session 補驗。（來源 Session：1）
-      - **Handoff snapshot 未保存** — 3 個 Session 沒有可追溯的 raw handoff snapshot。（來源 Session：3）
-      - **沒有記錄變更的檔案** — 1 個 Session 沒有記錄變更的檔案；請由 Agent 檢查工作樹後補回，這不代表工作沒有完成。（來源 Session：1）
+      - **Verification 尚未回報** — 1 個 Session 沒有結構化 verification；不能只根據文件內容推測結果。（來源工作：1）
+      - **Verification 明確標示未執行** — 1 個 Session 由 Agent 明確回報 verification 尚未執行；Agent 應再確認是否能補回 passed 或 failed。（來源工作：1）
+      - **Verification 失敗** — 1 個 Session 回報 failed，請回到來源工作檢查驗證事件。（來源工作：1）
+      - **Verification 部分驗證** — 1 個 Session 回報 passed，但列出未驗證的範圍（verification.gaps）；這是當時的涵蓋範圍，之後可能已由其他 Session 補驗。（來源工作：1）
+      - **Handoff snapshot 未保存** — 3 個 Session 沒有可追溯的 raw handoff snapshot。（來源工作：3）
+      - **沒有記錄變更的檔案** — 1 個 Session 沒有記錄變更的檔案；請由 Agent 檢查工作樹後補回，這不代表工作沒有完成。（來源工作：1）
 
       ## 決策
 

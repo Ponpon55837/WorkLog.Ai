@@ -182,7 +182,7 @@ const zhTW: RestoreMessages = {
     DATABASE_MIGRATION_BACKUP_FAILED: "沒有辦法把這份備份更新到目前版本，請改選另一份備份。",
     DATABASE_MIGRATION_FAILED: "沒有辦法把這份備份更新到目前版本，請改選另一份備份。",
     DATABASE_UNREADABLE_TIMES:
-      "這份備份含有目前版本讀不懂的時間，要先修正才能還原。你可以改選另一份備份；要用這一份，請把備份檔複製到本機資料夾，把環境變數 WORK_INTELLIGENCE_DB 設成那份副本，用 repair-instants 填入那些時間代表的正確時間（需要開發者工具，完成時會一併更新副本），再回到這裡按「選擇備份檔…」還原那份副本。",
+      "這份備份含有目前版本讀不出來的時間，要先修正才能還原。你可以改選另一份備份；要用這一份，請把備份檔複製到本機資料夾，把環境變數 WORK_INTELLIGENCE_DB 設成那份副本，用 repair-instants 填入那些時間代表的正確時間（需要開發者工具，完成時會一併更新副本），再回到這裡按「選擇備份檔…」還原那份副本。",
     DATABASE_TEXT_ENCODING_UNSUPPORTED: "這份備份的文字編碼不支援，請改選另一份備份。",
     DATABASE_BUSY: "其他程式正在使用檔案，請稍後再試。",
     DATABASE_READ_ONLY: "沒有辦法寫入還原用的暫存檔，請確認資料夾權限。",
@@ -257,7 +257,7 @@ const zhTW: RestoreMessages = {
   toLocalDone:
     "已還原成本機的新資料庫「{file}」並改用它：{projects} 個專案、{sessions} 筆 Session。先前的資料庫留在原來的位置，沒有變更。已經開著的 Agent 要重新開啟，才會改用新的資料庫。",
   toLocalKept:
-    "這份備份含有目前版本讀不懂的時間，要先修正才能還原。目前的資料庫和這份備份都沒有變更；App 已把備份原樣複製到本機的「{copy}」，沒有更新。修正需要開發者工具：把環境變數 WORK_INTELLIGENCE_DB 設成這份副本，用 repair-instants 填入那些時間代表的正確時間，完成時會一併更新這份副本，再回到這裡按「選擇備份檔…」還原它。",
+    "這份備份含有目前版本讀不出來的時間，要先修正才能還原。目前的資料庫和這份備份都沒有變更；App 已把備份原樣複製到本機的「{copy}」，沒有更新。修正需要開發者工具：把環境變數 WORK_INTELLIGENCE_DB 設成這份副本，用 repair-instants 填入那些時間代表的正確時間，完成時會一併更新這份副本，再回到這裡按「選擇備份檔…」還原它。",
 };
 
 const en: RestoreMessages = {

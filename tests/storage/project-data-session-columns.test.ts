@@ -130,7 +130,7 @@ describe.each(IMPORT_PATHS)("an import (%s) of an Agent review item", (path) => 
     const preview = destination.previewProjectDataImport({ bundle });
     expect(preview.conflicts.agent_review_request_items).toBe(1);
     expect(preview.conflictDetails.map((detail) => detail.reason)).toContain(
-      "Agent 審查項目的來源 Session 與它引用的決策所屬的 Session 不一致。",
+      "Agent 審查項目的來源工作與它引用的決策所屬的工作不一致。",
     );
     expect(importThrough(path, destination, bundle).conflicts.agent_review_request_items).toBe(1);
   });

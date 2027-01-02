@@ -344,7 +344,7 @@ const REVIEW_CONTEXT_ITEMS: KeysetSpec<Pick<ItemRow, "position">> = {
 const MAX_COMPLETION_PAGES = 12;
 const OPEN_SQL = openStatusSql("agent_review_requests");
 /** Why a request was cancelled by itself: deleting Sessions left it no item, so it has no verdict to complete with. */
-const NO_ITEMS_LEFT_REASON = "要審查的項目都已隨來源 Session 刪除，沒有留下任何審查結果。";
+const NO_ITEMS_LEFT_REASON = "要審查的項目都已隨來源工作刪除，沒有留下任何審查結果。";
 const SESSION_TITLE_LIMIT = 160;
 /** The JSON text of a Session title, quotes included. */
 const SESSION_TITLE_WIDTH = SESSION_TITLE_LIMIT + 2;

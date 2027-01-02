@@ -91,7 +91,7 @@ const zhTW: MaintenanceMessages = {
     DATABASE_SCHEMA_VERSION_INVALID: "資料庫的版本記錄無效，無法整理。請從備份還原。",
     DATABASE_MIGRATION_BACKUP_FAILED: "整理前無法建立需要的備份。請確認備份資料夾可以寫入且空間足夠。",
     DATABASE_MIGRATION_FAILED: "沒有辦法讓資料庫符合目前版本的需要，整理沒有完成。",
-    DATABASE_UNREADABLE_TIMES: "資料庫含有目前版本讀不懂的時間，無法整理。",
+    DATABASE_UNREADABLE_TIMES: "資料庫含有目前版本讀不出來的時間，無法整理。",
     DATABASE_TEXT_ENCODING_UNSUPPORTED: "資料庫的文字編碼不支援，無法整理。",
     DATABASE_BUSY: "其他程式正在使用資料庫，請稍後再試。",
     DATABASE_READ_ONLY: "目前的使用者不能寫入這個資料庫檔案。請確認檔案與所在資料夾可以寫入後再試。",

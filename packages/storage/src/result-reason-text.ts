@@ -17,18 +17,18 @@ export const REASON_ZH = {
     "你推翻過的項目不再送審，請到「需要處理」自己決定。",
   backupNotDeleted: "備份檔案無法刪除。",
   candidatesNotNeeded: "這個專案沒有尚未整理的 Session。",
-  candidateSourceVoided: "來源 Session 已作廢或不在這個專案；這次沒有寫入，候選仍待審。",
+  candidateSourceVoided: "來源工作已作廢或不在這個專案；這次沒有寫入，候選仍待審。",
   candidateKeyTaken: "已有內容不同的 Knowledge 使用了這個候選的內部識別鍵；這次沒有寫入，候選仍待審。",
   knowledgeKeyTaken:
     "這個 idempotencyKey 已經記錄過內容不同的 Knowledge；這次沒有寫入。要另外記錄請換一個 idempotencyKey。",
   knowledgeKeyOfAnotherWrite:
     "這個 operationId 已經用在另一次 Knowledge 寫入；這次沒有寫入。另一次操作請換一個 operationId。",
   knowledgeKeyUnreadable:
-    "這個 operationId 或 idempotencyKey 已經用過，但當時存下的內容讀不懂，無法確認這次是不是同一次操作；這次沒有寫入。請先看這則 Knowledge 目前的內容，還需要寫入就換一個。",
+    "這個 operationId 或 idempotencyKey 已經用過，但當時存下的內容讀不出來，無法確認這次是不是同一次操作；這次沒有寫入。請先看這則 Knowledge 目前的內容，還需要寫入就換一個。",
   knowledgeChangedSinceRead:
     "這則 Knowledge 在讀取之後已被更新；這次沒有寫入。請先看過 knowledge 裡目前的內容，再決定要不要寫入。",
   knowledgeSourceVoided:
-    "來源 Session 已作廢；這次沒有寫入。作廢有誤時先還原它；內容仍成立但與它無關時，不帶 sessionId 再記錄。",
+    "來源工作已作廢；這次沒有寫入。作廢有誤時先還原它；內容仍成立但與它無關時，不帶 sessionId 再記錄。",
   backfillKeyTaken: "這個 idempotencyKey 已被其他範圍的請求使用，這次沒有建立請求；請改用新的 idempotencyKey。",
   backfillNotNeeded: "目前沒有缺資料的工作需要補上。",
   backfillNotCancellable: "只有等待 Agent 處理或 Agent 處理中的補資料請求可以取消。",
@@ -43,7 +43,7 @@ export const REASON_ZH = {
   synthesisWithoutCalendar:
     "這次報告提煉在記錄日曆之前建立，無法得知它的日子；請重試（retry）建立新的提煉請求後再取得報告 Context。",
   synthesisCalendarUnreadable:
-    "這次報告提煉存下的日曆讀不懂，無法得知它的日子；請先取消（cancel）再重試（retry），建立新的提煉請求後再取得報告 Context。",
+    "這次報告提煉存下的日曆讀不出來，無法得知它的日子；請先取消（cancel）再重試（retry），建立新的提煉請求後再取得報告 Context。",
   keyNamesSeveralRecords:
     "這個 idempotencyKey 在這個專案已有別的電腦記的紀錄，或不只一筆紀錄用過，無法確認這次是哪一件工作，這次沒有寫入任何內容。candidates 裡有這次的同一件工作時，用那一筆的 idempotencyKey（record:…）重送；都不是同一件時，改用新的 idempotencyKey 另記一筆。",
   keyNamesRecordElsewhere:
@@ -55,7 +55,7 @@ export const REASON_ZH = {
   finalizeUnconfirmed:
     "同一 idempotencyKey 的紀錄是升級前完成或匯入而來，沒有留下當時的請求，無法確認這次送來的內容和當時相同，這次沒有寫入任何內容；紀錄還在，請先讀取這筆 Session，缺少的內容用對應的更新工具補上。同一件工作不要改用新的 idempotencyKey。",
   finalizeUnreadable:
-    "同一 idempotencyKey 的紀錄，驗證狀態讀不懂，無法確認那件工作是否已經完成；這次沒有寫入任何內容。紀錄還在，請先讀取這筆 Session，再用對應的更新工具送完整的驗證與缺少的內容。同一件工作不要改用新的 idempotencyKey。",
+    "同一 idempotencyKey 的紀錄，驗證狀態讀不出來，無法確認那件工作是否已經完成；這次沒有寫入任何內容。紀錄還在，請先讀取這筆 Session，再用對應的更新工具送完整的驗證與缺少的內容。同一件工作不要改用新的 idempotencyKey。",
   finalizeDiffers:
     "同一 idempotencyKey 已經完成過，這次送來的內容和當時不同，這次沒有寫入任何內容；要修改這筆 Session 請用對應的更新工具，要另記一筆請改用新的 idempotencyKey。",
   evidenceVoided:
@@ -70,15 +70,15 @@ export const REASON_ZH = {
   voidedTakesNoEvidence: "已作廢的 Session 不可附加證據；請先還原。",
   voidedTakesNoDiagram: "已作廢的 Session 不可附加圖表；請先還原。",
   workSummaryUnreadable:
-    "這筆工作原有的工作摘要讀不懂，只改其中幾段會弄丟其餘的內容，這次沒有寫入任何內容。請一次送完整五段（mode=replace）；讀不懂的原文會留在歷史。",
+    "這筆工作原有的工作摘要讀不出來，只改其中幾段會弄丟其餘的內容，這次沒有寫入任何內容。請一次送完整五段（mode=replace）；讀不出來的原文會留在歷史。",
   changedFilesUnreadable:
-    "這筆工作原有的檔案清單、來源或狀態讀不懂，併入會弄丟其餘的內容，這次沒有寫入任何內容。請用 changedFilesMode=replace 送完整的 changedFiles、changedFilesProvenance 與 changedFileChanges；讀不懂的原文會留在歷史。",
+    "這筆工作原有的檔案清單、來源或狀態讀不出來，併入會弄丟其餘的內容，這次沒有寫入任何內容。請用 changedFilesMode=replace 送完整的 changedFiles、changedFilesProvenance 與 changedFileChanges；讀不出來的原文會留在歷史。",
   pageSectionsUnreadable:
-    "這份知識頁目前的章節讀不懂，只改其中幾節會弄丟其餘的內容，這次沒有寫入任何內容。請用 sections 送完整的頁面。",
+    "這份知識頁目前的章節讀不出來，只改其中幾節會弄丟其餘的內容，這次沒有寫入任何內容。請用 sections 送完整的頁面。",
   requestSourcesUnreadable:
-    "這個請求存著的來源清單讀不懂，無法確認引用的工作是不是它的來源，所以這次沒有寫入，請求維持原狀。請使用者取消這個請求，再建立新的。",
+    "這個請求存著的來源清單讀不出來，無法確認引用的工作是不是它的來源，所以這次沒有寫入，請求維持原狀。請使用者取消這個請求，再建立新的。",
   copiedListUnreadable:
-    "這筆內容有一份清單讀不懂（field 說是哪一份：tags 是標籤、references 是參考、appliesTo 是適用範圍），照抄會把它變成空的，這次沒有寫入任何內容。請在這次的內容裡自己填這一份。",
+    "這筆內容有一份清單讀不出來（field 說是哪一份：tags 是標籤、references 是參考、appliesTo 是適用範圍），照抄會把它變成空的，這次沒有寫入任何內容。請在這次的內容裡自己填這一份。",
   updateKeyUnconfirmed:
     "這個 idempotencyKey 是舊版留下的紀錄，無法確認這次請求與當時是同一筆，這次沒有寫入任何內容；請改用新的 idempotencyKey。",
   summaryKeyTaken: "這個摘要更新 idempotencyKey 已經用於不同的 Session、模式或內容；請使用新的 idempotencyKey。",

@@ -29,7 +29,7 @@ const CAUSE_WORDS: Record<DatabaseInitializationErrorCode, { readonly restore: W
     restore: ["更新到目前版本", "brought to the current version"],
     maintain: ["符合目前版本", "made to fit"],
   },
-  DATABASE_UNREADABLE_TIMES: both("讀不懂的時間", "times that"),
+  DATABASE_UNREADABLE_TIMES: both("讀不出來的時間", "times that"),
   DATABASE_TEXT_ENCODING_UNSUPPORTED: both("文字編碼", "text encoding"),
   DATABASE_BUSY: both("正在使用", "is using"),
   DATABASE_READ_ONLY: { restore: ["暫存檔", "temporary file"], maintain: ["不能寫入", "cannot write"] },

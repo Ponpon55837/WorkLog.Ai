@@ -442,7 +442,7 @@ const zhTW: ShellMessages = {
       hint: "備份沒有寫成時，App 不會更新資料庫。請在「資料」分頁按「開啟備份資料夾」，確認資料夾存在、可以寫入、空間足夠；也可以在「設定」分頁更換備份位置。",
     },
     SCHEMA_TIMES_UNREADABLE: {
-      title: "資料庫裡有這個版本讀不懂的時間",
+      title: "資料庫裡有這個版本讀不出來的時間",
       hint: "有些時間值這個版本無法保存，所以更新停下了。App 內沒有修正它們的操作，再更新一次也會在同一處停下。修正方式見說明文件「疑難排解」的「升級停在「The database upgrade stopped …」」一節，需要開發者工具；也可以在「診斷」分頁匯出診斷資訊回報。",
     },
     SCHEMA_TEXT_ENCODING_UNSUPPORTED: {

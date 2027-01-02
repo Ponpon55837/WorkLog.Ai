@@ -37,22 +37,22 @@ const PROMPT_CALLS: Record<string, { name: string; arguments: Record<string, str
 const BASELINE_PROMPTS: Record<string, string> = {
   finalize:
     "請把這次完成的工作記錄到 Work Intelligence：先用帶 projectRoot、任務與實際變更路徑的 work_get_context 呼叫一次，同時確認這個 workspace 是「記錄中」並取得相關未結項（不必另查記錄狀態）；檢查實際的 worktree／diff 與驗證結果，只保存確認過的事實，然後用五段 workSummary 完成 finalize。",
-  none: "請整理 Work Intelligence 的週報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源 Session 的摘要並存回。",
-  day: "請整理 Work Intelligence 的日報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源 Session 的摘要並存回。",
-  week: "請整理 Work Intelligence 的週報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源 Session 的摘要並存回。",
+  none: "請整理 Work Intelligence 的週報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源工作的摘要並存回。",
+  day: "請整理 Work Intelligence 的日報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源工作的摘要並存回。",
+  week: "請整理 Work Intelligence 的週報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源工作的摘要並存回。",
   month:
-    "請整理 Work Intelligence 的月報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源 Session 的摘要並存回。",
+    "請整理 Work Intelligence 的月報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源工作的摘要並存回。",
   quarter:
-    "請整理 Work Intelligence 的季報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源 Session 的摘要並存回。",
-  year: "請整理 Work Intelligence 的年報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源 Session 的摘要並存回。",
+    "請整理 Work Intelligence 的季報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源工作的摘要並存回。",
+  year: "請整理 Work Intelligence 的年報告：使用最新待處理的報告提煉請求，沒有就建立一筆，取得 context 後寫出有來源工作的摘要並存回。",
   custom:
-    "請整理 Work Intelligence 的自訂期間報告（起日未提供 至 迄日未提供）：建立或取得完全相同區間的報告提煉請求，再讀取 context、依涵蓋長度與工作性質歸納繁體中文摘要，並附上來源 Session 後存回。",
+    "請整理 Work Intelligence 的自訂期間報告（起日未提供 至 迄日未提供）：建立或取得完全相同區間的報告提煉請求，再讀取 context、依涵蓋長度與工作性質歸納繁體中文摘要，並附上來源工作後存回。",
   customFrom:
-    "請整理 Work Intelligence 的自訂期間報告（2026-01-01 至 迄日未提供）：建立或取得完全相同區間的報告提煉請求，再讀取 context、依涵蓋長度與工作性質歸納繁體中文摘要，並附上來源 Session 後存回。",
+    "請整理 Work Intelligence 的自訂期間報告（2026-01-01 至 迄日未提供）：建立或取得完全相同區間的報告提煉請求，再讀取 context、依涵蓋長度與工作性質歸納繁體中文摘要，並附上來源工作後存回。",
   customTo:
-    "請整理 Work Intelligence 的自訂期間報告（起日未提供 至 2026-02-01）：建立或取得完全相同區間的報告提煉請求，再讀取 context、依涵蓋長度與工作性質歸納繁體中文摘要，並附上來源 Session 後存回。",
+    "請整理 Work Intelligence 的自訂期間報告（起日未提供 至 2026-02-01）：建立或取得完全相同區間的報告提煉請求，再讀取 context、依涵蓋長度與工作性質歸納繁體中文摘要，並附上來源工作後存回。",
   customBoth:
-    "請整理 Work Intelligence 的自訂期間報告（2026-01-01 至 2026-02-01）：建立或取得完全相同區間的報告提煉請求，再讀取 context、依涵蓋長度與工作性質歸納繁體中文摘要，並附上來源 Session 後存回。",
+    "請整理 Work Intelligence 的自訂期間報告（2026-01-01 至 2026-02-01）：建立或取得完全相同區間的報告提煉請求，再讀取 context、依涵蓋長度與工作性質歸納繁體中文摘要，並附上來源工作後存回。",
 };
 
 /** The only Chinese an English contract may hold. */

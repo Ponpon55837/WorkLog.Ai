@@ -120,7 +120,7 @@ export const REPORT_SUMMARY_TEXT: { [K in keyof Params]: Record<DisplayLanguage,
       ` (${counted(sessions, "more Session lists", "more Sessions list")} over ${limit} files and ${sessions === 1 ? "is" : "are"} not counted)`,
   },
   unreadableNote: {
-    "zh-TW": ({ sessions }) => `（另有 ${sessions} 個 Session 的檔案清單讀不懂，未計入）`,
+    "zh-TW": ({ sessions }) => `（另有 ${sessions} 個 Session 的檔案清單讀不出來，未計入）`,
     "en-US": ({ sessions }) =>
       ` (the file list of ${counted(sessions, "more Session", "more Sessions")} cannot be read and is not counted)`,
   },
@@ -279,7 +279,7 @@ export const REPORT_EVIDENCE_TEXT: {
   changedFiles: {
     "zh-TW": ({ changedFiles: { length: count }, unreadable }) => ({
       label: "變更的檔案",
-      detail: `記錄 ${count} 個檔案變更${unreadable?.includes("changedFiles") ? "，清單另有讀不懂的內容" : ""}；不等同 Git commit。`,
+      detail: `記錄 ${count} 個檔案變更${unreadable?.includes("changedFiles") ? "，清單另有讀不出來的內容" : ""}；不等同 Git commit。`,
     }),
     "en-US": ({ changedFiles: { length: count }, unreadable }) => ({
       label: "Changed files metadata",
@@ -415,7 +415,7 @@ export const REPORT_MARKDOWN_TEXT: {
     "en-US": () => "Not reported",
   },
   unreadableVerification: {
-    "zh-TW": () => "讀不懂（沒有算進上面任何一列）",
+    "zh-TW": () => "讀不出來（沒有算進上面任何一列）",
     "en-US": () => "Cannot be read (in no row above)",
   },
   risksHeading: {
@@ -427,7 +427,7 @@ export const REPORT_MARKDOWN_TEXT: {
     "en-US": () => "No data risks in this period.",
   },
   riskSources: {
-    "zh-TW": ({ count }) => `來源 Session：${count}`,
+    "zh-TW": ({ count }) => `來源工作：${count}`,
     "en-US": ({ count }) => `source Sessions: ${count}`,
   },
   decisionsHeading: {

@@ -1272,7 +1272,7 @@ export class OutstandingItemService {
                 reasons,
                 ...joinHints(heldHint(reasons), shortIdHint(reasons)),
                 message:
-                  "部分指定項目無效、已處理、跨專案、來源 Session 已作廢、正在整理待審、來源不早於本 Session、要取代本 Session 自己而不是使用者加的項目、本 Session 未提供 nextSteps 或讀不懂、或同時指定完成與取代，因此維持原狀。",
+                  "部分指定項目無效、已處理、跨專案、來源 Session 已作廢、正在整理待審、來源不早於本 Session、要取代本 Session 自己而不是使用者加的項目、本 Session 未提供 nextSteps 或讀不出來、或同時指定完成與取代，因此維持原狀。",
               },
             }
           : {}),

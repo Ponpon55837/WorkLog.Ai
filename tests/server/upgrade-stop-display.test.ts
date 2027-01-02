@@ -94,7 +94,7 @@ const ROWS: readonly Row[] = [
     row: "D unreadable times",
     storage: { code: "DATABASE_UNREADABLE_TIMES", upgrade: UNCHANGED },
     desktop: { code: "SCHEMA_TIMES_UNREADABLE", upgrade: UNCHANGED },
-    zhTitle: "資料庫裡有這個版本讀不懂的時間",
+    zhTitle: "資料庫裡有這個版本讀不出來的時間",
     offer: "none",
     status: "unsupported-schema",
   },

@@ -114,7 +114,7 @@ const saidBy = ({ body }: Answer) =>
  * them, and a write that rests on a part read while it could be: the record comes with the refusal, marked.
  */
 const NAMED_REFUSAL =
-  /"stored_value_unreadable"|"outcome":"report_synthesis_request_not_ready"|"outcome":"version_conflict".*"unreadable":\[|"cause":"unconfirmed"|讀不懂，無法確認/u;
+  /"stored_value_unreadable"|"outcome":"report_synthesis_request_not_ready"|"outcome":"version_conflict".*"unreadable":\[|"cause":"unconfirmed"|讀不出來，無法確認/u;
 
 type Left = ReadonlyMap<string, Rows>;
 
