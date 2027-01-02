@@ -291,6 +291,10 @@
         "count": 1,
         "reason": "the review basis of pages and the files of their source Sessions"
       },
+      "hasUnreadableBasis": {
+        "count": 1,
+        "reason": "whether the basis of a page reads, which the page says"
+      },
       "parseBasis": {
         "count": 1,
         "reason": "the review basis of pages and the files of their source Sessions"
@@ -800,12 +804,6 @@
         "reason": "Session ids a query aggregated per thread"
       }
     },
-    "packages/storage/src/query/validity.ts": {
-      "gapTexts": {
-        "count": 1,
-        "reason": "the gap texts a query returned as one array"
-      }
-    },
     "packages/storage/src/related-pending.ts": {
       "readSources": {
         "count": 1,
@@ -877,6 +875,10 @@
       }
     },
     "packages/storage/src/search-documents.ts": {
+      "knowledgeDocument": {
+        "count": 2,
+        "reason": "the cells of an item the index holds, by decode; an unreadable one is recorded as skipped"
+      },
       "listedFiles": {
         "count": 1,
         "reason": "the search documents built from stored JSON; the search projection's source"
@@ -886,7 +888,7 @@
         "reason": "the search documents built from stored JSON; the search projection's source"
       },
       "sessionDocument": {
-        "count": 1,
+        "count": 3,
         "reason": "the search documents built from stored JSON; the search projection's source"
       },
       "tagsOf": {
@@ -1041,6 +1043,44 @@
         "count": 1,
         "reason": "the Sessions that stored report summaries cite, before one is voided"
       }
+    },
+    "packages/storage/src/agent-verdicts.ts": {
+      "markWithdrawnBy": {
+        "count": 2,
+        "reason": "whether the mark went with the verdict, by decode of the two snapshots; one nobody can read refuses the overturn"
+      },
+      "statusChanges": {
+        "count": 2,
+        "reason": "the last changes of the status, by decode of each snapshot; one nobody can read refuses the overturn"
+      },
+      "takenOver": {
+        "count": 1,
+        "reason": "whether somebody changed the rule since, by decode; one nobody can read counts as a change that may be"
+      }
+    },
+    "packages/storage/src/project-data-unreadable-cells.ts": {
+      "filledByFile.saidByFile": {
+        "count": 1,
+        "reason": "whether the file says what nobody can read here, by decode"
+      }
+    },
+    "packages/storage/src/query/thread-reads.ts": {
+      "readThreadMemberFacts": {
+        "count": 1,
+        "reason": "the list of gaps that SQL of the same read took out of a text that reads"
+      }
+    },
+    "packages/storage/src/report-works-repository.ts": {
+      "readReportWorkRows": {
+        "count": 1,
+        "reason": "the gaps of a record of a work, by decode; an unreadable one marks the work"
+      }
+    },
+    "packages/storage/src/timeline-repository.ts": {
+      "toSession": {
+        "count": 1,
+        "reason": "the verification of a Session of the timeline, by decode; an unreadable one is marked"
+      }
     }
   },
   "sql": {
@@ -1054,24 +1094,6 @@
       "AgentReviewService.currentRows": {
         "count": 2,
         "reason": "SQL unpacks a bound list of kind and id pairs"
-      }
-    },
-    "packages/storage/src/agent-verdicts.ts": {
-      "CHANGED_OR_ALL_SQL": {
-        "count": 1,
-        "reason": "audit before and after values that say whether a verdict was taken over; guarded or server-written"
-      },
-      "markWithdrawnBy": {
-        "count": 6,
-        "reason": "audit before and after values that say whether a verdict was taken over; guarded"
-      },
-      "snapshotValueSql": {
-        "count": 2,
-        "reason": "audit before and after values that say whether a verdict was taken over; guarded by json_valid"
-      },
-      "takenOver": {
-        "count": 1,
-        "reason": "audit before and after values that say whether a verdict was taken over; guarded or server-written"
       }
     },
     "packages/storage/src/attention-items.ts": {
@@ -1115,9 +1137,13 @@
       }
     },
     "packages/storage/src/file-history-service.ts": {
-      "FileHistoryService.totalsOf": {
+      "DECIDES_SQL": {
         "count": 2,
-        "reason": "verification columns of the Sessions of a file history"
+        "reason": "whether a Session of the path decides something, of a text that reads; the unreadable ones are counted beside it"
+      },
+      "SUMMARY_UNREADABLE_SQL": {
+        "count": 1,
+        "reason": "whether the summary of a Session reads, asked only of those the text index passed over"
       }
     },
     "packages/storage/src/knowledge-breadth.ts": {
@@ -1295,20 +1321,24 @@
       }
     },
     "packages/storage/src/query/session-index-sql.ts": {
-      "readVerificationStateSql": {
+      "indexedVerificationSql": {
         "count": 1,
-        "reason": "guarded verification state of a Session for its index"
+        "reason": "decides a state by an expression index where the index can tell, and by the whole cell of the row where it cannot"
       },
-      "stateOfStatusSql": {
-        "count": 1,
-        "reason": "guarded verification state of a Session for its index"
+      "rowNotInProgressSql": {
+        "count": 2,
+        "reason": "the same states from the whole cell of a row already read"
       },
-      "verificationNeedsRowSql": {
+      "rowVerificationSql": {
         "count": 1,
-        "reason": "whether only its row tells the verification state of a Session, for its index"
+        "reason": "the same states from the whole cell of a row already read"
+      },
+      "states": {
+        "count": 3,
+        "reason": "the states of a verification, written once for the index and for the row"
       },
       "verificationStateSql": {
-        "count": 2,
+        "count": 1,
         "reason": "guarded verification state of a Session for its index"
       }
     },
@@ -1334,16 +1364,6 @@
       "ofProject": {
         "count": 1,
         "reason": "the project id of one row, matched by id"
-      }
-    },
-    "packages/storage/src/query/validity.ts": {
-      "SESSION_GAPS_SQL": {
-        "count": 3,
-        "reason": "guarded verification gaps of one Session"
-      },
-      "storedVerificationSql": {
-        "count": 1,
-        "reason": "guarded verification gaps of one Session"
       }
     },
     "packages/storage/src/related-work-service.ts": {
@@ -1384,12 +1404,6 @@
       "HAS_FILES_SQL": {
         "count": 3,
         "reason": "guarded test for a Session that lists no files"
-      }
-    },
-    "packages/storage/src/report-works-repository.ts": {
-      "GAPS_SQL": {
-        "count": 2,
-        "reason": "guarded verification gap count of report works"
       }
     },
     "packages/storage/src/request-lists.ts": {
@@ -1442,6 +1456,10 @@
       "insertServerFacts": {
         "count": 7,
         "reason": "event details that keep server facts, and a bound list of events to insert"
+      },
+      "mayHoldServerFact": {
+        "count": 1,
+        "reason": "whether a note may be the fact asked for; one nobody can read may"
       }
     },
     "packages/storage/src/session-receipt.ts": {
@@ -1462,6 +1480,10 @@
       "SUMMARY_SQL": {
         "count": 1,
         "reason": "guarded changed files and summary lines a text filter reads"
+      },
+      "unreadableSql": {
+        "count": 1,
+        "reason": "whether the cell its caller names reads"
       }
     },
     "packages/storage/src/stored-cell-sql.ts": {
@@ -1485,13 +1507,9 @@
         "count": 4,
         "reason": "the one expression that reads a stored cell in SQL, made from its shape"
       },
-      "needsRowSql": {
+      "rootOf": {
         "count": 1,
-        "reason": "the one expression that reads a stored cell in SQL, made from its shape"
-      },
-      "storedCaseSql": {
-        "count": 1,
-        "reason": "the one expression that reads a stored cell in SQL, made from its shape"
+        "reason": "the shape of a cell at its root, for the expressions of this file"
       },
       "storedCountSql": {
         "count": 2,
@@ -1500,6 +1518,10 @@
       "storedEntriesSql": {
         "count": 1,
         "reason": "the one expression that reads a stored cell in SQL, made from its shape"
+      },
+      "throughIndexCaseSql": {
+        "count": 1,
+        "reason": "the three answers of a cell by its index column, and by the row where that is NULL"
       }
     },
     "packages/storage/src/stored-times.ts": {
@@ -1524,12 +1546,6 @@
         "reason": "guarded: the reports that cite a voided Session, and those nobody can tell"
       }
     },
-    "packages/storage/src/knowledge-page-list.ts": {
-      "SECTIONS_UNREADABLE": {
-        "count": 1,
-        "reason": "whether the sections of a page in the list read, which the item says"
-      }
-    },
     "packages/storage/src/query/graph-files.ts": {
       "NAMES_SQL": {
         "count": 2,
@@ -1538,6 +1554,18 @@
       "NAMES_UNREADABLE_SQL": {
         "count": 1,
         "reason": "the number of spellings the graph projection stored for a path"
+      }
+    },
+    "packages/storage/src/knowledge-page-list.ts": {
+      "unreadableSql": {
+        "count": 1,
+        "reason": "whether the cell its caller names reads"
+      }
+    },
+    "packages/storage/src/query/thread-reads.ts": {
+      "GAPS_SQL": {
+        "count": 2,
+        "reason": "the gaps of the latest Session of a thread, of a text that reads; an unreadable one is told as a thing owed"
       }
     }
   },
