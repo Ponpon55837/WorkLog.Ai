@@ -486,7 +486,7 @@ describe("round 2: what nobody can read decides an answer, or is lost by another
     });
   });
 
-  it.fails("R2-M3: a text with a NUL behind it is counted as read and shown as unreadable", async () => {
+  it("R2-M3: a text with a NUL behind it is unreadable to SQL and to the program", async () => {
     const c = await entryComputer();
     const id = await c.finalize("one", { changedFiles: [FILE] });
     write(c, "sessions.verification_json", '{"status":"passed"}\u0000', `id = '${id}'`);
@@ -508,7 +508,9 @@ describe("round 2: what nobody can read decides an answer, or is lost by another
       ...workSummary({ outcomes: ["Painted"] }),
     });
     const [event] = textOf(c, "SELECT summary FROM work_events WHERE summary LIKE '%could not be read%'");
-    expect(event!.summary).toContain("keeps only the start of it");
+    expect(event!.summary).toContain(
+      `its text of ${text.length} characters was too long to keep, so this event has only the start of it`,
+    );
     expect(holders(c)).not.toContain("work_events.details_json");
   });
 

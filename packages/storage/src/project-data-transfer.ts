@@ -3778,11 +3778,12 @@ export class ProjectDataTransferService {
         this.db,
         plan.rows.sessions.filter((entry) => entry.disposition === "update").map(({ row }) => String(row.id)),
       );
-      const replacedUnreadable = keepReplacedCells(this.db, plan.replacedCells, nowIso());
+      const writtenAt = nowIso();
+      const replacedUnreadable = keepReplacedCells(this.db, plan.replacedCells, writtenAt);
       if (plan.newAuthor) writeVersionAuthor(this.db, plan.newAuthor);
       takeBackProjects(this.db, plan.takenBack);
       applyPageVersionRenumbers(this.db, plan.pageVersionRenumbers);
-      applyDecisionSets(this.db, plan.decisionSets, plan.sameWords);
+      applyDecisionSets(this.db, plan.decisionSets, plan.sameWords, plan.replacedCells, writtenAt);
       applyDiagramSets(this.db, plan.diagramSets);
       applyItemSets(this.db, plan.itemSets);
       for (const table of TABLE_ORDER) writeRows(this.db, table, plan.rows[table]);

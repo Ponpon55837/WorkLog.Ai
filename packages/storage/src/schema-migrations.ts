@@ -3231,8 +3231,9 @@ const MIGRATIONS: SchemaMigration[] = [
     // written out here: a later change of a definition is a later migration, and this step stays what was released.
     sql: `DROP INDEX IF EXISTS idx_sessions_project_voided_completed;
       CREATE INDEX idx_sessions_project_voided_completed ON sessions(project_id, voided_at, completed_at DESC, walk_seq DESC,
-        (CASE WHEN json_valid(verification_json) THEN CASE WHEN json_type(verification_json) IN ('object')
-        THEN CASE (IFNULL(json_extract(verification_json, '$.status') IN ('passed', 'failed', 'in_progress',
+        (CASE WHEN json_valid(verification_json) AND octet_length(printf('%s', verification_json)) =
+        octet_length(verification_json) THEN CASE WHEN json_type(verification_json) IN ('object') THEN CASE
+        (IFNULL(json_extract(verification_json, '$.status') IN ('passed', 'failed', 'in_progress',
         'not_run'), 0)) AND (COALESCE(json_type(verification_json, '$.summary'), 'null') IN ('null',
         'text')) AND (CASE COALESCE(json_type(verification_json, '$.gaps'), 'null') WHEN 'null' THEN 1 WHEN
         'array' THEN CASE WHEN json_array_length(verification_json, '$.gaps') = 0 THEN 1 WHEN
@@ -3333,8 +3334,9 @@ const MIGRATIONS: SchemaMigration[] = [
         changes: MIGRATION_85_CHANGES.knowledge_pages,
       })}
       CREATE INDEX idx_sessions_readable ON sessions(project_id, completed_at, id, receipt_revision,
-        (CASE WHEN json_valid(verification_json) THEN CASE WHEN json_type(verification_json) IN ('object')
-        THEN CASE (IFNULL(json_extract(verification_json, '$.status') IN ('passed', 'failed', 'in_progress',
+        (CASE WHEN json_valid(verification_json) AND octet_length(printf('%s', verification_json)) =
+        octet_length(verification_json) THEN CASE WHEN json_type(verification_json) IN ('object') THEN CASE
+        (IFNULL(json_extract(verification_json, '$.status') IN ('passed', 'failed', 'in_progress',
         'not_run'), 0)) AND (COALESCE(json_type(verification_json, '$.summary'), 'null') IN ('null',
         'text')) AND (CASE COALESCE(json_type(verification_json, '$.gaps'), 'null') WHEN 'null' THEN 1 WHEN
         'array' THEN CASE WHEN json_array_length(verification_json, '$.gaps') = 0 THEN 1 WHEN

@@ -3,6 +3,8 @@
 import assert from "node:assert/strict";
 import type { DatabaseSync } from "node:sqlite";
 import { isDeepStrictEqual } from "node:util";
+import { decode } from "../../packages/core/src/index.js";
+import { CELLS } from "../../packages/storage/src/stored-cells.js";
 import { foldedCharacters } from "./fold-truth.js";
 
 type SessionFacts = {
@@ -79,6 +81,11 @@ function sessionTextTruth(db: DatabaseSync) {
       truth.skips.push({ entity_id: id, reason, project_id });
       continue;
     }
+    // Kept with what reads of it: a word of the rest is not found, which the skip says.
+    const unreadable = (column: "work_summary_json" | "changed_files_json") =>
+      decode(CELLS.sessions[column], session[column]).kind === "unreadable";
+    if (unreadable("work_summary_json") || unreadable("changed_files_json"))
+      truth.skips.push({ entity_id: id, reason: "invalid_json", project_id });
     const place = Math.floor(at / 604_800_000) * 2 ** 28 + walk_seq;
     truth.rows.push({ session_id: id, place });
     const characters = [

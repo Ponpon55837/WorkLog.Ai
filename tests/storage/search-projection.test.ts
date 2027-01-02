@@ -472,7 +472,7 @@ describe("the search projection", () => {
       .update(JSON.stringify([sample.map(tokenize), columns]))
       .digest("hex");
     // A change here changes what the index holds: raise SEARCH.version with it, and pin both.
-    expect([SEARCH.version, fingerprint.slice(0, 16)]).toEqual([3, "a8d865325498d9f5"]);
+    expect([SEARCH.version, fingerprint.slice(0, 16)]).toEqual([4, "a8d865325498d9f5"]);
   });
 
   it("has its tables written by the projection alone", () => {

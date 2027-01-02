@@ -128,14 +128,15 @@ const REPLACED_TEXT = {
     `The stored ${name} could not be read, and a later write replaced it; ${kept}.`,
 };
 const KEPT_WHOLE: LanguageText = { "zh-TW": "原文保留在此事件", "en-US": "this event keeps its text" };
-const KEPT_START: LanguageText = {
-  "zh-TW": "原文太長，此事件只保留開頭",
-  "en-US": "its text was too long, so this event keeps only the start of it",
-};
+const keptStart = (length: number): LanguageText => ({
+  "zh-TW": `原文共 ${length} 個字元，超過可保存的長度，此事件只保留開頭`,
+  "en-US": `its text of ${length} characters was too long to keep, so this event has only the start of it`,
+});
 
-function keptText(name: LanguageText, kept: KeptText): ServerFact {
+/** `length` is of the text as it was stored, before masking. */
+function keptText(name: LanguageText, kept: KeptText, length: number): ServerFact {
   const details = keptCopy(kept);
-  const said = details === kept ? KEPT_WHOLE : KEPT_START;
+  const said = details === kept ? KEPT_WHOLE : keptStart(length);
   return serverFact({
     type: "note",
     summary: `${REPLACED_TEXT["zh-TW"](name["zh-TW"], said["zh-TW"])} ${REPLACED_TEXT["en-US"](name["en-US"], said["en-US"])}`,
@@ -146,7 +147,9 @@ function keptText(name: LanguageText, kept: KeptText): ServerFact {
 /** The event that keeps the text of a cell an import replaces; undefined for one of a row that outlives its Session. */
 export function importedOver(table: string, column: string, text: string): ServerFact | undefined {
   const cell = REPLACED_CELLS[`${table}.${column}`];
-  return cell && keptText(cell.name, { field: cell.field, previous: unreadableMark(text), source: "import" });
+  return (
+    cell && keptText(cell.name, { field: cell.field, previous: unreadableMark(text), source: "import" }, text.length)
+  );
 }
 
 /** What a write tells of the rows it left off the lists of a summary, where nobody could read it. */
@@ -167,13 +170,11 @@ export function keepUnreadable(
   const columns = columnsOf("sessions", SESSION_CELL_FIELDS);
   const row = prepared(db, `SELECT ${columns} FROM sessions WHERE id = ?`).get(sessionId) as
     Record<string, string | null> | undefined;
-  const marks = new Map(
-    [...(row ? unreadableTexts("sessions", row, fields) : [])].map(
-      ([field, text]) => [field, unreadableMark(text)] as const,
-    ),
-  );
-  for (const [field, previous] of marks) {
-    keepText(db, sessionId, FIELD_NAMES[field], { field, previous, source }, at);
+  const marks = new Map<SessionField, UnreadableMark>();
+  for (const [field, text] of row ? unreadableTexts("sessions", row, fields) : []) {
+    const previous = unreadableMark(text);
+    marks.set(field, previous);
+    insertEvent(db, sessionId, keptText(FIELD_NAMES[field], { field, previous, source }, text.length), at);
   }
   return marks;
 }
@@ -183,12 +184,9 @@ export function keepUnreadableLeft(
   db: DatabaseSync,
   sessionId: string,
   text: string,
-  source: TextSource,
+  source: KeptText["source"],
   at: string,
 ): void {
-  keepText(db, sessionId, LEFT_NAME, { field: "decisionLeft", previous: unreadableMark(text), source }, at);
-}
-
-function keepText(db: DatabaseSync, sessionId: string, name: LanguageText, kept: KeptText, at: string): void {
-  insertEvent(db, sessionId, keptText(name, kept), at);
+  const kept: KeptText = { field: "decisionLeft", previous: unreadableMark(text), source };
+  insertEvent(db, sessionId, keptText(LEFT_NAME, kept, text.length), at);
 }

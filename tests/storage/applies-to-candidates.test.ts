@@ -428,8 +428,12 @@ describe("what stands beside the keys in the path projection", () => {
     buildProjections(f.store);
     const skipped = { state: "pending", projection: "session_paths", reason: "skipped" };
     // The keys find the Knowledge all the same; that Session may be a later change of it that no flag shows.
+    // A search by words misses what is in its file list too.
+    const { state, ...also } = skipped;
+    const byWords = { state, projection: "search", reason: "skipped", skippedRecords: 1, alsoPending: [also] };
     for (const [name, answer] of Object.entries(entries(f))) {
-      expect(answer, name).toEqual({ found: true, completeness: skipped });
+      const completeness = name === "history" ? skipped : byWords;
+      expect(answer, name).toEqual({ found: true, completeness });
     }
     f.db.prepare("UPDATE sessions SET changed_files_json = '[]' WHERE id = ?").run(saved.session.id);
     f.db.prepare("UPDATE knowledge SET applies_to_json = '{' WHERE id = 'ak-1'").run();

@@ -96,10 +96,12 @@ function insideSql(place: Place, { types, values, whole, inside }: Asked): strin
 }
 
 /**
- * SQL: `entry` takes each entry of the list at `place`, NULL for a long list. A place past the end counts as one it
- * takes, as the type alone can say.
+ * SQL: `entry` takes each entry of the list at `place`; NULL for a long list, and for entries of which more than their
+ * type is asked. A place past the end counts as one it takes.
  */
 function firstEntriesSql(place: Place, entry: Cell<unknown>): string {
+  const length = `json_array_length(${place.json}, '${place.path}')`;
+  if (entry.values || entry.whole || entry.inside) return `CASE ${length} WHEN 0 THEN 1 END`;
   const fits = Array.from({ length: INDEXED_ENTRIES }, (_, index) => {
     const path = `${place.path}[${index}]`;
     return fitsSql(
@@ -107,7 +109,6 @@ function firstEntriesSql(place: Place, entry: Cell<unknown>): string {
       entry,
     );
   });
-  const length = `json_array_length(${place.json}, '${place.path}')`;
   return `CASE WHEN ${length} = 0 THEN 1 WHEN ${length} <= ${INDEXED_ENTRIES} THEN ${fits.join(" AND ")} END`;
 }
 
@@ -120,6 +121,8 @@ function firstEntriesSql(place: Place, entry: Cell<unknown>): string {
 export const storedCaseSql = (column: string, cell: Cell<unknown>, answers: Answers): string =>
   caseSql(column, "whole", cell, answers);
 
+const rootOf = (json: string, part: Part): Place => ({ json, path: "$", type: `json_type(${json})`, depth: 0, part });
+
 /**
  * `storedCaseSql` as far as an index can hold it, which takes no subquery: the same answer, or NULL where a list is too
  * long to tell.
@@ -131,7 +134,11 @@ export const indexedCaseSql = (column: string, cell: Cell<unknown>, answers: Ans
 export const throughIndexCaseSql = (column: string, cell: Cell<unknown>, answers: Answers): string =>
   `COALESCE(${indexedCaseSql(column, cell, answers)}, CASE WHEN ${insideSql(rootOf(column, "rest"), cell)} THEN ${answers.value} ELSE ${answers.unreadable} END)`;
 
-const rootOf = (json: string, part: Part): Place => ({ json, path: "$", type: `json_type(${json})`, depth: 0, part });
+/**
+ * SQL: no NUL is in `column`. SQLite reads JSON up to one and takes what is before it, where `JSON.parse` refuses the
+ * text. `printf` copies a text up to its NUL too, which costs less than a search for it.
+ */
+const hasNoNulSql = (column: string) => `octet_length(printf('%s', ${column})) = octet_length(${column})`;
 
 function caseSql(column: string, part: Part, cell: Cell<unknown>, { value, absent, unreadable }: Answers): string {
   const inside = insideSql(rootOf(column, part), cell);
@@ -142,7 +149,7 @@ function caseSql(column: string, part: Part, cell: Cell<unknown>, { value, absen
       : `CASE WHEN ${inside} THEN ${value} ELSE ${unreadable} END`;
   const whole = inside === "" ? value : fits;
   const ofNull = cell.types.includes("null") ? `WHEN json_type(${column}) = 'null' THEN ${absent} ` : "";
-  return `(CASE WHEN json_valid(${column}) THEN CASE WHEN json_type(${column}) IN (${quoted(types)}) THEN ${whole}
+  return `(CASE WHEN json_valid(${column}) AND ${hasNoNulSql(column)} THEN CASE WHEN json_type(${column}) IN (${quoted(types)}) THEN ${whole}
       ${ofNull}ELSE ${unreadable} END
     WHEN COALESCE(${column}, '') = '' THEN ${absent} ELSE ${unreadable} END)`;
 }

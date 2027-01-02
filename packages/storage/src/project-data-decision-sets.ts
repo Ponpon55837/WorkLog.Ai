@@ -5,6 +5,7 @@ import {
   type ProjectDataRow,
   type Read,
 } from "@work-intelligence/core";
+import { keepLostLeft } from "./decision-left.js";
 import {
   applyMembership,
   byWinner,
@@ -22,6 +23,7 @@ import { listSideOf, type PlannedSession as SettledSession, type SameWords } fro
 import { staysReadable } from "./project-data-row-verdict.js";
 import { hydrateRow } from "./project-data-spill.js";
 import type { SessionLists } from "./project-data-stored-lists.js";
+import type { ReplacedCell } from "./project-data-unreadable-cells.js";
 import { DECISION_VERDICT_SQL, rowCarriesVerdict, verdictFirst } from "./session-decision-service.js";
 import { mapRead, readSections, withoutWord } from "./stored-json.js";
 import { isUnreadableSummary, listedWords } from "./summary-lists.js";
@@ -345,8 +347,28 @@ export function planDecisionSets(
   return plan;
 }
 
+/**
+ * Keeps what was left of each decision this import removes or writes anew, where nobody can read it. Those of `kept`
+ * are already in the history, as texts that an imported row replaces.
+ */
+function keepLeftOf(db: DatabaseSync, ids: readonly string[], kept: ReadonlySet<string>, at: string): void {
+  const rows = db
+    .prepare("SELECT session_id, left_json FROM session_decisions WHERE id IN (SELECT value FROM json_each(?))")
+    .all(JSON.stringify(ids.filter((id) => !kept.has(id)))) as Array<{ session_id: string; left_json: string | null }>;
+  for (const row of rows) keepLostLeft(db, row.session_id, [row], "import", at);
+}
+
 /** Deletes and moves before the imported rows are written, so every place an imported row takes is free. */
-export function applyDecisionSets(db: DatabaseSync, plan: DecisionSetPlan, sameWords: SameWords): void {
+export function applyDecisionSets(
+  db: DatabaseSync,
+  plan: DecisionSetPlan,
+  sameWords: SameWords,
+  keptCells: readonly ReplacedCell[],
+  at: string,
+): void {
+  const remade = sameWords.remade();
+  const keptLeft = keptCells.flatMap(({ table, row }) => (table === "session_decisions" ? [String(row.id)] : []));
+  keepLeftOf(db, [...plan.removeIds, ...remade.map((row) => String(row.id))], new Set(keptLeft), at);
   const move = db.prepare(
     "UPDATE OR IGNORE attention_preferences SET source_id = ? WHERE kind = 'decision' AND source_id = ?",
   );
@@ -358,6 +380,5 @@ export function applyDecisionSets(db: DatabaseSync, plan: DecisionSetPlan, sameW
   }
   for (const local of plan.local) applyMembership(db, "session_decisions", local, plan.place);
   const decide = db.prepare("UPDATE session_decisions SET origin = ?, review_status = ?, left_json = ? WHERE id = ?");
-  for (const { id, origin, review_status: status, left_json: left } of sameWords.remade())
-    decide.run(origin!, status!, left!, id!);
+  for (const { id, origin, review_status: status, left_json: left } of remade) decide.run(origin!, status!, left!, id!);
 }

@@ -538,7 +538,8 @@ describe("the basis a Knowledge page's progress is judged against", () => {
       store(left);
       env.store.setSessionVoid({ sessionId: gone, voided: true, reason: "Fixture." });
       env.store.deleteSession(gone);
-      expect(env.stored().w).toBeNull();
+      // Still one that nobody can read, so the page stays to be checked.
+      expect(env.stored().w).toBe("{}");
     },
   );
 

@@ -32,7 +32,24 @@ function wholeText(node: ts.Node): string {
   return ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) ? node.text : "";
 }
 
+const DELETION = /\bDELETE\s+FROM\s+(?:main\.)?(\$|\w+)/gu;
 const STATEMENT = /\b(?:UPDATE|INSERT\s+INTO)\s+(?:OR\s+\w+\s+)?(\$|\w+)[^;]*/gu;
+
+/** Every statement that deletes rows of `tables`, or of a table that it is told, by file, function and table. */
+export function scanStoredDeletions(sources: readonly Source[], tables: ReadonlySet<string>): Map<string, number> {
+  const found = new Map<string, number>();
+  for (const source of sources) {
+    const file = source.file.replace("packages/storage/src/", "");
+    walk(source, (node, owner) => {
+      for (const [, table = ""] of wholeText(node).matchAll(DELETION)) {
+        if (table !== "$" && !tables.has(table)) continue;
+        const key = `${file} ${owner} ${table}`;
+        found.set(key, (found.get(key) ?? 0) + 1);
+      }
+    });
+  }
+  return found;
+}
 
 /**
  * Every statement that changes a stored cell of `columns`, or a column that it is told, by file, function, table and

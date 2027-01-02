@@ -89,6 +89,18 @@ const NAMES_EVERY_ITEM_SQL = storedCaseSql("left_json", CELLS.session_decisions.
   unreadable: "0",
 });
 
+/** Keeps in the history of the Session what `rows`, which a write deletes or gives another value, say that nobody can read. */
+export function keepLostLeft(
+  db: DatabaseSync,
+  sessionId: string,
+  rows: readonly { left_json: string | null }[],
+  source: TextSource | "import",
+  at: string,
+): void {
+  for (const { left_json: left } of rows)
+    if (left !== null && isUnreadableLeft(left)) keepUnreadableLeft(db, sessionId, left, source, at);
+}
+
 /**
  * Stores what a write says is left of its decisions, once their rows and the Session's items are written: `decisions`
  * are the live rows by position, and a step is the live item at that place. A decision the write says nothing about
@@ -117,8 +129,7 @@ export function storeDecisionsLeft(
     `SELECT left_json FROM session_decisions
      WHERE session_id = ? AND retired_at IS NULL AND position IN (SELECT value FROM json_each(?))`,
   ).all(sessionId, JSON.stringify(places)) as Array<{ left_json: string | null }>;
-  for (const { left_json: left } of before)
-    if (isUnreadableLeft(left)) keepUnreadableLeft(db, sessionId, String(left), source, at);
+  keepLostLeft(db, sessionId, before, source, at);
   const items = prepared(
     db,
     `SELECT i.position, i.id FROM ${throughIndex("idx_outstanding_items_session", "i")}

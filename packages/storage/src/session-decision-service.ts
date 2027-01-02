@@ -16,7 +16,7 @@ import type {
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { throughIndex } from "./database-schema.js";
-import { isUnreadableLeft, joinedLeft } from "./decision-left.js";
+import { joinedLeft, keepLostLeft } from "./decision-left.js";
 import { prepared } from "./prepared-statements.js";
 import { followUpSql, readFollowUp } from "./query/decision-follow-up.js";
 import { trackedPendingDecisionsSql } from "./query/pending-decisions.js";
@@ -28,7 +28,6 @@ import { openStatusSql } from "./request-statuses.js";
 import type { TextSource } from "./replaced-text.js";
 import { REASON_ZH } from "./result-reason-text.js";
 import { selectList } from "./session-record-codecs.js";
-import { keepUnreadableLeft } from "./unreadable-cells.js";
 import type { RecordOrigin } from "./knowledge-service.js";
 
 export interface SessionDecisionDraft {
@@ -308,10 +307,11 @@ export function replaceSessionDecisions(
   const stays = (row: DecisionRow) => Boolean(row.verdict) || ofAway.has(row.id) || keepsLeftOut;
   const gone = unmatched.filter((row) => !stays(row));
   const dropped = gone.map((row) => row.id);
+  const said = matched.map((row, position) => row && saidOf(row, decisions[position]!.origin));
   const retired = unmatched.filter(stays);
 
-  for (const { left_json: left } of gone)
-    if (isUnreadableLeft(left)) keepUnreadableLeft(db, sessionId, String(left), source, now);
+  const joined = matched.flatMap((row, position) => (row && said[position]!.left !== row.left_json ? [row] : []));
+  keepLostLeft(db, sessionId, [...gone, ...joined], source, now);
   if (dropped.length > 0) {
     db.prepare("DELETE FROM session_decisions WHERE id IN (SELECT value FROM json_each(?))").run(
       JSON.stringify(dropped),
@@ -342,7 +342,7 @@ export function replaceSessionDecisions(
   decisions.forEach((decision, position) => {
     const previous = matched[position];
     if (previous) {
-      const { origin, left } = saidOf(previous, decision.origin);
+      const { origin, left } = said[position]!;
       const status = keptReviewStatus(previous, origin);
       keep.run(position, decision.text, origin, status, left ?? null, previous.id);
       return;
