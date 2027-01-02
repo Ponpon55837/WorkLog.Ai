@@ -129,10 +129,12 @@ export const SESSION_VERIFICATION_FILTERS = [
   "not_supplied",
 ] as const;
 export type SessionVerificationFilter = (typeof SESSION_VERIFICATION_FILTERS)[number];
+/** What is stored of a Session's verification, as every answer says it: nothing is `not_supplied`. */
+export type StoredVerificationState = SessionVerificationFilter | "unreadable";
 
 /** The verification of a listed Session: the status it was recorded with, marked when it is a pass with gaps. */
 export interface RecordedVerification {
-  verificationStatus: ReportVerificationStatus;
+  verificationStatus: ReportVerificationStatus | "unreadable";
   /** Passed with at least one verification gap. */
   partiallyVerified?: true;
 }
@@ -477,11 +479,11 @@ export type OutstandingItemClosedBy = (typeof OUTSTANDING_ITEM_CLOSED_BY)[number
 export type ClosingDoubt = "no_event" | "several" | "closer_not_here" | "voided";
 
 /** The Session that closed an item, as it is now. */
-export interface ClosingSession extends Unreadable<"verification"> {
+export interface ClosingSession {
   id: string;
   title: string;
   completedAt: string;
-  verification: SessionVerificationFilter;
+  verification: StoredVerificationState;
 }
 
 /** Who gave an item the status it has, read from the records each time; nothing of a pending one. */
@@ -1112,11 +1114,11 @@ export interface ThreadSessionRef {
   title: string;
 }
 
-export interface ThreadMember extends ThreadSessionRef, Unreadable<"verification"> {
+export interface ThreadMember extends ThreadSessionRef {
   completedAt: string;
   projectId: string;
   projectName: string;
-  verificationStatus: SessionVerificationFilter;
+  verificationStatus: StoredVerificationState;
   layer: ThreadLayer;
   openItemCount: number;
   pendingDecisionCount: number;
@@ -1153,15 +1155,14 @@ export interface ThreadOwedThing extends ThreadSessionRef {
   text: string;
 }
 
-/** A thread with its counts, over all its members; `unreadable` is of the latest Session. */
-export interface ThreadSummary extends Unreadable<"verification"> {
+/** A thread with its counts, over all its members. */
+export interface ThreadSummary {
   startSessionId: string;
   startTitle: string;
   latestSessionId: string;
   latestTitle: string;
   latestAt: string;
-  /** The verification a screen shows for the latest Session. */
-  latestVerificationStatus: SessionVerificationFilter;
+  latestVerificationStatus: StoredVerificationState;
   projectId: string;
   projectName: string;
   sessionCount: number;
@@ -2204,7 +2205,7 @@ export const GRAPH_EDGE_KINDS = [
 ] as const;
 export type GraphEdgeKind = (typeof GRAPH_EDGE_KINDS)[number];
 
-export interface GraphNode extends Unreadable<"verification" | "changedFiles"> {
+export interface GraphNode extends Unreadable<"changedFiles"> {
   id: string;
   kind: GraphNodeKind;
   label: string;
@@ -2212,7 +2213,7 @@ export interface GraphNode extends Unreadable<"verification" | "changedFiles"> {
   sessionId?: string;
   /** `verification` is a Session node's, as the screens show it; `sourceState` a Knowledge node's. */
   metadata: Record<string, string | number | boolean> & {
-    verification?: SessionVerificationFilter;
+    verification?: StoredVerificationState;
     sourceState?: KnowledgeSourceState;
   };
 }
@@ -2872,7 +2873,7 @@ export interface ReportSynthesisContextHandoff {
 }
 
 /** A source Session as an Agent report read previews it: read the full Session with work_get_session. */
-export interface ReportSourcePreview extends RecordedVerification, Unreadable<"verification"> {
+export interface ReportSourcePreview extends RecordedVerification {
   id: string;
   title: string;
   summary: string;
@@ -3485,7 +3486,10 @@ export interface UpdateSessionMetadataInput {
 
 export type MetadataBackfillGap = "changed_files" | "verification";
 
-export interface MetadataBackfillItem extends Unreadable<Exclude<SessionCellField, "workSummary">> {
+export interface MetadataBackfillItem
+  extends
+    Omit<RecordedVerification, "partiallyVerified">,
+    Unreadable<Exclude<SessionCellField, "workSummary" | "verification">> {
   sessionId: string;
   projectId: string;
   projectName: string;
@@ -3498,7 +3502,6 @@ export interface MetadataBackfillItem extends Unreadable<Exclude<SessionCellFiel
   changedFiles: string[];
   changedFilesProvenance: ChangedFileProvenance[];
   changedFileChanges: ChangedFileChange[];
-  verificationStatus: ReportVerificationStatus;
   verification?: VerificationSummary;
   rawSnapshotCount: number;
   gaps: MetadataBackfillGap[];
@@ -4107,8 +4110,7 @@ export type UpdateSessionWorkSummaryResult =
   | SessionVerificationNotFoundResult
   | SessionVerificationSkippedResult;
 
-export interface SessionDigest
-  extends RecordedVerification, Unreadable<"workSummary" | "changedFiles" | "verification"> {
+export interface SessionDigest extends RecordedVerification, Unreadable<"workSummary" | "changedFiles"> {
   id: string;
   projectId: string;
   projectName?: string;
@@ -5334,7 +5336,7 @@ export interface OutstandingCleanupItem {
   stale: boolean;
 }
 
-export interface OutstandingCleanupSession extends RecordedVerification, Unreadable<"workSummary" | "verification"> {
+export interface OutstandingCleanupSession extends RecordedVerification, Unreadable<"workSummary"> {
   id: string;
   title: string;
   titleTruncated?: boolean;
@@ -6002,7 +6004,7 @@ export interface TimelineQuery extends DateRange {
   cursor?: string;
 }
 
-export interface TimelineSession extends RecordedVerification, Unreadable<"verification"> {
+export interface TimelineSession extends RecordedVerification {
   id: string;
   projectId: string;
   title: string;
@@ -6125,11 +6127,11 @@ export interface HotspotQuery extends DateRange {
   q?: string;
 }
 
-export interface HotspotSession extends Unreadable<"verification" | "changedFileChanges"> {
+export interface HotspotSession extends Unreadable<"changedFileChanges"> {
   id: string;
   title: string;
   completedAt: string;
-  verificationStatus: SessionVerificationFilter;
+  verificationStatus: StoredVerificationState;
   /** What this Session did to the file; missing for a folder, or when the Session did not record it. */
   change?: ChangedFileChangeStatus;
 }

@@ -1,5 +1,12 @@
 import type { DatabaseSync } from "node:sqlite";
-import { decode, pathExact, pathKey, type GraphEdge, type GraphNode } from "@work-intelligence/core";
+import {
+  decode,
+  pathExact,
+  pathKey,
+  type GraphEdge,
+  type GraphNode,
+  type StoredVerificationState,
+} from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
 import {
   countedRowsOfKey,
@@ -12,11 +19,10 @@ import {
 import { preparedOnce, type PrepareOnce } from "../prepared-statements.js";
 import { projectionReadState } from "../projector/read-gate.js";
 import { CHANGED_PATHS, pathHash, SESSION_PATHS } from "../projector/session-paths.js";
-import { shownState, type StoredVerificationState } from "../session-verification.js";
 import { NEWEST_FIRST_SQL, pathsOfSession, rowsOfSpelling, spellingTag } from "../session-path-rows.js";
 import { storedCaseSql } from "../stored-cell-sql.js";
 import { CELLS } from "../stored-cells.js";
-import { joinMarks, readFields } from "../stored-fields.js";
+import { readFields } from "../stored-fields.js";
 import { readChangedFiles, withoutWord } from "../stored-json.js";
 import { byIdList, idListJson, PROJECT_NUMBER_SQL } from "./single-candidate.js";
 
@@ -39,19 +45,14 @@ export interface SessionNodeFacts {
 }
 
 export function sessionNode({ id, projectId, title, completedAt, changed, verification }: SessionNodeFacts): GraphNode {
-  const shown = shownState(verification);
-  const marks = joinMarks<"verification" | "changedFiles">(
-    shown.marks,
-    changed.unreadable ? { unreadable: ["changedFiles"] } : {},
-  );
   return {
     id: `session:${id}`,
     kind: "session",
     label: title,
     projectId,
     sessionId: id,
-    metadata: { completedAt, changedFilesCount: changed.files.length, verification: shown.verification },
-    ...marks,
+    metadata: { completedAt, changedFilesCount: changed.files.length, verification },
+    ...(changed.unreadable ? { unreadable: ["changedFiles"] } : {}),
   };
 }
 

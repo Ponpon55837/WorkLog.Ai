@@ -67,9 +67,7 @@ export function timelineDayStacks(
     const unreadable = counts?.unreadable ?? 0;
     const loaded = sessions.get(date) ?? [];
     const unverifiedStatuses = unverifiedOrder.flatMap((status) => {
-      const count = loaded.filter(
-        (session) => session.verificationStatus === status && !session.unreadable?.includes("verification"),
-      ).length;
+      const count = loaded.filter((session) => session.verificationStatus === status).length;
       return count > 0 ? [{ status, count }] : [];
     });
     days.push({

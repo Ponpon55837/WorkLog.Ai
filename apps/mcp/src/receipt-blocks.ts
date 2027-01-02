@@ -145,7 +145,7 @@ export function putSession(receipt: Holding<{ readonly session: typeof SESSION }
   receipt.put("session.writeRevision", within(session.writeRevision, REVISION));
   const { changedFilesCount, unreadable } = readableParts(session);
   receipt.put("session.verificationStatus", session.verification?.status);
-  receipt.put("session.partiallyVerified", recordedVerification(session.verification).partiallyVerified);
+  receipt.put("session.partiallyVerified", recordedVerification(session).partiallyVerified);
   receipt.put("session.changedFilesCount", changedFilesCount);
   receipt.put("session.unreadable", unreadable);
   if (session.voided) receipt.put("session.voidedAt", storedInstant(session.voided.at) ?? UNKNOWN_CODE);

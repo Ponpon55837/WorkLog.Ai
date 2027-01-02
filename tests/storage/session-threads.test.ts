@@ -627,7 +627,7 @@ describe("session threads", () => {
 
     expect(listAll(f)).toHaveLength(1);
     expect(thread(f, "c-00001").thread.rows).toMatchObject([
-      { sessionId: "c-00000", verificationStatus: "not_supplied" },
+      { sessionId: "c-00000", verificationStatus: "unreadable" },
       { sessionId: "c-00001" },
     ]);
   });

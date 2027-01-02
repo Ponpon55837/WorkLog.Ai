@@ -21,6 +21,8 @@ interface Written {
   open: boolean;
 }
 
+const stored = ({ state, unreadable }: Written) => (unreadable ? "unreadable" : state);
+
 const open: Opened[] = [];
 afterEach(() => {
   for (const opened of open.splice(0)) closeStore(opened);
@@ -239,7 +241,7 @@ describe("the verification buckets of every surface", () => {
         expect(
           thread.thread.rows.map((row) => (row.kind === "session" ? [row.sessionId, row.verificationStatus] : row)),
           where,
-        ).toEqual(sessions.map((session) => [session.id, session.state]));
+        ).toEqual(sessions.map((session) => [session.id, stored(session)]));
         const latest = sessions.at(-1)!;
         gapsSeen += latest.gaps.length;
         expect(
@@ -257,7 +259,7 @@ describe("the verification buckets of every surface", () => {
             .map((node) => [node.sessionId, node.metadata?.verification]),
         ),
         where,
-      ).toEqual(new Map(sessions.map((session) => [session.id, session.state])));
+      ).toEqual(new Map(sessions.map((session) => [session.id, stored(session)])));
     }
     for (const state of STATES) expect(seen.get(state) ?? 0, state).toBeGreaterThan(50);
     expect(gapsSeen).toBeGreaterThan(50);

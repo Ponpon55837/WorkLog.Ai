@@ -69,7 +69,7 @@ describe("a record of which one part cannot be read", () => {
       unreadableSessions: { verification: 1 },
     });
     expect(totals.verification.not_supplied).toBe(before.verification.not_supplied);
-    expect(recent.items.find((item) => item.id === id)).toMatchObject({ unreadable: ["verification"] });
+    expect(recent.items.find((item) => item.id === id)).toMatchObject({ verificationStatus: "unreadable" });
   });
 
   it("says that a presentation's list of sources cannot be read, and not that there is none", () => {
@@ -89,7 +89,7 @@ describe("a record of which one part cannot be read", () => {
       verificationUnreadable: 1,
     });
     expect(before.totals).not.toHaveProperty("verificationUnreadable");
-    expect(after.items.find(({ sessionId }) => sessionId === id)).toMatchObject({ unreadable: ["verification"] });
+    expect(after.items.find(({ sessionId }) => sessionId === id)).toMatchObject({ verificationStatus: "unreadable" });
     expect(user.listSessionsByCursor({ verification: "passed" })).toMatchObject({
       unreadableSessions: { verification: 1 },
     });
@@ -151,8 +151,8 @@ describe("a report whose records cannot be read whole", () => {
     for (const id of [last, waiting, earlier]) damage("verification_json", id);
     const { works } = read(ask(), [[last], [waiting], [earlier, retried], [whole]]);
     expect(works.map(({ state, verification }) => [state, verification])).toEqual([
-      ["unknown", undefined],
-      ["unknown", undefined],
+      ["unknown", "unreadable"],
+      ["unknown", "unreadable"],
       ["unknown", "passed"],
       ["done", "passed"],
     ]);
@@ -169,7 +169,7 @@ describe("a report whose records cannot be read whole", () => {
     const works = read(request, ids);
     expect(works.works).toMatchObject([
       { state: "failed", fileCount: 0, unreadable: ["changedFiles"] },
-      { later: [{ sessionId: later, unreadable: ["verification"] }] },
+      { later: [{ sessionId: later, verification: "unreadable" }] },
     ]);
     const markdown = (language: "zh-TW" | "en-US") =>
       reportPresentationMarkdown(summaryOf(blocks(...ids), ids.flat()), presentationOf({ works }), language);

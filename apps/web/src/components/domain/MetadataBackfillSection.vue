@@ -11,7 +11,13 @@ import {
 } from "../../stores/metadata-backfill";
 import { formatCount, formatDate, formatDayTime } from "../../utils/format";
 import { listCount } from "../../utils/list-count";
-import { metadataGapsOf, metadataGapStatus, requestStatus, sessionVerificationVisual } from "../../utils/status";
+import {
+  hasVerificationGaps,
+  metadataGapsOf,
+  metadataGapStatus,
+  requestStatus,
+  rowVerificationVisual,
+} from "../../utils/status";
 import UiBox from "../ui/UiBox.vue";
 import UiBoxRow from "../ui/UiBoxRow.vue";
 import UiBoxTitle from "../ui/UiBoxTitle.vue";
@@ -204,7 +210,10 @@ const beyondRequest = computed(() => Math.max(0, (listed.value.count ?? 0) - BAC
                 }}
               </template>
               <template #trailing
-                ><StatusLabel class="hide-sm" :status="sessionVerificationVisual(item)" :show-icon="false"
+                ><StatusLabel
+                  class="hide-sm"
+                  :status="rowVerificationVisual({ ...item, partiallyVerified: hasVerificationGaps(item) })"
+                  :show-icon="false"
               /></template>
             </UiBoxRow>
           </template>

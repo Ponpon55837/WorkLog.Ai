@@ -40,7 +40,7 @@ import {
 import { LIVE_BY_COMPLETION, overlapWalks } from "./query/overlap-walks.js";
 import { indexedVerificationSql, rowVerificationSql } from "./query/session-index-sql.js";
 import { LIVE_FEEDBACK_SQL, SESSION_VERIFICATION_SQL, STARTED_BEFORE_SQL, effectiveStart } from "./query/validity.js";
-import { recordedState, shownState, statesSql, verificationState } from "./session-verification.js";
+import { recordedState, statesSql, verificationState } from "./session-verification.js";
 import { readVerification } from "./stored-json.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 
@@ -221,15 +221,13 @@ function compareStream(a: StreamRow, b: StreamRow): number {
 }
 
 function toSession(row: StreamRow): TimelineSession {
-  const { verification, marks } = shownState(verificationState(readVerification(row.verification_json)));
   return {
     id: row.key,
     projectId: row.project_id,
     title: row.title,
     ...(row.started_at && row.started_at < row.at ? { startedAt: row.started_at } : {}),
     completedAt: row.at,
-    ...recordedState(verification),
-    ...marks,
+    ...recordedState(verificationState(readVerification(row.verification_json))),
   };
 }
 

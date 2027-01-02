@@ -60,7 +60,6 @@ type SessionEntry = {
   projectId?: string;
   projectName?: string;
   verification?: ClosingSession["verification"];
-  unreadable?: ClosingSession["unreadable"];
 };
 type NamedSession = { id: string } & SessionEntry;
 
@@ -80,13 +79,7 @@ function sessionsOf(
   };
   if (!closer) return { session };
   return closer.id === id
-    ? {
-        session: {
-          ...session,
-          verification: closer.verification,
-          ...(closer.unreadable ? { unreadable: closer.unreadable } : {}),
-        },
-      }
+    ? { session: { ...session, verification: closer.verification } }
     : { session, closer: { ...closer } };
 }
 

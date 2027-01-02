@@ -67,7 +67,7 @@ import {
 import { projectAsAsked, refusal, type Refusal } from "./policy-helper.js";
 import { EVERY_PROJECT, forProject, UNDER_LOCK, writeFor, type WriteScope } from "./observation-stamp.js";
 import type { MetadataObservation } from "./session-record-service.js";
-import { STATE_MEANINGS, stateOfRecord, statesSql } from "./session-verification.js";
+import { recordedVerification, STATE_MEANINGS, stateOfRecord, statesSql } from "./session-verification.js";
 import { marksOf, readFields } from "./stored-fields.js";
 import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 
@@ -271,11 +271,11 @@ function toMetadataBackfillItem(
     changedFiles: session.changedFiles,
     changedFilesProvenance: session.changedFilesProvenance,
     changedFileChanges: session.changedFileChanges,
-    verificationStatus: session.verification?.status ?? "not_supplied",
+    verificationStatus: recordedVerification(session).verificationStatus,
     ...(session.verification ? { verification: session.verification } : {}),
     rawSnapshotCount: row.raw_snapshot_count,
     gaps,
-    ...marksOf(session, ["changedFiles", "changedFilesProvenance", "changedFileChanges", "verification"]),
+    ...marksOf(session, ["changedFiles", "changedFilesProvenance", "changedFileChanges"]),
   };
 }
 

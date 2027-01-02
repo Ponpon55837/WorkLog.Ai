@@ -26,6 +26,7 @@ import {
   type VerificationStatus,
   decode,
   type Cell,
+  type StoredVerificationState,
 } from "@work-intelligence/core";
 import { byRowid, throughIndex } from "../database-schema.js";
 import { knowledgeOfSession } from "../knowledge-feedback.js";
@@ -52,7 +53,6 @@ import {
 } from "./projector.js";
 import { KeptCountError, signedRows } from "./row-difference.js";
 import { CELLS } from "../stored-cells.js";
-import type { StoredVerificationState } from "../session-verification.js";
 
 export { pathHash, type PathHash };
 

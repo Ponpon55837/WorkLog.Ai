@@ -56,7 +56,7 @@ import type {
   ReportWork,
   ReportWorkState,
   SessionDecisionRecord,
-  SessionVerificationFilter,
+  StoredVerificationState,
   SystemAgentConnections,
   SystemStatus,
 } from "@work-intelligence/core";
@@ -368,10 +368,11 @@ export const verificationStatus: Record<ReportVerificationStatus, StatusVisual> 
 
 export const partiallyVerifiedStatus: StatusVisual = visual("attention", PhCircleHalfFill, "common.partiallyVerified");
 
-/** The same judgement for a record the server already sorted: its verification as the Sessions list filters by it. */
-const shownVerificationStatus: Record<SessionVerificationFilter, StatusVisual> = {
+/** The same judgement for a record the server already sorted. */
+const shownVerificationStatus: Record<StoredVerificationState, StatusVisual> = {
   ...verificationStatus,
   partial: partiallyVerifiedStatus,
+  unreadable: unreadableStatus,
 };
 
 /** The visual of a verification status an answer holds; one that is not known reads as not reported. */
@@ -379,13 +380,11 @@ export function verificationVisual(status: string): StatusVisual {
   return ownEntry(shownVerificationStatus, status, verificationStatus.not_supplied);
 }
 
-/** The visual of a row that holds only the status of its Session; `unreadable` names what nobody can read of it. */
+/** The visual of a row that holds only the status of its Session. */
 export function rowVerificationVisual(row: {
-  verificationStatus: SessionVerificationFilter;
+  verificationStatus: StoredVerificationState;
   partiallyVerified?: boolean;
-  unreadable?: readonly string[];
 }): StatusVisual {
-  if (row.unreadable?.includes("verification")) return unreadableStatus;
   return verificationVisual(row.partiallyVerified ? "partial" : row.verificationStatus);
 }
 
@@ -578,14 +577,14 @@ export function verificationOf(session: {
 
 export function metadataGapsOf(item: {
   gaps: readonly ("changed_files" | "verification")[];
-  verificationStatus: ReportVerificationStatus;
+  verificationStatus: StoredVerificationState;
   unreadable?: readonly string[];
 }): MetadataGapKind[] {
   return item.gaps.map((gap) => {
     if (gap === "changed_files") {
       return item.unreadable?.includes("changedFiles") ? "changed_files_unreadable" : "changed_files";
     }
-    if (item.unreadable?.includes("verification")) return "verification_unreadable";
+    if (item.verificationStatus === "unreadable") return "verification_unreadable";
     return item.verificationStatus === "not_run" ? "verification_not_run" : "verification_missing";
   });
 }

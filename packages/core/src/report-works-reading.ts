@@ -97,7 +97,7 @@ export function reportWorkLabel(reading: ReportWorksReading, work: ReportWork): 
   const { t } = reading;
   return [
     stateText(reading, work),
-    ...(work.unreadable?.includes("verification") ? [t.statusUnreadable] : []),
+    ...(work.verification === "unreadable" || work.unreadable?.includes("verification") ? [t.status.unreadable] : []),
     ...(work.laterUnread ? [t.unread] : []),
     ...(isUnfinished(work.state) && work.continuedIn !== undefined
       ? [t.continuedIn(workTitle(reading, work.continuedIn))]
@@ -151,9 +151,9 @@ export function reportLaterRecords({ facts, works }: ReportWorksReading): {
 /** What one record's verification says, or that nobody can read it. */
 function statusText(
   t: ReportWorksWording,
-  { verification, unreadable }: Pick<ReportLaterRecord, "verification" | "unreadable">,
+  { verification, unreadable }: Pick<ReportOtherSource, "verification" | "unreadable">,
 ): string {
-  return unreadable ? t.statusUnreadable : t.status[verification];
+  return t.status[unreadable ? "unreadable" : verification];
 }
 
 /** What a line says of a record that came or changed after the report. */

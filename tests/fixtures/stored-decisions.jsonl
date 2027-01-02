@@ -26,7 +26,6 @@
 {"place":"apps/mcp/knowledge-page-receipt.ts savedReceipt","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/knowledge-page-receipt.ts toKnowledgePageCheckedReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
 {"place":"apps/mcp/knowledge-page-receipt.ts toKnowledgePageSaveReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
-{"place":"apps/mcp/outstanding-list.ts sessionsOf","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/receipt-blocks.ts putBacklog","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/request-receipt.ts putSources","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the receipt hands the mark or the count on"}
 {"place":"apps/mcp/request-receipt.ts toReportSaveReceipt","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"passes the refusal on"}
@@ -79,7 +78,7 @@
 {"place":"apps/web/components/domain/VerificationBreakdown.vue mark","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/components/domain/VerificationBreakdown.vue segments","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/components/domain/WorkSummarySections.vue <template>","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/composables/useGraph.ts useGraph.graphNodeDescription","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
+{"place":"apps/web/composables/useGraph.ts useGraph.graphNodeDescription","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/composables/useKnowledge.ts knowledgeAuditFields","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/composables/useKnowledgeCandidates.ts requestCandidates","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/composables/useSessionEditor.ts sectionsToSend","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"every section is sent again: the page cannot tell which of them changed"}
@@ -92,7 +91,6 @@
 {"place":"apps/web/utils/item-closing.ts closingLabel","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/utils/report-trend.ts trendBars","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/utils/status.ts metadataGapsOf","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
-{"place":"apps/web/utils/status.ts rowVerificationVisual","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/utils/status.ts sessionVerificationVisual","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/utils/timeline-days.ts timelineDayStacks","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the page shows the mark or the count it was given"}
 {"place":"apps/web/utils/verification-history.ts verificationGapChange","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"no change is drawn; the row says the entry cannot be read"}
@@ -589,10 +587,8 @@
 {"place":"session-text-predicate.ts SUMMARY_SQL","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the projection records the record as left out, and every search says so"}
 {"place":"session-text-search.ts unreadableTextCount","asked":0,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
 {"place":"session-text-writes.ts readUpdateLogEntry","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"may be another text: the repeated call is not told as the same"}
-{"place":"session-threads.ts foldOf","asked":1,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"session-threads.ts owesSomething","asked":2,"reversed":0,"taken":0,"ruling":"possible","why":"owed: nothing says it is done, and the count says so beside it"}
+{"place":"session-threads.ts foldOf","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
 {"place":"session-threads.ts unreadableOf","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"session-verification.ts shownState","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
 {"place":"session-verification.ts stateOfRecord","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
 {"place":"session-verification.ts verificationState","asked":1,"reversed":0,"taken":0,"ruling":"reader","why":"answers three ways; each place that asks it has its own row"}
 {"place":"start-source.ts readStartSource","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"nothing of the baseline is known, so nothing is given to another Session by it"}

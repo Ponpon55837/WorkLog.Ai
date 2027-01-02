@@ -163,7 +163,7 @@ describe("the top of a report", () => {
     const [came, changed] = report.works[1]!.work.later;
     expect(reportLaterAbout(report, came!)).toBe("通過");
     expect(reportLaterAbout(report, changed!)).toBe("驗證失敗、報告後改過");
-    expect(reportLaterAbout(report, { ...changed!, unreadable: ["verification"] })).toBe(
+    expect(reportLaterAbout(report, { ...changed!, verification: "unreadable" })).toBe(
       "驗證紀錄已經損壞，讀不出來、報告後改過",
     );
   });

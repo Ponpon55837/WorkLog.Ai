@@ -32,7 +32,7 @@ const SCENARIOS: Record<string, [NextStepStatus, string | undefined, string | un
     "由「補測換日」結案，該工作的驗證：未執行",
   ],
   "a later Session whose verification cannot be read": [
-    done({ closedBy: "later_session", closedBySession: { ...closer("not_supplied"), unreadable: ["verification"] } }),
+    done({ closedBy: "later_session", closedBySession: closer("unreadable") }),
     "neutral 該工作的驗證：無法讀取",
     "由「補測換日」結案，該工作的驗證：無法讀取",
   ],

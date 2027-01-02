@@ -673,7 +673,7 @@ function finalizedReceipt(
   // changedFilesCount = |persisted|, where it can be read.
   const { changedFilesCount, unreadable } = readableParts(session);
   receipt.put("session.verificationStatus", session.verification?.status);
-  receipt.put("session.partiallyVerified", recordedVerification(session.verification).partiallyVerified);
+  receipt.put("session.partiallyVerified", recordedVerification(session).partiallyVerified);
   receipt.put("session.changedFilesCount", changedFilesCount);
   receipt.put("session.unreadable", unreadable);
   receipt.put("session.changedFilesDiffer", filesDiffer(input.changedFiles, session));

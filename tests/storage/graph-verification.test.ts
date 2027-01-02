@@ -9,12 +9,12 @@ const STORED: Array<[string | null, string]> = [
   ['{"status":"failed","gaps":["One."]}', "failed"],
   ['{"status":"in_progress"}', "in_progress"],
   ['{"status":"not_run"}', "not_run"],
-  ['{"status":"something else"}', "not_supplied"],
-  ["{", "not_supplied"],
+  ['{"status":"something else"}', "unreadable"],
+  ["{", "unreadable"],
   [null, "not_supplied"],
 ];
 
-it("gives each Session node one of the six states", () => {
+it("gives each Session node its stored state", () => {
   const f = fixture();
   const project = f.project("one");
   const ids = STORED.map(([json], i) => {

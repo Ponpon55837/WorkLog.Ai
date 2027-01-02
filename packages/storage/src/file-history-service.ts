@@ -12,6 +12,7 @@ import type {
   PolicyDecision,
   ScanCompleteness,
   SkippedResult,
+  StoredVerificationState,
 } from "@work-intelligence/core";
 import {
   COMPLETE,
@@ -41,7 +42,7 @@ import { skippedByRoot } from "./policy-helper.js";
 import { byRowid, throughIndex } from "./database-schema.js";
 import { PROJECT_NUMBER_SQL, byIdList, idListJson } from "./query/single-candidate.js";
 import { rowVerificationSql } from "./query/session-index-sql.js";
-import { joinMarks, readFields } from "./stored-fields.js";
+import { readFields } from "./stored-fields.js";
 import { pathCandidates, pathMatch, renameHint, type PathCandidate, type PathMatch } from "./file-history-paths.js";
 import { unsettledIds, type ProjectionDefinition } from "./projector/projector.js";
 import { SESSION_TEXT } from "./projector/session-text.js";
@@ -59,7 +60,7 @@ import {
   rowsOfSpelling,
   spellingTag,
 } from "./session-path-rows.js";
-import { markedVerification, shownState, type StoredVerificationState } from "./session-verification.js";
+import { recordedState } from "./session-verification.js";
 import { storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { normalizePath, type PathContext } from "./search-text.js";
@@ -731,9 +732,9 @@ export class FileHistoryService {
       ...answerRecordId("id", text.id),
       completedAt: text.completed_at,
       title: truncateText(title, level.title),
-      ...markedVerification(STATUS_NAMES[row.status]!, text.verification === "partial"),
+      ...recordedState(text.verification),
       checkout: storedSource(text.checkout),
-      ...joinMarks<"workSummary" | "verification">(marks, shownState(text.verification).marks),
+      ...marks,
       ...(shownDecisions.length > 0
         ? { decisions: shownDecisions.map((value) => truncateText(value, level.decision)) }
         : {}),

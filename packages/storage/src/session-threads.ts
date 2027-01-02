@@ -37,7 +37,7 @@ import {
 } from "./query/thread-reads.js";
 import { hasFewLinks, linkedSessionsByCompleted, linkedSessions, readThreadStarts } from "./query/thread-starts.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
-import { shownState, STATE_MEANINGS } from "./session-verification.js";
+import { STATE_MEANINGS } from "./session-verification.js";
 
 /** A thread of at most 2k-1 members is shown whole; a longer one shows k-2 besides its first and latest. */
 const THREAD_SHOWN_K = 12;
@@ -243,7 +243,6 @@ function memberOf(
   gapCount: number,
 ): ThreadMember {
   const state = facts.verification.get(node.id) ?? "not_supplied";
-  const { verification: status, marks } = shownState(state);
   const { owes } = STATE_MEANINGS[state];
   const openItemCount = facts.openItems.get(node.id)?.length ?? 0;
   const pendingDecisionCount = facts.pendingDecisions.get(node.id)?.length ?? 0;
@@ -258,8 +257,7 @@ function memberOf(
     completedAt: node.completedAt,
     projectId: node.projectId,
     projectName: node.projectName,
-    verificationStatus: status,
-    ...marks,
+    verificationStatus: state,
     layer: isEnd
       ? 0
       : layerOf({
@@ -312,11 +310,7 @@ function threadRows(members: readonly ThreadMember[]): ThreadRow[] {
 }
 
 function owesSomething(member: ThreadMember): boolean {
-  return (
-    STATE_MEANINGS[member.unreadable ? "unreadable" : member.verificationStatus].owes ||
-    member.openItemCount > 0 ||
-    member.pendingDecisionCount > 0
-  );
+  return STATE_MEANINGS[member.verificationStatus].owes || member.openItemCount > 0 || member.pendingDecisionCount > 0;
 }
 
 /** What a count over members says of those whose verification nobody can read. */
@@ -336,7 +330,7 @@ function foldOf(members: readonly ThreadMember[], after: string, before: string)
     owedCount: members.filter(owesSomething).length,
     setbackCount: members.filter((member) => member.verificationStatus === "failed" || member.rejectedDecisionCount > 0)
       .length,
-    ...unreadableAmong(members.map((member) => member.unreadable !== undefined)),
+    ...unreadableAmong(members.map((member) => member.verificationStatus === "unreadable")),
     lastAt: members[members.length - 1]!.completedAt,
     allSmooth: members.every((member) => member.layer === 9),
   };
@@ -350,15 +344,13 @@ function summaryOf(
 ): ThreadSummary {
   const first = visible[0]!;
   const latest = visible[visible.length - 1]!;
-  const { verification, marks } = shownState(facts.verification.get(latest.id) ?? "not_supplied");
   return {
     startSessionId: first.id,
     startTitle: first.title,
     latestSessionId: latest.id,
     latestTitle: latest.title,
     latestAt: latest.completedAt,
-    latestVerificationStatus: verification,
-    ...marks,
+    latestVerificationStatus: facts.verification.get(latest.id) ?? "not_supplied",
     projectId: latest.projectId,
     projectName: latest.projectName,
     sessionCount: visible.length,

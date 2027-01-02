@@ -1,4 +1,4 @@
-import type { SessionVerificationFilter } from "./index.js";
+import type { StoredVerificationState } from "./index.js";
 import type { ReportWorkState } from "./report-works.js";
 
 export type ReportLocale = "zh-TW" | "en-US";
@@ -18,13 +18,12 @@ export interface ReportWorksWording {
   stillOpen: string;
   earlierGaps: string;
   openItems: (count: number) => string;
-  status: Record<SessionVerificationFilter, string>;
-  statusUnreadable: string;
+  status: Record<StoredVerificationState, string>;
   filesUnreadable: string;
-  done: Record<SessionVerificationFilter, string>;
-  unfinished: Record<SessionVerificationFilter, string>;
+  done: Record<StoredVerificationState, string>;
+  unfinished: Record<StoredVerificationState, string>;
   state: Record<Extract<ReportWorkState, "in_progress" | "failed" | "unknown">, string>;
-  failureLeft: (last: SessionVerificationFilter, count: number) => string;
+  failureLeft: (last: StoredVerificationState, count: number) => string;
   unread: string;
   continuedIn: (title: string) => string;
   then: (status: string, now: string) => string;
@@ -53,21 +52,23 @@ export interface ReportWorksWording {
   aside: (text: string) => string;
 }
 
-const ZH_LAST: Record<SessionVerificationFilter, string> = {
+const ZH_LAST: Record<StoredVerificationState, string> = {
   passed: "通過",
   partial: "通過（有沒驗到的）",
   failed: "驗證失敗",
   in_progress: "還在進行",
   not_run: "沒有驗證",
   not_supplied: "沒有驗證",
+  unreadable: "",
 };
-const EN_LAST: Record<SessionVerificationFilter, string> = {
+const EN_LAST: Record<StoredVerificationState, string> = {
   passed: "passed",
   partial: "passed with gaps",
   failed: "failed",
   in_progress: "is still in progress",
   not_run: "was not verified",
   not_supplied: "was not verified",
+  unreadable: "",
 };
 
 export function counted(count: number, one: string, many: string): string {
@@ -104,8 +105,8 @@ export const REPORT_WORKS_TEXT: Record<ReportLocale, ReportWorksWording> = {
       in_progress: "還在進行",
       not_run: "沒有驗證",
       not_supplied: "沒有驗證",
+      unreadable: "驗證紀錄已經損壞，讀不出來",
     },
-    statusUnreadable: "驗證紀錄已經損壞，讀不出來",
     filesUnreadable: "檔案清單已經損壞，讀不出來",
     done: {
       passed: "完成",
@@ -114,6 +115,7 @@ export const REPORT_WORKS_TEXT: Record<ReportLocale, ReportWorksWording> = {
       in_progress: "",
       not_run: "完成，沒有驗證",
       not_supplied: "完成，沒有驗證",
+      unreadable: "",
     },
     unfinished: {
       passed: "還沒接完",
@@ -122,6 +124,7 @@ export const REPORT_WORKS_TEXT: Record<ReportLocale, ReportWorksWording> = {
       in_progress: "",
       not_run: "還沒接完，沒有驗證",
       not_supplied: "還沒接完，沒有驗證",
+      unreadable: "",
     },
     state: { in_progress: "還在進行", failed: "最後一次驗證沒通過", unknown: "無法確認現況" },
     failureLeft: (last, count) => `最後一次${ZH_LAST[last]}，但之前有 ${count} 筆沒通過，沒看到後來怎麼處理`,
@@ -175,8 +178,8 @@ export const REPORT_WORKS_TEXT: Record<ReportLocale, ReportWorksWording> = {
       in_progress: "in progress",
       not_run: "not verified",
       not_supplied: "not verified",
+      unreadable: "its verification is damaged and cannot be read",
     },
-    statusUnreadable: "its verification is damaged and cannot be read",
     filesUnreadable: "the list of files is damaged and cannot be read",
     done: {
       passed: "Done",
@@ -185,6 +188,7 @@ export const REPORT_WORKS_TEXT: Record<ReportLocale, ReportWorksWording> = {
       in_progress: "",
       not_run: "Done, but not verified",
       not_supplied: "Done, but not verified",
+      unreadable: "",
     },
     unfinished: {
       passed: "Not finished",
@@ -193,6 +197,7 @@ export const REPORT_WORKS_TEXT: Record<ReportLocale, ReportWorksWording> = {
       in_progress: "",
       not_run: "Not finished, and not verified",
       not_supplied: "Not finished, and not verified",
+      unreadable: "",
     },
     state: {
       in_progress: "In progress",

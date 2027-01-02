@@ -64,7 +64,7 @@ describe("timelineDayStacks", () => {
     const day = { date: "2031-03-02", sessions: 2, passed: 0, failed: 0, partial: 0, unreadable: 1 };
     const [, stack] = timelineDayStacks({
       ...timeline,
-      sessions: [row, { ...row, id: "s5", unreadable: ["verification"] }],
+      sessions: [row, { ...row, id: "s5", verificationStatus: "unreadable" }],
       totals: { ...timeline.totals!, days: [day] },
     });
     expect(stack).toMatchObject({

@@ -34,7 +34,7 @@ import {
   type Hit,
 } from "./damaged-cell.js";
 import { plain, tryCells, type Cell, type Row } from "./damaged-cell-known.js";
-import { camel, fieldsReplaced, isOnlyRight, unreadableIn, unsaid } from "./damaged-cell-told.js";
+import { camel, fieldsReplaced, isOnlyRight, saidTwice, unreadableIn, unsaid } from "./damaged-cell-told.js";
 import { changesBetween, COUNTED, rowsOf, type Rows } from "./row-changes.js";
 import { DERIVED, type Answer, type Call, type WriteEntry, type WriteWorld } from "./write-world.js";
 
@@ -221,6 +221,7 @@ function saidWrongly(
     ...(isAsIfEmpty ? ["answers as if it was empty"] : []),
     ...(said.includes(MARK) && !isTold ? ["gives the bad text as a value"] : []),
     ...unsaid(wholeBody, saidBody, column, row, sessionId).map((place) => `says nothing at ${place}`),
+    ...saidTwice(saidBody).map((place) => `says two things at ${place}`),
   ];
 }
 

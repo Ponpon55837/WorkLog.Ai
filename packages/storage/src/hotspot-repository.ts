@@ -17,6 +17,7 @@ import {
   type CalendarRange,
   type SessionVerificationFilter,
   type Unreadable,
+  type StoredVerificationState,
 } from "@work-intelligence/core";
 import { prepared, rebound } from "./prepared-statements.js";
 import { rangeClauses } from "./query/calendar-range.js";
@@ -56,8 +57,7 @@ import {
 } from "./session-path-rows.js";
 import { compareSqlText } from "./sql-text-order.js";
 import { normalizePath } from "./search-text.js";
-import { shownState, type StoredVerificationState } from "./session-verification.js";
-import { joinMarks, readFields } from "./stored-fields.js";
+import { readFields } from "./stored-fields.js";
 
 export interface HotspotOptions {
   projectId?: string;
@@ -269,14 +269,13 @@ function changeOf(changes: readonly unknown[], path: string): ChangedFileChangeS
 function sessionOf(row: PreviewRow, facts: ReadonlyMap<number, Fact>): HotspotSession {
   const fact = facts.get(row.session_walk_seq)!;
   const change = row.path_exact === undefined ? undefined : changeOf(fact.changes, row.path_exact);
-  const { verification, marks } = shownState(fact.verification ?? STATUS_NAMES[row.status!]!);
   return {
     id: fact.id,
     title: fact.title,
     completedAt: fact.completed_at,
-    verificationStatus: verification,
+    verificationStatus: fact.verification ?? STATUS_NAMES[row.status!]!,
     ...(change === undefined ? {} : { change }),
-    ...joinMarks<"verification" | "changedFileChanges">(marks, fact.marks),
+    ...fact.marks,
   };
 }
 

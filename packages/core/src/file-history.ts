@@ -29,8 +29,7 @@ export type FileRenameHint = { previousPaths: string[]; uncertain: boolean; curs
 /** The path asked for and, when the answer is about another one, that path; one cut to its width is marked. */
 type AnsweredPath = { path: string } & AnswerLabel<"path" | "resolved">;
 
-export interface FileHistorySessionDigest
-  extends AnswerId<"id">, RecordedVerification, Unreadable<"workSummary" | "verification"> {
+export interface FileHistorySessionDigest extends AnswerId<"id">, RecordedVerification, Unreadable<"workSummary"> {
   completedAt: string;
   title: string;
   checkout: SessionSource;

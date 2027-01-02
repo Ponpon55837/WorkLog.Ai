@@ -132,7 +132,7 @@ describe("what a thread's latest Session left unverified", () => {
     expect(rows.map((row) => [row.verificationStatus, row.layer])).toEqual([
       ["passed", 0],
       ["partial", 9],
-      ["not_supplied", 1],
+      ["unreadable", 1],
       ["not_supplied", 9],
       ["passed", 0],
     ]);
@@ -150,7 +150,9 @@ describe("what a thread's latest Session left unverified", () => {
     const { thread } = read(f, idOf(0));
     const folds = thread.rows.filter((row) => row.kind === "fold");
     const inFolds = folds.reduce((sum, fold) => sum + (fold.unreadableSessions ?? 0), 0);
-    const inRows = thread.rows.filter((row) => row.kind === "session" && row.unreadable).length;
+    const inRows = thread.rows.filter(
+      (row) => row.kind === "session" && row.verificationStatus === "unreadable",
+    ).length;
     expect([inFolds + inRows, folds.length > 0 && inFolds > 0]).toEqual([bad.size, true]);
     const list = f.store.listThreads();
     const page = f.store.listThreadOwed({ sessionId: idOf(0), limit: 1 });
@@ -257,7 +259,7 @@ describe("gaps of every stored shape", () => {
     expect(thread.thread.owedCount).toBe(thread.owed.items.length);
     // No gap of a verification nobody can read is shown, and its row says so.
     const [latest] = thread.thread.rows.filter((row) => row.kind === "session" && row.sessionId === second);
-    expect(latest).toMatchObject(READABLE.has(shape) ? {} : { unreadable: ["verification"] });
+    expect(latest).toMatchObject(READABLE.has(shape) ? {} : { verificationStatus: "unreadable" });
     if (READABLE.has(shape)) expect(latest).not.toHaveProperty("unreadable");
   });
 });

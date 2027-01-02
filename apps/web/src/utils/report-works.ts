@@ -12,7 +12,7 @@ import {
   type ReportWorksReading,
 } from "@work-intelligence/core";
 import { t } from "../i18n";
-import { reportWorkVisual, rowVerificationVisual, type StatusVisual } from "./status";
+import { reportWorkVisual, verificationVisual, type StatusVisual } from "./status";
 
 /** A run of blocks shown together: a whole section, or the works of one project. */
 export interface SynthesisPart {
@@ -77,7 +77,7 @@ export function laterRow(reading: ReportWorksReading, record: ReportLaterRecord)
     sessionId: record.sessionId,
     title: reading.line(record.title),
     about: reportLaterAbout(reading, record),
-    visual: rowVerificationVisual({ verificationStatus: record.verification, unreadable: record.unreadable }),
+    visual: verificationVisual(record.verification),
   };
 }
 

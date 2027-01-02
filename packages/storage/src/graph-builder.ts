@@ -15,6 +15,7 @@ import type {
   PartialReason,
   PolicyDecision,
   ProjectRecord,
+  StoredVerificationState,
 } from "@work-intelligence/core";
 import { COMPLETE, KEYSET_CURSOR_SHAPES } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
@@ -49,7 +50,6 @@ import { byIdList, idListJson } from "./query/single-candidate.js";
 import { rowVerificationSql } from "./query/session-index-sql.js";
 import { SOURCE_STATE_SQL } from "./query/validity.js";
 import { tagsCountOf } from "./query/graph-files.js";
-import type { StoredVerificationState } from "./session-verification.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { readChangedFiles } from "./stored-json.js";
 import { projectAsAsked, refusal } from "./policy-helper.js";

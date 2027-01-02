@@ -75,9 +75,9 @@ import { itemVersion } from "./outstanding-item-version.js";
 import { newerFirst } from "./query/session-order.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { storedSource, withSource, type Sourced } from "./session-source.js";
-import { recordedVerification } from "./session-verification.js";
+import { recordedState, verificationState } from "./session-verification.js";
 import { readFields } from "./stored-fields.js";
-import { verificationOf } from "./stored-json.js";
+import { readVerification } from "./stored-json.js";
 import { existingColumns } from "./stored-times.js";
 import { refusal } from "./policy-helper.js";
 import { admission, forFolder, UNDER_LOCK, writeAdmitted, writeFor } from "./observation-stamp.js";
@@ -677,7 +677,7 @@ export class OutstandingCleanupService {
   private laterSession(row: SessionRow): OutstandingCleanupSession {
     const title = bounded(row.title, 160);
     const summary = bounded(row.summary, 400);
-    const { values, marks } = readFields("sessions", row, ["workSummary", "verification"]);
+    const { values, marks } = readFields("sessions", row, ["workSummary"]);
     const outcomes = values.workSummary?.outcomes ?? [];
     const shownOutcomes = outcomes.slice(0, 3).map((value) => bounded(value, 240));
     const links = this.pullRequests([row.id]).get(row.id) ?? { values: [], total: 0 };
@@ -691,7 +691,7 @@ export class OutstandingCleanupService {
       outcomes: shownOutcomes.map((value) => value.text),
       outcomesOmitted: Math.max(0, outcomes.length - shownOutcomes.length),
       outcomesTruncated: shownOutcomes.some((value) => value.truncated),
-      ...recordedVerification(values.verification && verificationOf(values.verification)),
+      ...recordedState(verificationState(readVerification(row.verification_json))),
       ...marks,
       ...(row.git_branch ? { branch: sliceWholeCharacters(row.git_branch, 0, 120) } : {}),
       ...(row.git_branch && row.git_branch.length > 120 ? { branchTruncated: true } : {}),

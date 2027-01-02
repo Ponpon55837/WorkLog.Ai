@@ -774,11 +774,15 @@ describe("WorkIntelligenceStore", () => {
     expect(
       Object.fromEntries(preview.items.flatMap(({ title, unreadable }) => (unreadable ? [[title, unreadable]] : []))),
     ).toEqual({
-      "statusless-verification": ["verification"],
-      "corrupted-json": ["changedFiles", "verification"],
+      "corrupted-json": ["changedFiles"],
       "non-string-changed-file": ["changedFiles"],
-      "falsy-verification": ["verification"],
     });
+    expect(
+      preview.items
+        .filter((item) => item.verificationStatus === "unreadable")
+        .map(({ title }) => title)
+        .sort(),
+    ).toEqual(["corrupted-json", "falsy-verification", "statusless-verification"]);
     expect(preview.items.some((item) => item.sessionId === passedWithoutFiles)).toBe(false);
     expect(store.countMetadataBackfillFollowUps()).toEqual(preview.totals);
     expect(store.countMetadataBackfillFollowUps({ projectRoot: root })).toEqual(preview.totals);

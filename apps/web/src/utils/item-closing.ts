@@ -2,7 +2,7 @@ import type { ClosingSession, ItemClosing, NextStepStatus } from "@work-intellig
 import type { Tone } from "../components/ui/types";
 import { t } from "../i18n";
 import { formatCount } from "./format";
-import { rowVerificationVisual, unreadableStatus } from "./status";
+import { unreadableStatus, verificationVisual } from "./status";
 
 type ClosedItem = ItemClosing & Pick<NextStepStatus, "status">;
 
@@ -79,7 +79,7 @@ export function closingMarks(item: ClosedItem): ClosingMark[] {
   const verification = closer?.verification;
   if (verification === "failed") marks.push({ tone: "danger", label: t("outstanding.closerFailed") });
   else if (verification && verification !== "passed") {
-    const status = rowVerificationVisual({ verificationStatus: verification, unreadable: closer.unreadable }).label;
+    const status = verificationVisual(verification).label;
     marks.push({ tone: "neutral", label: t("outstanding.closerVerification", { status }) });
   }
   return marks;
@@ -96,7 +96,7 @@ export function closingLabel(item: ClosedItem): ClosingMark | undefined {
   if (closingDoubt) return { tone: "neutral", label: t(DOUBT_LABEL[closingDoubt]) };
   if (item.closedBySession?.verification === "failed")
     return { tone: "danger", label: t("outstanding.closedByFailed") };
-  if (item.closedBySession?.unreadable?.includes("verification"))
+  if (item.closedBySession?.verification === "unreadable")
     return { tone: "neutral", label: t("outstanding.closerVerification", { status: unreadableStatus.label }) };
   return { tone: "neutral", label: closedBy === "user" ? handSentence(item) : t(LABEL[closedBy]) };
 }

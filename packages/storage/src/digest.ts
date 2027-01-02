@@ -27,10 +27,10 @@ export function toSessionDigest(session: WorkSessionRecord, openItems: readonly 
     updatedAt: session.updatedAt,
     ...(session.gitBranch ? { gitBranch: session.gitBranch } : {}),
     ...(session.checkout ? { checkout: session.checkout } : {}),
-    ...recordedVerification(session.verification),
+    ...recordedVerification(session),
     changedFilesCount: session.changedFiles.length,
     openItems: openItems.slice(0, DIGEST_OPEN_ITEMS).map((item) => truncateText(item, DIGEST_ITEM_LENGTH)),
-    ...marksOf(session, ["workSummary", "changedFiles", "verification"]),
+    ...marksOf(session, ["workSummary", "changedFiles"]),
   };
 }
 

@@ -1,7 +1,7 @@
 // The judge of the damaged cells is tried on answers of a thread made by hand: it takes the right one, and no other. Each
 // wrong one is a fault of the product that `unreadableSessions` or the mark of the record beside it would hide.
 import { describe, expect, it } from "vitest";
-import { unsaid } from "../helpers/damaged-cell-told.js";
+import { saidTwice, unsaid } from "../helpers/damaged-cell-told.js";
 
 const BAD = "session-2";
 const thing = (sessionId: string, kind: string, text: string) => ({ sessionId, title: "Pruned", kind, text });
@@ -19,7 +19,7 @@ const whole = {
   },
   owed: { items: [thing(BAD, "outstanding", "Water it"), thing("session-1", "outstanding", "Mend the fence")] },
 };
-const marked = { ...member(BAD, "not_supplied", 1), unreadable: ["verification"] };
+const marked = member(BAD, "unreadable", 1);
 const right = {
   ...whole,
   thread: {
@@ -54,7 +54,7 @@ describe("the judge of an answer beside a bad text", () => {
     ["one Session too many in the thread", thread({ sessionCount: 4 }), ".thread.sessionCount"],
     ["more owed than the Sessions nobody can read", thread({ owedCount: 4 }), ".thread.owedCount"],
     [
-      "the verification told as failed, beside its mark",
+      "the verification told as failed",
       thread({ rows: [right.thread.rows[0], { ...marked, verificationStatus: "failed" }, right.thread.rows[2]] }),
       ".thread.rows[].verificationStatus",
     ],
@@ -67,5 +67,15 @@ describe("the judge of an answer beside a bad text", () => {
     ["no number of those nobody can read", thread({ unreadableSessions: undefined }), ".thread.owedCount"],
   ])("finds %s", (_, said, place) => {
     expect(places(said)).toEqual([place]);
+  });
+
+  it("finds a state beside the mark that says nobody can read it, and takes one of another record", () => {
+    const beside = (verificationStatus: string) => ({
+      sessions: [{ ...member(BAD, verificationStatus, 1), unreadable: ["verification", "tags"] }],
+    });
+    expect(saidTwice(beside("not_supplied"))).toEqual([".sessions[].verificationStatus"]);
+    expect(saidTwice(beside("unreadable"))).toEqual([".sessions[].verificationStatus"]);
+    expect(saidTwice(beside("passed"))).toEqual([]);
+    expect(saidTwice(right)).toEqual([]);
   });
 });

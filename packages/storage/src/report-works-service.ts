@@ -6,6 +6,7 @@ import type {
   ReportWork,
   ReportWorks,
   ReportWorkState,
+  Unreadable,
 } from "@work-intelligence/core";
 import { nowIso } from "@work-intelligence/shared";
 import { readChangedFiles, readVerification, withoutWord } from "./stored-json.js";
@@ -20,7 +21,7 @@ import {
 } from "./report-works-repository.js";
 import { readReportWorkEdges } from "./query/link-candidates.js";
 import { reportSessionFilter } from "./report-service.js";
-import { shownVerification, STATE_MEANINGS } from "./session-verification.js";
+import { STATE_MEANINGS } from "./session-verification.js";
 
 /**
  * The links one report follows past its own sources before it stops and says so. Each source may carry one link to
@@ -33,6 +34,8 @@ const UNHANDLED_ITEM_LINES = 50;
 const WORK_ITEM_LINES = 50;
 const WORK_CLUE_LINES = 3;
 const RUNNING_TITLES = 10;
+
+const LOST: Unreadable<"verification"> = { unreadable: ["verification"] };
 
 const isUnfinished = (state: ReportWorkState) => state !== "done" && state !== "unknown";
 
@@ -234,10 +237,8 @@ export function readReportWorks(
   /** The state of a work whose newest record is `last`. A record nobody can read may name a gap, so a pass says that. */
   const shownWork = (last: ReportWorkRow, records: readonly ReportWorkRow[]) => {
     const hasGaps = last.verification === "passed" && records.some((row) => row.gaps);
-    const shown = shownVerification(hasGaps ? "partial" : last.verification);
-    return last.verification === "passed" && !hasGaps && records.some(isLost)
-      ? { ...shown, unreadable: ["verification" as const] }
-      : shown;
+    const verification = hasGaps ? "partial" : last.verification;
+    return { verification, ...(verification === "passed" && records.some(isLost) ? LOST : {}) };
   };
 
   const titles = readReportWorkTitles(db, [
@@ -277,13 +278,13 @@ export function readReportWorks(
       const stopped = detail && state !== "done" && state !== "unknown" ? detail : undefined;
       const { files, unreadable } = readChangedFiles(stopped?.changed_files_json);
       const marks = [
-        ...(all.some(isLost) ? (["verification"] as const) : []),
+        ...(all.some(isLost) && !isLost(last!) ? (["verification"] as const) : []),
         ...(unreadable ? (["changedFiles"] as const) : []),
       ];
       return {
         ordinal,
         state,
-        ...(last && !isLost(last) ? { verification: shownWork(last, all).verification } : {}),
+        ...(last ? { verification: shownWork(last, all).verification } : {}),
         ...(last ? { completedAt: last.completed_at } : {}),
         leftCount: draft.leftCount,
         laterUnread: !complete,
@@ -292,7 +293,7 @@ export function readReportWorks(
         later: outside.slice(0, LATER_RECORD_LINES).map((row) => ({
           sessionId: row.id,
           title: titles.get(row.id)!,
-          ...shownVerification(row.verification),
+          verification: row.verification,
           when: whenOf(row),
         })),
         openItems: open.slice(0, WORK_ITEM_LINES),
@@ -315,7 +316,7 @@ export function readReportWorks(
         sessionId: row.id,
         title: titles.get(row.id)!,
         projectName: projects.get(row.project_id)!,
-        ...(next ? shownVerification(row.verification) : current),
+        ...(next ? { verification: row.verification } : current),
         ...(next ? { next: { title: titles.get(next.id)!, ...current } } : {}),
         state,
         leftCount,

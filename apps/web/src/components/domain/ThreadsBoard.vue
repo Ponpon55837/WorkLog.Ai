@@ -25,7 +25,7 @@ import { useThreadsStore } from "../../stores/threads";
 import { formatShortDay, formatShortDayTime } from "../../utils/format";
 import type { GraphTab } from "../../utils/graph-tabs";
 import { listPosition } from "../../utils/list-position";
-import { rowVerificationVisual, unreadableStatus } from "../../utils/status";
+import { rowVerificationVisual, unreadableStatus, verificationVisual } from "../../utils/status";
 import { t } from "../../i18n";
 
 const tab = defineModel<GraphTab>("tab", { required: true });
@@ -140,8 +140,8 @@ const range = computed(() => {
   });
 });
 
-function latestVisual({ latestVerificationStatus: verificationStatus, unreadable }: ThreadSummary) {
-  return rowVerificationVisual({ verificationStatus, unreadable });
+function latestVisual({ latestVerificationStatus }: ThreadSummary) {
+  return verificationVisual(latestVerificationStatus);
 }
 
 function rowMeta(item: ThreadSummary): string {

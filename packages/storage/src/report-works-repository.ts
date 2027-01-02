@@ -1,6 +1,7 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { StoredVerificationState } from "@work-intelligence/core";
 import { byIdList, idListJson, TRACKED_PROJECT_SQL } from "./query/single-candidate.js";
-import { listsGaps, verificationState, type StoredVerificationState } from "./session-verification.js";
+import { listsGaps, verificationState } from "./session-verification.js";
 import { readVerification } from "./stored-json.js";
 
 export interface ReportWorkRow {

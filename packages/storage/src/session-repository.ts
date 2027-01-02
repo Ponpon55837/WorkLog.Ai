@@ -8,6 +8,7 @@ import type {
   SessionListResult,
   SessionVoidedFilter,
   WorkSessionRecord,
+  StoredVerificationState,
 } from "@work-intelligence/core";
 import { REPORT_SOURCES_PAGE_LIMIT } from "@work-intelligence/schema";
 import {
@@ -72,7 +73,6 @@ import { SESSION_VERIFICATION_SQL } from "./query/validity.js";
 import { rowNotInProgressSql, sessionNotInProgressSql } from "./query/session-index-sql.js";
 import { storedCallerNames } from "./secret-redaction.js";
 import { readVerification, withoutWord } from "./stored-json.js";
-import type { StoredVerificationState } from "./session-verification.js";
 
 type RequestSourceRow = SessionRow & { position: number };
 
@@ -358,7 +358,7 @@ function rowTestConditions(options: SessionListOptions, finished: string) {
   if (options.inProgress === "exclude") clauses.push(finished);
   else if (options.inProgress === "only") clauses.push(`NOT (${finished})`);
   if (options.verification) {
-    // One nobody can read is shown as not supplied, with a mark (`shownState`), and is in no other list.
+    // One nobody can read is listed with those not supplied, and in no other list.
     const states = options.verification === "not_supplied" ? "IN (?, 'unreadable')" : "= ?";
     clauses.push(`${SESSION_VERIFICATION_SQL("s")} ${states}`);
     parameters.push(options.verification);

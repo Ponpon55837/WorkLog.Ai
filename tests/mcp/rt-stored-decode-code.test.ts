@@ -237,20 +237,20 @@ describe("a row of a list names what nobody can read", () => {
     return { c, id };
   }
 
-  it("M2: the history of a file, which counts it as not reported", async () => {
+  it("M2: the history of a file", async () => {
     const { c, id } = await damaged("sessions.verification_json");
     const { files } = await c.agent("work_get_file_history", { projectRoot: c.root, paths: [FILE] });
     const row = (files[0].recent.items as Answered[]).find((item) => item.id === id)!;
-    expect(row.verificationStatus).toBe("not_supplied");
-    expect(row.unreadable).toEqual(["verification"]);
+    expect(row.verificationStatus).toBe("unreadable");
+    expect(row).not.toHaveProperty("unreadable");
   });
 
   it("M3: a Session of the report an Agent reads", async () => {
     const { c, id } = await damaged("sessions.verification_json");
     const report = await c.agent("work_get_report", { period: "month", date: "2030-01-01" });
     const row = (report.sessions as Answered[]).find((item) => item.id === id)!;
-    expect(row.verificationStatus).toBe("not_supplied");
-    expect(row.unreadable).toEqual(["verification"]);
+    expect(row.verificationStatus).toBe("unreadable");
+    expect(row).not.toHaveProperty("unreadable");
   });
 
   it("L1: a day of the report, whose passed Sessions are fewer", async () => {

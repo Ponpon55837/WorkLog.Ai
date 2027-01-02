@@ -9,6 +9,7 @@ import type {
   GraphSkippedResult,
   PolicyDecision,
   ProjectRecord,
+  StoredVerificationState,
 } from "@work-intelligence/core";
 import { COMPLETE, combineCompleteness } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
@@ -34,7 +35,6 @@ import { linkCandidates, readBounded, METER_ONLY, type ReadMeter } from "./query
 import { throughIndex } from "./database-schema.js";
 import { PROJECT_COLUMN_SQL } from "./query/single-candidate.js";
 import { refusal } from "./policy-helper.js";
-import type { StoredVerificationState } from "./session-verification.js";
 import { readChangedFiles } from "./stored-json.js";
 
 /**

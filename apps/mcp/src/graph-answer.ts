@@ -4,7 +4,7 @@ import type {
   GraphPathStep,
   GraphQueryResult,
   GraphResult,
-  ReportVerificationStatus,
+  RecordedVerification,
   SessionSource,
 } from "@work-intelligence/core";
 import { recordedState, type SessionSources } from "@work-intelligence/storage";
@@ -12,7 +12,7 @@ import { recordedState, type SessionSources } from "@work-intelligence/storage";
 /** An Agent reads the status a Session was recorded with, marked where a screen says `partial`: a pass with gaps. */
 type AgentGraphNode = Omit<GraphNode, "metadata"> & {
   metadata: Omit<GraphNode["metadata"], "verification"> & {
-    verification?: ReportVerificationStatus;
+    verification?: RecordedVerification["verificationStatus"];
     partiallyVerified?: true;
   };
   /** A Session node's: where it was made. */

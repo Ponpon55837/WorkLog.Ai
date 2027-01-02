@@ -65,8 +65,8 @@ describe.each(BROKEN)("a stored verification that is not JSON: %j", (text) => {
     const timeline = store.getTimeline({ from: "2026-03-01", to: "2026-03-31" });
     if (timeline.outcome !== "timeline") throw new Error("Expected a timeline");
     expect(timeline.sessions.map(({ verificationStatus }) => verificationStatus)).toEqual([
-      "not_supplied",
-      "not_supplied",
+      text === "" ? "not_supplied" : "unreadable",
+      text === "" ? "not_supplied" : "unreadable",
     ]);
     expect(timeline.totals?.days.map(({ passed, failed }) => [passed, failed])).toEqual([
       [0, 0],

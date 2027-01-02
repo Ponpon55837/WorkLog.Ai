@@ -2,8 +2,8 @@
  * Whether an answer says what it lacks where it lacks it. Let W be the answer beside a good text, S the one beside a bad
  * text of the column c in the row r. Wherever S differs from W:
  *
- *   inside a record of r, or        that record names c: `unreadable: [name of c]`, or `unreadable: true` where it is all of c
- *   r new in a list
+ *   inside a record of r, or        that record names c: `unreadable: [name of c]`, or `unreadable: true` where it is all of c,
+ *   r new in a list                 or its state is `unreadable`; one of the two, never both (`saidTwice`)
  *   anywhere else (a list, a sum,   the same of anything around it, or a word that more is lacking than in W: a count
  *   a record that reads r)          `unreadable…` or `…Unreadable`, a reason `…_unreadable`, an answer no longer `complete`,
  *                                   a new sentence in the text itself, or, for the length of a list, its entries' words;
@@ -115,6 +115,26 @@ export function unreadableIn(answer: unknown): number {
   );
 }
 
+/** The fields of an answer that say what a stored cell holds, by the name a mark gives the cell. */
+const SAYS: Readonly<Record<string, readonly string[]>> = {
+  verification: ["verification", "verificationStatus", "latestVerificationStatus"],
+};
+/** A state that says by itself that there is nothing, or nothing to read. */
+const isNothing = (value: unknown): boolean => value === "not_supplied" || value === "unreadable";
+
+/** Where a record says twice what one cell holds: beside the mark that names it, a field says it has nothing. */
+export function saidTwice(answer: unknown, path = ""): string[] {
+  if (typeof answer !== "object" || answer === null) return [];
+  const inner = Object.entries(answer).flatMap(([key, value]) =>
+    saidTwice(value, Array.isArray(answer) ? `${path}[]` : `${path}.${key}`),
+  );
+  const { unreadable } = answer as Json;
+  const own = (Array.isArray(unreadable) ? unreadable : [])
+    .flatMap((cell) => SAYS[String(cell)] ?? [])
+    .filter((field) => isNothing((answer as Json)[field]));
+  return [...new Set([...own.map((field) => `${path}.${field}`), ...inner])];
+}
+
 /** How much of an object is said to lack: in its own keys, and in the sums it holds. */
 function lacks(object: Json, isSum = false): number {
   return Object.entries(object).reduce((sum, [key, value]) => {
@@ -224,8 +244,10 @@ function isToldAsAnother({ path, said, whole }: Place, column: Column, sessionId
 
 function isTold(place: Place, names: readonly string[], row: string | undefined): boolean {
   const { path, around, said, whole } = place;
-  const isNamed = ({ unreadable }: Json) =>
-    unreadable === true || (Array.isArray(unreadable) && names.some((name) => unreadable.includes(name)));
+  const isNamed = ({ unreadable, ...object }: Json) =>
+    unreadable === true ||
+    (Array.isArray(unreadable) && names.some((name) => unreadable.includes(name))) ||
+    names.some((name) => (SAYS[name] ?? []).some((field) => object[field] === "unreadable"));
   const held = (object: Json) => Object.values(object).filter(isObject);
   // `newest…Id` and the like only point at a record: what stands beside one is no part of it.
   const isOfRow = (object: Json) =>

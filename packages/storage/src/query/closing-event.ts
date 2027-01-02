@@ -1,6 +1,10 @@
-import type { ClosingDoubt, ItemClosing, OutstandingItemClosedBy } from "@work-intelligence/core";
+import type {
+  ClosingDoubt,
+  ItemClosing,
+  OutstandingItemClosedBy,
+  StoredVerificationState,
+} from "@work-intelligence/core";
 import { throughIndex } from "../database-schema.js";
-import { shownVerification, type StoredVerificationState } from "../session-verification.js";
 import { CLEANUP_HANGS_ON_SQL, CLEANUP_STANDS_SQL } from "./cleanup-evidence.js";
 import { SESSION_STANDS_SQL, SESSION_VERIFICATION_SQL } from "./validity.js";
 
@@ -93,7 +97,7 @@ export function readClosing(text: string | null | undefined): ItemClosing {
   return {
     closedBy,
     ...(namesCloser(closedBy) && id !== null && title !== null && completedAt !== null && state !== null
-      ? { closedBySession: { id, title, completedAt, ...shownVerification(state) } }
+      ? { closedBySession: { id, title, completedAt, verification: state } }
       : {}),
     ...(closedBy === "cleanup_review" && verdict !== null
       ? { closedByReview: { acknowledged: verdict === "acknowledged", evidenceCount: evidenceCount ?? 0 } }

@@ -18,19 +18,13 @@ it("answers a period that holds a Session whose stored verification cannot be re
   expect(page.totals!.days).toEqual([
     { date: "2026-01-02", sessions: 4, passed: 2, failed: 1, partial: 1, unreadable: 1 },
   ]);
-  expect(page.sessions.map(({ unreadable }) => unreadable)).toEqual([
-    undefined,
-    undefined,
-    undefined,
-    ["verification"],
-  ]);
   expect(
     page.sessions.map(({ id, verificationStatus, partiallyVerified }) => [id, verificationStatus, partiallyVerified]),
   ).toEqual([
     [ids[3], "failed", undefined],
     [ids[2], "passed", undefined],
     [ids[1], "passed", true],
-    [ids[0], "not_supplied", undefined],
+    [ids[0], "unreadable", undefined],
   ]);
 });
 

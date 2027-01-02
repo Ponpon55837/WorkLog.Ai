@@ -1,4 +1,4 @@
-import type { ReportSummary, ReportSummaryBlock, SessionVerificationFilter } from "./index.js";
+import type { ReportSummary, ReportSummaryBlock, SessionVerificationFilter, StoredVerificationState } from "./index.js";
 import type { ReportSourceNotice } from "./report-presentation.js";
 import type { Unreadable } from "./stored-cell.js";
 
@@ -26,10 +26,10 @@ export type ReportWorkState = "in_progress" | "failed" | "failure_left" | "open"
  */
 export type ReportRecordWhen = "new" | "changed" | "before" | "unknown";
 
-export interface ReportLaterRecord extends Unreadable<"verification"> {
+export interface ReportLaterRecord {
   sessionId: string;
   title: string;
-  verification: SessionVerificationFilter;
+  verification: StoredVerificationState;
   when: ReportRecordWhen;
 }
 
@@ -39,10 +39,10 @@ export interface ReportWork extends Unreadable<"changedFiles" | "verification"> 
   state: ReportWorkState;
   /**
    * The state of the newest record, `partial` where it passed but the work still has something nothing checked; absent
-   * where no record of the work can be read, or not what the newest says of it. With `verification` in `unreadable`
-   * nobody can read what some record of the work says of it, so a pass here may have left something unchecked.
+   * where no record of the work can be read. With `verification` in `unreadable` nobody can read what an older record of
+   * the work says of it, so a pass here may have left something unchecked.
    */
-  verification?: SessionVerificationFilter;
+  verification?: StoredVerificationState;
   /** Earlier failed or unfinished records nothing later picks up. */
   leftCount: number;
   /** More records continue this work than were read, so what came later is not all here. */
@@ -81,9 +81,9 @@ export interface ReportOtherSource extends Unreadable<"verification"> {
   title: string;
   projectName: string;
   /** Its own state where a later record continues it (`next`); else the state of the work read, and marked, as a block's is. */
-  verification: SessionVerificationFilter;
+  verification: StoredVerificationState;
   /** The newest record that continues this one and no block cites, with the state of the work. */
-  next?: { title: string; verification: SessionVerificationFilter } & Unreadable<"verification">;
+  next?: { title: string; verification: StoredVerificationState } & Unreadable<"verification">;
   /** As a work's state, over this record and what continues it that no block cites. */
   state: ReportWorkState;
   leftCount: number;

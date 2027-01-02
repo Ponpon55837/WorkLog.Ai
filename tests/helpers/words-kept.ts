@@ -3,7 +3,8 @@
  * answer S that is sent of it, by a receipt of MCP or a route of REST:
  *
  *   words(S) ⊇ words(A) \ LEFT_OUT,   words = the columns named by `unreadable`, the keys `…Unreadable`, the codes
- *                                     `…_unreadable`, `unconfirmed`, and the keys `notice` and `partial`
+ *                                     `…_unreadable`, `unconfirmed`, the keys `notice` and `partial`, and a verification
+ *                                     whose state is `unreadable`, the same word as its name under `unreadable`
  *
  * The store is watched from outside: each call the server makes of it is noted with what it returned.
  */
@@ -17,6 +18,8 @@ export function wordsOf(answer: unknown): ReadonlySet<string> {
   const words = new Set<string>();
   const walk = (value: unknown, key: string): void => {
     if (typeof value === "string" && /_unreadable$|^unconfirmed$/u.test(value)) words.add(value);
+    if (value === "unreadable" && /^(?:v|latestV)erification(?:Status)?$/u.test(key))
+      words.add("unreadable verification");
     if (typeof value !== "object" || value === null) {
       if (/unreadable|^partial$|^notice$/iu.test(key) && Boolean(value)) words.add(key);
       return;

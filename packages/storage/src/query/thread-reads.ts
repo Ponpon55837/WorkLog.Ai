@@ -1,7 +1,8 @@
 import type { DatabaseSync } from "node:sqlite";
+import type { StoredVerificationState } from "@work-intelligence/core";
 import { LIVE_DECISION_SQL } from "./validity.js";
 import { byIdList, PROJECT_COLUMN_SQL, idListJson } from "./single-candidate.js";
-import { shownGaps, type StoredVerificationState } from "../session-verification.js";
+import { shownGaps } from "../session-verification.js";
 import { storedCaseSql } from "../stored-cell-sql.js";
 import { CELLS } from "../stored-cells.js";
 import { rowVerificationSql } from "./session-index-sql.js";
