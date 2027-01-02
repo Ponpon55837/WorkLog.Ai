@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { URL } from "node:url";
 import eslint from "@eslint/js";
 import tseslint from "typescript-eslint";
 import vue from "eslint-plugin-vue";
@@ -76,7 +79,16 @@ const testSyntax = (files, except) => ({
   },
 });
 
+/**
+ * What ESLint's cache key leaves out: of a rule written here it knows the name, not the code, and of a parser not the
+ * TypeScript it reads with. A change of either file lints everything again.
+ */
+const lintCacheKey = ["scripts/eslint-script-path.mjs", "pnpm-lock.yaml"]
+  .reduce((hash, file) => hash.update(readFileSync(new URL(file, import.meta.url))), createHash("sha256"))
+  .digest("hex");
+
 export default [
+  { settings: { lintCacheKey } },
   {
     ignores: [
       "**/dist/**",
