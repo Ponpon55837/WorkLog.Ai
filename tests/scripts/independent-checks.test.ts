@@ -192,7 +192,7 @@ describe("the chains of scripts", () => {
     expect(
       Object.fromEntries(chains.map(({ manifest, script, parts }) => [`${manifest.name} ${script}`, parts])),
     ).toEqual({
-      "work-intelligence lint": ["lint:eslint", "lint:sfc"],
+      "work-intelligence lint": ["lint:eslint", "lint:sfc", "lint:controls"],
       "work-intelligence test": ["lint", "format:check", "test:rest", "test:storage"],
       "work-intelligence test:coverage": ["test:coverage:rest", "test:coverage:storage"],
       "work-intelligence test:performance": ["test:performance:reads", "test:performance:transfer"],

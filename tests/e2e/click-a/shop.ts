@@ -29,15 +29,16 @@ export async function read<T>(request: APIRequestContext, url: string): Promise<
   return (await response.json()) as T;
 }
 
-export async function openShop(request: APIRequestContext): Promise<Shop> {
-  const server = await startOwnServer("click-a");
+/** One more tracked project on a server that is already up. */
+export async function addProject(request: APIRequestContext, server: OwnServer, name: string): Promise<Shop> {
   const root = makeTemporaryDirectory("click-a-fictional-");
-  const { id } = await send<{ id: string }>(request, "post", `${server.url}/api/projects`, {
-    name: "Harbour shop",
-    rootPath: root,
-  });
+  const { id } = await send<{ id: string }>(request, "post", `${server.url}/api/projects`, { name, rootPath: root });
   await send(request, "patch", `${server.url}/api/projects/${id}`, { status: "tracked" });
   return { server, id, root };
+}
+
+export async function openShop(request: APIRequestContext): Promise<Shop> {
+  return addProject(request, await startOwnServer("click-a"), "Harbour shop");
 }
 
 export async function closeShop(shop: Shop | undefined): Promise<void> {
@@ -50,7 +51,11 @@ export async function addWork(
   request: APIRequestContext,
   { server, root }: Shop,
   title: string,
-  more: { verification?: object; nextSteps?: string[] } = {},
+  {
+    nextSteps = [],
+    decisions = [],
+    ...more
+  }: { nextSteps?: string[]; decisions?: object[]; [field: string]: unknown } = {},
 ): Promise<string> {
   const { session } = await send<{ session: { id: string } }>(request, "post", `${server.url}/api/work/finalize`, {
     projectRoot: root,
@@ -58,8 +63,9 @@ export async function addWork(
     title,
     summary: `Summary of ${title}.`,
     changedFiles: [],
-    verification: more.verification ?? { status: "passed" },
-    workSummary: { outcomes: [], scope: [], decisions: [], verification: [], nextSteps: more.nextSteps ?? [] },
+    verification: { status: "passed" },
+    workSummary: { outcomes: [], scope: [], decisions, verification: [], nextSteps },
+    ...more,
   });
   return session.id;
 }
