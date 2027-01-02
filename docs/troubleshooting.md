@@ -317,6 +317,38 @@ hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態�
 - 新的記錄：`completedAt` 晚於伺服器時間超過 5 分鐘會被拒絕；看起來像估計的值會在結果中附上 `timestampWarnings`。
 - 修正既有記錄：請 Agent 用 `work_update_session_metadata` 的 `startedAt`、`completedAt` 填入有依據的時間，並帶時區（例如 `+08:00`）。不需要作廢再重建。
 
+### 搜尋找不到明明存在的字
+
+搜尋不分大小寫，也不分全形與半形的英數字和符號。下面兩種寫法仍算不同的字，請照原文的寫法再找一次：
+
+- 半形片假名 `ｶﾞ` 與全形片假名 `ガ`。
+- 看起來相同、但一個是單一字元，另一個由字母加上音標組成的字，例如兩種 `é`。
+
+> **English:** Search ignores case, and full-width and half-width letters, digits and symbols match each other. Half-width katakana (`ｶﾞ`) does not match full-width katakana (`ガ`), and a character stored as one code point does not match the same character stored as a letter plus a combining mark (the two forms of `é`). Search again with the spelling in the original text.
+
+### 資料寫「讀不出來」，但不知道為什麼
+
+一般使用不會遇到這一節的情況。它們只出現在資料庫檔或匯入檔被其他工具改過的時候。
+
+- **巢狀超過 1,000 層，或同一層有兩個同名欄位的 JSON**：篩選與計數可能把它算成讀不出來，打開那一筆卻看得到內容，也可能相反。
+- **用其他工具改資料庫，而且移除或停用了裡面的觸發程序（trigger）**：「另有 n 個 Session 讀不出來」會少算，甚至不出現，因為索引不知道資料變了。
+
+畫面上怎麼換掉讀不出來的內容，見使用手冊的[畫面寫「讀不出來」時](user-guide.md#畫面寫讀不出來時)。
+
+> **English:** You will not meet this in ordinary use; it appears only when another tool has changed the database file or an import file. JSON nested more than 1,000 levels deep, or with the same field name twice at one level, may count as unreadable in filters and counts while the opened record still shows it, or the other way round. If another tool changed the database with its triggers removed or disabled, the number of unreadable records shown is too low, or missing, because the indexes never learn of the change.
+
+### 舊紀錄的先後順序不對
+
+1.7.36 與更早的版本直接採用電腦當時的時間。那時如果電腦的時鐘被往回調，調整前後存下的紀錄，排列的先後可能和實際不同。
+
+> **English:** Version 1.7.36 and earlier stored the computer's clock as it was. If the clock was set back at the time, records saved around that moment may be listed in a different order from the one they were saved in.
+
+### 存檔說檔案路徑不在專案裡
+
+改動的檔案要在專案資料夾裡。位在另一個磁碟機（專案在 `C:`，檔案在 `D:`）或另一個網路共用資料夾的檔案不算在專案內，Agent 存檔時列出它會被拒絕，訊息是 `Changed file path must remain inside the tracked project root`。請 Agent 從清單拿掉那個檔案，再存一次。
+
+> **English:** Changed files must be inside the project folder. A file on another drive (the project on `C:`, the file on `D:`) or on another network share is not in the project, and a save that lists it is refused with `Changed file path must remain inside the tracked project root`. Ask the Agent to leave that file out and save again.
+
 ### 資料庫忙碌、唯讀或磁碟已滿
 
 這三種錯誤都表示這次寫入沒有保存、已保存的資料沒有變更，不需要從備份還原。
@@ -329,7 +361,7 @@ hook 只在 Work Intelligence 正在記錄的專案中作用，讀不到狀態�
 
 ### 匯入有衝突
 
-先在 Dashboard 的「管理 → 備份與還原」查看匯入預覽。匯入會新增缺少的資料、略過完全相同的項目，並依原因彙總衝突。合併策略預設是「較新者優先」；「只新增」不覆寫既有資料。兩邊內容不同、判斷不出先後的紀錄不算衝突，預覽上方會列出來讓你選要留哪一邊：「兩邊都改過」表示同一筆在兩台電腦上各自改過，「順序未知」表示這筆在升級到 1.8.0 之前就不同，或是兩台各自建立的。選了的一邊會成為新的內容，另一台下次匯入就不會再問；沒選的保留這台電腦的內容，下次匯入再列出。用「只新增」依序匯入幾個檔案時，同一對工作紀錄的關聯會留下先匯入的那一份，後來較新的列為衝突；要取較新的，請選「較新者優先」。衝突類別「匯入檔缺少上層資料」表示檔案被手動刪改過，請從來源電腦重新匯出完整檔案。
+先在 Dashboard 的「管理 → 備份與還原」查看匯入預覽。匯入會新增缺少的資料、略過完全相同的項目，並依原因彙總衝突。合併策略預設是「較新者優先」；「只新增」不覆寫既有資料。兩邊內容不同、判斷不出先後的紀錄不算衝突，預覽上方會列出來讓你選要留哪一邊：「兩邊都改過」表示同一筆在兩台電腦上各自改過，「順序未知」表示這筆在升級到 1.8.0 之前就不同，或是兩台各自建立的。選了的一邊會成為新的內容，另一台下次匯入就不會再問；沒選的保留這台電腦的內容，下次匯入再列出。用「只新增」依序匯入幾個檔案時，同一對工作紀錄的關聯會留下先匯入的那一份，後來較新的列為衝突；要留較新的，請選「較新者優先」。衝突類別「匯入檔缺少上層資料」表示檔案被手動刪改過，請從來源電腦重新匯出完整檔案。
 
 - **被問要留哪一邊：** 每個選項的後果與整批選擇見使用手冊的[兩台都改過同一筆資料](user-guide.md#兩台都改過同一筆資料)。
 - **看不到「確認並匯入」：** 一筆都沒選，檔案也沒有其他要寫入的資料。在清單裡選一邊後按鈕就會出現；不想改就按「完成」。

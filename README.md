@@ -57,7 +57,7 @@ Before you install:
 ### Set up once
 
 1. **Get started.** Open the App and choose **Start with the defaults**. If it finds an existing database, you can choose **Keep using this data** instead. When it works, the App says “You are ready to go. The Dashboard is open.”
-2. **Add a project and start tracking.** In the Dashboard, open **Manage → Projects**, select **Add project**, enter a name and choose the folder. Open the project you just added, select **Recording**, then choose **Start tracking**. The project is now marked **Recording**. An Agent cannot do this step for you.
+2. **Add a project and start tracking.** In the Dashboard, open **Manage → Projects**, select **Add project**, enter a name and choose the folder. Open the project you just added, select **Recording**, then choose **Start recording**. The project is now marked **Recording**. An Agent cannot do this step for you.
 3. **Connect your Agents.** On the App’s **Agent** tab, select **Preview changes**, review the files, then select **Apply changes**. Open the three dots at the top right and choose **Test the connection**. “Connection works” means the Work Intelligence tool server started and responded. The card stays at **Set up, not confirmed yet** until the Agent uses a Work Intelligence tool. Restart the Agent, open the project you just added, and ask it to check whether Work Intelligence is recording the project. The card should then show **Connected**.
 
 <a id="save-your-first-session-in-three-steps"></a>
