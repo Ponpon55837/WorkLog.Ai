@@ -98,8 +98,9 @@ describe("the checks of a workflow job", () => {
         }
       }
     }
-    const ledgers = "ci.yml storage-node-next: Work ledgers hold every earlier event";
-    expect([...withoutInstall]).toEqual([ledgers]);
+    const ledgers = "ci.yml storage-node-next-work: Work ledgers hold every earlier event";
+    const shards = "ci.yml storage-coverage: Every shard sent its coverage";
+    expect([...withoutInstall].sort()).toEqual([shards, ledgers].sort());
     expect([...withoutBuild].sort()).toEqual(
       [
         ledgers,

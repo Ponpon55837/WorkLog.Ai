@@ -135,7 +135,12 @@ describe("a red CI job", () => {
         "quality-part-ubuntu-latest",
         "quality-part-windows-latest",
         "quality-part-macos-latest",
-        "storage-node-next",
+        "storage-part-ubuntu-latest",
+        "storage-part-windows-latest",
+        "storage-part-macos-latest",
+        "storage-coverage",
+        "storage-node-next-tests",
+        "storage-node-next-work",
         "work-cold-stable",
         "sqlite-stress",
       ]),
@@ -164,7 +169,7 @@ describe("a red CI job", () => {
     const all = [...configs, "vitest.config.ts", "tests/scripts/vitest.config.ts", "tests/stress/vitest.config.ts"];
     const without = all.filter((path) => {
       const source = readFileSync(join(root, path), "utf8");
-      return !source.includes("...ciTestReport()") && !/mergeConfig\(\s*base,/.test(source);
+      return !source.includes("...ciTestReport()") && !/mergeConfig\(\s*(?:base|coverage),/.test(source);
     });
     expect(without).toEqual([]);
   });

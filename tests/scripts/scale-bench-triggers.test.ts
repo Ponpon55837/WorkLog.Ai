@@ -415,9 +415,13 @@ describe("the required check names are never skipped", () => {
   it("expands the matrix of every job to its literal names", () => {
     const names = Object.fromEntries(jobsOf(workflowCi).map((job) => [job.id, job.names]));
     expect(names["quality-part-ubuntu-latest"]).toEqual([
-      "Quality (ubuntu-latest, storage)",
       "Quality (ubuntu-latest, rest)",
       "Quality (ubuntu-latest, performance)",
+    ]);
+    expect(names["storage-part-ubuntu-latest"]).toEqual([
+      "Quality (ubuntu-latest, storage 1)",
+      "Quality (ubuntu-latest, storage 2)",
+      "Quality (ubuntu-latest, storage 3)",
     ]);
     expect(names["quality"]).toEqual(["Quality (ubuntu-latest)", "Quality (windows-latest)", "Quality (macos-latest)"]);
     expect(names["e2e-browser"]).toEqual(["E2E (chromium)", "E2E (firefox)", "E2E (webkit)"]);

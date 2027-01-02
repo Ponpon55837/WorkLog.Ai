@@ -22,7 +22,7 @@ interface Job {
 
 /** What a job can answer in `needs.<job>.result`. */
 const RESULTS = ["success", "failure", "cancelled", "skipped"] as const;
-const AGGREGATES = ["quality", "e2e"] as const;
+const AGGREGATES = ["quality", "storage-node-next", "e2e"] as const;
 /** Every job an aggregate accepts without `success`, each with its reason. None is. */
 const MAY_BE_SKIPPED: Record<string, string> = {};
 
@@ -31,10 +31,12 @@ const { jobs } = parse(readFileSync(path, "utf8"), { merge: true }) as { jobs: R
 const needsOf = (name: string) => [jobs[name]!.needs ?? []].flat();
 const systemsOf = (name: string) => jobs[name]!.strategy?.matrix?.os ?? [""];
 
-/** An expression of the forms the aggregates use: a job's result, by name or by the matrix's system. */
+/** An expression of the forms the aggregates use: a job's result, by name, by the matrix's system or for one system. */
 function evaluated(expression: string, os: string, results: Record<string, string>): string {
   const byName = /^needs\.([\w-]+)\.result$/.exec(expression)?.[1];
   const bySystem = /^needs\[format\('([\w-]+)\{0\}', matrix\.os\)\]\.result$/.exec(expression)?.[1];
+  const forOne = /^matrix\.os == '([\w-]+)' && (needs\.[\w-]+\.result) \|\| 'success'$/.exec(expression);
+  if (forOne) return os === forOne[1] ? evaluated(forOne[2]!, os, results) : "success";
   if (expression === "matrix.os") return os;
   const job = byName ?? (bySystem === undefined ? undefined : `${bySystem}${os}`);
   if (job === undefined || !(job in results)) throw new Error(`Not a result this aggregate waits for: ${expression}`);
@@ -53,6 +55,10 @@ async function passes(aggregate: string, os: string, results: Record<string, str
   return status === 0;
 }
 
+/** The one system a job belongs to; undefined for a job that every name of the aggregate needs. */
+const systemOf = (job: string) =>
+  job === "storage-coverage" ? "ubuntu-latest" : /^(?:quality|storage)-part-(.*)$/.exec(job)?.[1];
+
 const allPassed = (aggregate: string) => Object.fromEntries(needsOf(aggregate).map((job) => [job, "success"]));
 
 describe("the aggregates of ci.yml", () => {
@@ -63,7 +69,7 @@ describe("the aggregates of ci.yml", () => {
 
   it.each(AGGREGATES)(
     "%s passes only on success, a leg's other result failing its own system and any other job's every system",
-    commands(RESULTS.length * 6 * 3),
+    commands(RESULTS.length * 10 * 3),
     async (aggregate) => {
       const systems = systemsOf(aggregate);
       const answers: Record<string, string[]> = {};
@@ -73,9 +79,8 @@ describe("the aggregates of ci.yml", () => {
           const results = { ...allPassed(aggregate), [job]: result };
           const passed = await Promise.all(systems.map((os) => passes(aggregate, os, results)));
           answers[`${job}: ${result}`] = systems.filter((_, index) => passed[index]);
-          const legOf = /^quality-part-(.*)$/.exec(job)?.[1];
           expected[`${job}: ${result}`] = systems.filter(
-            (os) => result === "success" || (legOf !== undefined && os !== legOf),
+            (os) => result === "success" || ![undefined, os].includes(systemOf(job)),
           );
         }
       }
@@ -88,15 +93,17 @@ describe("the aggregates of ci.yml", () => {
   });
 
   it("wait for every other job, and none of those hides a failure or may be skipped unlisted", () => {
-    const others = Object.keys(jobs).filter((name) => !AGGREGATES.includes(name as (typeof AGGREGATES)[number]));
-    const waitedFor = AGGREGATES.flatMap(needsOf);
-    expect([...waitedFor].sort()).toEqual([...others].sort());
+    const required = ["quality", "e2e"];
+    const others = Object.keys(jobs).filter((name) => !required.includes(name));
+    expect(AGGREGATES.flatMap(needsOf).sort()).toEqual([...others].sort());
     const hiding = others.filter((name) =>
       [jobs[name]!, ...jobs[name]!.steps].some((part) => part["continue-on-error"] !== undefined),
     );
     expect(hiding).toEqual([]);
-    // A job with a condition of its own, or that waits for another, is one that can be skipped.
-    const skippable = others.filter((name) => jobs[name]!.if !== undefined || jobs[name]!.needs !== undefined);
+    // A job with a condition of its own, or that waits for another, is one that can be skipped; `always()` is neither.
+    const skippable = others.filter(
+      (name) => jobs[name]!.if !== "always()" && (jobs[name]!.if !== undefined || jobs[name]!.needs !== undefined),
+    );
     expect(skippable).toEqual(Object.keys(MAY_BE_SKIPPED));
   });
 });
