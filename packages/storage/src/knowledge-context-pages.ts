@@ -5,7 +5,7 @@ import { throughIndex } from "./database-schema.js";
 import { isKept, keptCounts } from "./knowledge-page-counts.js";
 import { digestKnowledgePages, type KnowledgePageDigests, type LeftOutKnowledgePage } from "./knowledge-page-digest.js";
 import {
-  citingSections,
+  readableSections,
   unreadablePageFields,
   PAGE_BODY_COLUMNS,
   PAGE_COLUMNS,
@@ -104,13 +104,13 @@ export function pagesToReview<Row extends PageKey>(
   const kept = keptCounts(db, rows, isCurrent);
   if (kept) return (row) => kept.get(row.id)?.stale === true;
   const sources = sourcesOf(rows);
-  const sections = new Map(sources.map((row) => [row.id, citingSections(row)]));
+  const sections = readableSections(sources);
   const cited = readCitedSources(db, sources, sections);
   const stale = new Set(
     sources
       .filter(
         (row) =>
-          unreadablePageFields(row).needsReview || reviewSectionsOf(row, sections.get(row.id)!, cited).length > 0,
+          unreadablePageFields(row).needsReview || reviewSectionsOf(row, sections.get(row.id) ?? [], cited).length > 0,
       )
       .map(({ id }) => id),
   );

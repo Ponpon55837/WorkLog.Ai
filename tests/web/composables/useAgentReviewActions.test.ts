@@ -68,14 +68,17 @@ describe("useAgentReviewActions overturn", () => {
     },
   );
 
-  it("says why a rule taken over since keeps the verdict standing", async () => {
+  it.each([
+    ["created_knowledge_kept", "knowledge.overturnCreatedKept"],
+    ["history_unreadable", "knowledge.overturnHistoryUnreadable"],
+  ] as const)("says why the verdict stands: %s", async (reason, message) => {
     harness = createStoreHarness(({ url }) =>
       url.pathname.endsWith("/overturn")
         ? jsonResponse(
             {
               error: "Agent review request could not be applied.",
               code: "conflict",
-              details: { reason: "created_knowledge_kept", knowledgeId: "k2" },
+              details: { reason, knowledgeId: "k2" },
             },
             409,
           )
@@ -85,7 +88,7 @@ describe("useAgentReviewActions overturn", () => {
     const reread = vi.spyOn(useQueryCache(), "invalidateQueries");
     await overturnConfirmed(overturn("decision", "d1", "/work/orchard", { requestId: "r1" }));
     expect(reread).toHaveBeenCalledWith({ key: queryKeys.agentReview.root });
-    expect(showToast.mock.calls).toEqual([[t("knowledge.overturnCreatedKept"), "danger"]]);
+    expect(showToast.mock.calls).toEqual([[t(message), "danger"]]);
   });
 
   it("keeps the not-Agent-reviewed message for other conflicts", async () => {

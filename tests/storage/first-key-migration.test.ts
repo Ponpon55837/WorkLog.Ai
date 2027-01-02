@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it } from "vitest";
 import { WorkIntelligenceStore } from "../../packages/storage/src/index.js";
 import { applySchemaMigrations, schemaMigrationSql } from "../../packages/storage/src/schema-migrations.js";
+import { insertProject } from "../helpers/project-rows.js";
 import { copySample, type SampleCopy } from "../helpers/sample-copy.js";
 import { undoSchemaMigration } from "../helpers/schema-migration-fixture.js";
 
@@ -55,7 +56,8 @@ describe("migration 17", () => {
       CREATE TABLE sessions (id TEXT PRIMARY KEY, project_id TEXT);
       CREATE TABLE knowledge_audit (id TEXT PRIMARY KEY, knowledge_id TEXT, project_id TEXT, action TEXT,
         before_json TEXT, after_json TEXT, changed_fields_json TEXT, occurred_at TEXT);
-      INSERT INTO knowledge VALUES ('k'); INSERT INTO projects VALUES ('p'); INSERT INTO sessions VALUES ('s', 'p');`);
+      INSERT INTO knowledge VALUES ('k'); INSERT INTO sessions VALUES ('s', 'p');`);
+    insertProject(db, { id: "p" });
     const at = "2026-01-01T00:00:00.000Z";
     const add = db.prepare("INSERT INTO knowledge_audit VALUES (?, 'k', 'p', 'updated', NULL, ?, ?, ?)");
     for (const [id, sessionId] of [

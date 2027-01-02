@@ -332,7 +332,7 @@ describe("the limit of 2,000 paths", () => {
     expect(w.skips()).toEqual([{ id, reason: "oversized", project: w.projects[0]!.id }]);
   });
 
-  it("marks only the project of the Session, and nothing once it is voided", () => {
+  it("marks only the project of the Session, and no answer once it is voided", () => {
     const w = world("one", "two");
     w.finalize(["a.ts"]);
     const big = w.finalize(["a.ts"], { project: 1 });
@@ -341,7 +341,9 @@ describe("the limit of 2,000 paths", () => {
     expect(w.skips().map((skip) => skip.project)).toEqual([w.projects[1]!.id]);
     w.store.setSessionVoid({ sessionId: big, voided: true, reason: "x" });
     w.settled();
-    expect(w.skips()).toEqual([]);
+    expect(w.skips().map(({ id }) => id)).toEqual([big]);
+    const projects = w.projects.map(({ id }) => id);
+    expect(projectionStanding(w.db, { projection: SESSION_PATHS }, projects)).toMatchObject({ skipped: false });
   });
 });
 

@@ -77,6 +77,7 @@ import {
   hasUnreadableSections,
   parseStoredSections,
   publicSection,
+  readableSections,
   PAGE_BODY_COLUMNS,
   PAGE_COLUMNS,
   pageColumnsSql,
@@ -110,6 +111,7 @@ import {
   basisDigest,
   CHANGED_REVISION_SQL,
   mayReturn,
+  judgedUnder,
   knownRevision,
   movedBasis,
   NOT_IN_PROGRESS,
@@ -1040,7 +1042,9 @@ function carriedSections(
   sections: readonly KnowledgePageSection[],
   revision: number,
 ): { baselines: (string | null)[]; marks: SectionMark[] } {
-  const stored = markedSections(row);
+  const held = citingSections(row);
+  // Of sections nobody can read none is a known predecessor, so every baseline is unknown.
+  const stored = held === "unreadable" ? [] : markedSections(row, held);
   const before = countHeadings(stored);
   const after = countHeadings(sections);
   const predecessor = new Map<string, MarkedSection>();
@@ -1109,26 +1113,32 @@ function readStale(
   });
 }
 
-function markedSections(row: PageRow): MarkedSection[] {
+function markedSections(row: PageRow, stored: readonly StoredKnowledgePageSection[]): MarkedSection[] {
   const marks = parseMarks(row.source_marks_json);
-  return citingSections(row).map((section, index) => ({
+  return stored.map((section, index) => ({
     ...section,
     mark: marks[index] ?? unknownMark(section.sourceSessionIds),
   }));
 }
 
-/** The stored sections with the update in them, or why it cannot be merged. */
-function mergedPage(current: PageRow, update: SectionUpdate) {
-  if (hasUnreadableSections(current.sections_json)) return storedValueUnreadable("sections");
+/** The stored sections, and the same with the update in them, or why it cannot be merged. */
+function mergedPage(
+  current: PageRow,
+  update: SectionUpdate,
+):
+  | (Extract<SectionMerge, { sections: unknown }> & { stored: StoredKnowledgePageSection[] })
+  | Extract<SaveKnowledgePageResult, { outcome: "section_not_found" | "stored_value_unreadable" }> {
+  const stored = citingSections(current);
+  if (stored === "unreadable") return storedValueUnreadable("sections");
   // A kept section carries its baseline; an upserted one has none yet.
-  const merged = mergeSections(markedSections(current), update, (section: MarkedSection) => ({
+  const merged = mergeSections(markedSections(current, stored), update, (section: MarkedSection) => ({
     ...publicSection(section),
     sourcedThrough: baselineOf(section, current.sourced_through),
     mark: section.mark,
   }));
-  if ("sections" in merged) return merged;
+  if ("sections" in merged) return { ...merged, stored };
   return {
-    outcome: "section_not_found" as const,
+    outcome: "section_not_found",
     reason: "The page has no section with these headings, so nothing was written. Read the page and use its headings.",
     headings: merged.missingHeadings,
   };
@@ -2005,7 +2015,7 @@ export class KnowledgePageService {
   private toRecords(rows: readonly PageBodyRow[], asked: RecordsAsked = {}): KnowledgePageRecord[] {
     return runReadTransaction(this.db, () => {
       const checkedPositions = this.checkedPositions(rows);
-      const sectionsByPage = new Map(rows.map((row) => [row.id, citingSections(row)]));
+      const sectionsByPage = readableSections(rows);
       const { read, details, kept } = asked;
       const counts = read ? new Map([[rows[0]!.id, read.counts]]) : pageCounts(this.db, rows, kept);
       const cited = this.citedSources(rows, sectionsByPage, counts, details);
@@ -2078,7 +2088,7 @@ export class KnowledgePageService {
     return (row) => {
       const links = (linked ??= readLinkedSessions(this.db, [...sectionsByPage.values()].flatMap(citedSessionIds)));
       return pageBasis(
-        sectionsByPage.get(row.id) ?? [],
+        sectionsByPage.get(row.id) ?? "unreadable",
         (id) => {
           const source = cited.sessions.get(id);
           return source?.project_id === row.project_id ? citedSessionFiles(source) : undefined;
@@ -2262,19 +2272,19 @@ export class KnowledgePageService {
     if ("refusal" in read) return read.refusal;
     const merged = mergedPage(current, update);
     if ("outcome" in merged) return merged;
+    const { stored } = merged;
     const exceeded = pageLimitExceeded(merged.sections);
     if (exceeded) return exceeded;
     const checked = this.cursorWithinRead(current, update.checkedThroughSessionId, read);
     if (checked && "outcome" in checked) return checked;
     const redacted = storedSections(merged.sections);
-    const stored = citingSections(current);
     const unread = this.unreadSources(current, maskedHeadings(stored, read.hidden));
     const stale = readStale(stored, merged.sections, unread);
     const k = Math.min(token.readRevision, currentDataRevision(this.db));
     const unshownUnknown = unknownUnread(stored, current.sourced_through, read.hidden);
     if (
       !hasContentChange(merged.changes) &&
-      !this.clearsSourceCheck(current, merged.sections, stale, { k, unshownUnknown })
+      !this.clearsSourceCheck(current, merged.sections, stale, { k, unshownUnknown, stored })
     ) {
       const progress = this.progressWithoutChange(current, read, checked, merged.sections);
       return {
@@ -2389,9 +2399,9 @@ export class KnowledgePageService {
     row: PageRow,
     sections: readonly StoredKnowledgePageSection[],
     stale: readonly (readonly string[])[],
-    written: { k: number; unshownUnknown: boolean },
+    written: { k: number; unshownUnknown: boolean; stored: readonly StoredKnowledgePageSection[] },
   ): boolean {
-    const stored = markedSections(row);
+    const stored = markedSections(row, written.stored);
     const positions = sections.flatMap((section, index) => ("sourcedThrough" in section ? [] : [index]));
     const cited = positions.flatMap((index) => sections[index]!.sourceSessionIds);
     if (cited.length === 0) return false;
@@ -2556,7 +2566,7 @@ export class KnowledgePageService {
         before.version === 0
           ? null
           : movedBasis(
-              (move ? undefined : stored) ?? was.basis,
+              (move ? undefined : stored) ?? judgedUnder(was.basis),
               was.basis,
               next,
               new Set(idsOf(changed)),
@@ -2641,8 +2651,7 @@ export class KnowledgePageService {
 
   /** Whether any passed Session still waits to be listed: an arrival, or a returned one. */
   private hasPendingLate(row: PageRow, readRevision: number): boolean {
-    const sections = citingSections(row);
-    const now = readPageBasis(this.db, row.project_id, sections);
+    const now = readPageBasis(this.db, row.project_id, citingSections(row));
     const late = this.lateSessions(row, this.reviewedPoint(row), readRevision, now);
     return late.returned.length > 0 || late.rows.length > 0 || late.cut;
   }
@@ -2936,11 +2945,17 @@ export class KnowledgePageService {
     });
     const fromRead = (claimed: CheckedReviewToken) => {
       const stored = citingSections(current);
+      const k = Math.min(claimed.readRevision, revision);
+      // The read showed none of them, and any source may need a check in one it did not show.
+      if (stored === "unreadable")
+        return {
+          baselines: redactedSections.value.map(() => null),
+          marks: redactedSections.value.map((section): SectionMark => ({ k, stale: citedSessionIds([section]) })),
+        };
       const unread = this.unreadSources(current, maskedHeadings(stored, claimed.hidden));
       const stale = readStale(stored, redactedSections.value, unread);
       const shown = readBaseline(claimed.readAt, now);
       const unshown = unknownUnread(stored, current.sourced_through, claimed.hidden) ? null : shown;
-      const k = Math.min(claimed.readRevision, revision);
       return {
         baselines: stale.map((ids) => (ids.length > 0 ? unshown : shown)),
         marks: stale.map((ids): SectionMark => ({ k, stale: ids })),
@@ -2992,7 +3007,9 @@ export class KnowledgePageService {
     const readRevision = currentDataRevision(this.db);
     const stored = parseBasis(before.review_basis_json);
     const w = knownRevision(before.reviewed_through_revision, stored);
-    const judged = new Set(citedSessionIds(citingSections(before)));
+    const was = citingSections(before);
+    // What nobody can read names no Session that the edit judged.
+    const judged = new Set(was === "unreadable" ? [] : citedSessionIds(was));
     const changed = idsOf(readChangedCitations(this.db, before.project_id, [...judged], w));
     for (const id of changed) judged.delete(id);
     const other = (session: { id: string }) => !judged.has(session.id);

@@ -41,13 +41,16 @@ export function atOrBefore(key: { completedAt: string; id: string }, point: Page
 
 /** Arrays are sorted and without repeats, so one basis has one text. */
 export interface ReviewBasis {
-  /** No sections, or a section none of whose sources has a confirmed, non-empty file list. */
+  /** No sections, or a section none of whose sources has a confirmed, non-empty file list: surely so. */
   lack: boolean;
   cited: string[];
   files: string[];
   /** Sessions with a live link to a cited one, the cited ones excluded. */
   linked: string[];
-  /** In W only: nobody can read what the page was passed under, so of the passed Sessions only `linked` are known to be. */
+  /**
+   * Nobody can read all that this comes from: the sections of the page or the files of a source, or in W what the page
+   * was passed under. What is here holds, and any other Session may matter as well.
+   */
   unknown?: true;
   /** In W only: the revision the page was reviewed through when it was first written. */
   h?: number;
@@ -61,8 +64,6 @@ type PageEvidence = "none" | "partial" | "full";
 export interface PageBasis {
   basis: ReviewBasis;
   evidence: PageEvidence;
-  /** `basis.lack` whatever the files that nobody can read are; `basis.lack` itself holds where it is only possible. */
-  surelyLacks: boolean;
 }
 
 export interface SessionFileColumns {
@@ -89,41 +90,52 @@ export function citedSessionFiles(row: Omit<SessionFileColumns, "id"> & { voided
   return row.voided_at === null ? sessionFiles(row) : undefined;
 }
 
+/** What a page cites, by section. "unreadable" is not that it cites nothing. */
+export type PageSections = readonly Pick<KnowledgePageSection, "sourceSessionIds">[] | "unreadable";
+
+/** The basis of sections nobody can read: each Session may matter to the page, and none surely does or does not. */
+const unknownBasis = (): ReviewBasis => ({ lack: false, cited: [], files: [], linked: [], unknown: true });
+
 const sorted = (values: Iterable<string>) => [...new Set(values)].sort();
 
 /** `filesOf` answers for a cited Session of the page's project; any other has no known files. O(cited files + links). */
 export function pageBasis(
-  sections: readonly Pick<KnowledgePageSection, "sourceSessionIds">[],
+  sections: PageSections,
   filesOf: (id: string) => SessionFiles,
   linkedOf: (id: string) => Iterable<string>,
 ): PageBasis {
+  if (sections === "unreadable") return { basis: unknownBasis(), evidence: "none" };
   const cited = sorted(sections.flatMap((section) => section.sourceSessionIds));
   const citedSet = new Set(cited);
-  const lack =
+  /** Whether the sources of some section give it no file to judge by; `mayGive`: a list nobody can read counts as a file. */
+  const lacks = (mayGive: boolean) =>
     sections.length === 0 ||
-    sections.some((section) => !section.sourceSessionIds.some((id) => (knownFiles(filesOf(id))?.size ?? 0) > 0));
-  const surelyLacks =
-    lack &&
-    (sections.length === 0 ||
-      sections.some(({ sourceSessionIds }) =>
-        sourceSessionIds.every((id) => {
-          const files = filesOf(id);
-          return files !== "unreadable" && (files?.size ?? 0) === 0;
+    sections.some(
+      ({ sourceSessionIds }) =>
+        !sourceSessionIds.some((id) => {
+          const own = filesOf(id);
+          return own === "unreadable" ? mayGive : (own?.size ?? 0) > 0;
         }),
-      ));
+    );
   const files: string[] = [];
   const linked: string[] = [];
-  let unknown = false;
+  const unread = cited.some((id) => filesOf(id) === "unreadable");
+  let partial = false;
   for (const id of cited) {
     const own = knownFiles(filesOf(id));
     if (own) for (const file of own) files.push(file);
-    else unknown = true;
+    else partial = true;
     for (const other of linkedOf(id)) if (!citedSet.has(other)) linked.push(other);
   }
   return {
-    basis: { lack, cited, files: sorted(files), linked: sorted(linked) },
-    evidence: lack ? "none" : unknown ? "partial" : "full",
-    surelyLacks,
+    basis: {
+      lack: lacks(true),
+      cited,
+      files: sorted(files),
+      linked: sorted(linked),
+      ...(unread ? { unknown: true } : {}),
+    },
+    evidence: lacks(false) ? "none" : partial ? "partial" : "full",
   };
 }
 
@@ -158,14 +170,12 @@ function citedFileColumns(
 }
 
 /** The bases of several contents of a project's page in one snapshot: a source that more than one cites is read once. */
-export function pageBasisReader(
-  db: DatabaseSync,
-  projectId: string,
-): (sections: readonly Pick<KnowledgePageSection, "sourceSessionIds">[]) => PageBasis {
+export function pageBasisReader(db: DatabaseSync, projectId: string): (sections: PageSections) => PageBasis {
   const files = new Map<string, SessionFiles>();
   const linked = new Map<string, string[]>();
   return (sections) => {
-    const unread = sorted(sections.flatMap((section) => section.sourceSessionIds)).filter((id) => !files.has(id));
+    const cited = sections === "unreadable" ? [] : sections.flatMap((section) => section.sourceSessionIds);
+    const unread = sorted(cited).filter((id) => !files.has(id));
     for (const id of unread) files.set(id, undefined);
     for (const row of citedFileColumns(db, projectId, unread)) files.set(row.id, citedSessionFiles(row));
     for (const [id, others] of readLinkedSessions(db, unread)) linked.set(id, others);
@@ -177,11 +187,7 @@ export function pageBasisReader(
   };
 }
 
-export function readPageBasis(
-  db: DatabaseSync,
-  projectId: string,
-  sections: readonly Pick<KnowledgePageSection, "sourceSessionIds">[],
-): PageBasis {
+export function readPageBasis(db: DatabaseSync, projectId: string, sections: PageSections): PageBasis {
   return pageBasisReader(db, projectId)(sections);
 }
 
@@ -196,6 +202,13 @@ export function serializeBasis({ lack, cited, files, linked, unknown, h, w }: Re
     ...(w === undefined ? {} : { w }),
   });
 }
+
+/**
+ * What a whole read judged the passed Sessions under. Of a page nobody can read it listed every one that was not surely
+ * judged before, so it judged them as it does where the evidence lacks.
+ */
+export const judgedUnder = (now: ReviewBasis): ReviewBasis =>
+  now.unknown ? { lack: true, cited: now.cited, files: now.files, linked: now.linked } : now;
 
 /**
  * The basis to store after a token-backed write. `base` is the one Sessions were passed under: that of its read, `was`,
@@ -221,6 +234,7 @@ export function movedBasis(
     files: base.files,
     cited,
     linked: sorted([...base.linked, ...dropped]),
+    ...(base.unknown ? { unknown: true } : {}),
     h,
     w,
   });
@@ -239,7 +253,7 @@ export const hasUnreadableBasis = (json: string | null): boolean =>
 export function parseBasis(json: string | null): ReviewBasis | undefined {
   const read = decode(CELLS.knowledge_pages.review_basis_json, json);
   if (read.kind === "absent") return undefined;
-  if (read.kind === "unreadable") return { lack: false, cited: [], files: [], linked: [], unknown: true, w: 0 };
+  if (read.kind === "unreadable") return { ...unknownBasis(), w: 0 };
   const value: Pick<ReviewBasis, "cited" | "files" | "linked"> & Record<string, unknown> = read.value;
   return {
     lack: value.lack === true,
@@ -259,13 +273,13 @@ export function basisDigest(
   reviewedRevision: number,
   position: { completedAt: string; id?: string } | undefined,
 ): string {
-  const { lack, cited, files, linked } = now;
+  const { lack, cited, files, linked, unknown } = now;
   // `w` says what later reads name; a move reads it only to keep a changed source it drops.
   const stored = parseBasis(storedBasis);
   return createHash("sha256")
     .update(
       JSON.stringify([
-        { lack, cited, files, linked },
+        { lack, cited, files, linked, unknown },
         stored ? serializeBasis({ ...stored, w: undefined }) : null,
         reviewedRevision,
         position?.completedAt ?? null,
@@ -280,13 +294,12 @@ export function basisDigest(
 export function candidateUnder(basis: ReviewBasis): (id: string, files: SessionFiles) => TwoAnswers {
   const cited = new Set(basis.cited);
   const linked = new Set(basis.linked);
-  if (basis.unknown) return (id) => (linked.has(id) ? told(true) : UNTOLD);
   const paths = new Set(basis.files);
   return (id, files) => {
     if (cited.has(id)) return told(false);
     if (basis.lack || linked.has(id)) return told(true);
-    if (files === "unreadable") return UNTOLD;
-    return told(!files || [...files].some((file) => paths.has(file)));
+    if (files !== "unreadable" && (!files || [...files].some((file) => paths.has(file)))) return told(true);
+    return files === "unreadable" || basis.unknown ? UNTOLD : told(false);
   };
 }
 
@@ -321,7 +334,7 @@ export function arrivalWaits(
 /**
  * Whether some Session can be a candidate now that was none before:
  * `W.cited ⊄ N.cited ∨ (¬W.lack ∧ (N.lack ∨ N.files ⊄ W.files ∨ N.linked ⊄ W.linked))`. With `W.lack` every Session
- * that was not cited was a candidate already, so only a dropped citation can bring one back. An unknown `W` shows none.
+ * that was not cited was a candidate already, so only a dropped citation can bring one back. Where either is unknown, one may.
  */
 export function mayReturn(now: ReviewBasis, before: ReviewBasis): boolean {
   const within = (part: readonly string[], whole: readonly string[]) => {
@@ -330,6 +343,7 @@ export function mayReturn(now: ReviewBasis, before: ReviewBasis): boolean {
   };
   return (
     before.unknown === true ||
+    now.unknown === true ||
     !within(before.cited, now.cited) ||
     (!before.lack && (now.lack || !within(now.files, before.files) || !within(now.linked, before.linked)))
   );
@@ -499,7 +513,7 @@ export function arrivalFilter(
     after.id ?? null,
     citedJson,
   ];
-  if (basis.lack) return { range, rangeValues, related: undefined, relatedValues: [] };
+  if (basis.lack || basis.unknown) return { range, rangeValues, related: undefined, relatedValues: [] };
   // Each link side is a seek on the (session_id, related_session_id) key per cited Session, and the cited Sessions are
   // an id list read first: an `OR` of two `IN` lists left the choice between the two link indexes, or a scan of the
   // links, to the planner statistics (docs/architecture.md, "資料庫沒有規劃器統計").

@@ -12,9 +12,10 @@ import {
   rowVerificationSql,
   sessionNotInProgressSql,
 } from "../../packages/storage/src/query/session-index-sql.js";
-import { withReadProbe } from "../../packages/storage/src/query/read-probe.js";
+import { vmStepsAvailable, withReadProbe } from "../../packages/storage/src/query/read-probe.js";
 import { countUnreadable, sumOfSessions } from "../../packages/storage/src/report-period-reads.js";
 import { FILES_UNREADABLE_SQL } from "../../packages/storage/src/report-service.js";
+import { receiptRevisionAssignment } from "../../packages/storage/src/session-receipt.js";
 import { runImmediateTransaction, runReadTransaction } from "../../packages/storage/src/sqlite-transaction.js";
 import { buildProjections } from "../helpers/build-projections.js";
 import { DAMAGED_TEXTS } from "../helpers/damaged-texts.js";
@@ -171,6 +172,69 @@ describe("the Sessions a list by verification cannot place", () => {
     }
     expect(found).toBeGreaterThan(50);
   });
+});
+
+describe("the Sessions whose text a search could not read", () => {
+  it("are counted from those the index passed over, however many others there are", () => {
+    const { store, db, project, finalize } = fixture();
+    const owner = project("one");
+    const add = (from: number, to: number) => {
+      for (let n = from; n < to; n += 1)
+        finalize(owner, `s${n}`, { completedAt: `${day((n % 27) + 1)}T10:00:00.000Z`, files: [`src/${n}.ts`] });
+      buildProjections(store);
+    };
+    const list = () =>
+      withReadProbe(db, () => store.listSessionsPage({ projectId: owner.id, query: "quokka", page: 1, pageSize: 5 }));
+    add(0, 20);
+    db.exec(
+      "UPDATE sessions SET work_summary_json = '{\"outcomes\":[\"quokka' WHERE title IN ('Session s1', 'Session s2')",
+    );
+    buildProjections(store);
+    const few = list();
+    expect(few.value).toMatchObject({ items: [], unreadableSessions: { searchedText: 2 } });
+    add(20, 80);
+    const many = list();
+    expect(many.value).toEqual(few.value);
+    // Rows read and dropped are in the steps alone, which older Node has not.
+    if (vmStepsAvailable()) expect(many.totals.vmSteps).toBeLessThan(few.totals.vmSteps! * 1.1);
+  });
+
+  it("are those the Session itself marks: one entry nobody can read hides a word as the whole list does", () => {
+    const { store, db, project, finalize } = fixture();
+    const owner = project("one");
+    finalize(owner, "a", { completedAt: `${day(3)}T10:00:00.000Z`, files: ["src/a.ts"] });
+    db.exec(`UPDATE sessions SET changed_files_json = '["src/a.ts", 7]'`);
+    const list = (query: string) => store.listSessionsPage({ projectId: owner.id, query, page: 1, pageSize: 5 });
+    const check = () => {
+      expect(list("quokka")).toMatchObject({ items: [], unreadableSessions: { searchedText: 1 } });
+      const [found] = list("src/a.ts").items;
+      expect(found).toMatchObject({ title: "Session a", unreadable: ["changedFiles"] });
+      expect(list("src/a.ts").unreadableSessions).toBeUndefined();
+    };
+    check();
+    buildProjections(store);
+    check();
+  });
+});
+
+it("a receipt counts as changed where nobody can read which files the Session had", () => {
+  const { db, project, finalize } = fixture();
+  const id = finalize(project("one"), "a", { completedAt: `${day(3)}T10:00:00.000Z`, files: ["src/a.ts", "src/b.ts"] });
+  const moves = (before: string, after: string) => {
+    db.prepare("UPDATE sessions SET changed_files_json = ?, receipt_revision = 0 WHERE id = ?").run(before, id);
+    const assignment = receiptRevisionAssignment("1", "completed_at", {
+      json: "?",
+      confirmed: "changed_files_confirmed",
+    });
+    db.prepare(`UPDATE sessions SET ${assignment} WHERE id = ?`).run(after, id);
+    return db.prepare("SELECT receipt_revision <> 0 AS moved FROM sessions WHERE id = ?").get(id)!.moved === 1;
+  };
+  const files = '["src/a.ts","src/b.ts"]';
+  expect(moves(files, '["src/b.ts","src/a.ts"]')).toBe(false);
+  expect(moves(files, '["src/a.ts"]')).toBe(true);
+  for (const text of ['["src/a.ts"', '["src/a.ts","src/b.ts",7]'])
+    expect([text, moves(text, files)]).toEqual([text, true]);
+  expect(moves('["src/a.ts"', '["src/b.ts"')).toBe(true);
 });
 
 describe("the totals of a file's history", () => {

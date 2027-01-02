@@ -53,6 +53,7 @@ describe("useAgentReviewActions overturn messages", () => {
       "knowledge.overturnedConventionLimit",
     ],
     [{}, "needs_review", "knowledge.overturnedKnowledgeRestored", "knowledge.overturnedConventionNeedsReview"],
+    [{}, "unreadable", "knowledge.overturnedKnowledgeRestored", "knowledge.overturnedConventionUnreadable"],
     [{}, "text_changed", "knowledge.overturnedKnowledgeRestored", "knowledge.overturnedConventionChanged"],
     [
       { standing: { requestId: "r-0", verdict: "confirm", decidedAt: "" } },

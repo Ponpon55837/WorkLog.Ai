@@ -28,7 +28,7 @@ import { t } from "../i18n";
 export type ProjectGitSourceChange = { checkoutRoot: string | null } | { followWorktrees: boolean };
 
 /** An exported file, and how many damaged values it carries. */
-export type ProjectDataDownload = { blob: Blob; fileName: string } & Pick<ProjectDataExportResult, "unreadableCells">;
+type ProjectDataDownload = { blob: Blob; fileName: string } & Pick<ProjectDataExportResult, "unreadableCells">;
 
 export interface ProjectsApi {
   exportProjectData(scope: ProjectDataExportScope): Promise<ProjectDataDownload>;

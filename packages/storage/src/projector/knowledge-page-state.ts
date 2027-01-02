@@ -28,7 +28,12 @@ import { NEWEST_REQUEST_SQL } from "../knowledge-page-requests.js";
 import { baselineOf, parseMarks, sourceNeedsCheck } from "../knowledge-page-source-marks.js";
 import { prepared, rebound, type PrepareOnce } from "../prepared-statements.js";
 import { byIdList, idListJson, PROJECT_COLUMN_SQL } from "../query/single-candidate.js";
-import { citingSections, unreadablePageFields, type StoredKnowledgePageSection } from "../knowledge-page-row.js";
+import {
+  citedSessionIds,
+  citingSections,
+  unreadablePageFields,
+  type StoredKnowledgePageSection,
+} from "../knowledge-page-row.js";
 import { ReadableSessions, type ReadableSession } from "./readable-sessions.js";
 import {
   projectionStanding,
@@ -78,7 +83,7 @@ interface PageFacts {
   walk_seq: number;
 }
 
-type Sections = readonly StoredKnowledgePageSection[];
+type Sections = readonly StoredKnowledgePageSection[] | "unreadable";
 
 const READABLE = `voided_at IS NULL AND ${NOT_IN_PROGRESS}`;
 
@@ -157,7 +162,7 @@ function passedSessions(
   const before = parseBasis(page.review_basis_json);
   const horizon = before && mayReturn(basis, before) ? (before.h ?? -Infinity) : Infinity;
   const judged = sessions.receivedAfter(Math.min(reviewed, horizon), rank);
-  const files = sessions.filesOf(basis.lack && horizon === Infinity ? [] : judged);
+  const files = sessions.filesOf((basis.lack || basis.unknown) && horizon === Infinity ? [] : judged);
   if (!files) return undefined;
   return { rank, ...judge(judged, files, { basis, before, reviewed, position }) };
 }
@@ -196,7 +201,7 @@ function followedSources(db: DatabaseSync, cited: readonly string[], present: Re
  * Sections or a basis that nobody can read cannot say that none does.
  */
 function needsSourceCheck(page: PageFacts, sections: Sections, present: ReadonlyMap<string, number>): boolean {
-  if (unreadablePageFields(page).needsReview) return true;
+  if (sections === "unreadable" || unreadablePageFields(page).needsReview) return true;
   const marks = parseMarks(page.source_marks_json);
   return sections.some((section, index) =>
     section.sourceSessionIds.some((id) => {
@@ -220,7 +225,8 @@ function derivePage(db: DatabaseSync, id: string): Derived {
     .get(id) as PageFacts | undefined;
   if (!page) return { rows: { knowledge_page_state: [], knowledge_page_sources: [] } };
   const sections = citingSections(page);
-  const cited = [...new Set(sections.flatMap((section) => section.sourceSessionIds))];
+  // Its counts and its check wait for no source: every Session may matter to it until its sections can be read.
+  const cited = sections === "unreadable" ? [] : citedSessionIds(sections);
   const position: PagePoint | undefined =
     page.covered_through_completed_at === null
       ? undefined
@@ -373,7 +379,7 @@ function forgetProject(db: DatabaseSync, project: number): void {
 
 export const KNOWLEDGE_PAGE_STATE: ProjectionDefinition = {
   name: "knowledge_page_state",
-  version: 2,
+  version: 3,
   entityTypes: ["knowledge_page", "page_project", "page_inputs", "page_source"],
   tables: ["knowledge_page_state", "knowledge_page_sources", "knowledge_page_projects"],
   aggregates: ["knowledge_page_counts"],

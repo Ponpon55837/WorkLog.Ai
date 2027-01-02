@@ -68,6 +68,8 @@ interface Basis {
   cited: string[];
   files: string[];
   linked: string[];
+  /** Nobody can read the files of a source, so any Session may share one. */
+  unknown?: boolean;
   h?: number;
 }
 
@@ -143,6 +145,7 @@ function pageTruth(
     cited,
     files: cited.flatMap((id) => filesOf(id) ?? []),
     linked: cited.filter(source).flatMap((id) => others(id).filter((other) => source(other))),
+    unknown: cited.some((id) => source(id)?.lost && !source(id)!.voided),
   };
   const position = page.covered_through_completed_at;
   const upTo = page.covered_through_session_id;
@@ -155,6 +158,7 @@ function pageTruth(
     !basis.cited.includes(session.id) &&
     (basis.lack ||
       linked ||
+      (basis.unknown && lost) ||
       (session.lost ? lost : !session.files || session.files.some((file) => basis.files.includes(file))));
   const reviewed = page.reviewed_through_revision;
   const before = parsed<Basis | null>(page.review_basis_json, null);

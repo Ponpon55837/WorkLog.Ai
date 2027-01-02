@@ -115,6 +115,11 @@ describe("completeness contract", () => {
     expect(merged).toEqual({ ...flags("rebuilding"), alsoPending: [{ projection: "search", reason: "behind" }] });
   });
 
+  it("keeps how many records a projection passed over", () => {
+    const skipped: Completeness = { state: "pending", projection: "search", reason: "skipped", skippedRecords: 2 };
+    expect(combineCompleteness(COMPLETE, [skipped as ScanCompleteness])).toEqual(skipped);
+  });
+
   it("carries a scan window next to the page cursor instead of throwing", () => {
     const merged = combineCompleteness(cursorPartial("only"), [COMPLETE, windowPartial]);
     expect(merged).toEqual({ ...cursorPartial("only"), unresumable: windowPartial.unresumable });

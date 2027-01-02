@@ -102,6 +102,8 @@ export function landSourceMarks(db: DatabaseSync): void {
   const write = db.prepare("UPDATE knowledge_pages SET source_marks_json = ? WHERE id = ?");
   for (const page of pages) {
     const sections = citingSections(page);
+    // Left without marks: once somebody can read its sections, each source of theirs is to be checked.
+    if (sections === "unreadable") continue;
     const cited = JSON.stringify([...new Set(sections.flatMap((section) => section.sourceSessionIds))]);
     const sources = new Map(
       (sourcesOf.all(page.project_id, cited) as unknown as ReleasedSource[]).map((source) => [source.id, source]),

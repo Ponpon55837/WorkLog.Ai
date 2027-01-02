@@ -9,6 +9,7 @@ import {
   candidateUnder,
   pageBasis,
   type PagePoint,
+  type PageSections,
   type ProgressSession,
   type ReviewBasis,
 } from "./knowledge-page-progress.js";
@@ -55,8 +56,6 @@ function runEnd<T>(items: readonly T[], inRun: (item: T) => boolean): number {
   return low;
 }
 
-export type PageSections = ReadonlyArray<{ sourceSessionIds: string[] }>;
-
 export function worldBasis(world: PageWorld, sections: PageSections) {
   return pageBasis(sections, (id) => world.sessions.get(id)?.citedFiles, world.linkedOf);
 }
@@ -74,8 +73,7 @@ export function vouchedBy(
   sections: PageSections,
   after: ReviewBasis,
 ): Vouched {
-  const { basis, surelyLacks } = worldBasis(file, sections);
-  const inFile = candidateUnder({ ...basis, lack: surelyLacks });
+  const inFile = candidateUnder(worldBasis(file, sections).basis);
   const here = candidateUnder(after);
   return (session) => {
     const theirs = file.sessions.get(session.id);

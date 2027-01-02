@@ -86,7 +86,7 @@ const RULINGS: readonly Ruling[] = [
       "keeps no name of a deleted Session, and every other source to be checked (k %s)",
     ],
     writes: {
-      "knowledge-page-import.ts PageImport.land knowledge_pages source_marks_json": 1,
+      "knowledge-page-import.ts PageImport.writeMarks knowledge_pages source_marks_json": 1,
       "knowledge-page-service.ts KnowledgePageService.applySectionUpdate knowledge_pages source_marks_json": 1,
       "knowledge-page-service.ts KnowledgePageService.writeVersion knowledge_pages source_marks_json": 1,
       "knowledge-page-source-marks.ts dropMarkedSource knowledge_pages source_marks_json": 1,

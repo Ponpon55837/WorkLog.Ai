@@ -162,12 +162,23 @@ export function sectionsText(json: string): string {
   return read.kind === "value" ? JSON.stringify(read.value) : read.text;
 }
 
-/**
- * What a page cites, for its basis. Where nobody can read it the basis lacks its evidence, so every Session of the
- * project may matter to the page: it is listed, never passed.
- */
-export const citingSections = (row: Pick<PageRow, "sections_json">): StoredKnowledgePageSection[] =>
-  knownSections(row.sections_json, "again");
+/** The sections by what they cite. Each caller says what it does where nobody can read them: that is not citing nothing. */
+export function citingSections(row: Pick<PageRow, "sections_json">): StoredKnowledgePageSection[] | "unreadable" {
+  const read = parseStoredSections(row.sections_json);
+  return read.kind === "value" ? read.value : "unreadable";
+}
+
+/** The sections of the pages whose sections can be read, by page: a page left out is one whose sections nobody can read. */
+export function readableSections(
+  rows: ReadonlyArray<Pick<PageRow, "id" | "sections_json">>,
+): Map<string, StoredKnowledgePageSection[]> {
+  return new Map(
+    rows.flatMap((row) => {
+      const sections = citingSections(row);
+      return sections === "unreadable" ? [] : [[row.id, sections] as const];
+    }),
+  );
+}
 
 export function publicSection(section: StoredKnowledgePageSection): KnowledgePageSection {
   return { heading: section.heading, content: section.content, sourceSessionIds: section.sourceSessionIds };

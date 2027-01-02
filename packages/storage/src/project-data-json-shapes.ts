@@ -32,7 +32,11 @@ const JSON_COLUMNS = new Map<string, readonly JsonColumn[]>(
   }),
 );
 
-/** The columns whose CHECK takes JSON alone (`project-data-json-shapes.test.ts` reads them off the schema). */
+/**
+ * The columns whose CHECK takes JSON alone.
+ *
+ * @internal test-only: a test reads them off the schema.
+ */
 export const CHECKED_JSON: ReadonlySet<string> = new Set([
   "knowledge_feedback.seen_json",
   "session_decisions.left_json",

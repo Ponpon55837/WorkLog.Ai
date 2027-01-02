@@ -124,6 +124,11 @@ export interface ProjectionDefinition {
    */
   readonly projectOf?: Readonly<Record<string, string>>;
   /**
+   * Per type of an owner that may have no rows by its own facts alone: the statement that finds the owner of skip `k`
+   * where that is so. Such a skip says what nobody can read, but leaves no row out of an answer.
+   */
+  readonly rowless?: Readonly<Record<string, string>>;
+  /**
    * All owners, for the build: at most `limit` after the position `after` (null at the start), in a keyset order of the
    * projection's own, so that every owner that exists past a position is in a later batch. A position is made of ids,
    * integers and stored times only: it is stored, and a deletion does not look into it.
@@ -830,6 +835,14 @@ const askedSql = (projects: ProjectsAsked): string =>
     ? `${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'`
     : "k.project_id IN (SELECT value FROM json_each(?))";
 
+/** True for a skip `k` that may leave rows out of an answer about these projects. */
+function leavesOutSql({ rowless = {} }: ProjectionDefinition, projects: ProjectsAsked): string {
+  const without = Object.entries(rowless).map(
+    ([type, owner]) => ` AND NOT (k.entity_type = '${type}' AND EXISTS (${owner}))`,
+  );
+  return `(k.project_id IS NULL OR ${askedSql(projects)})${without.join("")}`;
+}
+
 /**
  * How the stored rows stand for one reader (`ProjectionRead`): it is behind only by what can change the rows it reads.
  *
@@ -848,7 +861,7 @@ export function projectionStanding(
     ofTypes ? ` AND ${alias}.entity_type IN (${ofTypes.map(() => "?").join(", ")})` : "";
   const skipped = projects
     ? `EXISTS (SELECT 1 FROM projection_skips AS k
-         WHERE k.name = s.name${among("k")} AND (k.project_id IS NULL OR ${askedSql(projects)}))`
+         WHERE k.name = s.name${among("k")} AND ${leavesOutSql(projection, projects)})`
     : "0";
   const skipParameters = [
     ...(projects && ofTypes ? ofTypes : []),
@@ -875,13 +888,17 @@ export function projectionStanding(
 }
 
 /** How many records of these projects a projection passed over, whole or a part of them. O(the projection's skips). */
-export function skippedRecordCount(db: DatabaseSync, { name }: ProjectionDefinition, projects: ProjectsAsked): number {
+export function skippedRecordCount(
+  db: DatabaseSync,
+  projection: ProjectionDefinition,
+  projects: ProjectsAsked,
+): number {
   const row = prepared(
     db,
     `SELECT COUNT(*) AS records FROM (
        SELECT DISTINCT k.entity_type, k.entity_id FROM projection_skips AS k
-       WHERE k.name = ? AND (k.project_id IS NULL OR ${askedSql(projects)}))`,
-  ).get(name, ...(projects === "tracked" ? [] : [JSON.stringify(projects)])) as { records: number };
+       WHERE k.name = ? AND ${leavesOutSql(projection, projects)})`,
+  ).get(projection.name, ...(projects === "tracked" ? [] : [JSON.stringify(projects)])) as { records: number };
   return row.records;
 }
 

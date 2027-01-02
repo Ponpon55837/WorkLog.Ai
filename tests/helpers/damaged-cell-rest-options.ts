@@ -111,6 +111,10 @@ export const REST_READ_OPTIONS: Entries = {
         ["passed", "partial", "failed", "in_progress", "not_run", "not_supplied"],
         (status) => `sessions?verification=${status}&page=1&pageSize=5`,
       ),
+      ...each(
+        ["include&verification=passed", "only&verification=passed"],
+        (voided) => `sessions?voided=${voided}&projectId=:projectId&page=1&pageSize=5`,
+      ),
       `sessions/:sessionId/adjacent?${SESSION_FILTERS}&verification=passed`,
     ],
     { given: filled },

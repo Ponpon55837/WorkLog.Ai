@@ -18,6 +18,7 @@ import {
   serializeBasis,
   sessionFiles,
   type PagePoint,
+  type PageSections,
   type ProgressSession,
   type ProgressSessionRow,
   type SessionFiles,
@@ -30,7 +31,6 @@ import {
   vouchedBy,
   worldBasis,
   type OrderedWorld,
-  type PageSections,
   type PageWorld,
 } from "./knowledge-page-transfer.js";
 import { throughIndex } from "./database-schema.js";
@@ -39,7 +39,7 @@ import { isLiveLink } from "./query/validity.js";
 import { baselineOf, parseMarks, unknownMark, type SectionMark } from "./knowledge-page-source-marks.js";
 import { currentDataRevision } from "./session-receipt.js";
 import { compareSqlText } from "./sql-text-order.js";
-import { citingSections, parseStoredSections, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
+import { citingSections, type StoredKnowledgePageSection } from "./knowledge-page-row.js";
 import { readVerification, withoutWord } from "./stored-json.js";
 
 /** The first schema version whose files leave a page's position stopped before what is still pending. */
@@ -58,8 +58,8 @@ export type PageTransfer =
       pageId: string;
       through: PagePoint | undefined;
       label: string | null;
-      /** The marks of the sections held here before the write, by `sectionKey`. */
-      held: ReadonlyMap<string, SectionMark>;
+      /** The marks of the sections held here before the write, by `sectionKey`; undefined where nobody can read those. */
+      held: ReadonlyMap<string, SectionMark> | undefined;
     };
 
 export interface TransferCounts {
@@ -212,10 +212,9 @@ export class PageImport {
     const position = pointOf(page.covered_through_completed_at, page.covered_through_session_id) ?? { completedAt: "" };
     let after = this.planned.get(page.project_id);
     if (!after) this.planned.set(page.project_id, (after = orderedWorld(this.plannedWorld(page.project_id))));
-    const read = parseStoredSections(page.sections_json);
+    const sections = citingSections(page);
     // Nothing says which Sessions a page cites whose sections nobody can read, so none of them is passed here.
-    if (read.kind === "unreadable") return undefined;
-    const sections = read.value;
+    if (sections === "unreadable") return undefined;
     const { basis } = worldBasis(after, sections);
     const before = parseBasis(page.review_basis_json);
     if (
@@ -278,12 +277,15 @@ export class PageImport {
       // again when restored).
       const { sessions, byKey } = after;
       const last = byKey.reduce((latest, session) => Math.max(latest, session.changed), 0);
-      const knownUpTo = (above: number) =>
-        basis.cited.reduce((known, id) => {
+      const knownUpTo = (above: number) => {
+        // Content that nobody can read shows of no source that its writer knew it.
+        if (basis.unknown) return above;
+        return basis.cited.reduce((known, id) => {
           const session = sessions.get(id);
           const since = session && (session.revision > above ? session.revision : session.changed);
           return session?.visible && since! > above && !vouched(session) ? Math.min(known, since! - 1) : known;
         }, last);
+      };
       if (transfer.kind === "same") {
         const revision = advancedRevision(after, basis, stored!, page.reviewed_through_revision, vouched);
         if (!transfer.moved && revision === page.reviewed_through_revision) continue;
@@ -311,14 +313,17 @@ export class PageImport {
     return { knowledgePagesConfirmedUnrelated: unrelated.size, knowledgePagesPartialEvidence: partial.size };
   }
 
-  private heldMarks(pageId: string): Map<string, SectionMark> {
+  /** The marks of the sections held here; undefined where nobody can read which sections those are. */
+  private heldMarks(pageId: string): Map<string, SectionMark> | undefined {
     const page = this.db
       .prepare("SELECT sections_json, sourced_through, source_marks_json FROM knowledge_pages WHERE id = ?")
       .get(pageId) as Pick<StoredPage, "sections_json" | "sourced_through" | "source_marks_json"> | undefined;
     if (!page) return new Map();
+    const sections = citingSections(page);
+    if (sections === "unreadable") return undefined;
     const marks = parseMarks(page.source_marks_json);
     return new Map(
-      citingSections(page).map((section, index) => [
+      sections.map((section, index) => [
         sectionKey(section, page.sourced_through),
         marks[index] ?? unknownMark(section.sourceSessionIds),
       ]),
@@ -330,12 +335,21 @@ export class PageImport {
    * mark. Any other starts from `k` = the revision now and
    * `P = { s here : the copy here differs from the file's ∨ the file has no copy ∨ T(file's copy) ≥ C }`, with `T` and
    * the section's baseline `C` as the file wrote them: the one time a clock of another computer is read. A Session this
-   * computer does not have is named as missing without a mark, and none that was deleted here comes back into `P`.
+   * computer does not have is named as missing without a mark, and none that was deleted here comes back into `P`. Where
+   * nobody can read which sections were held here, any may have been one with sources to check, so each is to be checked.
+   * Sections of the file that nobody can read get no mark, and a section without one knows nothing of its sources.
    */
   private land(transfer: Extract<PageTransfer, { kind: "adopted" }>, page: StoredPage): void {
     this.rows ??= new Map(this.sessions.map(({ row }) => [String(row.id), row]));
     const k = currentDataRevision(this.db);
     const sections = citingSections(page);
+    if (sections === "unreadable") return this.writeMarks(transfer.pageId, null);
+    const { held } = transfer;
+    if (!held)
+      return this.writeMarks(
+        transfer.pageId,
+        sections.map((section) => unknownMark(section.sourceSessionIds)),
+      );
     const here = new Set(
       (
         this.db
@@ -345,7 +359,7 @@ export class PageImport {
     );
     const marks = sections.map(
       (section): SectionMark =>
-        transfer.held.get(sectionKey(section, page.sourced_through)) ?? {
+        held.get(sectionKey(section, page.sourced_through)) ?? {
           k,
           stale: [...new Set(section.sourceSessionIds)].filter((id) => {
             if (!here.has(id)) return false;
@@ -358,9 +372,13 @@ export class PageImport {
           }),
         },
     );
+    this.writeMarks(transfer.pageId, marks);
+  }
+
+  private writeMarks(pageId: string, marks: readonly SectionMark[] | null): void {
     this.db
       .prepare("UPDATE knowledge_pages SET source_marks_json = ? WHERE id = ?")
-      .run(JSON.stringify(marks), transfer.pageId);
+      .run(marks && JSON.stringify(marks), pageId);
   }
 
   private vouched(

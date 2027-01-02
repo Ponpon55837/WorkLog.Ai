@@ -74,7 +74,10 @@ function nameOf(node: ts.Node): string | undefined {
 }
 
 export function walk(source: Source, visit: (node: ts.Node, owner: string) => void): void {
-  const tree = ts.createSourceFile(source.file, source.text, ts.ScriptTarget.Latest, true);
+  walkTree(ts.createSourceFile(source.file, source.text, ts.ScriptTarget.Latest, true), visit);
+}
+
+export function walkTree(tree: ts.SourceFile, visit: (node: ts.Node, owner: string) => void): void {
   const descend = (node: ts.Node, owners: readonly string[]): void => {
     const name = nameOf(node);
     const next = name === undefined ? owners : [...owners, name];
@@ -349,7 +352,7 @@ export function scanDirectReads(sources: readonly Source[]): Record<"parse" | "s
 }
 
 /** The readers that give one answer for nothing stored and for what nobody can read. */
-const ONE_ANSWER = new Set(["withoutWord", "knownSections", "citingSections", "filesIn"]);
+const ONE_ANSWER = new Set(["withoutWord", "knownSections", "filesIn"]);
 /** The readers whose answer tells the two apart. */
 const THREE_ANSWERS = new Set([
   "decode",

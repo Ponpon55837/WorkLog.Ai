@@ -11,7 +11,7 @@ import {
   SESSION_SEARCH_ROW_BYTES,
 } from "./list-search-scan.js";
 import { foldedSql, holdsWordSql } from "./search-fold.js";
-import { CELLS } from "./stored-cells.js";
+import { CELLS, WHOLE_CHANGED_FILES } from "./stored-cells.js";
 import { storedCaseSql, storedEntriesSql } from "./stored-cell-sql.js";
 
 const COLUMN_BYTES_SQL = `COALESCE(octet_length(s.title), 0) + COALESCE(octet_length(s.summary), 0)
@@ -28,10 +28,10 @@ const SUMMARY_LINES_SQL = `json_each(${SUMMARY_SQL}) section,
               json_each(CASE WHEN section.type = 'array' THEN section.value ELSE '[]' END) line`;
 const CHANGED_FILES_SQL = `json_each(${storedEntriesSql("s.changed_files_json", CELLS.sessions.changed_files_json)}) file`;
 
-const unreadableSql = (column: "work_summary_json" | "changed_files_json") =>
-  storedCaseSql(`s.${column}`, CELLS.sessions[column], { value: "0", absent: "0", unreadable: "1" });
-/** 1 for a Session `s` of which nobody can read a text that is searched, so that a word of it cannot be found. */
-export const SESSION_TEXT_UNREADABLE_SQL = `(${unreadableSql("work_summary_json")} OR ${unreadableSql("changed_files_json")})`;
+const UNREADABLE = { value: "0", absent: "0", unreadable: "1" };
+/** 1 for a Session `s` of which nobody can read a text that is searched, all of it or one value in it. */
+export const SESSION_TEXT_UNREADABLE_SQL = `(${storedCaseSql("s.work_summary_json", CELLS.sessions.work_summary_json, UNREADABLE)}
+  OR ${storedCaseSql("s.changed_files_json", WHOLE_CHANGED_FILES, UNREADABLE)})`;
 
 /** Conditions on a `sessions` row `s`, joined with AND. */
 export interface SessionConditions {
