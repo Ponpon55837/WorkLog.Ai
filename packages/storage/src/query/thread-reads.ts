@@ -1,4 +1,5 @@
 import type { DatabaseSync } from "node:sqlite";
+import { prepared } from "../prepared-statements.js";
 import { LIVE_DECISION_SQL } from "./validity.js";
 import { byIdList, PROJECT_COLUMN_SQL, idListJson } from "./single-candidate.js";
 import { shownGaps, type StoredVerificationState } from "../session-verification.js";
@@ -71,12 +72,11 @@ export function readThreadMemberFacts(
 ): ThreadMemberFacts {
   const list = idListJson(sessionIds);
   const gaps = latestId === undefined ? "" : `, CASE WHEN s.id = ? THEN ${GAPS_SQL} END AS gaps`;
-  const sessions = db
-    .prepare(
-      `SELECT s.id, ${rowVerificationSql("s.verification_json")} AS status, s.checkout${gaps}
+  const sessions = prepared(
+    db,
+    `SELECT s.id, ${rowVerificationSql("s.verification_json")} AS status, s.checkout${gaps}
        FROM ${byIdList("sqlite_autoindex_sessions_1", "s")} ON s.id = ids.value`,
-    )
-    .all(...(latestId === undefined ? [] : [latestId]), list) as Array<{
+  ).all(...(latestId === undefined ? [] : [latestId]), list) as Array<{
     id: string;
     status: StoredVerificationState;
     checkout: string | null;
