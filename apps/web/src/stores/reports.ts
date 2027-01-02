@@ -291,6 +291,9 @@ export const useReportsStore = defineStore("reports", () => {
     const result = reportQuery.data.value;
     return result?.outcome === "skipped" ? result.reason : "";
   });
+  const reportSessionError = computed(() =>
+    reportSessions.error.value ? errorMessage(reportSessions.error.value, t("reports.couldNotLoadTheReport")) : "",
+  );
   // The rows of another report are not this one's: they leave at once.
   const reportSessionItems = computed<WorkSessionRecord[]>(() =>
     reportSessions.settled.value ? (reportSessions.data.value?.items ?? []) : [],
@@ -331,9 +334,7 @@ export const useReportsStore = defineStore("reports", () => {
   const reportSynthesisLoading = computed(() => reportSynthesisLoadingState.value || synthesisQuery.isLoading.value);
   const reportSynthesisError = computed(() => {
     if (reportSynthesisActionError.value) return reportSynthesisActionError.value;
-    if (reportSessions.error.value) {
-      return errorMessage(reportSessions.error.value, t("reports.couldNotLoadTheReport"));
-    }
+    if (reportSessionError.value) return reportSessionError.value;
     if (synthesisQuery.error.value)
       return errorMessage(synthesisQuery.error.value, t("reports.couldNotLoadTheReportSynthesisStatus"));
     const state = synthesisQuery.data.value?.state;
@@ -645,6 +646,8 @@ export const useReportsStore = defineStore("reports", () => {
     reportSessionFoot: reportSessions.foot,
     loadMoreReportSessions: reportSessions.loadMore,
     reportSessionLoading: reportSessions.loading,
+    reportSessionLoaded: reportSessions.settled,
+    reportSessionError,
     reportSynthesisRequest,
     reportSynthesisSummary,
     linkedSummaryId,

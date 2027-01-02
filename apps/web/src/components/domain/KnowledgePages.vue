@@ -31,6 +31,7 @@ import { useKnowledgePagesStore } from "../../stores/knowledge-pages";
 import { errorMessage, firstSentence } from "../../utils/format";
 import { knowledgePageFacts, knowledgePageUpkeepFacts } from "../../utils/record-facts";
 import { knowledgePageStatusVisual, requestStatus } from "../../utils/status";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 const props = defineProps<{ projects: readonly ProjectRecord[] }>();
@@ -43,6 +44,7 @@ const { showToast } = useToast();
 const chosenId = useChosenPageRow();
 const { statusFilter, statusItems, rows, filteredRows, orderedRows, projectsById, projectName } = useKnowledgePageRows({
   pages,
+  loaded: pagesLoaded,
   projects: () => props.projects,
   projectId,
 });
@@ -184,18 +186,18 @@ onBeforeUnmount(() => pagesStore.previewPage(null));
 
       <UiSkeleton v-if="pagesLoading && rows.length === 0" :count="3" :label="t('knowledge.loadingKnowledgePages')" />
       <UiEmptyState
-        v-else-if="rows.length === 0"
+        v-else-if="nothingListed({ rows: rows.length, read: pagesLoaded, error: pagesError })"
         :icon="PhArticle"
         :title="t('knowledge.noKnowledgePagesYet')"
         :description="t('knowledge.chooseAProjectToHave')"
       />
       <UiEmptyState
-        v-else-if="filteredRows.length === 0"
+        v-else-if="rows.length > 0 && filteredRows.length === 0"
         :icon="PhArticle"
         :title="t('knowledge.noKnowledgePagesWithThis')"
         :description="t('knowledge.changeTheStatusFilterTo')"
       />
-      <div v-else role="group" :aria-label="t('knowledge.knowledgePageList')">
+      <div v-else-if="rows.length > 0" role="group" :aria-label="t('knowledge.knowledgePageList')">
         <section v-for="group in groups" :key="group.projectId">
           <h2 class="pages__group">{{ group.name }}</h2>
           <ul class="pages__rows knowledge-rows">

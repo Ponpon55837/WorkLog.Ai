@@ -117,6 +117,7 @@ export const useProjectsStore = defineStore("projects", () => {
   const trackedProjects = computed(() => projects.value.filter((project) => project.status === "tracked"));
   const recentSessions = computed(() => dashboard.value.recentSessions);
   const projectDeletionAudits = computed(() => projectDeletionAuditsQuery.data.value ?? []);
+  const projectDeletionAuditsLoaded = computed(() => projectDeletionAuditsQuery.data.value !== undefined);
   const projectDeletionAuditsLoading = computed(() => projectDeletionAuditsQuery.isLoading.value);
   const projectDeletionAuditsError = computed(() =>
     projectDeletionAuditsQuery.error.value
@@ -418,6 +419,7 @@ export const useProjectsStore = defineStore("projects", () => {
     trackedProjects,
     recentSessions,
     projectDeletionAudits,
+    projectDeletionAuditsLoaded,
     projectDeletionAuditsLoading,
     projectDeletionAuditsError,
     addingProject,

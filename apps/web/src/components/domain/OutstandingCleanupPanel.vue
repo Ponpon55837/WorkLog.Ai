@@ -34,6 +34,7 @@ import {
   outstandingCleanupVerdictVisual,
   outstandingItemStatusVisual,
 } from "../../utils/status";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 const emit = defineEmits<{ openSession: [sessionId: string] }>();
@@ -329,12 +330,12 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
           /></template>
           <UiSkeleton v-if="loading && !requestsLoaded" :count="2" />
           <UiEmptyState
-            v-else-if="!error && !requests.length"
+            v-else-if="nothingListed({ rows: requests.length, read: requestsLoaded, error })"
             :title="t('outstanding.noRequestsYet')"
             :description="t('outstanding.afterCreatingARequestYou')"
           />
           <VirtualList
-            v-else-if="!error"
+            v-else-if="!error && requests.length > 0"
             :items="requests"
             :item-key="(item) => item.id"
             :enabled="requests.length > 3"
@@ -409,12 +410,12 @@ onBeforeUnmount(() => cleanupStore.setActive(false));
           <UiFlash v-if="proposalError" tone="danger">{{ proposalError }}</UiFlash>
           <UiSkeleton v-if="proposalsLoading && !proposals.length" :count="3" />
           <UiEmptyState
-            v-else-if="!proposalError && !proposals.length"
+            v-else-if="nothingListed({ rows: proposals.length, read: proposalsLoaded, error: proposalError })"
             :title="t('outstanding.noClosedItemsYet')"
             :description="t('outstanding.whileARequestAwaitsCleanup')"
           />
           <VirtualList
-            v-else-if="!proposalError"
+            v-else-if="!proposalError && proposals.length > 0"
             :items="proposals"
             :item-key="(item) => item.id"
             :enabled="proposals.length > 3"

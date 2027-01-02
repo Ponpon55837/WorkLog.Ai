@@ -28,12 +28,13 @@ import { formatRelative, localDate } from "../../utils/format";
 import { partiallyVerifiedSessions } from "../../utils/session-list-links";
 import { trackingStatus } from "../../utils/status";
 import { weeklySessionTotals } from "../../utils/week-trend";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 /** The week's numbers, a year of activity and the projects' state, read in place of one record. */
 const emit = defineEmits<{ close: []; attention: [] }>();
 
-const { dashboard, projects, projectsLoaded } = storeToRefs(useProjectsStore());
+const { dashboard, projects, projectsLoaded, projectsFailed } = storeToRefs(useProjectsStore());
 const dashboardStore = useDashboardStore();
 const {
   weekReport,
@@ -175,8 +176,11 @@ async function openDayReport(date: string): Promise<void> {
         <UiBoxTitle :title="t('dashboard.projectStatus')" />
         <UiButton size="sm" variant="invisible" :to="{ name: 'projects' }">{{ t("dashboard.manage") }}</UiButton>
       </template>
+      <UiFlash v-if="projectsFailed && projects.length === 0" tone="danger">{{
+        t("projectExport.projectsFailed")
+      }}</UiFlash>
       <UiEmptyState
-        v-if="projectsLoaded && projects.length === 0"
+        v-else-if="nothingListed({ rows: projects.length, read: projectsLoaded })"
         compact
         :icon="PhFolder"
         :title="t('dashboard.noProjectsYet')"

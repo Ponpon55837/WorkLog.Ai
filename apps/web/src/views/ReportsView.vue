@@ -61,6 +61,8 @@ const {
   reportEvidenceQuery,
   reportComparisons,
   reportSessionLoading,
+  reportSessionLoaded,
+  reportSessionError,
   reportSessionItems,
   reportSessionFoot,
   reportEvidenceKind,
@@ -344,6 +346,8 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
             v-else-if="tab === 'raw'"
             :items="reportSessionItems"
             :loading="reportSessionLoading"
+            :loaded="reportSessionLoaded"
+            :error="reportSessionError"
             :foot="reportSessionFoot"
             @more="loadMoreReportSessions"
             @open="openSession"

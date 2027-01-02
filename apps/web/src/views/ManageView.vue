@@ -33,7 +33,7 @@ const POLICY_DISMISSED_KEY = "wi.projects.policyDismissed";
 const route = useRoute();
 const wide = useMediaQuery("(min-width: 768px)");
 const projectsStore = useProjectsStore();
-const { projects: trackedOrder, projectsLoaded } = storeToRefs(projectsStore);
+const { projects: trackedOrder, projectsLoaded, projectsFailed } = storeToRefs(projectsStore);
 
 const reader = useTemplateRef<HTMLElement>("reader");
 const addOpen = ref(false);
@@ -209,6 +209,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
     <ManageList
       :projects="projects"
       :projects-loaded="projectsLoaded"
+      :projects-failed="projectsFailed"
       :section="section"
       :selected-project-id="selectedProjectId"
       @pick="pickProject"

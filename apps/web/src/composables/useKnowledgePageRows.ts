@@ -23,6 +23,7 @@ export const MISSING_PAGE = "missing-";
 /** The knowledge page list's rows: the saved pages, a filtered project's missing defaults, project by project. */
 export function useKnowledgePageRows(options: {
   pages: Ref<readonly KnowledgePageRecord[]>;
+  loaded: Ref<boolean>;
   projects: () => readonly ProjectRecord[];
   projectId: Ref<string>;
 }) {
@@ -50,7 +51,7 @@ export function useKnowledgePageRows(options: {
       page,
     }));
     const project = projectsById.value.get(options.projectId.value);
-    if (!project) return saved;
+    if (!project || !options.loaded.value) return saved;
     const existing = new Set(saved.map((row) => row.slug));
     const missing = KNOWLEDGE_PAGE_DEFAULTS.filter((item) => !existing.has(item.slug)).map((item) => ({
       key: `${MISSING_PAGE}${item.slug}`,

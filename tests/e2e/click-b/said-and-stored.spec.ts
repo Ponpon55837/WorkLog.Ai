@@ -2,9 +2,11 @@
 // `test.fail` stands right before the assertion the finding is about, so that a broken fixture still fails the test.
 import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Route } from "@playwright/test";
 import { LANGUAGE_NAMES, textIn, tt } from "../helpers/i18n.js";
 import { addRule, addSession, closeSite, openSite, openStore, type Site } from "./site.js";
+
+const fails = (route: Route): Promise<void> => route.fulfill({ status: 500, json: { error: "down" } });
 
 let site: Site;
 test.beforeEach(async () => {
@@ -160,6 +162,87 @@ test("B14: pages that could not be read are not called absent", async ({ page })
   await page.goto(`${site.server.url}/knowledge/pages`);
   const list = page.getByTestId("knowledge-pages");
   await expect(list).toContainText(tt("knowledge.couldNotLoadKnowledgePages"));
-  test.fail(true, "B14: the failure is followed by: there are no Knowledge pages yet");
   await expect(list).not.toContainText(tt("knowledge.noKnowledgePagesYet"), { timeout: 3000 });
+});
+
+test("B14: the pages of one project that could not be read are not called missing", async ({ page }) => {
+  await page.route(/\/api\/knowledge-pages/, fails);
+  await page.goto(`${site.server.url}/knowledge/pages?project=${site.projectId}`);
+  const list = page.getByTestId("knowledge-pages");
+  await expect(list).toContainText(tt("knowledge.couldNotLoadKnowledgePages"));
+  await expect(list).not.toContainText(tt("common.notCreatedYet"));
+});
+
+for (const { name, path, api, failure, none } of [
+  {
+    name: "often changed files",
+    path: "/graph/hotspots",
+    api: /\/api\/insights\/hotspots/,
+    failure: "graph.couldNotLoadHotspotFiles",
+    none: "graph.noHotspotsInThisPeriod",
+  },
+  {
+    name: "backups",
+    path: "/projects/backup",
+    api: /\/api\/backups/,
+    failure: "projects.couldNotLoadTheBackup",
+    none: "projects.noBackupsYet",
+  },
+  {
+    name: "raw records of a report",
+    path: "/reports/raw",
+    api: /\/api\/sessions\?/,
+    failure: "reports.couldNotLoadTheReport",
+    none: "reports.noRawSessionsInThis",
+  },
+] as const) {
+  test(`B14: ${name} that could not be read are not called absent`, async ({ page }) => {
+    addSession(site, "Move the hives", { changedFiles: ["src/hive.ts"] });
+    await page.route(api, fails);
+    await page.goto(`${site.server.url}${path}`);
+    await expect(page.getByText(tt(failure)).first()).toBeVisible();
+    await expect(page.getByText(tt(none))).toHaveCount(0);
+  });
+}
+
+test("B14: work that could not be read again without the search is not called absent", async ({ page }) => {
+  addSession(site, "Move the hives");
+  await page.goto(`${site.server.url}/sessions?q=lighthouse`);
+  const list = page.locator("#sessions-panel-sessions");
+  await expect(list).toContainText(tt("sessions.noSessionsMatchTheFilters"));
+  await page.route(/\/api\/sessions\?/, fails);
+  await list.getByRole("button", { name: tt("common.clearFilters") }).click();
+  await expect(page.getByTestId("sessions-error")).toContainText(tt("sessions.couldNotLoadWorkHistory"));
+  await expect(list).not.toContainText(tt("common.noWorkRecordsYet"));
+  await expect(list).not.toContainText(tt("sessions.noSessionsMatchTheFilters"));
+});
+
+test("B14: open items of another status are not called absent while they are read", async ({ page }) => {
+  addSession(site, "Move the hives");
+  let answer = (): void => undefined;
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/\/api\/outstanding-items\?.*status=completed/, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(`${site.server.url}/sessions/outstanding`);
+  await expect(page.getByTestId("outstanding-items-empty")).toBeVisible();
+  const asked = page.waitForRequest(/\/api\/outstanding-items\?.*status=completed/);
+  await page.getByRole("combobox", { name: tt("common.status"), exact: true }).selectOption("completed");
+  await asked;
+  await expect(page.getByTestId("outstanding-items-empty")).toHaveCount(0);
+  answer();
+  await expect(page.getByTestId("outstanding-items-empty")).toBeVisible();
+});
+
+test("B14: Sessions to link that could not be searched are not called absent", async ({ page }) => {
+  const sessionId = addSession(site, "Move the hives");
+  await page.goto(`${site.server.url}/sessions?session=${sessionId}`);
+  await page.route(/\/api\/sessions\?/, fails);
+  const links = page.getByTestId("session-links");
+  await links.getByText(tt("session.linkedSessions")).click();
+  await links.getByRole("button", { name: tt("session.addLink") }).click();
+  const dialog = page.getByRole("dialog", { name: tt("session.addSessionLink") });
+  await expect(dialog).toContainText(tt("session.couldNotSearchSessions"));
+  await expect(dialog).not.toContainText(tt("session.noMatchingSessions"));
 });

@@ -17,6 +17,7 @@ import {
   unreadableStatus,
   verificationStatus,
 } from "../../utils/status";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 const { list, query = "" } = defineProps<{ list: ReportList<ReportSource>; query?: string }>();
@@ -82,7 +83,7 @@ onBeforeUnmount(() => reportsStore.setReportEvidenceActive(false));
     </div>
     <UiSkeleton v-if="!list.loaded && !list.error" />
     <UiEmptyState
-      v-else-if="list.loaded && list.total === 0"
+      v-else-if="nothingListed({ rows: list.total, read: list.loaded, error: list.error })"
       compact
       :icon="PhLinkSimple"
       :title="t('reports.noEvidenceToShowYet')"

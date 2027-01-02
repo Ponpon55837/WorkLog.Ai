@@ -96,7 +96,7 @@ export const useKnowledgePagesStore = defineStore("knowledge-pages", () => {
 
   const pages = computed(() => (listQuery.data.value?.outcome === "knowledge_pages" ? listQuery.data.value.items : []));
   const pagesLoading = computed(() => listQuery.isLoading.value);
-  const pagesLoaded = computed(() => listQuery.data.value !== undefined);
+  const pagesLoaded = computed(() => listQuery.data.value?.outcome === "knowledge_pages");
   const pagesError = computed(() => {
     if (listQuery.error.value) return errorMessage(listQuery.error.value, t("knowledge.couldNotLoadKnowledgePages"));
     const result = listQuery.data.value;

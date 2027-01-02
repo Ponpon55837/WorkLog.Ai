@@ -99,6 +99,7 @@ const PLACES: Record<string, Place> = {
         hotspotsTotal: total,
         hotspotsPeriod: undefined,
         hotspotsPending: undefined,
+        hotspotsLoaded: true,
         hotspotsLoading: false,
         hotspotsError: "",
         setSearch: vi.fn(),

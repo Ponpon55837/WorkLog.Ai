@@ -6,6 +6,7 @@ import { errorMessage } from "../utils/format";
 import { useSessionsStore } from "../stores/sessions";
 import { confirmAction } from "./useConfirm";
 import { useToast } from "./useToast";
+import { nothingListed } from "../utils/nothing-listed";
 import { t } from "../i18n";
 
 function openLinkDialog(session: WorkSessionRecord): void {
@@ -95,14 +96,23 @@ export function useSessionLinks() {
   const { linkSource, linkQuery, linkTargetId, linkDirection, linkSaving, linkActionError } =
     storeToRefs(useSessionLinkDialogStore());
   const sessionsStore = useSessionsStore();
-  const { linkCandidates, linkCandidatesLoading, linkCandidatesError } = storeToRefs(sessionsStore);
+  const { linkCandidates, linkCandidateSearchTerm, linkCandidatesLoaded, linkCandidatesLoading, linkCandidatesError } =
+    storeToRefs(sessionsStore);
   const linkError = computed(() => linkActionError.value || linkCandidatesError.value);
+  const noLinkCandidates = computed(() =>
+    nothingListed({
+      rows: linkCandidates.value.length,
+      read: linkCandidatesLoaded.value && linkCandidateSearchTerm.value.trim() === linkQuery.value.trim(),
+      error: linkCandidatesError.value,
+    }),
+  );
 
   return {
     linkSource,
     linkQuery,
     linkCandidates,
     linkCandidatesLoading,
+    noLinkCandidates,
     linkTargetId,
     linkDirection,
     linkSaving,

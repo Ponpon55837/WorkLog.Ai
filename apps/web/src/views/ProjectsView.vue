@@ -23,6 +23,7 @@ import { useMetadataBackfillStore } from "../stores/metadata-backfill";
 import { useProjectDataTransferStore } from "../stores/project-data-transfer";
 import { useProjectsStore } from "../stores/projects";
 import { projectsTabOf, type ProjectsTab } from "../utils/manage";
+import { nothingListed } from "../utils/nothing-listed";
 import { t } from "../i18n";
 
 /** The reader for the addresses under /projects: the selected project, or one of the data sections. */
@@ -34,7 +35,9 @@ const projectsStore = useProjectsStore();
 const {
   projects,
   projectsLoaded,
+  projectsFailed,
   projectDeletionAudits,
+  projectDeletionAuditsLoaded,
   projectDeletionAuditsLoading,
   projectDeletionAuditsError,
   trackedProjects,
@@ -105,7 +108,7 @@ onBeforeUnmount(() => {
     />
     <ManagePage v-else :title="t('nav.projects')" :lead="t('projects.youDecideWhichProjectsAre')">
       <UiEmptyState
-        v-if="projectsLoaded && projects.length === 0"
+        v-if="nothingListed({ rows: projects.length, read: projectsLoaded, error: projectsFailed })"
         :icon="PhFolder"
         :title="t('projects.noProjectsYet')"
         :description="t('projects.addYourFirstWorkspaceTo')"
@@ -131,6 +134,7 @@ onBeforeUnmount(() => {
     <ProjectDeletionAuditSection
       class="manage-section"
       :items="projectDeletionAudits"
+      :loaded="projectDeletionAuditsLoaded"
       :loading="projectDeletionAuditsLoading"
       :error="projectDeletionAuditsError"
       @retry="loadProjectDeletionAudits"
@@ -139,7 +143,7 @@ onBeforeUnmount(() => {
   <ManagePage v-else :title="t('projects.handoffImport')" :lead="t('manage.importLead')">
     <section class="manage-section">
       <UiEmptyState
-        v-if="projectsLoaded && trackedProjects.length === 0"
+        v-if="nothingListed({ rows: trackedProjects.length, read: projectsLoaded, error: projectsFailed })"
         compact
         :icon="PhDownloadSimple"
         :title="t('projects.noTrackedProjects')"

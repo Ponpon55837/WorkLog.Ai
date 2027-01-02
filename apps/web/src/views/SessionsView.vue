@@ -50,6 +50,7 @@ import { listTotalText } from "../utils/list-position";
 import { filterChip } from "../utils/filter-chips";
 import { verificationStatus, sessionVerificationVisual } from "../utils/status";
 import { agentClientName } from "../utils/agent-reads";
+import { nothingListed } from "../utils/nothing-listed";
 import { t } from "../i18n";
 
 type SessionsTab = "sessions" | "outstanding";
@@ -66,7 +67,7 @@ const { listedDays, activityLoaded, activityError } = storeToRefs(activityStore)
 const {
   sessions,
   sessionsLoading,
-  sessionsLoaded,
+  sessionsSettled,
   sessionsListId,
   sessionsAppliedScope,
   sessionsError,
@@ -107,6 +108,7 @@ const {
   pendingTotal: pendingOutstandingTotal,
   loading: outstandingLoading,
   loaded: outstandingLoaded,
+  settled: outstandingSettled,
   error: outstandingError,
 } = storeToRefs(outstandingItemsStore);
 const {
@@ -472,9 +474,19 @@ onBeforeUnmount(() => {
     </template>
 
     <section id="sessions-panel-sessions" ref="listTop" role="tabpanel" aria-labelledby="sessions-tab-sessions">
-      <UiSkeleton v-if="sessionsLoading && !sessionsLoaded" :count="5" :label="t('sessions.loadingWorkHistory')" />
+      <UiSkeleton
+        v-if="sessionsLoading && sessions.length === 0 && !sessionsSettled"
+        :count="5"
+        :label="t('sessions.loadingWorkHistory')"
+      />
       <UiEmptyState
-        v-else-if="sessionsLoaded && sessions.length === 0"
+        v-else-if="
+          nothingListed({
+            rows: sessions.length,
+            read: sessionsSettled,
+            error: sessionFilterError || sessionsError,
+          })
+        "
         :icon="PhClockCounterClockwise"
         :title="hasSessionFilters ? t('sessions.noSessionsMatchTheFilters') : t('common.noWorkRecordsYet')"
         :description="
@@ -541,6 +553,7 @@ onBeforeUnmount(() => {
     :foot="outstandingFoot"
     :loading="outstandingLoading"
     :loaded="outstandingLoaded"
+    :settled="outstandingSettled"
     :error="outstandingError"
     @retry="reloadOutstandingItems"
     @search-now="searchOutstandingNow"

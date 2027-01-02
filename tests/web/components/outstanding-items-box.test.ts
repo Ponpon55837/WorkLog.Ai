@@ -65,6 +65,7 @@ async function render(
         foot,
         loading,
         loaded,
+        settled: loaded,
         error: "",
         projectId: "",
         status,

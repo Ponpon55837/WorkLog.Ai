@@ -36,6 +36,7 @@ import { knowledgeKindLabels, knowledgeStatusLabels } from "../../utils/labels";
 import { knowledgeTrustVisual } from "../../utils/status";
 import { firstSentence } from "../../utils/format";
 import { knowledgeFacts } from "../../utils/record-facts";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 /** The one status choice stands for a status and at most one of the two narrowing flags. */
@@ -386,7 +387,7 @@ onBeforeUnmount(() => {
         :label="t('knowledge.loadingKnowledge')"
       />
       <UiEmptyState
-        v-else-if="knowledgeLoaded && knowledgeItems.length === 0"
+        v-else-if="nothingListed({ rows: knowledgeItems.length, read: knowledgeSettled, error: knowledgeError })"
         :icon="PhBookOpen"
         :title="hasFilters ? t('knowledge.noKnowledgeMatchesTheFilters') : t('knowledge.noConfirmedKnowledgeYet')"
         :description="hasFilters ? t('common.adjustTheSearchOrFilters') : t('knowledge.itemsAppearHereOnceThe')"
@@ -395,7 +396,7 @@ onBeforeUnmount(() => {
           ><UiButton @click="clearFilters">{{ t("common.clearFilters") }}</UiButton></template
         >
       </UiEmptyState>
-      <div v-else role="group" :aria-label="t('knowledge.workKnowledgeList')">
+      <div v-else-if="knowledgeItems.length > 0" role="group" :aria-label="t('knowledge.workKnowledgeList')">
         <section v-for="group in grouped" :key="group.projectId">
           <h2 class="entries__group">{{ group.name }}</h2>
           <ul class="entries__rows knowledge-rows">

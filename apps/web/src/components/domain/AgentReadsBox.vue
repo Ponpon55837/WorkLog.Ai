@@ -20,11 +20,24 @@ import { useAgentReadsStore } from "../../stores/agent-reads";
 import { useSessionsStore } from "../../stores/sessions";
 import { formatCharacters, formatMilliseconds, formatDayTime } from "../../utils/format";
 import { agentClientName, agentReadActionKey } from "../../utils/agent-reads";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t, type MessageKey } from "../../i18n";
 
 const agentReadsStore = useAgentReadsStore();
-const { projectId, agent, rows, foot, reads, agentOptions, loaded, error, toolStats, statsLoaded, statsError } =
-  storeToRefs(agentReadsStore);
+const {
+  projectId,
+  agent,
+  rows,
+  foot,
+  reads,
+  agentOptions,
+  loaded,
+  settled,
+  error,
+  toolStats,
+  statsLoaded,
+  statsError,
+} = storeToRefs(agentReadsStore);
 const { openSessionDetail } = useSessionsStore();
 
 // Codes come from the MCP read wrapper; an unknown code is shown as stored.
@@ -174,9 +187,9 @@ onBeforeUnmount(() => agentReadsStore.setListActive(false));
           ><UiButton size="sm" @click="agentReadsStore.reload">{{ t("common.retry") }}</UiButton></template
         >
       </UiFlash>
-      <UiSkeleton v-else-if="!loaded" :count="4" :label="t('systemStatus.agentReadsLoading')" />
+      <UiSkeleton v-else-if="!settled && reads.length === 0" :count="4" :label="t('systemStatus.agentReadsLoading')" />
       <UiEmptyState
-        v-else-if="reads.length === 0"
+        v-else-if="nothingListed({ rows: reads.length, read: settled })"
         compact
         :icon="PhEye"
         :title="t('systemStatus.agentReadsEmptyTitle')"

@@ -15,6 +15,7 @@ import { t } from "../../i18n";
 const props = defineProps<{
   projects: readonly ProjectListRecord[];
   projectsLoaded: boolean;
+  projectsFailed: boolean;
   section: ManageSection;
   selectedProjectId: string;
 }>();
@@ -89,6 +90,7 @@ function moveRow(event: KeyboardEvent): void {
         </UiBoxRow>
       </li>
     </ul>
+    <p v-else-if="projectsFailed" class="manage-list__note">{{ t("projectExport.projectsFailed") }}</p>
     <p v-else-if="projectsLoaded" class="manage-list__note">{{ t("projects.noProjectsYet") }}</p>
     <template v-for="group in groups" :key="group.group">
       <UiGroupLabel>{{ group.label }}</UiGroupLabel>

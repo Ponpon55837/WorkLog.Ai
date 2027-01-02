@@ -15,7 +15,6 @@ export function useSelectedRecord(options: {
   ids: () => string[];
   /** Changing what is listed starts over from the first record, unless the chosen one is listed still. */
   scope: WatchSource[];
-  /** Whether `ids` answers the scope as it is now, for a list whose rows stay until the next ones are read. */
   settled?: () => boolean;
   /** The attribute that carries the id on the element holding a row's button. */
   rowAttribute: string;
@@ -29,7 +28,6 @@ export function useSelectedRecord(options: {
   const list = ref<HTMLElement | null>(null);
   /** Why the named record is not shown. */
   const refusal = ref("");
-  /** The scope changed, and its rows have not been looked through for the record on show. */
   const rescoped = ref(false);
 
   const shownId = computed(() => options.chosenId.value || (wide.value && !refusal.value ? heldId.value : ""));

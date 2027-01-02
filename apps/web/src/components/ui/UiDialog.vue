@@ -12,7 +12,6 @@ const props = withDefaults(
     title: string;
     description?: string;
     size?: "sm" | "md" | "lg";
-    /** A save is running: what it did not take along cannot be typed any more. `false` for a dialog that saves nothing. */
     saving: boolean;
     closesOnceSaved?: boolean;
     stacked?: boolean;

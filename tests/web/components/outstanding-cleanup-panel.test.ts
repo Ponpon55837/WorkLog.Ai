@@ -56,6 +56,7 @@ vi.mock("../../../apps/web/src/stores/outstanding-cleanup", () => ({
     requestsLoaded: ref(true),
     requests: ref([request]),
     requestPageInfo: ref(pageInfo),
+    proposalsLoaded: ref(true),
     proposals,
     proposalPageInfo: ref(pageInfo),
     selectedRequest,

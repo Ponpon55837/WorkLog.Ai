@@ -46,6 +46,7 @@ import { listTotalText } from "../../utils/list-position";
 import { withGone } from "../../utils/outstanding-message";
 import { filterChip } from "../../utils/filter-chips";
 import { useProjectsStore } from "../../stores/projects";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 const props = defineProps<{
@@ -57,6 +58,7 @@ const props = defineProps<{
   searched: string;
   loading: boolean;
   loaded: boolean;
+  settled: boolean;
   error: string;
 }>();
 const emit = defineEmits<{ retry: []; more: []; searchNow: []; openSession: [sessionId: string]; showSessions: [] }>();
@@ -503,13 +505,13 @@ onBeforeUnmount(() => {
         >
       </UiFlash>
       <UiSkeleton
-        v-if="loading && !loaded"
+        v-if="loading && !settled && items.length === 0"
         :count="4"
         :label="t('outstanding.loadingOpenItems')"
         data-testid="outstanding-items-loading"
       />
       <UiEmptyState
-        v-else-if="loaded && !error && items.length === 0"
+        v-else-if="nothingListed({ rows: items.length, read: settled, error })"
         :icon="PhSquare"
         :title="emptyTitle"
         :description="t('outstanding.nextstepsReportedByCompletedSessions')"

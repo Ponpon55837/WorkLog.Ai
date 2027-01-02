@@ -245,9 +245,12 @@ export const useSessionsStore = defineStore("sessions", () => {
     const { q, projectId, agent, voided, verification } = sessionListScope();
     return { q: q ?? "", projectId: projectId ?? "", agent: agent ?? "", voided, verification: verification ?? "" };
   });
-  // Only a list that never loaded shows the error state; a failed refresh keeps the rows already shown.
+  const sessionsSettled = computed(
+    () => sessionList.settled.value && appliedSearchTerm.value.trim() === searchTerm.value.trim(),
+  );
+  // A failed refresh keeps the rows already shown, when there are any and they are of these filters.
   const sessionsError = computed(() =>
-    sessionList.error.value && !sessionsLoaded.value
+    sessionList.error.value && !(sessionList.settled.value && sessions.value.length > 0)
       ? errorMessage(sessionList.error.value, t("sessions.couldNotLoadWorkHistory"))
       : "",
   );
@@ -264,6 +267,7 @@ export const useSessionsStore = defineStore("sessions", () => {
   const linkCandidates = computed(
     () => linkCandidatesQuery.data.value?.items.filter((item) => item.id !== linkCandidateSourceId.value) ?? [],
   );
+  const linkCandidatesLoaded = computed(() => linkCandidatesQuery.data.value !== undefined);
   const linkCandidatesLoading = computed(() => linkCandidatesQuery.isLoading.value);
   const linkCandidatesError = computed(() =>
     linkCandidatesQuery.error.value
@@ -591,11 +595,14 @@ export const useSessionsStore = defineStore("sessions", () => {
     sessionsCreatedKnowledge,
     sessionsLoading,
     sessionsLoaded,
+    sessionsSettled,
     sessionsUnreadable,
     sessionsListId,
     sessionsAppliedScope,
     sessionsError,
     linkCandidates,
+    linkCandidateSearchTerm,
+    linkCandidatesLoaded,
     linkCandidatesLoading,
     linkCandidatesError,
     searchTerm,

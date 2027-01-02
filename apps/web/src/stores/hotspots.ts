@@ -63,6 +63,7 @@ export const useHotspotsStore = defineStore("hotspots", () => {
   });
   // A repeat of the same question is not a first load: it must not cover the notice with a skeleton.
   const hotspotsLoading = computed(() => query.isLoading.value && query.data.value === undefined);
+  const hotspotsLoaded = computed(() => query.data.value !== undefined);
   const hotspotsError = computed(() => {
     if (query.error.value) return errorMessage(query.error.value, t("graph.couldNotLoadHotspotFiles"));
     const result = query.data.value;
@@ -97,6 +98,7 @@ export const useHotspotsStore = defineStore("hotspots", () => {
     hotspotsPeriod,
     hotspotsPending,
     hotspotsLoading,
+    hotspotsLoaded,
     hotspotsError,
     setActive,
     setSearch,

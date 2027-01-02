@@ -3,15 +3,19 @@ import { useTemplateRef } from "vue";
 import type { WorkSessionRecord } from "@work-intelligence/core";
 import GrowingListFoot from "./GrowingListFoot.vue";
 import SessionRow from "./SessionRow.vue";
+import UiFlash from "../ui/UiFlash.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import { useFirstNewRow } from "../../composables/useFirstNewRow";
 import type { ListFoot } from "../../composables/useGrowingList";
 import { revealRow } from "../../utils/reveal-row";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
-const { items, loading, foot } = defineProps<{
+const { items, loading, loaded, error, foot } = defineProps<{
   items: WorkSessionRecord[];
   loading: boolean;
+  loaded: boolean;
+  error: string;
   /** What the report covers; its items are the first rows of that. */
   foot: ListFoot;
 }>();
@@ -42,9 +46,12 @@ function openSession(session: WorkSessionRecord): void {
 
 <template>
   <section id="report-panel-raw" class="reports__panel" role="tabpanel" aria-labelledby="report-tab-raw">
+    <UiFlash v-if="error" tone="danger">{{ error }}</UiFlash>
     <UiSkeleton v-if="loading && items.length === 0" />
-    <p v-else-if="items.length === 0" class="reports__muted">{{ t("reports.noRawSessionsInThis") }}</p>
-    <div v-else ref="list" role="list" :aria-label="t('reports.rawReportRecordsList')">
+    <p v-else-if="nothingListed({ rows: items.length, read: loaded, error })" class="reports__muted">
+      {{ t("reports.noRawSessionsInThis") }}
+    </p>
+    <div v-else-if="items.length > 0" ref="list" role="list" :aria-label="t('reports.rawReportRecordsList')">
       <div v-for="item in items" :key="item.id" role="listitem">
         <SessionRow :session="item" aside="agent" @open="openSession" />
       </div>

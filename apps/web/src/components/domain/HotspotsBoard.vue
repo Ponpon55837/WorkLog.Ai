@@ -27,6 +27,7 @@ import HotspotRecent from "./HotspotRecent.vue";
 import HotspotSessionsPanel from "./HotspotSessionsPanel.vue";
 import PendingNotice from "./PendingNotice.vue";
 import ReaderBar from "./ReaderBar.vue";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 const tab = defineModel<GraphTab>("tab", { required: true });
@@ -54,6 +55,7 @@ const {
   hotspotsPeriod,
   hotspotsPending,
   hotspotsLoading,
+  hotspotsLoaded,
   hotspotsError,
 } = storeToRefs(hotspotsStore);
 const hotspotSessionsStore = useHotspotSessionsStore();
@@ -72,6 +74,13 @@ let allSessionsOpener: HTMLElement | null = null;
 
 // With nothing listed, only an index that has read what it can may say there are none.
 const unsettled = computed(() => hotspotsPending.value !== undefined && hotspotsPending.value !== "skipped");
+const noneFound = computed(() =>
+  nothingListed({
+    rows: hotspots.value.length,
+    read: hotspotsLoaded.value && !unsettled.value,
+    error: hotspotsError.value,
+  }),
+);
 const selected = computed(
   () => hotspots.value.find((item) => hotspotKey(item) === chosenKey.value) ?? hotspots.value[0],
 );
@@ -162,12 +171,12 @@ onBeforeUnmount(() => {
 
     <div ref="list">
       <UiSkeleton v-if="hotspotsLoading && hotspots.length === 0" :count="4" :label="t('graph.loadingHotspotFiles')" />
-      <div v-else-if="hotspots.length === 0 && !unsettled && search" class="hotspots-board__none">
+      <div v-else-if="noneFound && search" class="hotspots-board__none">
         <p>{{ t("graph.noFileMatches", { text: search }) }}</p>
         <UiButton size="sm" @click="hotspotsStore.setSearch('')">{{ t("graph.clearSearch") }}</UiButton>
       </div>
       <UiEmptyState
-        v-else-if="hotspots.length === 0 && !unsettled"
+        v-else-if="noneFound"
         compact
         :icon="PhFire"
         :title="t('graph.noHotspotsInThisPeriod')"

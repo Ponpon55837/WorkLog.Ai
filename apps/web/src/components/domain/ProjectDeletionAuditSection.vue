@@ -9,10 +9,12 @@ import UiSkeleton from "../ui/UiSkeleton.vue";
 import VirtualList from "../VirtualList.vue";
 import { formatDayTime } from "../../utils/format";
 import { projectDeletionCountLabels } from "../../utils/labels";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 defineProps<{
   items: ProjectDeletionAuditRecord[];
+  loaded: boolean;
   loading: boolean;
   error: string | null;
 }>();
@@ -39,7 +41,9 @@ function countEntries(
       </template>
     </UiFlash>
     <UiSkeleton v-if="loading && items.length === 0" variant="row" :count="2" />
-    <p v-else-if="items.length === 0 && !error" class="manage-note">{{ t("projects.noDeletionHistory") }}</p>
+    <p v-else-if="nothingListed({ rows: items.length, read: loaded, error })" class="manage-note">
+      {{ t("projects.noDeletionHistory") }}
+    </p>
     <VirtualList
       v-else-if="items.length > 0"
       :items="items"

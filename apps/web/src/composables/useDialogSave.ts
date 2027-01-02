@@ -8,7 +8,6 @@ export function heldFocus(): () => void {
   };
 }
 
-/** For a control disabled while its task runs. */
 export async function keepingFocus(task: () => Promise<void>): Promise<void> {
   const giveBack = heldFocus();
   await task();

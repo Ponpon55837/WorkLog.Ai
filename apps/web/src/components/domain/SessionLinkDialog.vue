@@ -20,6 +20,7 @@ const {
   linkQuery,
   linkCandidates,
   linkCandidatesLoading,
+  noLinkCandidates,
   linkTargetId,
   linkDirection,
   linkSaving,
@@ -58,12 +59,12 @@ onBeforeUnmount(() => window.clearTimeout(timer));
       />
       <UiSkeleton v-if="linkCandidatesLoading && linkCandidates.length === 0" :count="3" />
       <UiEmptyState
-        v-else-if="linkCandidates.length === 0"
+        v-else-if="noLinkCandidates"
         compact
         :title="t('session.noMatchingSessions')"
         :description="t('session.tryADifferentKeyword')"
       />
-      <fieldset v-else class="session-link__candidates">
+      <fieldset v-else-if="linkCandidates.length > 0" class="session-link__candidates">
         <legend class="session-link__legend">{{ t("session.chooseSession") }}</legend>
         <label v-for="candidate in linkCandidates" :key="candidate.id" class="session-link__candidate">
           <input v-model="linkTargetId" type="radio" name="link-target" :value="candidate.id" />

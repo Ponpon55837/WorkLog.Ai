@@ -26,6 +26,7 @@ import { formatShortDay, formatShortDayTime } from "../../utils/format";
 import type { GraphTab } from "../../utils/graph-tabs";
 import { listPosition } from "../../utils/list-position";
 import { rowVerificationVisual, unreadableStatus } from "../../utils/status";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 const tab = defineModel<GraphTab>("tab", { required: true });
@@ -51,6 +52,7 @@ const {
   folds,
   noted,
   member,
+  listReadToEnd,
   listLoading,
   listHasMore,
   listLoadingMore,
@@ -232,7 +234,7 @@ onBeforeUnmount(() => store.setActive(false));
       </UiFlash>
       <UiSkeleton v-if="listLoading && threads.length === 0" :count="4" :label="t('threads.loading')" />
       <UiEmptyState
-        v-else-if="threads.length === 0 && !listError"
+        v-else-if="nothingListed({ rows: threads.length, read: listReadToEnd, error: listError })"
         compact
         :icon="PhPath"
         :title="graphSearch.trim() ? t('threads.noMatch') : t('threads.none')"

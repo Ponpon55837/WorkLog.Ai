@@ -232,6 +232,10 @@ export const useThreadsStore = defineStore("threads", () => {
       (memberQuery.data.value?.session.id === selectedMemberId.value ? memberQuery.data.value : undefined),
   );
 
+  const listReadToEnd = computed(
+    () =>
+      listQuery.data.value !== undefined && !listPages.hasMore.value && graphStore.graphSearch.trim() === search.value,
+  );
   const listError = computed(() =>
     listQuery.error.value ? errorMessage(listQuery.error.value, t("threads.couldNotLoadList")) : listPages.error.value,
   );
@@ -404,6 +408,7 @@ export const useThreadsStore = defineStore("threads", () => {
     folds,
     noted,
     member,
+    listReadToEnd,
     listLoading: computed(() => listQuery.isLoading.value),
     listHasMore: listPages.hasMore,
     listLoadingMore: listPages.loading,

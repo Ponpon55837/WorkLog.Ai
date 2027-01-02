@@ -15,6 +15,7 @@ import { listCount } from "../../utils/list-count";
 import { reportReminder } from "../../utils/report-reminders";
 import { sessionVerificationVisual } from "../../utils/status";
 import ReportSection from "./ReportSection.vue";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 const { report, lists } = defineProps<{
@@ -115,7 +116,16 @@ onBeforeUnmount(() => reportsStore.setReportRisksActive(false));
       <ReportListFoot name="pendingDecisions" :list="lists.pendingDecisions" />
     </ReportSection>
     <ReportSection :title="t('reports.alreadyDecided')">
-      <p v-if="lists.decidedDecisions.loaded && lists.decidedDecisions.total === 0" class="report-chapter__muted">
+      <p
+        v-if="
+          nothingListed({
+            rows: lists.decidedDecisions.total,
+            read: lists.decidedDecisions.loaded,
+            error: lists.decidedDecisions.error,
+          })
+        "
+        class="report-chapter__muted"
+      >
         {{ t("reports.nothingDecided") }}
       </p>
       <div v-else-if="lists.decidedDecisions.items.length > 0" role="list" :aria-label="t('reports.decidedList')">

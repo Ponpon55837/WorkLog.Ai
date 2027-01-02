@@ -29,6 +29,7 @@ import DatedRow from "./DatedRow.vue";
 import GrowingListFoot from "./GrowingListFoot.vue";
 import ProjectFilterSelect from "./ProjectFilterSelect.vue";
 import UserDecisionReader from "./UserDecisionReader.vue";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t, type MessageKey } from "../../i18n";
 
 /** What the user decided and what became of it. The states are the server's; nothing here sets one. */
@@ -195,7 +196,7 @@ onBeforeUnmount(() => (active.value = false));
       </UiFlash>
       <UiSkeleton v-else-if="loading && !loaded" :count="4" :label="t('followUp.loading')" />
       <UiEmptyState
-        v-else-if="settled && decisions.length === 0"
+        v-else-if="nothingListed({ rows: decisions.length, read: settled })"
         :icon="PhQuestion"
         :title="emptyTitle"
         :description="noneAtAll ? t('followUp.empty.allNote') : undefined"

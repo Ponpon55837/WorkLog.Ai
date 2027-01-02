@@ -70,7 +70,7 @@ const router = useRouter();
 const systemStatusStore = useSystemStatusStore();
 const { editor, locale } = storeToRefs(usePreferencesStore());
 const { changeLocale } = useDesktopLanguageStore();
-const { projects, projectsLoaded } = storeToRefs(useProjectsStore());
+const { projects, projectsLoaded, projectsFailed } = storeToRefs(useProjectsStore());
 const {
   systemStatus: status,
   systemStatusLoading: loading,
@@ -102,13 +102,8 @@ const lastWritten = computed(() =>
 );
 const statusLead = computed(() => {
   const sentences: string[] = [];
-  if (projectsLoaded.value) {
-    sentences.push(
-      lastWritten.value
-        ? t("manage.lastWorkStored", { time: formatDayTime(lastWritten.value) })
-        : t("manage.noWorkStored"),
-    );
-  }
+  if (lastWritten.value) sentences.push(t("manage.lastWorkStored", { time: formatDayTime(lastWritten.value) }));
+  else if (projectsLoaded.value && !projectsFailed.value) sentences.push(t("manage.noWorkStored"));
   const backup = status.value?.backups.latestAutomatic;
   if (backup) sentences.push(t("manage.lastBackupDone", { time: formatDayTime(backup.createdAt) }));
   else if (status.value?.backups.available && firstDay.value) sentences.push(t("manage.firstBackupTomorrow"));

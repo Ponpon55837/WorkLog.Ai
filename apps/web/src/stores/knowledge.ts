@@ -266,7 +266,6 @@ export const useKnowledgeStore = defineStore("knowledge", () => {
   });
   const knowledgeLoading = list.loading;
   const knowledgeLoaded = computed(() => list.data.value !== undefined);
-  /** The rows answer the filters and the search as they are now. */
   const knowledgeSettled = computed(
     () => list.settled.value && appliedKnowledgeQuery.value === knowledgeQuery.value.trim(),
   );

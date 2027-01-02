@@ -211,6 +211,7 @@ export const useOutstandingItemsStore = defineStore("outstanding-items", () => {
     pendingTotal,
     loading,
     loaded,
+    settled: list.settled,
     error,
     setListActive,
     setPendingTotalActive,

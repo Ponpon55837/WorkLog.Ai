@@ -46,6 +46,7 @@ import ImportPutBack from "./ImportPutBack.vue";
 import ImportPutBackResult from "./ImportPutBackResult.vue";
 import { useDiscardImportOnLeave } from "../../composables/useDiscardImportOnLeave";
 import { useMediaQuery } from "../../composables/useMediaQuery";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 const backupsStore = useBackupsStore();
@@ -304,7 +305,7 @@ onBeforeUnmount(() => {
       <h2>{{ t("manage.existingBackups") }} <UiCounter v-if="backupsLoaded" :count="backups.length" /></h2>
       <UiSkeleton v-if="backupsPending" :count="2" :label="t('projects.loadingBackups')" />
       <UiEmptyState
-        v-else-if="backups.length === 0 && !backupsLoading"
+        v-else-if="nothingListed({ rows: backups.length, read: backupsLoaded, error: backupsError })"
         compact
         :icon="PhArchive"
         :title="t('projects.noBackupsYet')"
@@ -312,7 +313,7 @@ onBeforeUnmount(() => {
       />
       <!-- Past a handful of backups the list scrolls inside itself instead of stretching the page. -->
       <VirtualList
-        v-else
+        v-else-if="backups.length > 0"
         :items="backups"
         :enabled="backups.length > scrollAfter"
         fit-viewport

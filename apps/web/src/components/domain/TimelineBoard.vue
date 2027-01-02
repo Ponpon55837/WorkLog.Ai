@@ -35,6 +35,7 @@ import GraphRow from "./GraphRow.vue";
 import GraphTimelineBox from "./GraphTimelineBox.vue";
 import ReaderBar from "./ReaderBar.vue";
 import TimelineDay from "./TimelineDay.vue";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 const tab = defineModel<GraphTab>("tab", { required: true });
@@ -93,7 +94,13 @@ const scopeName = computed(
   () => projects.value.find((project) => project.id === graphProjectId.value)?.name ?? t("common.allProjects"),
 );
 const rangeLabel = computed(() => rangeOptions.find((option) => option.value === range.value)?.label ?? "");
-const isEmpty = computed(() => Boolean(timeline.value) && entries.value.length === 0);
+const noneFound = computed(() =>
+  nothingListed({
+    rows: entries.value.length,
+    read: Boolean(timeline.value) && !timelineHasMore.value,
+    error: timelineError.value || timelineMoreError.value,
+  }),
+);
 
 function shownStatus(session: TimelineSession) {
   return rowVerificationVisual(session);
@@ -182,7 +189,7 @@ onBeforeUnmount(() => timelineStore.setActive(false));
     <div ref="list" data-testid="timeline-rows" :aria-label="t('graph.timelineEntries')" role="group">
       <UiSkeleton v-if="timelineLoading && !timeline" :count="4" :label="t('graph.loadingTheTimeline')" />
       <UiEmptyState
-        v-else-if="isEmpty"
+        v-else-if="noneFound"
         compact
         :icon="PhCalendarBlank"
         :title="t('graph.noRecordsInThisPeriod')"
@@ -235,7 +242,7 @@ onBeforeUnmount(() => timelineStore.setActive(false));
             <h2>{{ rangeLabel }}</h2>
           </header>
           <GraphTimelineBox
-            v-if="!narrow && timeline && !isEmpty"
+            v-if="!narrow && timeline && entries.length > 0"
             :view="chosenView"
             :groups="groups"
             :selected-date="selectedDate"

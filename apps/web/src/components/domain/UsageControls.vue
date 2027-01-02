@@ -24,6 +24,7 @@ import {
   usageProjectLayout,
   type UsageScanControls,
 } from "../../utils/usage";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 const controls = defineModel<UsageScanControls>({ required: true });
@@ -166,7 +167,7 @@ function removeFolder(index: number): void {
         </template>
       </div>
       <UiEmptyState
-        v-if="projects.length === 0"
+        v-if="nothingListed({ rows: projects.length, read: projectsLoaded })"
         compact
         :icon="PhGauge"
         :title="t('usage.noProjectsTitle')"

@@ -79,6 +79,7 @@ export const useAgentReadsStore = defineStore("agent-reads", () => {
     reads,
     agentOptions,
     loaded,
+    settled: list.settled,
     error,
     sessionReads,
     toolStats,

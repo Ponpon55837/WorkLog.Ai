@@ -49,7 +49,6 @@ const sourceId = computed({
   get: () => node.value?.id ?? "",
   set: (id: string) => graphStore.selectGraphNode(graph.value?.nodes.find((item) => item.id === id) ?? null),
 });
-/** The path answers the two ends chosen now, not ones chosen before. */
 const pathAsked = computed(
   () => graphPathEnds.value?.from === node.value?.id && graphPathEnds.value?.to === pathTarget.value,
 );

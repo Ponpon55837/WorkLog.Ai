@@ -13,6 +13,7 @@ import UiSidePanelHeader from "../ui/UiSidePanelHeader.vue";
 import UiSkeleton from "../ui/UiSkeleton.vue";
 import PendingNotice from "./PendingNotice.vue";
 import StatusLabel from "./StatusLabel.vue";
+import { nothingListed } from "../../utils/nothing-listed";
 import { t } from "../../i18n";
 
 const emit = defineEmits<{ "open-session": [sessionId: string] }>();
@@ -65,7 +66,7 @@ function openSession(sessionId: string): void {
         <UiButton variant="link" @click="store.reload">{{ t("common.retry") }}</UiButton>
       </UiFlash>
       <UiEmptyState
-        v-else-if="sessions.length === 0 && !hasMore && !unsettled"
+        v-else-if="nothingListed({ rows: sessions.length, read: !hasMore && !unsettled })"
         compact
         :icon="PhClockCounterClockwise"
         :title="t('graph.noHotspotWorkRecords')"
