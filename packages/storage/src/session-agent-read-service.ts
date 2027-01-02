@@ -29,7 +29,8 @@ import {
   type SessionDecisionRow as SessionDecisionDbRow,
   listedDecisionColumns,
 } from "./session-decision-service.js";
-import { SessionSources, storedSource, withSource } from "./session-source.js";
+import { agentSession } from "./session-files.js";
+import { SessionSources, storedSource } from "./session-source.js";
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { LIVE_DECISION_SQL } from "./query/validity.js";
 import { throughIndex } from "./database-schema.js";
@@ -200,7 +201,7 @@ function toAgentSessionDetail(
       ...snapshot,
       contentLength: content.length,
     })),
-    session: withSource(detail.session),
+    session: agentSession(detail.session),
     links: { ...detail.links, items: sources.mark(detail.links.items, ({ sessionId }) => sessionId) },
   };
   return { ...body, session: { ...body.session, revision: sessionDetailRevision(body) } };
@@ -345,8 +346,8 @@ export class SessionAgentReadService {
       if (selected.has("session.changedFiles")) {
         if (files) {
           result.session.changedFiles = files;
-          result.session.changedFilesProvenance = provenance;
-          result.session.changedFileChanges = changes;
+          result.session.changedFilesProvenance = full.session.changedFilesProvenance;
+          result.session.changedFileChanges = full.session.changedFileChanges;
         } else unavailable.add("session.changedFiles");
       }
       if (selected.has("session.files")) {

@@ -131,6 +131,7 @@
 {"place":"decision-left.ts withUnsaidPart","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"a list nobody can read is kept as its text"}
 {"place":"decision-questions.ts decisionQuestions.questionOf","asked":0,"reversed":0,"taken":1,"ruling":"possible","why":"may have left items open: asked again"}
 {"place":"diagram-service.ts toDiagram","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"digest.ts toSessionDigest","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"leaves the count out, and the digest names changedFiles"}
 {"place":"file-history-paths.ts renameHint","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the same answer carries the mark of that field or its count"}
 {"place":"file-history-service.ts FileHistoryService.hintOf","asked":0,"reversed":0,"taken":1,"ruling":"beside","why":"the record carries the mark of its list, or the count of those left out goes with the answer"}
 {"place":"file-history-service.ts FileHistoryService.read","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
@@ -324,7 +325,7 @@
 {"place":"metadata-backfill-service.ts MetadataBackfillService.scanMetadataBackfillFollowUps","asked":2,"reversed":1,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
 {"place":"metadata-backfill-service.ts failureOf","asked":1,"reversed":0,"taken":0,"ruling":"refuses","why":"stored_value_unreadable or history_unreadable, and nothing is written"}
 {"place":"metadata-backfill-service.ts metadataBackfillCandidateSql","asked":0,"reversed":1,"taken":0,"ruling":"possible","why":"may lack it: stays to be backfilled, marked"}
-{"place":"metadata-backfill-service.ts toMetadataBackfillItem","asked":0,"reversed":1,"taken":1,"ruling":"possible","why":"may lack it: stays to be backfilled, marked"}
+{"place":"metadata-backfill-service.ts toMetadataBackfillItem","asked":0,"reversed":1,"taken":2,"ruling":"possible","why":"may lack it: stays to be backfilled, marked"}
 {"place":"outstanding-item-membership.ts rewrittenItems","asked":0,"reversed":0,"taken":2,"ruling":"beside","why":"the whole text is masked where its parts cannot be told"}
 {"place":"outstanding-item-membership.ts rewrittenItems.stored","asked":1,"reversed":0,"taken":0,"ruling":"beside","why":"the whole text is masked where its parts cannot be told"}
 {"place":"outstanding-item-service.ts OutstandingItemService.relatedOf","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"counts the records nobody can read beside the total"}
@@ -476,7 +477,7 @@
 {"place":"query/graph-files.ts NAMES_UNREADABLE_SQL","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
 {"place":"query/graph-files.ts graphFileTotals","asked":0,"reversed":0,"taken":1,"ruling":"not_a_cell","why":"asks how far the index has come, and hands that on as completeness"}
 {"place":"query/graph-files.ts listedTotals","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
-{"place":"query/graph-files.ts sessionNode","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"query/graph-files.ts sessionNode","asked":2,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
 {"place":"query/graph-files.ts sessionsOfBoth","asked":0,"reversed":0,"taken":0,"ruling":"beside","why":"such a Session is not in the index by its files, and the count of the left out goes with the answer"}
 {"place":"query/graph-files.ts sessionsOfFile","asked":0,"reversed":0,"taken":0,"ruling":"beside","why":"such a Session is not in the index by its files, and the count of the left out goes with the answer"}
 {"place":"query/graph-files.ts tagsCountOf","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
@@ -524,7 +525,7 @@
 {"place":"report-works-export.ts lastTouchedLines","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
 {"place":"report-works-export.ts runningLines","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
 {"place":"report-works-export.ts workLines","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
-{"place":"report-works-service.ts readReportWorks","asked":1,"reversed":0,"taken":3,"ruling":"says","why":"the answer marks the field of that one record"}
+{"place":"report-works-service.ts readReportWorks","asked":1,"reversed":0,"taken":4,"ruling":"says","why":"the answer marks the field of that one record"}
 {"place":"report-works-service.ts readReportWorks.gapsOf","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the work may still go on, and its state says unknown"}
 {"place":"report-works-service.ts readReportWorks.isLost","asked":1,"reversed":0,"taken":0,"ruling":"possible","why":"the work may still go on, and its state says unknown"}
 {"place":"report-works-service.ts readReportWorks.shownWork","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"the answer marks the field of that one record"}
@@ -562,6 +563,9 @@
 {"place":"session-content.ts listedTexts","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"no word is said of a list nobody can read; only surely listed lines make or match rows"}
 {"place":"session-decision-list.ts countGroups","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"counts the records nobody can read beside the total"}
 {"place":"session-decision-service.ts saidOnceGone","asked":0,"reversed":0,"taken":1,"ruling":"sure","why":"a list nobody can read is kept as its text"}
+{"place":"session-files.ts agentSession","asked":0,"reversed":0,"taken":1,"ruling":"says","why":"leaves the list out, and the record names the field"}
+{"place":"session-files.ts toldFiles","asked":0,"reversed":0,"taken":3,"ruling":"says","why":"gives neither a number nor an empty list; the record names the field beside it"}
+{"place":"session-files.ts toldList","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"gives neither a number nor an empty list; the record names the field beside it"}
 {"place":"session-receipt.ts receiptRevisionAssignment","asked":0,"reversed":1,"taken":0,"ruling":"possible","why":"the two lists may differ: the receipt is written again"}
 {"place":"session-record-codecs.ts getChangedFileChangesFollowUp","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}
 {"place":"session-record-codecs.ts getChangedFilesFollowUp","asked":1,"reversed":0,"taken":0,"ruling":"says","why":"the answer marks the field of that one record"}

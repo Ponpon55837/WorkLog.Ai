@@ -789,7 +789,7 @@ describe("WorkIntelligenceStore", () => {
     expect(store.countMetadataBackfillFollowUps({ projectRoot: join(root, "unregistered") })).toBeUndefined();
   });
 
-  it("previews JSON null metadata columns as empty gaps consistent with the SQL follow-up counts", () => {
+  it("previews JSON null metadata columns as gaps consistent with the SQL follow-up counts", () => {
     const { store, root } = createStore();
     const project = store.addProject("Null metadata project", root);
     store.updateProject(project.id, { status: "tracked" });
@@ -817,13 +817,11 @@ describe("WorkIntelligenceStore", () => {
     }
     expect(preview.items).toHaveLength(1);
     expect(preview.items[0]).toMatchObject({
-      changedFiles: [],
-      changedFilesCount: 0,
-      changedFilesProvenanceCount: 0,
-      changedFileChangesCount: 0,
+      unreadable: ["changedFiles", "changedFilesProvenance", "changedFileChanges"],
       verificationStatus: "not_supplied",
       gaps: ["changed_files", "verification"],
     });
+    expect(JSON.stringify(preview.items[0])).not.toMatch(/"changedFile\w*":/u);
     expect(store.countMetadataBackfillFollowUps()).toEqual(preview.totals);
     expect(store.countMetadataBackfillFollowUps({ projectRoot: root })).toEqual(preview.totals);
   });

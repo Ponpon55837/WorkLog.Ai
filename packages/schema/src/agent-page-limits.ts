@@ -242,8 +242,8 @@ export const BACKFILL_REQUESTS_PAGE_LIMIT = Math.floor(
 );
 
 /**
- * The lightest Session with a gap: every free string empty, its time at the one stored width, no changed file, the
- * shortest verification status and one gap, the shorter of the two (every listed Session has one).
+ * The lightest Session with a gap: every free string empty, its time at the one stored width, none of its
+ * files readable, the shortest verification status and one gap, the shorter of the two (every listed Session has one).
  * @internal test-only: exported for the test that holds the MCP's item form to it.
  */
 export const LIGHTEST_BACKFILL_ITEM: MetadataBackfillItem = {
@@ -253,12 +253,7 @@ export const LIGHTEST_BACKFILL_ITEM: MetadataBackfillItem = {
   projectRoot: "",
   title: "",
   completedAt: INSTANT_LAYOUT,
-  changedFilesCount: 0,
-  changedFilesProvenanceCount: 0,
-  changedFileChangesCount: 0,
-  changedFiles: [],
-  changedFilesProvenance: [],
-  changedFileChanges: [],
+  unreadable: ["changedFiles", "changedFilesProvenance", "changedFileChanges"],
   verificationStatus: shortestOf([
     ...VERIFICATION_STATUSES,
     "not_supplied",

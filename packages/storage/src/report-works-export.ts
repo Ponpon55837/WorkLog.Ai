@@ -121,11 +121,11 @@ function laterLines(report: WorksReport): string[] {
 function lastTouchedLines({ t }: WorksReport, work: ReportWork): string[] {
   const stopped = [
     ...(work.branch ? [code(work.branch)] : []),
-    ...work.files.map(code),
+    ...(work.files ?? []).map(code),
     ...(work.unreadable?.includes("changedFiles") ? [t.filesUnreadable] : []),
   ];
   if (!stopped.length) return [];
-  const files = work.fileCount > work.files.length ? ` ${t.files(work.fileCount)}` : "";
+  const files = work.fileCount && work.files && work.fileCount > work.files.length ? ` ${t.files(work.fileCount)}` : "";
   return ["", `${t.lastTouched}${t.colon}${stopped.join(t.list)}${files}`];
 }
 

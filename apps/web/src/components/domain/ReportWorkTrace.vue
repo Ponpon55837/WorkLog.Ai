@@ -21,7 +21,7 @@ function openLater(sessionId: string): void {
 
 <template>
   <div class="report-work-trace">
-    <div v-if="work.branch || work.files.length" data-testid="report-work-last-touched">
+    <div v-if="work.branch || work.files?.length" data-testid="report-work-last-touched">
       <p class="report-work-trace__lead">{{ words.lastTouched }}</p>
       <ul>
         <li v-if="work.branch">
@@ -31,7 +31,9 @@ function openLater(sessionId: string): void {
           <code>{{ file }}</code>
         </li>
       </ul>
-      <p v-if="work.fileCount > work.files.length" class="report-work-trace__lead">{{ words.files(work.fileCount) }}</p>
+      <p v-if="work.fileCount && work.files && work.fileCount > work.files.length" class="report-work-trace__lead">
+        {{ words.files(work.fileCount) }}
+      </p>
     </div>
     <div v-if="later.length" data-testid="report-work-later">
       <p class="report-work-trace__lead">{{ words.since }}</p>

@@ -46,6 +46,7 @@ import { asMarkedAt, failStalledRequests, markActive, readContext, BACKFILL_REQU
 import { runReadTransaction } from "./sqlite-transaction.js";
 import { isDatabaseEnvironmentError } from "./sqlite-errors.js";
 import { InvalidChangedPathError } from "./session-record-codecs.js";
+import { toldFiles } from "./session-files.js";
 import { storedSource } from "./session-source.js";
 import { sessionColumns, type SessionRow } from "./session-repository.js";
 import { throughIndex, type NamedReadIndex } from "./database-schema.js";
@@ -252,6 +253,7 @@ function toMetadataBackfillItem(
   mapSession: (row: SessionRow) => WorkSessionRecord,
 ): MetadataBackfillItem {
   const session = mapSession(row);
+  const { counts, lists } = toldFiles(session);
   const gaps = [
     ...(!isChangedFilesMetadataConfirmed(row.changed_files_json, row.changed_files_confirmed)
       ? ["changed_files" as const]
@@ -265,12 +267,8 @@ function toMetadataBackfillItem(
     projectRoot: row.project_root,
     title: session.title,
     completedAt: session.completedAt,
-    changedFilesCount: session.changedFiles.length,
-    changedFilesProvenanceCount: session.changedFilesProvenance.length,
-    changedFileChangesCount: session.changedFileChanges.length,
-    changedFiles: session.changedFiles,
-    changedFilesProvenance: session.changedFilesProvenance,
-    changedFileChanges: session.changedFileChanges,
+    ...counts,
+    ...lists,
     verificationStatus: recordedVerification(session).verificationStatus,
     ...(session.verification ? { verification: session.verification } : {}),
     rawSnapshotCount: row.raw_snapshot_count,

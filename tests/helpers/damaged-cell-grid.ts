@@ -221,7 +221,6 @@ function saidWrongly(
     ...(isAsIfEmpty ? ["answers as if it was empty"] : []),
     ...(said.includes(MARK) && !isTold ? ["gives the bad text as a value"] : []),
     ...unsaid(wholeBody, saidBody, column, row, sessionId).map((place) => `says nothing at ${place}`),
-    ...saidTwice(saidBody).map((place) => `says two things at ${place}`),
   ];
 }
 
@@ -334,6 +333,9 @@ class Subject {
     const whole = await this.on("respelled", column, row);
     return [
       ...saidWrongly(outcome, whole, await this.on("empty", column, row), column, /\blimit=/u.test(this.name)),
+      ...saidTwice(outcome.answer.body, /^(?:[A-Z]+ |work_export_)/u.test(this.name)).map(
+        (place) => `says two things at ${place}`,
+      ),
       ...leftWrongly(outcome, whole, column),
     ].join("; ");
   }

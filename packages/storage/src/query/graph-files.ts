@@ -51,7 +51,7 @@ export function sessionNode({ id, projectId, title, completedAt, changed, verifi
     label: title,
     projectId,
     sessionId: id,
-    metadata: { completedAt, changedFilesCount: changed.files.length, verification },
+    metadata: { completedAt, ...(changed.unreadable ? {} : { changedFilesCount: changed.files.length }), verification },
     ...(changed.unreadable ? { unreadable: ["changedFiles"] } : {}),
   };
 }

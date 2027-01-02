@@ -21,6 +21,7 @@ import {
 } from "./report-works-repository.js";
 import { readReportWorkEdges } from "./query/link-candidates.js";
 import { reportSessionFilter } from "./report-service.js";
+import { toldList } from "./session-files.js";
 import { STATE_MEANINGS } from "./session-verification.js";
 
 /**
@@ -276,10 +277,11 @@ export function readReportWorks(
       const earlierGaps = unchecked.flatMap(([gap, earlier]) => (earlier ? [gap] : []));
       const open = stated[ordinal]!;
       const stopped = detail && state !== "done" && state !== "unknown" ? detail : undefined;
-      const { files, unreadable } = readChangedFiles(stopped?.changed_files_json);
+      const changed = readChangedFiles(stopped?.changed_files_json);
+      const files = toldList(changed.files, changed.unreadable);
       const marks = [
         ...(all.some(isLost) && !isLost(last!) ? (["verification"] as const) : []),
-        ...(unreadable ? (["changedFiles"] as const) : []),
+        ...(changed.unreadable ? (["changedFiles"] as const) : []),
       ];
       return {
         ordinal,
@@ -303,8 +305,8 @@ export function readReportWorks(
         earlierGaps: earlierGaps.slice(0, WORK_CLUE_LINES),
         earlierGapCount: earlierGaps.length,
         ...(stopped?.git_branch ? { branch: stopped.git_branch } : {}),
-        files: files.slice(0, WORK_CLUE_LINES),
-        fileCount: files.length,
+        files: files.list?.slice(0, WORK_CLUE_LINES),
+        fileCount: files.total,
         ...(marks.length > 0 ? { unreadable: marks } : {}),
         ...(first ? { projectName: projects.get(first.project_id) } : {}),
       };

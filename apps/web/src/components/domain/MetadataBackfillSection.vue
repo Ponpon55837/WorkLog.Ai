@@ -204,7 +204,7 @@ const beyondRequest = computed(() => Math.max(0, (listed.value.count ?? 0) - BAC
                 <time :title="formatDate(item.completedAt)">{{ formatDayTime(item.completedAt) }}</time>
                 {{
                   t("projects.filesHandoffSnapshots", {
-                    changedFilesCount: item.unreadable?.includes("changedFiles") ? "—" : item.changedFilesCount,
+                    changedFilesCount: item.changedFilesCount ?? "—",
                     rawSnapshotCount: item.rawSnapshotCount,
                   })
                 }}

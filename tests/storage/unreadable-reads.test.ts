@@ -168,7 +168,7 @@ describe("a report whose records cannot be read whole", () => {
     const ids = [[failed], [continued]];
     const works = read(request, ids);
     expect(works.works).toMatchObject([
-      { state: "failed", fileCount: 0, unreadable: ["changedFiles"] },
+      { state: "failed", unreadable: ["changedFiles"] },
       { later: [{ sessionId: later, verification: "unreadable" }] },
     ]);
     const markdown = (language: "zh-TW" | "en-US") =>

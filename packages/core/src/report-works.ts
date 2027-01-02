@@ -70,8 +70,8 @@ export interface ReportWork extends Unreadable<"changedFiles" | "verification"> 
   earlierGapCount: number;
   /** The newest record's branch and first files, for a work that is not finished. */
   branch?: string;
-  files: string[];
-  fileCount: number;
+  files?: string[];
+  fileCount?: number;
   projectName?: string;
   completedAt?: string;
 }

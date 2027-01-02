@@ -3496,12 +3496,12 @@ export interface MetadataBackfillItem
   projectRoot: string;
   title: string;
   completedAt: string;
-  changedFilesCount: number;
-  changedFilesProvenanceCount: number;
-  changedFileChangesCount: number;
-  changedFiles: string[];
-  changedFilesProvenance: ChangedFileProvenance[];
-  changedFileChanges: ChangedFileChange[];
+  changedFilesCount?: number;
+  changedFilesProvenanceCount?: number;
+  changedFileChangesCount?: number;
+  changedFiles?: string[];
+  changedFilesProvenance?: ChangedFileProvenance[];
+  changedFileChanges?: ChangedFileChange[];
   verification?: VerificationSummary;
   rawSnapshotCount: number;
   gaps: MetadataBackfillGap[];
@@ -4122,7 +4122,7 @@ export interface SessionDigest extends RecordedVerification, Unreadable<"workSum
   updatedAt: string;
   gitBranch?: string;
   checkout?: SessionCheckout;
-  changedFilesCount: number;
+  changedFilesCount?: number;
   openItems: string[];
 }
 
@@ -6286,6 +6286,12 @@ export type AgentSessionLink = SessionLinkRecord & { checkout: SessionSource };
  */
 export type AgentNextStepStatus = { step: string } & Omit<NextStepStatus, "closedByReview">;
 
+type FileListField = "changedFiles" | "changedFilesProvenance" | "changedFileChanges";
+
+/** A whole Session as an Agent is given it: a list of files nobody can read is not there, where REST has it empty. */
+export type AgentSessionRecord = Omit<WorkSessionRecord, "checkout" | FileListField> &
+  Partial<Pick<WorkSessionRecord, FileListField>> & { checkout: SessionSource };
+
 export interface SessionDetailResult extends Omit<
   SessionDetail,
   "session" | "rawSnapshots" | "nextStepStatuses" | "links"
@@ -6293,7 +6299,7 @@ export interface SessionDetailResult extends Omit<
   outcome: "session_detail";
   /** Absent when the Session left no next step. */
   nextStepStatuses?: AgentNextStepStatus[];
-  session: Omit<WorkSessionRecord, "checkout"> & AgentSessionRevision & { checkout: SessionSource };
+  session: AgentSessionRecord & AgentSessionRevision;
   links: CountedPage<AgentSessionLink>;
   rawSnapshots: Array<RawSnapshotRecord | RawSnapshotSummary>;
 }

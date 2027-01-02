@@ -1,4 +1,5 @@
 import type {
+  AgentSessionRecord,
   AnswerId,
   AnswerLabel,
   Completeness,
@@ -40,7 +41,8 @@ import {
 } from "@work-intelligence/core";
 import { truncateAtCodeUnitLimit, sliceWholeCharacters } from "@work-intelligence/shared";
 import { withoutRepeatedUpdate } from "./digest.js";
-import { sessionSource, withSource, type Sourced, type SessionSources } from "./session-source.js";
+import { agentSession } from "./session-files.js";
+import { sessionSource, type Sourced, type SessionSources } from "./session-source.js";
 import { recordedVerification } from "./session-verification.js";
 
 /*
@@ -127,8 +129,8 @@ export type AgentReport = Omit<ShownBlock, "completeness"> & AgentSources;
 
 /** `work_get_report` with view full: the report, its Sessions with where each was made. */
 type FullReport = Omit<WorkReport, "sessions" | "completedWork" | "spanning" | "inProgress"> & {
-  sessions: Array<Sourced<WorkSessionRecord>>;
-  completedWork: Array<Sourced<WorkSessionRecord>>;
+  sessions: AgentSessionRecord[];
+  completedWork: AgentSessionRecord[];
   spanning: Record<ReportSpanningList, Array<Sourced<ReportSpanningSession>>> & Pick<ReportSpanningSessions, "total">;
   inProgress: { total: number; sessions: Array<Sourced<ReportSpanningSession>> };
 };
@@ -502,8 +504,8 @@ export function toFullReport(
   const marked = (list: readonly ReportSpanningSession[]) => sources.mark(list, ({ id }) => id);
   return {
     ...input,
-    sessions: input.sessions.map(withSource),
-    completedWork: input.completedWork.map(withSource),
+    sessions: input.sessions.map(agentSession),
+    completedWork: input.completedWork.map(agentSession),
     spanning: {
       total: spanning.total,
       startedEarlier: marked(spanning.startedEarlier),

@@ -73,9 +73,21 @@ describe("the judge of an answer beside a bad text", () => {
     const beside = (verificationStatus: string) => ({
       sessions: [{ ...member(BAD, verificationStatus, 1), unreadable: ["verification", "tags"] }],
     });
-    expect(saidTwice(beside("not_supplied"))).toEqual([".sessions[].verificationStatus"]);
-    expect(saidTwice(beside("unreadable"))).toEqual([".sessions[].verificationStatus"]);
-    expect(saidTwice(beside("passed"))).toEqual([]);
-    expect(saidTwice(right)).toEqual([]);
+    expect(saidTwice(beside("not_supplied"), true)).toEqual([".sessions[].verificationStatus"]);
+    expect(saidTwice(beside("unreadable"), true)).toEqual([".sessions[].verificationStatus"]);
+    expect(saidTwice(beside("passed"), true)).toEqual([]);
+    expect(saidTwice(right, true)).toEqual([]);
+  });
+
+  it("finds a number or an empty list beside the mark of a list of files, but not in the whole record of REST", () => {
+    const unreadable = ["changedFiles", "changedFileChanges"];
+    const row = { id: BAD, changedFilesCount: 0, unreadable };
+    const record = { id: BAD, executionStatus: "completed", changedFiles: [], changedFileChanges: [], unreadable };
+    expect(saidTwice({ rows: [row, { metadata: { changedFilesCount: 0 }, unreadable }] }, true)).toEqual([
+      ".rows[].changedFilesCount",
+    ]);
+    expect(saidTwice({ session: record }, false)).toEqual([".session.changedFiles", ".session.changedFileChanges"]);
+    expect(saidTwice({ session: record }, true)).toEqual([]);
+    expect(saidTwice({ id: BAD, changedFiles: ["a.ts"], unreadable }, false)).toEqual([]);
   });
 });

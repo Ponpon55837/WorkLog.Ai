@@ -6,6 +6,7 @@ import type {
   WorkSessionRecord,
 } from "@work-intelligence/core";
 import { truncateText } from "@work-intelligence/shared";
+import { toldFiles } from "./session-files.js";
 import { recordedVerification } from "./session-verification.js";
 import { staleFlags } from "./stale-flags.js";
 import { marksOf } from "./stored-fields.js";
@@ -28,7 +29,7 @@ export function toSessionDigest(session: WorkSessionRecord, openItems: readonly 
     ...(session.gitBranch ? { gitBranch: session.gitBranch } : {}),
     ...(session.checkout ? { checkout: session.checkout } : {}),
     ...recordedVerification(session),
-    changedFilesCount: session.changedFiles.length,
+    changedFilesCount: toldFiles(session).counts.changedFilesCount,
     openItems: openItems.slice(0, DIGEST_OPEN_ITEMS).map((item) => truncateText(item, DIGEST_ITEM_LENGTH)),
     ...marksOf(session, ["workSummary", "changedFiles"]),
   };
