@@ -189,7 +189,13 @@ export function pathTruth(db: DatabaseSync, bits = 48) {
   for (const session of sessions) {
     const own = sessionTruth(session, bits);
     for (const row of own.rows) rows.push(row);
-    for (const reason of own.skips) skips.push({ entity_id: session.id, reason, project_id: session.project_id });
+    for (const reason of own.skips)
+      skips.push({
+        name: `session_paths${session.voided_at === null ? "" : ".rowless"}`,
+        entity_id: session.id,
+        reason,
+        project_id: session.project_id,
+      });
     // Every name a Session with rows lists, as stored.
     const names = own.rows.flatMap((row) =>
       row.changed === 0
@@ -269,7 +275,7 @@ export function pathTables(db: DatabaseSync) {
       "project_id",
     ),
     skips: sorted(
-      all(db, "SELECT entity_id, reason, project_id FROM projection_skips WHERE name = 'session_paths'"),
+      all(db, "SELECT name, entity_id, reason, project_id FROM projection_skips WHERE name LIKE 'session_paths%'"),
       "entity_id",
       "reason",
     ),

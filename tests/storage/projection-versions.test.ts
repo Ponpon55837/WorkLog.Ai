@@ -23,7 +23,7 @@ const VERSIONS_AT: Readonly<Record<number, Readonly<Record<string, number>>>> = 
   84: { session_paths: 4, search: 2, session_text: 1 },
   85: { session_paths: 5, search: 3, session_text: 1, knowledge_page_state: 2 },
   97: { session_paths: 5, search: 3, session_text: 2, knowledge_page_state: 2 },
-  99: { session_paths: 6, search: 4, session_text: 5, knowledge_page_state: 3 },
+  99: { session_paths: 7, search: 4, session_text: 5, knowledge_page_state: 3 },
 };
 
 /**
@@ -33,7 +33,7 @@ const VERSIONS_AT: Readonly<Record<number, Readonly<Record<string, number>>>> = 
 const DERIVED: Readonly<Record<string, string>> = {
   "knowledge_page_state 3": "a15d0ffe3fed4640",
   "search 4": "9920b99c5249cd0f",
-  "session_paths 6": "083fc4615062a0e7",
+  "session_paths 7": "057bbcd624aa84f1",
   "session_text 5": "0cfcd23b051fb34d",
 };
 
@@ -72,7 +72,12 @@ function insert(db: DatabaseSync, table: string, row: Readonly<Record<string, SQ
 
 function fixedWorld(db: DatabaseSync): void {
   const times = { created_at: AT, updated_at: AT };
-  insertProject(db, { id: "project-1", name: "Orchard", root_path: "/orchard", status: "tracked", ...times });
+  // As written: a row hashes the root, whose stored form is another on each system.
+  insertProject(
+    db,
+    { id: "project-1", name: "Orchard", root_path: "/orchard", status: "tracked", ...times },
+    "as-written",
+  );
   const project = { project_id: "project-1", ...times };
   for (const id of ["s-1", "s-2"])
     insert(db, "sessions", {

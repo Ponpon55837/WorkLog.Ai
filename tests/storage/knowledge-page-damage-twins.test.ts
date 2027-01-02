@@ -19,6 +19,12 @@ const DAMAGED = {
 } as const;
 type Cell = keyof typeof DAMAGED;
 const PAGE_TABLES = ["knowledge_pages", "knowledge_page_versions", "knowledge_page_update_requests"] as const;
+const PROGRESS = [
+  "covered_through_completed_at",
+  "covered_through_session_id",
+  "reviewed_through_revision",
+  "review_basis_json",
+] as const;
 /** The schema before pages had a basis of their own, and the last before their requests were rows. */
 const OLDER_SCHEMAS = [46, 92];
 
@@ -26,6 +32,18 @@ interface Options {
   readonly cell?: Cell;
   /** The page is not written: what the damaged world refused, and said so, the whole one did not do either. */
   readonly isSilent?: boolean;
+  /** The write moves no progress: what the damaged world did not move, the whole one does not either. */
+  readonly isHeld?: boolean;
+}
+
+interface Answer {
+  readonly outcome: string;
+  readonly warningCodes?: readonly string[];
+}
+
+interface ReadSession {
+  readonly id: string;
+  readonly reasons?: readonly string[];
 }
 
 interface Damage {
@@ -40,13 +58,20 @@ class World {
   private readonly next: () => number;
   private readonly names = new Map<string, string>();
   private serial = 0;
+  private cited: readonly string[] = [];
+  /** The newer copy of a Session was refused and said so: what it changed is not here, so the page has no changed source. */
+  isSessionRefused = false;
+  /** What the last write has judged: its read listed it. */
+  shown: readonly string[] = [];
+  /** The damage made the token of that write stale, so it moved no progress, and said so. */
+  isStale = false;
   here = PageComputer.withProject();
   readonly damage: Damage | undefined;
   /** How many cells it changed. */
   hits = 0;
   isRefused = false;
   /** Whether the damage was there when the caller read the page. */
-  private readonly isEarly: boolean;
+  isEarly: boolean;
 
   constructor(
     seed: number,
@@ -101,6 +126,7 @@ class World {
   sections(heading: string) {
     const ids = [...this.names.keys()];
     const sourceSessionIds = [...new Set([ids[this.pick(ids.length)]!, ids[this.pick(ids.length)]!])];
+    this.cited = [...this.cited, ...sourceSessionIds];
     return [{ heading, content: `${heading} rule.`, sourceSessionIds }];
   }
 
@@ -114,19 +140,26 @@ class World {
   }
 
   /** Reads the page, and writes with what that read gave; the damage comes before the read or after it. */
-  private afterRead(
-    write: (held: { reviewToken: string; through?: string }) => { outcome: string },
-    hurt?: () => void,
-  ): void {
+  private afterRead(write: (held: { reviewToken: string; through?: string }) => Answer, hurt?: () => void): void {
     tick();
     if (this.isEarly) hurt?.();
     const read = this.here.read();
     if (!("sessions" in read)) throw new Error("Expected a whole read.");
+    const listed = this.titlesOf(read.sessions);
     const through = read.sessions.filter(({ reasons }) => reasons?.includes("new")).at(-1)?.id;
     if (!this.isEarly) hurt?.();
     tick();
     if (hurt && this.options.isSilent) return;
-    const { outcome } = write({ reviewToken: read.reviewToken, ...(through ? { through } : {}) });
+    const db = this.here.store.databaseHandle;
+    const progress = db.prepare(`SELECT ${PROGRESS.join(", ")} FROM knowledge_pages`).get() as Record<string, string>;
+    const answer = write({ reviewToken: read.reviewToken, ...(through ? { through } : {}) });
+    if (hurt && this.options.isHeld)
+      db.prepare(`UPDATE knowledge_pages SET ${PROGRESS.map((column) => `${column} = ?`).join(", ")}`).run(
+        ...PROGRESS.map((column) => progress[column]!),
+      );
+    const { outcome } = answer;
+    this.isStale = answer.warningCodes?.includes("progress_stale") === true;
+    this.shown = this.isStale ? [] : listed;
     this.isRefused = outcome === "stored_value_unreadable";
     if (this.isRefused && this.damage) return;
     if (!/^knowledge_page_(?:saved|checked)$/u.test(outcome)) throw new Error(outcome);
@@ -168,6 +201,14 @@ class World {
     for (let count = 3; count > 0; count -= 1) this.link(computer);
   }
 
+  /** A source of the page turns out to have changed another file as well. */
+  amend(): void {
+    tick();
+    const sessionId = this.cited[this.pick(this.cited.length)]!;
+    const changedFiles = [FILES[this.pick(FILES.length)]!, FILES[this.pick(FILES.length)]!];
+    this.here.store.updateSessionMetadata({ sessionId, changedFiles, changedFilesMode: "merge" });
+  }
+
   readonly hurt = (db = this.here.store.databaseHandle): void => {
     if (!this.damage) return;
     const { table, column, title, text } = this.damage;
@@ -183,9 +224,10 @@ class World {
   take(file: ProjectDataExport): void {
     tick();
     const { conflictGroups } = this.here.take(this.hurtFile(file));
-    this.isRefused = conflictGroups.some(
-      ({ table, category }) => table === "knowledge_pages" && category === "blocked",
-    );
+    const isBlocked = (name: string) =>
+      conflictGroups.some(({ table, category }) => table === name && category === "blocked");
+    this.isRefused = isBlocked("knowledge_pages");
+    this.isSessionRefused = isBlocked("sessions");
     if (this.isRefused && !this.damage) throw new Error("A good page was not taken in.");
   }
 
@@ -204,17 +246,38 @@ class World {
     return bad;
   }
 
-  /** The Sessions the page asks to check, by title, and whether it asks for its sources to be. */
-  toCheck(): { listed: string[]; sources: boolean } {
+  private titlesOf(sessions: readonly ReadSession[], isAsked = (_: readonly string[]) => true): string[] {
+    return sessions.flatMap(({ id, reasons }) => (reasons?.length && isAsked(reasons) ? [this.names.get(id)!] : []));
+  }
+
+  /** The Sessions the page asks to check, by title, those that are only a changed source, and whether it asks for its sources to be. */
+  toCheck(): { listed: string[]; changed: string[]; sources: boolean } {
     tick();
     if (this.pick(2) === 0) buildProjections(this.here.store);
     const read = this.here.read();
     if (!("sessions" in read)) throw new Error("Expected a whole read.");
     return {
-      listed: read.sessions.filter(({ reasons }) => reasons?.length).map(({ id }) => this.names.get(id)!),
+      listed: this.titlesOf(read.sessions),
+      changed: this.titlesOf(read.sessions, (reasons) => reasons.every((reason) => reason === "source_changed")),
       sources: this.here.page().needsReview === true,
     };
   }
+}
+
+/**
+ * No read compares the passed Sessions of a page that has no basis yet, so a write by what such a read gave, with the
+ * damage there, has judged none of them.
+ */
+function afterUpgrade(world: World, write: () => void): ProjectDataExport {
+  world.writePage();
+  world.arrive();
+  world.amend();
+  // What the upgrade leaves of such a page; the route "an upgrade" runs the migrations themselves.
+  world.here.store.databaseHandle.exec("UPDATE knowledge_pages SET review_basis_json = NULL");
+  const good = world.here.file();
+  world.isEarly = true;
+  write();
+  return good;
 }
 
 /** Each way to the page: it leaves `world.here` the computer that is read, and returns the good file. */
@@ -231,6 +294,7 @@ const ROUTES: Record<string, (world: World) => ProjectDataExport> = {
     // Where the page is new and it has no Session of its own, only its links tell it what the file cannot vouch for.
     world.arrive(other, isNew ? 0 : 3);
     world.arrive();
+    world.amend();
     const good = world.here.file();
     world.here = other;
     world.take(good);
@@ -239,6 +303,7 @@ const ROUTES: Record<string, (world: World) => ProjectDataExport> = {
   "a save of the whole page": (world) => {
     world.writePage();
     world.arrive();
+    world.amend();
     const good = world.here.file();
     world.save({ sections: world.sections("Gates") }, world.hurt);
     return good;
@@ -246,6 +311,7 @@ const ROUTES: Record<string, (world: World) => ProjectDataExport> = {
   "a save of one section": (world) => {
     world.writePage();
     world.arrive();
+    world.amend();
     const good = world.here.file();
     world.save({ upsertSections: world.sections("Gates") }, world.hurt);
     return good;
@@ -253,6 +319,7 @@ const ROUTES: Record<string, (world: World) => ProjectDataExport> = {
   "a page marked checked": (world) => {
     world.writePage();
     world.arrive();
+    world.amend();
     const good = world.here.file();
     world.mark(world.hurt);
     return good;
@@ -260,11 +327,17 @@ const ROUTES: Record<string, (world: World) => ProjectDataExport> = {
   "an upgrade": (world) => {
     world.writePage();
     world.arrive();
+    world.amend();
     const good = world.here.file();
     const schema = OLDER_SCHEMAS[world.pick(OLDER_SCHEMAS.length)]!;
     world.here = world.here.upgraded(world.here.olderFile(schema, world.hurt));
     return good;
   },
+  "a save of the whole page after an upgrade": (world) =>
+    afterUpgrade(world, () => world.save({ sections: world.sections("Gates") }, world.hurt)),
+  "a save of one section after an upgrade": (world) =>
+    afterUpgrade(world, () => world.save({ upsertSections: world.sections("Gates") }, world.hurt)),
+  "a page marked checked after an upgrade": (world) => afterUpgrade(world, () => world.mark(world.hurt)),
 };
 
 /** What is to be checked after the route, after more work, and after the good file came. */
@@ -272,22 +345,40 @@ function answers(route: string, seed: number, options: Options = {}) {
   holdClock();
   const world = new World(seed, options);
   const good = ROUTES[route]!(world);
+  const { shown, isStale, isSessionRefused } = world;
   const first = world.toCheck();
   world.arrive();
   const more = world.toCheck();
   tick();
   world.here.take(good);
-  return { first, more, repaired: world.toCheck(), hits: world.hits, isRefused: world.isRefused };
+  return {
+    shown,
+    first,
+    more,
+    repaired: world.toCheck(),
+    hits: world.hits,
+    isRefused: world.isRefused,
+    isStale,
+    isSessionRefused,
+  };
 }
 
 const MOMENTS = ["first", "more", "repaired"] as const;
 type Answers = ReturnType<typeof answers>;
 
-/** What the whole world lists and the damaged one does not. */
-const missing = (whole: Answers, damaged: Answers): string[] =>
+/**
+ * What the whole world lists and the damaged one does not, nor did before its write. Of sections that nobody can read no
+ * Session is known as a source: there the page asks for its sources to be checked instead of naming the changed one.
+ */
+const missing = (cell: Cell, whole: Answers, damaged: Answers): string[] =>
   MOMENTS.flatMap((when) => {
-    const lost = whole[when].listed.filter((title) => !damaged[when].listed.includes(title));
-    if (whole[when].sources && !damaged[when].sources) lost.push("its sources");
+    const lost = whole[when].listed.filter(
+      (title) =>
+        ![...damaged[when].listed, ...damaged.shown].includes(title) &&
+        !(cell === "knowledge_pages.sections_json" && damaged[when].sources && whole[when].changed.includes(title)),
+    );
+    if (whole[when].sources && !damaged[when].sources && !(damaged.isSessionRefused && when !== "repaired"))
+      lost.push("its sources");
     return lost.length > 0 ? [`${when}: ${lost.join(", ")}`] : [];
   });
 
@@ -295,9 +386,9 @@ beforeEach(holdClock);
 
 describe.each(Object.keys(ROUTES))("%s", (route) => {
   const wholes = new Map<string, Answers>();
-  const wholeOf = (seed: number, isSilent: boolean): Answers => {
-    const key = `${seed} ${isSilent}`;
-    const whole = wholes.get(key) ?? answers(route, seed, { isSilent });
+  const wholeOf = (seed: number, { isRefused: isSilent, isStale: isHeld }: Answers): Answers => {
+    const key = `${seed} ${isSilent} ${isHeld}`;
+    const whole = wholes.get(key) ?? answers(route, seed, { isSilent, isHeld });
     wholes.set(key, whole);
     return whole;
   };
@@ -310,10 +401,10 @@ describe.each(Object.keys(ROUTES))("%s", (route) => {
       const counts = { listed: 0, hits: 0 };
       for (const seed of SEEDS) {
         const damaged = answers(route, seed, { cell });
-        const whole = wholeOf(seed, damaged.isRefused);
+        const whole = wholeOf(seed, damaged);
         counts.hits += Math.min(damaged.hits, 1);
         for (const when of MOMENTS) counts.listed += whole[when].listed.length;
-        missed.push(...missing(whole, damaged).map((lost) => `seed ${seed}, ${lost}`));
+        missed.push(...missing(cell, whole, damaged).map((lost) => `seed ${seed}, ${lost}`));
       }
       expect(missed).toEqual([]);
       expect(counts.hits).toBeGreaterThanOrEqual(SEEDS.length / 4);

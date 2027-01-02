@@ -6,9 +6,13 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { packageProgram } from "../helpers/response-lists.js";
 import { decidingSources, scanDecisions } from "../helpers/stored-decision-scan.js";
-import { scanTaken } from "../helpers/stored-read-flow.js";
+import { scanTaken, scanUses } from "../helpers/stored-read-flow.js";
+import { useTrees } from "../helpers/stored-read-scan.js";
+import { sharedApart, STORED_READS } from "../helpers/stored-reads.js";
 
 const ROOT = fileURLToPath(new URL("../../", import.meta.url));
+/** One program, whose trees every scan here walks. */
+const STORAGE = packageProgram(ROOT, "packages/storage");
 
 interface Ruling {
   readonly place: string;
@@ -41,10 +45,10 @@ const countsOf = (places: readonly Counts[]) =>
 /** Every place: one that asks itself, and one that gives or takes an answer which hides what nobody can read. */
 function everyPlace(): Counts[] {
   const leavesOpen = new Set(LISTED.filter(({ ruling }) => ruling === "reader").map(({ place }) => place));
-  const found = new Map<string, Counts>(
-    scanDecisions(decidingSources(ROOT)).map((each) => [each.place, { ...each, taken: 0 }]),
-  );
-  for (const { place, taken } of scanTaken(packageProgram(ROOT, "packages/storage"), leavesOpen))
+  const sources = decidingSources(ROOT);
+  useTrees(STORAGE, ROOT, sources);
+  const found = new Map<string, Counts>(scanDecisions(sources).map((each) => [each.place, { ...each, taken: 0 }]));
+  for (const { place, taken } of scanTaken(STORAGE, leavesOpen))
     found.set(place, { place, asked: 0, reversed: 0, ...found.get(place), taken });
   return [...found.values()];
 }
@@ -115,5 +119,30 @@ describe("every decision made by whether a stored text can be read", () => {
     // One that leaves the side to whoever asks it puts those on the list.
     const settle = { place: "one.ts settle", taken: 1, from: ["one.ts citesNone"] };
     expect(takenIn(text, ["one.ts citesNone"])).toEqual([listOf, citesNone, settle]);
+  });
+
+  it("is found at whoever is given a basis of which only a part is known, and does not hand that on", () => {
+    const text = `interface Array<T> { length: number; [index: number]: T }
+      interface Basis { files: string[]; w?: number; unknown?: true }
+      interface Row { files: string[]; unreadable?: string[] }
+      function without(basis: Basis): Basis { return { ...basis, files: [] }; }
+      function revision(basis: Basis | undefined) { return basis?.w ?? 1; }
+      function moves(basis: Basis) { return without(basis).files; }
+      function isBare({ files }: Row) { return files.length === 0; }
+      function firstOf({ files }: Row) { return files[0]; }`;
+    expect(takenIn(text)).toEqual([
+      { place: "one.ts revision", taken: 1, from: ["one.ts revision"] },
+      { place: "one.ts moves", taken: 2, from: ["one.ts moves", "one.ts without"] },
+      { place: "one.ts isBare", taken: 1, from: ["one.ts isBare"] },
+    ]);
+    expect(scan("function one(now: Basis) { return now.unknown ? 1 : 2; }")).toEqual([
+      { place: "one.ts one", asked: 1, reversed: 0 },
+    ]);
+  });
+});
+
+describe("the evidence of the reads register", () => {
+  it("is shared only by places tied to each other by what uses what", () => {
+    expect(sharedApart(STORED_READS, scanUses(STORAGE))).toEqual([]);
   });
 });

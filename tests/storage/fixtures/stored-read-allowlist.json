@@ -337,6 +337,10 @@
         "count": 1,
         "reason": "the one reader of stored page sections and the text made from them"
       },
+      "readableSections": {
+        "count": 1,
+        "reason": "the one decode of the sections as a value that keeps \"unreadable\" apart"
+      },
       "sectionsText": {
         "count": 1,
         "reason": "the one reader of stored page sections and the text made from them"
@@ -369,10 +373,6 @@
         "count": 1,
         "reason": "stored sections, marks, review token and Session summaries of page reads and saves"
       },
-      "KnowledgePageService.applySectionUpdate": {
-        "count": 1,
-        "reason": "stored sections, marks, review token and Session summaries of page reads and saves"
-      },
       "KnowledgePageService.changedSince": {
         "count": 1,
         "reason": "stored sections, marks, review token and Session summaries of page reads and saves"
@@ -384,6 +384,10 @@
       "KnowledgePageService.contextOf": {
         "count": 1,
         "reason": "stored sections, marks, review token and Session summaries of page reads and saves"
+      },
+      "KnowledgePageService.filesOfSessions": {
+        "count": 1,
+        "reason": "stored sections, versions and review tokens of Knowledge pages"
       },
       "KnowledgePageService.hasPendingLate": {
         "count": 1,
@@ -404,10 +408,6 @@
       "KnowledgePageService.moveProgress": {
         "count": 1,
         "reason": "stored sections, marks, review token and Session summaries of page reads and saves"
-      },
-      "KnowledgePageService.filesOfSessions": {
-        "count": 1,
-        "reason": "stored sections, versions and review tokens of Knowledge pages"
       },
       "KnowledgePageService.pagesCitingSessions": {
         "count": 1,
@@ -445,8 +445,12 @@
         "count": 1,
         "reason": "stored sections, marks, review token and Session summaries of page reads and saves"
       },
+      "carriedSections": {
+        "count": 1,
+        "reason": "the sections before the write, each of which keeps its marks; unreadable ones are an unknown baseline"
+      },
       "markedSections": {
-        "count": 2,
+        "count": 1,
         "reason": "stored sections, marks, review token and Session summaries of page reads and saves"
       },
       "mergedPage": {
@@ -1473,6 +1477,10 @@
         "count": 2,
         "reason": "guarded changed files and summary lines a text filter reads"
       },
+      "SESSION_TEXT_UNREADABLE_SQL": {
+        "count": 2,
+        "reason": "whether nobody can read a text that search indexes, asked of the whole cell as the mark does; the skip is recorded"
+      },
       "SUMMARY_LINES_SQL": {
         "count": 2,
         "reason": "guarded changed files and summary lines a text filter reads"
@@ -1480,10 +1488,6 @@
       "SUMMARY_SQL": {
         "count": 1,
         "reason": "guarded changed files and summary lines a text filter reads"
-      },
-      "unreadableSql": {
-        "count": 1,
-        "reason": "whether the cell its caller names reads"
       }
     },
     "packages/storage/src/stored-cell-sql.ts": {

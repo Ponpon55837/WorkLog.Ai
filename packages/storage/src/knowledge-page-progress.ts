@@ -204,11 +204,11 @@ export function serializeBasis({ lack, cited, files, linked, unknown, h, w }: Re
 }
 
 /**
- * What a whole read judged the passed Sessions under. Of a page nobody can read it listed every one that was not surely
- * judged before, so it judged them as it does where the evidence lacks.
+ * What a read judged the passed Sessions under. Of a page nobody can read it listed all that were not surely judged,
+ * but only where it compared them with a stored basis: without one no read lists any, so none was judged.
  */
-export const judgedUnder = (now: ReviewBasis): ReviewBasis =>
-  now.unknown ? { lack: true, cited: now.cited, files: now.files, linked: now.linked } : now;
+export const judgedUnder = (now: ReviewBasis, isCompared: boolean): ReviewBasis =>
+  now.unknown && isCompared ? { lack: true, cited: now.cited, files: now.files, linked: now.linked } : now;
 
 /**
  * The basis to store after a token-backed write. `base` is the one Sessions were passed under: that of its read, `was`,

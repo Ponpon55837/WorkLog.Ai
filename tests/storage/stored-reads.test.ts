@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { CELLS, cellOf } from "../../packages/storage/src/stored-cells.js";
 import { initializeWorkIntelligenceDatabase } from "../../packages/storage/src/database-initialization.js";
-import { STORED_READS as ROWS, textOf, type Guard, type StoredRead } from "../helpers/stored-reads.js";
+import { STORED_READS as ROWS, sharedApart, textOf, type Guard, type StoredRead } from "../helpers/stored-reads.js";
 import { readingSources, scanReadPlaces, scanSilentReads } from "../helpers/stored-read-scan.js";
 import { DatabaseSync } from "node:sqlite";
 
@@ -86,6 +86,24 @@ describe("every read of a stored cell", () => {
   it("gives one answer for none and for unreadable only where that is listed", () => {
     const silent = ROWS.flatMap((row) => (row.silent ? [[row.place, row.silent] as const] : []));
     expect(Object.fromEntries(silent.sort())).toEqual(Object.fromEntries([...scanSilentReads(SOURCES)].sort()));
+  });
+
+  it("names no column it does not read as shown alone or elsewhere", () => {
+    const strangers = ROWS.filter(({ columns = {}, elsewhere = [], alone = [] }) =>
+      [...elsewhere, ...alone].some((column) => !(column in columns)),
+    );
+    expect(strangers).toEqual([]);
+  });
+
+  it("is red where two places that never meet name the same evidence", () => {
+    const columns = { "knowledge.tags_json": ["work_recall", "unreadable"] } as const;
+    const rows = ["a.ts one", "b.ts two", "c.ts three"].map((place) => ({ place, columns }));
+    const uses = new Map([["a.ts one", new Set(["b.ts two"])]]);
+    expect(sharedApart(rows, uses)).toEqual(['["knowledge.tags_json","work_recall"]: a.ts one, c.ts three']);
+    expect(sharedApart(rows, new Map([...uses, ["c.ts three", new Set(["b.ts two"])]]))).toEqual([]);
+    const [one, two, three] = rows;
+    expect(sharedApart([one!, two!, { ...three!, elsewhere: ["knowledge.tags_json"] }], uses)).toEqual([]);
+    expect(sharedApart([one!, two!, { ...three!, alone: ["knowledge.tags_json"] }], uses)).toEqual([]);
   });
 
   // An entry of the matrix is looked up where it runs: `stored-read-guards.test.ts` of the server and of the MCP.

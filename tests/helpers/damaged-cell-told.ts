@@ -13,7 +13,7 @@
  * That an answer differs is no word of its own, and what one record says of itself tells nothing of another. Nor is a
  * word enough where it cannot be why: beside `unreadableSessions` a count that verifications make moves by no more than
  * that number does, and any other count not at all; a verification nobody can read is never told as another one; and what
- * another Session owes stays owed. A page as full as before, of a list that is longer now, has only moved on.
+ * another Session owes stays owed. A page as full as before has moved on by as many entries as its list is longer now, and by no more.
  */
 import { DERIVED } from "./write-world.js";
 import { parts, type Column } from "./damaged-cell.js";
@@ -195,13 +195,17 @@ function isLeftOut({ path, around, whole }: Place, isNamed: (object: Json) => bo
     .some((entry) => entry.id === whole.slug && isNamed(entry));
 }
 
-/** Whether an entry is gone from a page because others came before it: the page is as full, and its list says it is longer. */
-function isPushedOn({ path, around }: Place): boolean {
+/**
+ * Whether an entry is gone from a page because others came before it: the page is as full, its list is longer, and no
+ * more are gone of it than it is longer by.
+ */
+function isPushedOn({ path, around }: Place, places: readonly Place[]): boolean {
   const key = /\.(\w+)\[\] \(gone\)$/u.exec(path)?.[1];
   const [here, there] = around.at(-1) ?? [{}, {}];
   if (key === undefined || amount(here[key]) !== amount(there[key])) return false;
   const total = (object: Json) => object.total ?? object[`total${key[0]!.toUpperCase()}${key.slice(1)}`];
-  return Number(total(here)) > Number(total(there));
+  const gone = places.filter((each) => each.path === path && each.around.at(-1)?.[0] === here).length;
+  return Number(total(here)) - Number(total(there)) >= gone;
 }
 
 /** Whether a thing owed is gone that is another Session's than the one of the bad text. */
@@ -321,10 +325,12 @@ export function unsaid(whole: unknown, said: unknown, column: Column, row: unkno
   const isWrong = (place: Place) => isOwedByOther(place, owner) || isToldAsAnother(place, column, owner);
   // A list with room again shows another record: that one lacks nothing.
   const isOther = (place: Place) => place.path.endsWith("(new)") && idOf(place.said) !== id;
+  const places = differences(whole, said, "", []);
+  const isMoreUnreadable = unreadableIn(said) > unreadableIn(whole);
   return [
     ...new Set(
-      differences(whole, said, "", [])
-        .filter((place) => !isPushedOn(place))
+      places
+        .filter((place) => !(isMoreUnreadable && isPushedOn(place, places)))
         .filter((place) => isWrong(place) || (!isOther(place) && !isRight(place, column) && !isTold(place, names, id)))
         .map(({ path }) => path),
     ),

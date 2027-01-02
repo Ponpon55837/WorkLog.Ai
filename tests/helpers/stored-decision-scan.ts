@@ -21,7 +21,8 @@ export interface DecisionPlace {
 /** What reads a cell in TypeScript or in SQL: an expression over one of these says something of a stored text. */
 const READS =
   /\b(?:decode|withoutWord|read(?:ChangedFiles|Verification|Sections|EventDetails)|parseStoredSections|(?:stored|indexed|throughIndex|details)CaseSql|stored(?:Entries|Count)Sql|citesSessionsSql|changedFilesConfirmedSql|rowVerificationSql|indexedVerificationSql|verificationStateSql|(?:row|session)NotInProgressSql|statesSql|SESSION_TEXT_UNREADABLE_SQL)\b/u;
-const UNREADABLE = /unreadable/iu;
+/** The word, and the mark of a basis of which only a part is known (`ReviewBasis.unknown`). */
+const UNREADABLE = /unreadable|(?<!LEVEL|common)\.unknown\b/iu;
 const EXPRESSION = /^(?:stored|indexed|throughIndex|details)CaseSql$/u;
 const ENTRIES = /^(?:stored(?:Entries|Count)Sql|citesSessionsSql|withoutWord)$/u;
 const LOGICAL = new Set([
@@ -54,12 +55,24 @@ function isOutermost({ parent }: ts.Node): boolean {
   return !ts.isIfStatement(parent) && !ts.isConditionalExpression(parent);
 }
 
+/** What `isAsked` and `turnsRound` look at. */
+const LOOKED_AT = new Set([
+  ts.SyntaxKind.CallExpression,
+  ts.SyntaxKind.IfStatement,
+  ts.SyntaxKind.ConditionalExpression,
+  ts.SyntaxKind.CaseClause,
+  ts.SyntaxKind.BinaryExpression,
+  ts.SyntaxKind.PrefixUnaryExpression,
+  ts.SyntaxKind.TemplateExpression,
+]);
+
 function isAsked(node: ts.Node, textOf: (part: ts.Node) => string): boolean {
   const names = (part: ts.Node) => UNREADABLE.test(textOf(part));
   if (ts.isCallExpression(node))
     return EXPRESSION.test(textOf(node.expression)) || ENTRIES.test(textOf(node.expression));
   if (ts.isIfStatement(node)) return names(node.expression);
-  if (ts.isConditionalExpression(node)) return names(node.condition);
+  if (ts.isConditionalExpression(node))
+    return [node.condition, ...[node.whenTrue, node.whenFalse].filter(ts.isStringLiteral)].some(names);
   if (ts.isCaseClause(node)) return names(node.expression);
   if (!ts.isBinaryExpression(node) || !isOutermost(node)) return false;
   if (LOGICAL.has(node.operatorToken.kind)) return names(node.left);
@@ -79,11 +92,11 @@ function answersOf(sources: readonly Source[]): RegExp {
     walk(source, (node, owner) => {
       if (ts.isVariableDeclaration(node) && /^[A-Z]\w+_SQL$/u.test(node.name.getText()) && READS.test(node.getText()))
         sql.add(node.name.getText());
-      if (!ts.isFunctionLike(node) || !READS.test(node.getText())) return;
+      if (!ts.isFunctionLike(node)) return;
       const body = ts.isArrowFunction(node) ? node.body : undefined;
       const isAnswer = node.type?.getText() === "boolean" || (body !== undefined && isYesOrNo(body));
       const name = owner.split(".").at(-1)!;
-      if (isAnswer && /^[a-z]\w{5,}$/u.test(name)) names.add(name);
+      if (isAnswer && /^[a-z]\w{5,}$/u.test(name) && READS.test(node.getText())) names.add(name);
     });
   return new RegExp(`\\b(?:(?:${[...names].join("|")})\\(|(?:${[...sql].join("|")})\\b)`, "u");
 }
@@ -115,7 +128,8 @@ export function scanDecisions(sources: readonly Source[]): DecisionPlace[] {
   for (const each of sources) {
     const { script, template } = partsOf(each);
     const name = each.file.replace(/^packages\/storage\/src\//u, "").replace("/src/", "/");
-    walk({ file: `${each.file}.ts`, text: script }, (node, owner) => {
+    walk(script === each.text ? each : { file: `${each.file}.ts`, text: script }, (node, owner) => {
+      if (!LOOKED_AT.has(node.kind)) return;
       if (isAsked(node, textOf)) add(`${name} ${owner}`, "asked", 1, textOf(node));
       const turned = turnsRound(node, textOf, answers);
       if (turned > 0) add(`${name} ${owner}`, "reversed", turned, textOf(node));

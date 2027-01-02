@@ -62,7 +62,18 @@ export const readingSources = (repositoryRoot: string): Source[] => [
   ...["mcp", "server", "web"].flatMap((name) => sourcesIn(repositoryRoot, "apps", name)),
 ];
 
+/** Only these have a name of their own here; asked first, as most nodes are none. */
+const NAMED = new Set([
+  ts.SyntaxKind.FunctionDeclaration,
+  ts.SyntaxKind.ClassDeclaration,
+  ts.SyntaxKind.MethodDeclaration,
+  ts.SyntaxKind.GetAccessor,
+  ts.SyntaxKind.Constructor,
+  ts.SyntaxKind.VariableDeclaration,
+]);
+
 function nameOf(node: ts.Node): string | undefined {
+  if (!NAMED.has(node.kind)) return undefined;
   if (ts.isFunctionDeclaration(node) || ts.isClassDeclaration(node)) return node.name?.getText();
   if (ts.isMethodDeclaration(node) || ts.isGetAccessorDeclaration(node)) return node.name.getText();
   if (ts.isConstructorDeclaration(node)) return "constructor";
@@ -73,18 +84,32 @@ function nameOf(node: ts.Node): string | undefined {
   return isFunction || ts.isSourceFile(node.parent.parent.parent) ? node.name.text : undefined;
 }
 
+/** Each text is parsed once, however many scans walk it, and not at all where a program has (`useTrees`). */
+const trees = new WeakMap<Source, ts.SourceFile>();
+
+export function useTrees(program: ts.Program, root: string, sources: readonly Source[]): void {
+  // It gives the nodes their parents.
+  program.getTypeChecker();
+  for (const source of sources) {
+    const tree = program.getSourceFile(join(root, source.file));
+    if (tree?.text === source.text) trees.set(source, tree);
+  }
+}
+
 export function walk(source: Source, visit: (node: ts.Node, owner: string) => void): void {
-  walkTree(ts.createSourceFile(source.file, source.text, ts.ScriptTarget.Latest, true), visit);
+  const tree = trees.get(source) ?? ts.createSourceFile(source.file, source.text, ts.ScriptTarget.Latest, true);
+  trees.set(source, tree);
+  walkTree(tree, visit);
 }
 
 export function walkTree(tree: ts.SourceFile, visit: (node: ts.Node, owner: string) => void): void {
-  const descend = (node: ts.Node, owners: readonly string[]): void => {
+  const descend = (node: ts.Node, owner: string): void => {
     const name = nameOf(node);
-    const next = name === undefined ? owners : [...owners, name];
-    visit(node, next.join(".") || "(module)");
+    const next = name === undefined ? owner : owner === "" ? name : `${owner}.${name}`;
+    visit(node, next || "(module)");
     ts.forEachChild(node, (child) => descend(child, next));
   };
-  descend(tree, []);
+  descend(tree, "");
 }
 
 function calledName(node: ts.Node): string | undefined {

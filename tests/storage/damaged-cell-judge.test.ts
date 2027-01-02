@@ -39,15 +39,21 @@ describe("the judge of an answer beside a bad text", () => {
     expect(places(right)).toEqual([]);
   });
 
-  it("takes a page that moved on for one thing more, and none that lacks another under the same total", () => {
-    const page = (total: number, item: object) => ({ outcome: "thread_owed_page", total, items: [item] });
-    const before = page(2, thing("session-1", "outstanding", "Mend the fence"));
+  it("takes a page that moved on by as many things as there are more, if it says why, and no other", () => {
+    const fence = thing("session-1", "outstanding", "Mend the fence");
+    const shed = thing("session-3", "outstanding", "Paint the shed");
     const item = thing(BAD, "verification", "unreadable");
     const told = { unreadableSessions: 1 };
-    const judged = (total: number) =>
-      unsaid(before, { ...page(total, item), ...told }, "sessions.verification_json", BAD);
-    expect(judged(3)).toEqual([]);
-    expect(judged(2)).toEqual([".items[] (gone)"]);
+    const page = (total: number, ...items: readonly object[]) => ({ outcome: "thread_owed_page", total, items });
+    const judged = (before: object, said: object) => unsaid(before, said, "sessions.verification_json", BAD);
+    expect(judged(page(2, fence), { ...page(3, item), ...told })).toEqual([]);
+    const gone = [".items[] (gone)"];
+    expect(judged(page(2, fence), page(3, thing(BAD, "outstanding", "Water it")))).toEqual([".total", ...gone]);
+    expect(judged(page(2, fence), { ...page(2, item), ...told })).toEqual(gone);
+    expect(judged(page(2, fence), { ...page(1, item), ...told })).toEqual(gone);
+    const two = [item, thing(BAD, "outstanding", "Water it")];
+    expect(judged(page(3, fence, shed), { ...page(4, ...two), ...told })).toEqual(gone);
+    expect(judged(page(3, fence, shed), { ...page(5, ...two), ...told })).not.toContain(gone[0]);
   });
 
   it.each([

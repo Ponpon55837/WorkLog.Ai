@@ -250,6 +250,36 @@ describe("a page whose sections nobody can read", () => {
     },
   );
 
+  it.each([false, true])(
+    "asks for each source to be checked where a file takes the place of a page that asked it (unreadable: %s)",
+    (isDamaged) => {
+      const b = a.twin();
+      tick();
+      b.store.updateSessionMetadata({ sessionId: b.source, changedFiles: ["docs/pear.md"], changedFilesMode: "merge" });
+      tick();
+      b.save(b.read().reviewToken);
+      // The page comes first, and the change its writer knew of only later: until somebody looks, it may not be known.
+      const early = b.file();
+      for (const rows of Object.values(early.tables))
+        if (rows.some((row) => "session_id" in row)) rows.splice(0, Infinity);
+      early.tables.sessions.splice(0, Infinity);
+      a.take(early);
+      tick();
+      a.take(b.file());
+      expect([a.page(), b.page()].map(({ version, needsReview = false }) => [version, needsReview])).toEqual([
+        [2, true],
+        [2, false],
+      ]);
+      tick();
+      const upsertSections = [{ heading: "More", content: "Water it.", sourceSessionIds: [b.source] }];
+      const update = { projectRoot: b.root, slug: SLUG, idempotencyKey: "more", upsertSections };
+      b.store.saveKnowledgePage({ ...update, reviewToken: b.read().reviewToken });
+      if (isDamaged) write(DAMAGED);
+      a.take(b.file());
+      expect(a.page()).toMatchObject({ version: 3, needsReview: true });
+    },
+  );
+
   it("lets the user withdraw a request, which says nothing of the page", () => {
     a.request();
     write(DAMAGED);
@@ -261,10 +291,10 @@ describe("a page whose sections nobody can read", () => {
 
 describe("a page with a source whose changed files nobody can read", () => {
   const SHARED = "src/gate.ts";
-  const add = (key: string, file: string, minutes = 0): string => {
+  const add = (key: string, file: string, minutes = 0, computer = a): string => {
     tick();
-    const saved = a.store.finalizeSession({
-      projectRoot: a.root,
+    const saved = computer.store.finalizeSession({
+      projectRoot: computer.root,
       idempotencyKey: key,
       title: key,
       summary: "Fictional summary.",
@@ -301,6 +331,36 @@ describe("a page with a source whose changed files nobody can read", () => {
       expect(list()).toEqual({ newSessionCount: 0, ids: [] });
       setFiles(JSON.stringify([SHARED]));
       expect(list()).toEqual({ newSessionCount: 0, ids: [] });
+    },
+  );
+
+  it.each([false, true])(
+    "gives back a source that changed here once an edit drops it, also where a file moved the page (unreadable: %s)",
+    (isDamaged) => {
+      const [changed, lost] = [add("changed", SHARED), add("lost", "docs/pear.md")];
+      const sections = [{ heading: "All", content: "Shut.", sourceSessionIds: [changed, lost, a.source] }];
+      a.request();
+      a.save(a.read().reviewToken, undefined, sections);
+      const setFiles = a.store.databaseHandle.prepare("UPDATE sessions SET changed_files_json = ? WHERE id = ?");
+      if (isDamaged) setFiles.run("[", lost);
+      const b = a.twin();
+      tick();
+      a.store.updateSessionMetadata({ sessionId: changed, changedFiles: ["docs/pear.md"], changedFilesMode: "merge" });
+      const more = add("more", SHARED, 0, b);
+      const { reviewToken } = b.read();
+      b.store.markKnowledgePageChecked({ projectRoot: b.root, slug: SLUG, reviewToken, throughSessionId: more });
+      const reasons = () => {
+        const read = a.read();
+        return "sessions" in read && read.sessions.find(({ id }) => id === changed)?.reasons;
+      };
+      const { covered_through_session_id: was } = progress() as { covered_through_session_id: string };
+      expect([was, reasons()]).toEqual([lost, ["source_changed"]]);
+      tick();
+      a.take(b.file());
+      expect(progress()).toMatchObject({ covered_through_session_id: more });
+      if (isDamaged) setFiles.run('["docs/pear.md"]', lost);
+      a.webSave(a.page(), [{ heading: "All", content: "Shut.", sourceSessionIds: [lost, a.source] }]);
+      expect(reasons()).toEqual(["late"]);
     },
   );
 });

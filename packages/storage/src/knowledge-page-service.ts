@@ -2566,7 +2566,7 @@ export class KnowledgePageService {
         before.version === 0
           ? null
           : movedBasis(
-              (move ? undefined : stored) ?? judgedUnder(was.basis),
+              (move ? undefined : stored) ?? judgedUnder(was.basis, stored !== undefined),
               was.basis,
               next,
               new Set(idsOf(changed)),

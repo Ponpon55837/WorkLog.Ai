@@ -164,11 +164,11 @@ export class PageComputer {
     return list.items.find(({ slug }) => slug === SLUG)!;
   }
 
-  public webSave({ id, version, updateRequests = [] }: KnowledgePageRecord) {
+  public webSave({ id, version, updateRequests = [] }: KnowledgePageRecord, sections = this.sections()) {
     return this.store.updateKnowledgePage({
       pageId: id,
       baseVersion: version,
-      sections: this.sections(),
+      sections,
       seenRequestIds: updateRequests.map((request) => request.id),
     });
   }

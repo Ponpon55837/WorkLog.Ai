@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { mayReturn, returnsUnder, type ReviewBasis } from "../../packages/storage/src/knowledge-page-progress.js";
+import {
+  mayReturn,
+  movedBasis,
+  parseBasis,
+  returnsUnder,
+  type ReviewBasis,
+} from "../../packages/storage/src/knowledge-page-progress.js";
 
 const subsets = <T>(items: readonly T[]): T[][] =>
   Array.from({ length: 1 << items.length }, (_, mask) => items.filter((_, index) => mask & (1 << index)));
@@ -52,5 +58,13 @@ describe("whether a passed Session can have come back", () => {
       }
     expect(moved).toBeGreaterThan(1_000);
     expect(wrong.slice(0, 3)).toEqual([]);
+  });
+
+  it("stays possible of what was passed under a basis of which a part was unknown, after a write moved that basis", () => {
+    const now: ReviewBasis = { lack: false, cited: ["a"], files: ["f"], linked: [] };
+    const passedUnder: ReviewBasis = { ...now, unknown: true };
+    const moved = (base: ReviewBasis) => parseBasis(movedBasis(base, base, now, new Set(), undefined, undefined))!;
+    expect(mayReturn(now, moved(now))).toBe(false);
+    expect(mayReturn(now, moved(passedUnder))).toBe(true);
   });
 });

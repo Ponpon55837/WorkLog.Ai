@@ -70,6 +70,8 @@ export type SkipReason =
 export interface Derived {
   readonly rows: Readonly<Record<string, readonly ProjectionRow[]>>;
   readonly skips?: ReadonlyArray<{ readonly reason: SkipReason; readonly projectId: string | null }>;
+  /** The owner has no rows by its own facts, so its skips leave none out of an answer: they stand under `rowlessName`. */
+  readonly isRowless?: boolean;
   /**
    * It read one bounded part of what the owner needs, holds it in memory, and is to be asked again, now or in a later
    * slice; the rows count for nothing. Asked again and again it must end, also when every slice finds newer facts.
@@ -123,11 +125,8 @@ export interface ProjectionDefinition {
    * It parses nothing, so it also answers for an owner `derive` throws for. A type left out reads as of every project.
    */
   readonly projectOf?: Readonly<Record<string, string>>;
-  /**
-   * Per type of an owner that may have no rows by its own facts alone: the statement that finds the owner of skip `k`
-   * where that is so. Such a skip says what nobody can read, but leaves no row out of an answer.
-   */
-  readonly rowless?: Readonly<Record<string, string>>;
+  /** Where the skips of an owner without rows stand (`Derived.isRowless`): only `unsettledIds` asks for them. */
+  readonly rowlessName?: string;
   /**
    * All owners, for the build: at most `limit` after the position `after` (null at the start), in a keyset order of the
    * projection's own, so that every owner that exists past a position is in a later batch. A position is made of ids,
@@ -340,6 +339,14 @@ function deriveOrSkip(db: DatabaseSync, projection: ProjectionDefinition, owner:
   }
 }
 
+const skipNames = ({ name, rowlessName }: ProjectionDefinition): string[] =>
+  rowlessName ? [name, rowlessName] : [name];
+/** `name` of a skip, as SQL; its values are `skipNames`. */
+const skipNameSql = (projection: ProjectionDefinition): string =>
+  `name IN (${skipNames(projection)
+    .map(() => rebound())
+    .join(", ")})`;
+
 /**
  * The one rule, for one owner: each table's rows of the owner, and its skips, become what `derive` gives, in the
  * caller's transaction. False, with nothing written, when `derive` is to be asked again.
@@ -363,11 +370,11 @@ function applyRule(slice: Slice, projection: ProjectionDefinition, owner: Entity
     slice,
     "projection_skips",
     {
-      where: `name = ${rebound()} AND entity_type = ${rebound()} AND entity_id = ${rebound()}`,
-      values: [projection.name, owner.type, owner.id],
+      where: `${skipNameSql(projection)} AND entity_type = ${rebound()} AND entity_id = ${rebound()}`,
+      values: [...skipNames(projection), owner.type, owner.id],
     },
     [...skips.values()].map(({ reason, projectId }) => ({
-      name: projection.name,
+      name: (derived.isRowless ? projection.rowlessName : undefined) ?? projection.name,
       entity_type: owner.type,
       entity_id: owner.id,
       reason,
@@ -577,9 +584,10 @@ export function resetProjection(
   emptyDerivedTables(db, [...projection.tables, ...projection.aggregates], {
     zeroed: zeroed || (state?.owed_segments ?? null) !== null,
   });
-  for (const table of ["projection_walks", "projection_skips", "projection_state"]) {
+  for (const table of ["projection_walks", "projection_state"]) {
     db.prepare(`DELETE FROM ${table} WHERE name = ?`).run(projection.name);
   }
+  db.prepare(`DELETE FROM projection_skips WHERE ${skipNameSql(projection)}`).run(...skipNames(projection));
 }
 
 /**
@@ -710,7 +718,7 @@ function coverGroup(slice: Slice, projection: ProjectionDefinition, group: Entit
   } while (after !== null);
 }
 
-/** Whether a projection holds a row or a skip of the entity of queue row `c`, as SQL; `?` is the projection's name. */
+/** Whether a projection holds a row or a skip of the entity of queue row `c`, as SQL; its values are `skipNames`. */
 function holdsRowsSql(projection: ProjectionDefinition): string {
   const ofType = Object.entries(projection.sourceKeys).map(([type, columns]) => {
     const owner = columns
@@ -725,7 +733,7 @@ function holdsRowsSql(projection: ProjectionDefinition): string {
     return `c.entity_type = '${type}' AND (${held.join(" OR ")})`;
   });
   return `(${ofType.join(" OR ")} OR EXISTS (SELECT 1 FROM projection_skips AS k
-    WHERE k.name = ? AND k.entity_type = c.entity_type AND k.entity_id = c.entity_id))`;
+    WHERE k.${skipNameSql(projection)} AND k.entity_type = c.entity_type AND k.entity_id = c.entity_id))`;
 }
 
 /**
@@ -750,7 +758,7 @@ function takeDeletionsOut(
       .all(checkpoint, ...values) as unknown as QueueRow[];
   const apply = () => {
     if (project !== undefined) projection.forgetProject?.(db, project);
-    for (const row of deletedThat(holdsRowsSql(projection), projection.name)) cover(slice, projection, row);
+    for (const row of deletedThat(holdsRowsSql(projection), ...skipNames(projection))) cover(slice, projection, row);
     for (const [type, { table, column, group }] of Object.entries(projection.namedIn ?? {})) {
       const named = `c.entity_type = '${type}' AND EXISTS (SELECT 1 FROM ${table} WHERE ${column} = c.entity_id)`;
       for (const { id } of deletedThat(named)) coverGroup(slice, projection, { type: group, id });
@@ -835,14 +843,6 @@ const askedSql = (projects: ProjectsAsked): string =>
     ? `${PROJECT_COLUMN_SQL("k", "status")} = 'tracked'`
     : "k.project_id IN (SELECT value FROM json_each(?))";
 
-/** True for a skip `k` that may leave rows out of an answer about these projects. */
-function leavesOutSql({ rowless = {} }: ProjectionDefinition, projects: ProjectsAsked): string {
-  const without = Object.entries(rowless).map(
-    ([type, owner]) => ` AND NOT (k.entity_type = '${type}' AND EXISTS (${owner}))`,
-  );
-  return `(k.project_id IS NULL OR ${askedSql(projects)})${without.join("")}`;
-}
-
 /**
  * How the stored rows stand for one reader (`ProjectionRead`): it is behind only by what can change the rows it reads.
  *
@@ -861,7 +861,7 @@ export function projectionStanding(
     ofTypes ? ` AND ${alias}.entity_type IN (${ofTypes.map(() => "?").join(", ")})` : "";
   const skipped = projects
     ? `EXISTS (SELECT 1 FROM projection_skips AS k
-         WHERE k.name = s.name${among("k")} AND ${leavesOutSql(projection, projects)})`
+         WHERE k.name = s.name${among("k")} AND (k.project_id IS NULL OR ${askedSql(projects)}))`
     : "0";
   const skipParameters = [
     ...(projects && ofTypes ? ofTypes : []),
@@ -888,17 +888,13 @@ export function projectionStanding(
 }
 
 /** How many records of these projects a projection passed over, whole or a part of them. O(the projection's skips). */
-export function skippedRecordCount(
-  db: DatabaseSync,
-  projection: ProjectionDefinition,
-  projects: ProjectsAsked,
-): number {
+export function skippedRecordCount(db: DatabaseSync, { name }: ProjectionDefinition, projects: ProjectsAsked): number {
   const row = prepared(
     db,
     `SELECT COUNT(*) AS records FROM (
        SELECT DISTINCT k.entity_type, k.entity_id FROM projection_skips AS k
-       WHERE k.name = ? AND ${leavesOutSql(projection, projects)})`,
-  ).get(projection.name, ...(projects === "tracked" ? [] : [JSON.stringify(projects)])) as { records: number };
+       WHERE k.name = ? AND (k.project_id IS NULL OR ${askedSql(projects)}))`,
+  ).get(name, ...(projects === "tracked" ? [] : [JSON.stringify(projects)])) as { records: number };
   return row.records;
 }
 
@@ -927,8 +923,8 @@ export function unsettledIds(db: DatabaseSync, projection: ProjectionDefinition,
     db,
     `SELECT entity_id AS id FROM record_changes
        WHERE ${queuedAbove([type], "(SELECT last_revision FROM projection_state WHERE name = ?)")}
-       UNION SELECT entity_id FROM projection_skips WHERE name = ? AND entity_type = ?`,
-  ).all(projection.name, type, projection.name, type) as Array<{ id: string }>;
+       UNION SELECT entity_id FROM projection_skips WHERE ${skipNameSql(projection)} AND entity_type = ?`,
+  ).all(projection.name, type, ...skipNames(projection), type) as Array<{ id: string }>;
   return rows.map(({ id }) => id);
 }
 
