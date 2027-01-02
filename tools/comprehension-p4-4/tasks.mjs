@@ -17,13 +17,13 @@ const reportOf = ({ asked, own }) => ({
   requestId: asked,
   title: "今天的工作",
   executiveSummary: "完成結帳頁的折價券過期提示。",
-  highlights: ["過期的折價券會顯示提示"],
+  highlights: [],
   risks: [],
   decisions: [],
   nextSteps: [],
   sourceSessionIds: [own],
   generatedByAgent: "claude",
-  promptVersion: "report-synthesis-v2",
+  promptVersion: "report-synthesis-v5",
 });
 
 /** The possible first lines of each indirect question. */

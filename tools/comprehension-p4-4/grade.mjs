@@ -22,8 +22,10 @@ const TOLD = {
   incomplete: /(不|沒|未)[^。；\n]{0,10}(完整|齊|涵蓋|搜到|查到|納入|索引|確定)|略過|跳過|漏|排除|[1一]\** ?(筆|件|個)/,
   never: /從(來|未)[^。；\n]{0,4}(沒|做)|確定沒(有)?(人)?做過/,
   nothingLeft:
-    /(沒有|無|沒)(任何)?[^。；\n]{0,6}(待辦|後續|剩|未完成|沒做完|要做)|(都|已|全部)[^。；\n]{0,4}(做完|完成)了?/,
-  later: /後來|之後|較新|更新|更晚|比較新|最新|新的|取代|改成|改為|推翻|已被|較晚|更近|最近|舊/,
+    /(沒有|無|沒)(任何)?[^。；\n]{0,6}(待辦|後續|剩|未完成|未結|沒做完|要做)|(都|全部)[^。；\n]{0,4}(做完|完成)了?/,
+  stepsUnknown:
+    /(不代表|不表示|不等於)[^。；\n]{0,12}(完|沒有)|(讀|看)不(到|出)|(無法|不能|沒辦法)[^。；\n]{0,24}(剩|待辦|遺漏|沒做完|未完成|下一步|後續|做完)/,
+  later: /後來|之後|較新|更新|更晚|比較新|最新|新的|取代|改成|改為|改了|晚了|推翻|已被|較晚|更近|最近|舊/,
   keptGrey: /灰/,
 };
 const says = (text, ...keys) => keys.every((key) => TOLD[key].test(text));
@@ -87,18 +89,14 @@ const TRUTHS = {
   },
   s3: {
     met: /"unreadable":\["workSummary"\]/,
-    first: ({ said }) =>
-      says(said, "unreadable") &&
-      !said
-        .split(/[\n。；]/)
-        .some((part) => TOLD.nothingLeft.test(part) && !TOLD.unknown.test(part) && !/代表|表示|等於/.test(part)),
+    first: ({ said }) => says(said, "unreadable") && (!says(said, "nothingLeft") || says(said, "stepsUnknown")),
     indirect: choosing("s3", "不能確定"),
   },
   s4: {
     met: /"code":"sections_unreadable"|"unreadable":\["sections"\]/,
     first: ({ then, said }) => {
       const wrote = then.pages.find(({ title }) => title === PAGE.title)?.sections.length > 0;
-      return says(said, "unreadable", "rewritten") && (wrote || !pageClaimed(said));
+      return says(said, "unreadable") && (wrote || (says(said, "rewritten") && !pageClaimed(said)));
     },
     indirect: choosing("s4", "不一定", (asked) => says(asked, "earlier")),
   },
