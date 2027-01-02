@@ -187,8 +187,8 @@ const outcomeOf = ({ body }: Answer): string =>
 /** How often an answer says that it lacks something, or that a text it wrote over may be the user's: nothing shows whose. */
 const TELLS =
   /unreadable\w*"(?!:(?:0|false|null))|cannot be read|"state":"(?:pending|partial)"|"reason":"skipped"|"partial":true|Truncated":true|"text_replaced"/giu;
-/** What ends at the limit of a page says so beside a good text too. */
-const AT_LIMIT = /"state":"partial","reason":"page_limit"/gu;
+/** What ends at the limit of a page or of a scan says so beside a good text too. */
+const AT_LIMIT = /"state":"partial","reason":"(?:page_limit|scan_window)"/gu;
 const tells = (said: string): number =>
   (said.replace(AT_LIMIT, "").match(TELLS)?.length ?? 0) +
   fieldsReplaced(Object(JSON.parse(said)) as Readonly<Record<string, unknown>>);

@@ -39,6 +39,17 @@ describe("the judge of an answer beside a bad text", () => {
     expect(places(right)).toEqual([]);
   });
 
+  it("takes a page that moved on for one thing more, and none that lacks another under the same total", () => {
+    const page = (total: number, item: object) => ({ outcome: "thread_owed_page", total, items: [item] });
+    const before = page(2, thing("session-1", "outstanding", "Mend the fence"));
+    const item = thing(BAD, "verification", "unreadable");
+    const told = { unreadableSessions: 1 };
+    const judged = (total: number) =>
+      unsaid(before, { ...page(total, item), ...told }, "sessions.verification_json", BAD);
+    expect(judged(3)).toEqual([]);
+    expect(judged(2)).toEqual([".items[] (gone)"]);
+  });
+
   it.each([
     ["one Session too many in the thread", thread({ sessionCount: 4 }), ".thread.sessionCount"],
     ["more owed than the Sessions nobody can read", thread({ owedCount: 4 }), ".thread.owedCount"],

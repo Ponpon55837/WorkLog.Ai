@@ -102,7 +102,10 @@ const isName = (node: ts.Identifier): boolean => {
 };
 
 /** Each place of the storage with the functions it uses, and what is known of it where it is a function itself. */
-function stepsOf(program: ts.Program): { steps: Map<ts.Symbol, Step>; uses: Map<string, Map<ts.Symbol, number>> } {
+function stepsOf(
+  program: ts.Program,
+  visit?: (node: ts.Node, place: string) => void,
+): { steps: Map<ts.Symbol, Step>; uses: Map<string, Map<ts.Symbol, number>> } {
   const checker = program.getTypeChecker();
   const steps = new Map<ts.Symbol, Step>();
   const uses = new Map<string, Map<ts.Symbol, number>>();
@@ -113,6 +116,7 @@ function stepsOf(program: ts.Program): { steps: Map<ts.Symbol, Step>; uses: Map<
       const place = `${file} ${owner}`;
       const used = uses.get(place) ?? new Map<ts.Symbol, number>();
       uses.set(place, used);
+      visit?.(node, place);
       const name = nameOf(node);
       const symbol = name && symbolAt(checker, name);
       const signature = symbol && checker.getSignatureFromDeclaration(node as ts.SignatureDeclaration);
@@ -159,4 +163,21 @@ export function scanTaken(program: ts.Program, leavesOpen: ReadonlySet<string>):
       from: found.map(([each]) => open.get(each)!.place),
     };
   });
+}
+
+/** The places of the storage each place uses: functions, and constants such as a piece of SQL. */
+export function scanUses(program: ts.Program): Map<string, Set<string>> {
+  const checker = program.getTypeChecker();
+  const named = new Map<ts.Symbol, string>();
+  const { uses } = stepsOf(program, (node, place) => {
+    const name = ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) ? node.name : nameOf(node);
+    const symbol = name && place.endsWith(name.text) && symbolAt(checker, name);
+    if (symbol) named.set(symbol, place);
+  });
+  return new Map(
+    [...uses].map(([place, used]) => [
+      place,
+      new Set([...used.keys()].flatMap((each) => named.get(each) ?? []).filter((each) => each !== place)),
+    ]),
+  );
 }

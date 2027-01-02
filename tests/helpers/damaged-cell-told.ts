@@ -13,7 +13,7 @@
  * That an answer differs is no word of its own, and what one record says of itself tells nothing of another. Nor is a
  * word enough where it cannot be why: beside `unreadableSessions` a count that verifications make moves by no more than
  * that number does, and any other count not at all; a verification nobody can read is never told as another one; and what
- * another Session owes stays owed.
+ * another Session owes stays owed. A page as full as before, of a list that is longer now, has only moved on.
  */
 import { DERIVED } from "./write-world.js";
 import { parts, type Column } from "./damaged-cell.js";
@@ -195,6 +195,15 @@ function isLeftOut({ path, around, whole }: Place, isNamed: (object: Json) => bo
     .some((entry) => entry.id === whole.slug && isNamed(entry));
 }
 
+/** Whether an entry is gone from a page because others came before it: the page is as full, and its list says it is longer. */
+function isPushedOn({ path, around }: Place): boolean {
+  const key = /\.(\w+)\[\] \(gone\)$/u.exec(path)?.[1];
+  const [here, there] = around.at(-1) ?? [{}, {}];
+  if (key === undefined || amount(here[key]) !== amount(there[key])) return false;
+  const total = (object: Json) => object.total ?? object[`total${key[0]!.toUpperCase()}${key.slice(1)}`];
+  return Number(total(here)) > Number(total(there));
+}
+
 /** Whether a thing owed is gone that is another Session's than the one of the bad text. */
 const isOwedByOther = ({ path, whole }: Place, sessionId: string | undefined): boolean =>
   path.endsWith("(gone)") &&
@@ -315,6 +324,7 @@ export function unsaid(whole: unknown, said: unknown, column: Column, row: unkno
   return [
     ...new Set(
       differences(whole, said, "", [])
+        .filter((place) => !isPushedOn(place))
         .filter((place) => isWrong(place) || (!isOther(place) && !isRight(place, column) && !isTold(place, names, id)))
         .map(({ path }) => path),
     ),

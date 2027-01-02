@@ -78,13 +78,16 @@ for (const path of IMPORT_PATHS) {
 it.each(["knowledge_pages.sections_json", "sessions.changed_files_json"])(
   "takes the sources of a page as not known in full where %s cannot be read",
   (column) => {
-    const lacks = (damage: boolean) => {
+    const sources = (damage: boolean) => {
       const { w, db } = open();
       if (damage) damageCell(db, column, "not JSON", "first");
       const pages = [...takenIn("bundle", exported(w), w.root).get("knowledge_pages")!.values()];
-      return pages.map((page) => (JSON.parse(String(page.review_basis_json)) as { lack: boolean }).lack);
+      return pages.map((page) => {
+        const basis = JSON.parse(String(page.review_basis_json)) as { lack: boolean; unknown?: true };
+        return basis.lack ? "lacks" : basis.unknown ? "unknown" : "known";
+      });
     };
-    expect(lacks(false)).toEqual([false, false]);
-    expect(lacks(true).sort()).toEqual([false, true]);
+    expect(sources(false)).toEqual(["known", "known"]);
+    expect(sources(true).sort()).toEqual(["known", "unknown"]);
   },
 );
