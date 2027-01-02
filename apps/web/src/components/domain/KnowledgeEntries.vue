@@ -147,7 +147,7 @@ const view = computed<ListView>({
     knowledgeUnreported.value = value === "unreported" ? "only" : "";
   },
 });
-const awaitingRows = computed(() => !knowledgeSettled.value && !knowledgeError.value);
+const awaitingRows = computed(() => !knowledgeSettled.value && !(knowledgeLoaded.value && knowledgeError.value));
 const searchShown = computed(() => searchOpen.value || knowledgeQuery.value !== "");
 /** What this column narrows itself; the project is chosen above it and shows there. */
 const narrowed = computed(() =>
@@ -271,7 +271,7 @@ async function openShown(): Promise<void> {
   if (!projectsLoaded.value) return;
   const listed = ordered.value.find((item) => item.id === id);
   // A record the loaded rows lack cannot be told apart from a slow list until the list has answered.
-  if (awaitingRows.value || (!listed && !knowledgeLoaded.value)) return;
+  if (awaitingRows.value) return;
   const named = id === chosenId.value ? knowledgeProjectId.value : "";
   const projectId = named || listed?.projectId || "";
   const lookup = await projectsStore.findTrackedProject(projectId);
