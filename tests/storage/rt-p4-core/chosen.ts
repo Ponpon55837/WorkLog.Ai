@@ -20,7 +20,7 @@ import { differingFields } from "../../../packages/storage/src/project-data-diff
 import { hydrateRow } from "../../../packages/storage/src/project-data-spill.js";
 import { listedDecisions, listedTexts } from "../../../packages/storage/src/session-content.js";
 import { choicesOf, previewWithDifferences } from "../../helpers/import-choices.js";
-import { OPS, placeOf, proposed, random, read, type Found } from "./fuzz.js";
+import { OPS, placeOf, proposed, random, read, type Found, sameLinked } from "./fuzz.js";
 import { union, within } from "./model.js";
 import { DIAGRAM, fileOf, first, twin, type Pc } from "./world.js";
 import { makeTemporaryDirectory } from "../../helpers/temporary-directory.js";
@@ -373,10 +373,6 @@ const leftOut = (pc: Pc) =>
        WHERE i.text NOT IN (SELECT value FROM json_each(s.work_summary_json, '$.nextSteps'))`,
     ).map(({ id }) => `outstanding_items|${id}`),
   );
-
-/** Each computer linked the same two by itself: who did so, a person or an Agent, is no difference of the link. */
-const sameLinked = (...links: ReadonlyArray<{ says: string }>) =>
-  new Set(links.map(({ says }) => (JSON.parse(says) as unknown[]).filter((_, place) => place !== 3).join())).size === 1;
 
 const NOBODY: Answer = () => "undecided";
 

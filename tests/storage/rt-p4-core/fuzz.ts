@@ -29,6 +29,18 @@ const said = Object.fromEntries(
 ) as Record<VersionedTable, string[]>;
 /** Where `read` tells a column of a row. */
 export const placeOf = (table: VersionedTable, column: string): number => said[table].indexOf(column);
+/**
+ * Each computer linked the same two by itself: who did so, a person or an Agent, is no difference of the link. Nothing
+ * shows it and no rule asks it of a dated link, so of two decided alike the later one stands and every computer ends at
+ * it.
+ */
+export const sameLinked = (...links: ReadonlyArray<{ says: string }>): boolean => {
+  const source = placeOf("session_links", "source");
+  const kept = links.map(({ says }) =>
+    JSON.stringify((JSON.parse(says) as unknown[]).filter((_, at) => at !== source)),
+  );
+  return new Set(kept).size === 1;
+};
 /** The diagrams a Session was finalized with are part of what it says, and have no edits of their own. */
 const FINALIZED = "idempotency_key GLOB '*:diagram:[0-9]*'";
 const DRAWN = `(SELECT json_group_array(json_array(idempotency_key, title, kind, source, voided_at IS NOT NULL, void_reason))
@@ -393,6 +405,8 @@ export function play(
       `${c.table}|${c.table === "session_links" ? pairOf.get(c.id) : c.id}`;
     const listed = new Set(result.conflictDetails.map(nameOf));
     const sessionListed = (id: string) => listed.has(`sessions|${id}`);
+    const alike = (key: string, one: { says: string }, other: { says: string }) =>
+      one.says === other.says || (key.startsWith("session_links|") && sameLinked(one, other));
     for (const key of new Set([...before.keys(), ...file.keys(), ...after.keys()])) {
       const [was, theirs, now] = [before.get(key), file.get(key), after.get(key)];
       const [mine, others] = [knows[i]!.get(key) ?? new Set<string>(), knows[j]!.get(key) ?? new Set<string>()];
@@ -414,9 +428,9 @@ export function play(
         if (!listed.has(key) && !sessionListed(theirs!.session)) say("沒收也沒列出", `${key} ${theirs!.says}`);
         continue;
       }
-      if (was && theirs && was.says !== now.says && now.says === theirs.says && !within(mine, others))
+      if (was && theirs && !alike(key, was, now) && alike(key, now, theirs) && !within(mine, others))
         say("蓋掉本機", `${key} ${was.says} → ${now.says}（本機知道 ${[...mine]}，檔案知道 ${[...others]}）`);
-      if (theirs && now.says !== theirs.says && !within(others, mine)) {
+      if (theirs && !alike(key, now, theirs) && !within(others, mine)) {
         // The Session of an item is told for it, so the history goes on.
         const told = sessionListed(theirs.session) && key.startsWith("outstanding_items");
         if (!listed.has(key) && !told)
@@ -429,7 +443,7 @@ export function play(
         theirs &&
         was &&
         listed.has(key) &&
-        was.says !== theirs.says &&
+        !alike(key, was, theirs) &&
         within(mine, others) !== within(others, mine) &&
         !merge
       ) {
@@ -442,7 +456,7 @@ export function play(
       const chosen = was?.chose && theirs?.chose && was.chose !== theirs.chose;
       if (whole && !chosen && was && was.says === theirs?.says && listed.has(key))
         say("相同仍問", `${key} ${was.says}`);
-      if (now.says === theirs?.says) knows[i]!.set(key, union(mine, others) as Set<string>);
+      if (theirs && alike(key, now, theirs)) knows[i]!.set(key, union(mine, others) as Set<string>);
       else if (!was) knows[i]!.set(key, new Set(others));
     }
     const same = fileOf(from),
